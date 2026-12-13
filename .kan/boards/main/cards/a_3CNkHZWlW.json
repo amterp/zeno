@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "muster-ssh-starts",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3CNkIVejS",
@@ -21,14 +21,15 @@
   "creator": "Alexander Terp",
   "description": "The daemon marks every inherited descriptor close-on-exec before it starts a pane's process (`descriptors.rs`), because macOS makes a socket and sets close-on-exec in two calls. `muster-ssh` starts `ssh` with a plain `Command::spawn` and does not. A client connection the daemon accepts at that moment can be inherited by a long-lived ssh master and stay open inside it after the daemon closes its own copy, so the client never sees the connection end.\nSeal descriptors for the ssh processes muster-ssh starts the way pane processes are sealed, sharing the one implementation.\nFound on 2026-12-06 while fixing the fake_ssh foreign_master flake (a_3BMD9lDQ0), whose cause was the same inheritance inside the tests.",
   "id": "a_3CNkHZWlW",
-  "position": "Z2",
+  "position": "Yqq",
   "provenance": "agent-approved",
   "title": "muster-ssh starts ssh masters without sealing the daemon's descriptors",
   "type": "bug",
-  "updated_at_millis": 1796548191455,
+  "updated_at_millis": 1797172178675,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796539339947},
     {"field":"column","value":"in-progress","at":1796539786605},
-    {"field":"column","value":"review","at":1796548191455}
+    {"field":"column","value":"review","at":1796548191455},
+    {"field":"column","value":"done","at":1797172178675}
   ]
 }

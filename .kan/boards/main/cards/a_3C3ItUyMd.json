@@ -5,22 +5,23 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "created_at_millis": 1796490621523,
   "creator": "Alexander Terp",
   "description": "`muster pane detect --manifest \u003cfile\u003e` explains detection against a manifest not yet saved. For a pane on an SSH machine it takes the base manifests from the pane's machine and then identifies the pane's foreground program against the harness layers of the machine the command runs on (`crates/muster-cli/src/detection.rs:330, 365`). When the two machines hold different harness directories, the explanation describes a detection neither machine performs.\n\nRead by a reviewer.\n\nIdentify the foreground program against the same machine's layers as the base.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3ItUyMd",
-  "position": "Yzp",
+  "position": "Yqd",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "pane detect --manifest on a remote pane identifies the foreground program against this machine's harness layers",
   "type": "bug",
-  "updated_at_millis": 1796551335503,
+  "updated_at_millis": 1797172184174,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490621523},
     {"field":"column","value":"in-progress","at":1796548193617},
-    {"field":"column","value":"review","at":1796551335503}
+    {"field":"column","value":"review","at":1796551335503},
+    {"field":"column","value":"done","at":1797172184174}
   ]
 }

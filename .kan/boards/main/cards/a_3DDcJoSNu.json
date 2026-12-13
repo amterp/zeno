@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "the-two-new-real",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3DEAiOod7",
@@ -15,13 +15,14 @@
   "creator": "Alexander Terp",
   "description": "First run of `./dev --contract` over the contracts work, 2026-12-07, main at 38a3034ba: the 18 launch checks against the real bundled app pass, and 26 of 28 `SurfaceGUITests` pass. The two that fail were written this round and never run (they need a logged-in session). Log: the integrator's `contract-1-main.log`, lines 448 to 468.\n\n1. `a plugin's question takes the keyboard, and Escape gives it back` (`SurfaceGUITests.swift:518, 525, 529`): timed out after 5 s waiting for the window to take the keyboard; the `KeyPanel` is never the key window, and after Escape the shell's window is not key either. The run was with the screen locked and the owner away, which may matter for key-window status: check how the 26 passing tests that need the keyboard get it (the suite's helper for making a window key) and whether this test uses it.\n2. `Muster's question takes a picked answer, and a typed one, from the keyboard` (`SurfaceGUITests.swift:820, 832`): expected `reply local/g#4: ` and saw `pick local/g#4 0`; then expected `reply local/g#6: raise its limit` and saw `reply local/g#4: raise its limit`. Either the test's expectations are wrong or Return on a question's banner picks the first answer where it should send the typed reply, and a later question's reply is addressed to the earlier one. The second would be a product defect in the banner; decide from `docs/contracts.md` and the banner's code.",
   "id": "a_3DDcJoSNu",
-  "position": "YyG",
+  "position": "Yp5",
   "provenance": "agent-approved",
   "title": "The two new real-window tests fail in ./dev --contract",
   "type": "bug",
-  "updated_at_millis": 1796664286683,
+  "updated_at_millis": 1797172221941,
   "history": [
     {"field":"column","value":"in-progress","at":1796662964367},
-    {"field":"column","value":"review","at":1796664286683}
+    {"field":"column","value":"review","at":1796664286683},
+    {"field":"column","value":"done","at":1797172221941}
   ]
 }

@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "an-equalize-whose",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3Cc6VC0cw",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "The seam turns an unanswered divider update into a failure, so `muster action run core.equalize` and a program's `plugin.run_action` both hear that the action was refused when it may have partly run.\nAnswer unknown when a divider update went unanswered.\nRaised on 2026-12-06 by the review of a_3CTaa1jr5.",
   "id": "a_3Cc6FSzlG",
-  "position": "Yz3",
+  "position": "Ypr",
   "provenance": "agent-approved",
   "title": "An equalize whose divider reply is lost answers refused, not unknown",
   "type": "bug",
-  "updated_at_millis": 1796589616155,
+  "updated_at_millis": 1797172202434,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796573550229},
     {"field":"column","value":"in-progress","at":1796575787997},
-    {"field":"column","value":"review","at":1796589616155}
+    {"field":"column","value":"review","at":1796589616155},
+    {"field":"column","value":"done","at":1797172202434}
   ]
 }

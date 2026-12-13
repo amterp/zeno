@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3C3TQSbLa",
@@ -18,17 +18,18 @@
   "creator": "Alexander Terp",
   "description": "`muster window` marks a pane \"(adapter not reporting)\" when its harness has an adapter and no report has arrived. The test for \"has an adapter\" is that an `adapter.toml` exists: `silence()` returns `Silent` whenever `adapter_for(agent)` is some (`crates/muster-daemon/src/session.rs:8391-8398`). An adapter that declares only an inbox, with no hooks that report state, is therefore flagged as broken for as long as its panes live.\n\nVerified by reading.\n\n**Direction**\n\nA declared capability in `adapter.toml`, `reports = true`, set by the four shipped adapters. Only an adapter that declares it can be \"not reporting\".\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3Irdzew",
-  "position": "Yzq",
+  "position": "Yqe",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "A harness whose adapter only declares an inbox shows (adapter not reporting) forever",
   "type": "enhancement",
-  "updated_at_millis": 1796551335203,
+  "updated_at_millis": 1797172183737,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490620435},
     {"field":"column","value":"in-progress","at":1796548193418},
-    {"field":"column","value":"review","at":1796551335203}
+    {"field":"column","value":"review","at":1796551335203},
+    {"field":"column","value":"done","at":1797172183737}
   ]
 }

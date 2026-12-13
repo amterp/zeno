@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "the-adapter-guide-s",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3Dcz1Julp",
@@ -27,13 +27,14 @@
   "creator": "Alexander Terp",
   "description": "`adapter_guide::the_guide_s_harness_is_checked_installed_and_detected_as_it_says` (`crates/muster-cli/tests/cli`) failed once in a full gate on 2026-12-07: timed out after 20 s waiting for pane p1 to show `sprocket\u003e`. It passed alone in 4.9 s straight after, and passed in every other gate that day. Load reached 10.1 during the run. Seen once; if it recurs, the new process-state diagnostic for unpainted fake agents (`descendant_process_states`) is the thing to add to this wait, since the question is the same: where the fake harness sat.",
   "id": "a_3DGuUngNL",
-  "position": "YxJ",
+  "position": "Yo8",
   "provenance": "agent-approved",
   "title": "The adapter guide's CLI test times out waiting for its fake harness's prompt",
   "type": "bug",
-  "updated_at_millis": 1796742888969,
+  "updated_at_millis": 1797172245876,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796670812940},
-    {"field":"column","value":"review","at":1796742888969}
+    {"field":"column","value":"review","at":1796742888969},
+    {"field":"column","value":"done","at":1797172245876}
   ]
 }

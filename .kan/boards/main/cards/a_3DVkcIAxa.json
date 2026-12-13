@@ -5,7 +5,7 @@
   "area": [
     "testing"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3DVl5RNKh",
@@ -18,17 +18,18 @@
   "creator": "Alexander Terp",
   "description": "The largest group in the first `./dev --stress` (43 to 47 of 70 failing tests): a request gets no answer within a limit meant for a person at a window. For 41 tests it is the client's wait for the daemon (crates/muster-daemon-client/src/backend.rs:37), for 2 the daemon's wait for the window. None of these tests is about that limit. 46 of the failures came in one eight-minute stretch, so a row seen once is weak evidence, but eight failed in two of three rounds.\n\nWanted: a test that is not about the limit gets the suite's 60 s instead, set in one place by the harness (as `muster::testing::set_typeable_deadline` is), with nothing a release build does differently. The tests about the limit keep it. The seam's tests also have 46 copies of `assert_ok`, some of which take an unanswered request for success and so fail a line later saying something else: one shared helper that says what was answered.\n\nThe list of tests is in the comment.",
   "id": "a_3DVkcIAxa",
-  "position": "Yxb",
+  "position": "YoQ",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "Tests fail on the product's own 10-second patience when the machine is starved",
   "type": "bug",
-  "updated_at_millis": 1796718131117,
+  "updated_at_millis": 1797172238884,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796706182393},
     {"field":"column","value":"in-progress","at":1796710397225},
-    {"field":"column","value":"review","at":1796718131117}
+    {"field":"column","value":"review","at":1796718131117},
+    {"field":"column","value":"done","at":1797172238884}
   ]
 }

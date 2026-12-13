@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3E1tApI7k",
@@ -24,17 +24,18 @@
   "creator": "Alexander Terp",
   "description": "Opening an HTML canvas (`muster canvas open --right --focus file.html`) containing `\u003ctextarea\u003e` elements does not allow typing into them after clicking in Muster 0.31.0.\n\nFix: ensure keyboard input reaches editable HTML elements (`\u003cinput\u003e`, `\u003ctextarea\u003e`, `contenteditable`) inside HTML canvas panes. From tooling feedback a_3DlVv080v.",
   "id": "a_3E1tARLWN",
-  "position": "Ywy",
+  "position": "Ynn",
   "provenance": "agent-approved",
   "related": [
     "a_3B9icfZxm"
   ],
   "title": "HTML canvas text inputs and textareas do not accept typing",
   "type": "bug",
-  "updated_at_millis": 1796790972424,
+  "updated_at_millis": 1797172253868,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796782776055},
     {"field":"column","value":"in-progress","at":1796787665773},
-    {"field":"column","value":"review","at":1796790972424}
+    {"field":"column","value":"review","at":1796790972424},
+    {"field":"column","value":"done","at":1797172253868}
   ]
 }

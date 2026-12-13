@@ -5,7 +5,7 @@
   "area": [
     "testing"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3DR26I74s",
@@ -18,17 +18,18 @@
   "creator": "Alexander Terp",
   "description": "Nine hours of the 0.31.0 build went to three full gates that failed on an idle machine. The cause was the build folder: 587,000 files in `target/debug/deps` made every binary launched from it take 25 to 30 s. `./dev` now clears the folder past 150,000 files (a_3D9gCQPPt), which fixes that cause and no other. Earlier the same night macOS's check of each freshly written executable (syspolicyd, 204 ms against 5 ms) produced the same symptom.\nWanted: before the test phase, the gate times the launch of a trivial binary from `target/debug/deps` and of a freshly written script, and when either is slow it says so with the measured time and the likely causes, before any test runs. A slow launch is a warning at the top and again in the summary of a red run.",
   "id": "a_3DPj8ULol",
-  "position": "Yy0",
+  "position": "Yop",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "The gate does not notice a machine that takes 25 s to launch a program",
   "type": "chore",
-  "updated_at_millis": 1796694937985,
+  "updated_at_millis": 1797172228597,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796691825785},
     {"field":"column","value":"in-progress","at":1796691862964},
-    {"field":"column","value":"review","at":1796694937808}
+    {"field":"column","value":"review","at":1796694937808},
+    {"field":"column","value":"done","at":1797172228597}
   ]
 }

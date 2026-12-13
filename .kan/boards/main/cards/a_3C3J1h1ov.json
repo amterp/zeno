@@ -5,21 +5,22 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "created_at_millis": 1796490626609,
   "creator": "Alexander Terp",
   "description": "A plugin's time limit is measured on the wall clock. Two consequences (`crates/muster-lua/src/plugin.rs:315-324`):\n\n- The 250 ms limit also applies while `init.lua` loads, so the 50-million-instruction budget for a load is unreachable, and a load that passes on an idle machine fails during a build.\n- The circuit breaker counts time the worker thread spent descheduled, so a busy machine trips it for a plugin that did nothing wrong.\n\nRead by a reviewer.\n\n**Fix**\n\nMeasure the thread's CPU time for both limits. Give a load its own, longer limit.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3J1h1ov",
-  "position": "YzS",
+  "position": "YqG",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "Plugin budgets count wall time, so loading a plugin depends on how busy the machine is",
   "type": "bug",
-  "updated_at_millis": 1796578132509,
+  "updated_at_millis": 1797172192770,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490626609},
-    {"field":"column","value":"review","at":1796578132509}
+    {"field":"column","value":"review","at":1796578132509},
+    {"field":"column","value":"done","at":1797172192770}
   ]
 }

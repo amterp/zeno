@@ -5,7 +5,7 @@
   "area": [
     "testing"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3EICmwXaW",
@@ -18,14 +18,15 @@
   "creator": "Alexander Terp",
   "description": "Failed under load 20.0 in ./dev gate on 2026-12-09 (late_daemon.rs:392: the laptop's copy lost the pane), then passed alone in 3.86s. Same async tree-writer race from a_3B5sx5Bnh that a_3EDqdZ4iH fixed for the sibling test a_machine_taken_out_of_the_config_leaves_every_tab: the test waits for spanning_tabs() without waiting for foreign_leaves(\u0026laptop, t1laptop01) \u003e 0 before quitting and after relaunch.",
   "id": "a_3EGKWbU5s",
-  "position": "Yvk",
+  "position": "YmZ",
   "provenance": "agent-approved",
   "title": "Flaky late_daemon::a_machine_renamed_in_the_config_keeps_its_place_in_every_tab after async tree writes",
   "type": "bug",
-  "updated_at_millis": 1796821662901,
+  "updated_at_millis": 1797172284359,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796817193596},
     {"field":"column","value":"in-progress","at":1796817973764},
-    {"field":"column","value":"review","at":1796821662901}
+    {"field":"column","value":"review","at":1796821662901},
+    {"field":"column","value":"done","at":1797172284359}
   ]
 }

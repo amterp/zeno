@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-guarded-post-and",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3CPlIS7V5",
@@ -15,13 +15,14 @@
   "creator": "Alexander Terp",
   "description": "`post` with guards, or one naming no group, to a pane on another machine, and `tell_maker` for a helper whose maker is on another machine, end `gave_up unreachable`. The design (contracts 4.6) says every verb is carried or refused with a reason the caller can act on. Carry both across the link as the other verbs are carried, with a test over a linked pair of daemons.\nRaised on 2026-12-06 by the worker that built the verb cards (a_3C3Ii5jKK, a_3C3IhDXGf), from its two review rounds.",
   "id": "a_3CPlI7eXt",
-  "position": "YzO",
+  "position": "YqC",
   "provenance": "agent-approved",
   "title": "A guarded post and tell_maker to a pane on a linked machine end gave_up unreachable",
   "type": "bug",
-  "updated_at_millis": 1796578133592,
+  "updated_at_millis": 1797172194338,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796544145279},
-    {"field":"column","value":"review","at":1796578133592}
+    {"field":"column","value":"review","at":1796578133592},
+    {"field":"column","value":"done","at":1797172194338}
   ]
 }

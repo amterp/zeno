@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3CN7MF40k",
@@ -30,17 +30,18 @@
   "creator": "Alexander Terp",
   "description": "Any pane can post `--as @human`, and since 1a8089c78 the doorbell types a preview of a sole answer from `@human` into the asking agent's prompt: `@human answered #Q: \"Answer: ...\"`. An agent, or text injected into one, can therefore answer a question put to the person, in the person's name, and the asker cannot tell. The preview exists so that Claude Code's auto-mode reviewer sees the person's approval (`crates/muster-daemon-proto/src/messaging.rs:121-124`), which is the case where a forged approval does the most harm.\n\n**Evidence**\n\n- `--as @human` is honored for any caller: `lookup` at `crates/muster-msg/src/service.rs:2662`, documented at `docs/cli/msg.md:54`.\n- The doorbell previews the answer when `is_human(sole.author)`: `crates/muster-daemon/src/messages/doorbell.rs:1038`.\n- `via` is recorded only for API operations (`service.rs:1232`), so a pane's `--as @human` post is stored exactly as the banner's answer is.\n- `check_answering` (`service.rs:3465`) requires only that the question was asked of the post's author.\n\n**Direction**\n\nMark a post as the person's only when it comes from the app's banner or conversation box, or from an API client the person authenticated. Preview only marked answers. Show a pane's `--as @human` post as \"@human via \u003ccallsign\u003e\" wherever it is drawn or read. Record the choice in Fencil for the owner's review.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. Verified by reading the cited code; no forged answer was posted.\n",
   "id": "a_3C3InlnTV",
-  "position": "ZQ",
+  "position": "YrE",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "An agent can post as @human and have its answer typed into the asker's prompt as the person's",
   "type": "bug",
-  "updated_at_millis": 1796782740297,
+  "updated_at_millis": 1797172169014,
   "history": [
     {"field":"column","value":"next","at":1796490617973},
     {"field":"column","value":"in-progress","at":1796521746250},
-    {"field":"column","value":"review","at":1796537843797}
+    {"field":"column","value":"review","at":1796537843797},
+    {"field":"column","value":"done","at":1797172169014}
   ]
 }

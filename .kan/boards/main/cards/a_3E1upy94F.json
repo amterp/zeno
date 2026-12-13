@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3E1uqNXyJ",
@@ -30,15 +30,16 @@
   "creator": "Alexander Terp",
   "description": "`maker` feels less intuitive than `parent`, especially alongside Muster's existing `orphan` terminology. Evaluate renaming `helper`/`maker` to `child`/`parent` across CLI flags, JSON/API fields, Lua plugin APIs, and docs, with `child` carrying the current `helper` lifecycle semantics. From tooling feedback a_3DmUqlCHa.",
   "id": "a_3E1upy94F",
-  "position": "YwC",
+  "position": "Yn1",
   "provenance": "approved",
   "title": "Rename maker to parent (keeping helper) across CLI, API, Lua, and docs",
   "type": "chore",
-  "updated_at_millis": 1796812831407,
+  "updated_at_millis": 1797172272979,
   "history": [
     {"field":"column","value":"uncommitted","at":1796782840243},
     {"field":"column","value":"backlog-hi","at":1796786926815},
     {"field":"column","value":"in-progress","at":1796807004754},
-    {"field":"column","value":"review","at":1796812831407}
+    {"field":"column","value":"review","at":1796812831407},
+    {"field":"column","value":"done","at":1797172272979}
   ]
 }

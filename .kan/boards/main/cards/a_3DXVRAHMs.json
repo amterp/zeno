@@ -5,22 +5,23 @@
   "area": [
     "testing"
   ],
-  "column": "review",
+  "column": "done",
   "created_at_millis": 1796710365448,
   "creator": "Alexander Terp",
   "description": "tools/run-tests.py starts cargo with Python's default of closing inherited descriptors, so cargo cannot reach the jobserver the job scheduler hands it and warns \"failed to connect to jobserver\". It then compiles with as many jobs as it likes beside every other job on the machine. `close_fds=False` fixed the same thing in tools/linux-run/build-tests and tools/linux-run/on on 2026-12-08. Wanted: the same in run-tests.py and every other Python tool of the gate that starts cargo, and a check that keeps the next one honest.",
   "id": "a_3DXVRAHMs",
-  "position": "Yxf",
+  "position": "YoU",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "The gate's Rust suite ignores the cores the job scheduler grants it",
   "type": "bug",
-  "updated_at_millis": 1796717097858,
+  "updated_at_millis": 1797172237428,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796710365448},
     {"field":"column","value":"in-progress","at":1796714899126},
-    {"field":"column","value":"review","at":1796717097858}
+    {"field":"column","value":"review","at":1796717097858},
+    {"field":"column","value":"done","at":1797172237428}
   ]
 }

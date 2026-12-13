@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3CIHaR4Fz",
@@ -21,17 +21,18 @@
   "labels": [
     "ai-hi"
   ],
-  "position": "ZZ",
+  "position": "YrN",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "Saving a theme file takes effect without a manual Reload",
   "type": "enhancement",
-  "updated_at_millis": 1796526320581,
+  "updated_at_millis": 1797172164691,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490627427},
     {"field":"column","value":"in-progress","at":1796521750336},
-    {"field":"column","value":"review","at":1796526320581}
+    {"field":"column","value":"review","at":1796526320581},
+    {"field":"column","value":"done","at":1797172164691}
   ]
 }

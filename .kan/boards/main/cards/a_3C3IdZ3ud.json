@@ -6,7 +6,7 @@
     "backend",
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3C3TOyHSN",
@@ -25,17 +25,18 @@
   "creator": "Alexander Terp",
   "description": "Two trust decisions were made by building features, and no doc states them. A person deciding whether to add a package, or attach a shared machine, cannot find out what they are granting.\n\n**A package is code you run.** Its Lua types into agents' prompts as Muster, its helpers are executables, it is synced to every SSH machine the window attaches, and with `auto_update` a new commit runs without being read. `docs/cli/packages.md` describes fetching and pinning, and says \"Nothing in a package runs while it is checked\".\n\n**An attached SSH machine is fully trusted.** `muster pane send` from a remote pane reaches shells on the Mac, and `muster open` from any process on the machine opens any http or https URL in the Mac's browser (`Sources/MusterMac/MusterWindow.swift:1035-1060`).\n\nRead by a reviewer. Write both down in `docs/cli/limits.md`, `docs/cli/ssh.md` and `docs/cli/packages.md`.\n\n**Direction**\n\nWrite both statements down in the three docs. Add a setting `open_urls = \"allow\" | \"deny\"` beside `clipboard_write`, defaulting to `allow`, so a person can refuse URL opens that come from SSH machines.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3IdZ3ud",
-  "position": "Zb",
+  "position": "YrP",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "Docs say what a package and an attached SSH machine are trusted to do",
   "type": "docs",
-  "updated_at_millis": 1796526319953,
+  "updated_at_millis": 1797172163709,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490611656},
     {"field":"column","value":"in-progress","at":1796521749912},
-    {"field":"column","value":"review","at":1796526319953}
+    {"field":"column","value":"review","at":1796526319953},
+    {"field":"column","value":"done","at":1797172163709}
   ]
 }

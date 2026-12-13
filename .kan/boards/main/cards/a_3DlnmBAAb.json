@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "an-image-paste-may",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3EEmuysua",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "Read from the code on 2026-12-08, not reproduced. A paste is canceled by its pane's name once the window acts on the close, which can be late. So the old image's path could be typed into the reopened pane, or a new paste there canceled. Found beside c7f550c0f (the window checks for a restart before it sends input on a reopened connection).",
   "id": "a_3DlnmBAAb",
-  "position": "Yw7",
+  "position": "Ymw",
   "provenance": "agent-approved",
   "title": "An image paste may go wrong when its pane closes and is reopened meanwhile",
   "type": "bug",
-  "updated_at_millis": 1796813518630,
+  "updated_at_millis": 1797172275061,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796744436331},
     {"field":"column","value":"in-progress","at":1796810270686},
-    {"field":"column","value":"review","at":1796813518630}
+    {"field":"column","value":"review","at":1796813518630},
+    {"field":"column","value":"done","at":1797172275061}
   ]
 }

@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "the-pane-plugin",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3CMXCOMVU",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "`pushed_plugins::a_panes_own_setting_the_replacing_plugin_does_not_declare_leaves_it_running` failed once in a parallel run with \"no plugin called `compaction` runs on this daemon ... Running: none yet\" and passed 3 of 3 alone. It sets a pane's plugin setting right after the daemon starts, before the plugins have loaded.\nEither the test waits for the plugins' first load, or the daemon accepts a setting for a built-in plugin before its worker has loaded it. Decide by what a person running `muster pane` right after a daemon start should see.\nSeen on 2026-12-05 in a worktree beside four other builds.",
   "id": "a_3CMX9gv4Y",
-  "position": "Yzw",
+  "position": "Yqk",
   "provenance": "agent-approved",
   "title": "The pane plugin settings test sets a setting before the plugins have loaded",
   "type": "bug",
-  "updated_at_millis": 1796551333983,
+  "updated_at_millis": 1797172181011,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796536452054},
     {"field":"column","value":"in-progress","at":1796537847742},
-    {"field":"column","value":"review","at":1796551333983}
+    {"field":"column","value":"review","at":1796551333983},
+    {"field":"column","value":"done","at":1797172181011}
   ]
 }

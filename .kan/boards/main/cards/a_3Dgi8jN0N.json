@@ -5,22 +5,23 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "created_at_millis": 1796732303268,
   "creator": "Alexander Terp",
   "description": "When a newer Muster takes over a daemon's panes, the old daemon refuses messages from the moment it is asked (crates/muster-daemon/src/control.rs, about line 1040). Only then does `handoff::hand_over` run the new program's `--version`, which may take a minute on a busy machine, though its own comment says nothing is refused until panes move. A plugin's post then ends `refused: cannot` for good, even when the handoff fails and the old daemon goes on. Refuse from when panes start to move, or hold the post. Read from the code on 2026-12-08, beside 6a7a94107.",
   "id": "a_3Dgi8jN0N",
-  "position": "YxF",
+  "position": "Yo4",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "Messages are refused for as long as an upgrade checks that the new daemon starts",
   "type": "bug",
-  "updated_at_millis": 1796745011321,
+  "updated_at_millis": 1797172247337,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796732303268},
     {"field":"column","value":"in-progress","at":1796740486118},
-    {"field":"column","value":"review","at":1796745011321}
+    {"field":"column","value":"review","at":1796745011321},
+    {"field":"column","value":"done","at":1797172247337}
   ]
 }

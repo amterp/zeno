@@ -2,19 +2,20 @@
   "_v": 4,
   "alias": "22-more-test-files",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "created_at_millis": 1796583290331,
   "creator": "Alexander Terp",
   "description": "macOS checks the first exec of every freshly written executable (`syspolicyd`, measured at 1.7 to 2.7 s for one script under load against 0.01 s for a link to a checked-in file). The five busiest suites now use `muster_harness`'s `write_script`, `write_local_script` and `link_or_copy_executable`; 22 lower-frequency test files still write their own stand-in scripts and can stall the same way beside a build.\n\nRoute them through the same helpers. In `crates/muster-daemon/tests/daemon/`: `harness_hooks.rs` (6 sites), `handoff.rs` (3), `program_resume.rs` (3), `machine_links.rs` (3), `claude_code_hooks.rs`, `claude_code.rs`, `codex_live.rs`, `environment.rs`, `resume.rs`, `ssh_terminfo.rs`, `subscribing.rs`, `typing.rs`. In `crates/muster-seam/tests/`: `daemon_still_starting.rs` (2), `seam/adapter_refresh.rs` (2), `seam/upgrading.rs`. In `crates/muster-cli/tests/cli/`: `adapter_guide.rs`, `claude_code_hooks.rs`, `install_main.rs`, `packages.rs`, `unknown_harness.rs`, `upgrading.rs`, `without_a_window.rs`. A test that needs the file's own bytes to be executable (an install, an upgrade) keeps its copy and says why.\n\nRaised on 2026-12-06 by the work on a_3Cd1IeZ5S.",
   "id": "a_3CgBdI6uH",
-  "position": "Yz1",
+  "position": "Ypp",
   "provenance": "agent-approved",
   "title": "22 more test files write a fresh executable for each run",
   "type": "chore",
-  "updated_at_millis": 1796593364275,
+  "updated_at_millis": 1797172203416,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796583290331},
     {"field":"column","value":"in-progress","at":1796583314335},
-    {"field":"column","value":"review","at":1796593364275}
+    {"field":"column","value":"review","at":1796593364275},
+    {"field":"column","value":"done","at":1797172203416}
   ]
 }

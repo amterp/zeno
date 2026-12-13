@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "the-emulated-x86-64",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3DIyKFxl5",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "`./dev --linux` after native aarch64 passes: the emulated `x86_64-unknown-linux-musl` run took 44 minutes under qemu and failed 1 unit and 14 integration tests of 1,016; all 15 pass natively on aarch64. Most are 20 s waits (`program_resume` x4, `pushed_plugins` 200-timer drains, detection, doorbell, canvas handoff, floating restore, verbs after handoff). Three are not plainly timing: `pane_ports::tests::port_lookup_finds_each_local_listener_for_its_process` (`pane_ports.rs:292`, IPv4 lookup after connecting to an IPv6 wildcard socket), `carried_intents::the_persons_answer_reaches_a_plugin_on_a_machine_that_does_not_keep_the_group` (endings in the order first, third, second), and `persistence::a_work_log_that_cannot_be_read_is_kept_for_recovery` (`persistence.rs:102`). CI's linux job runs x86_64 natively: read its result first, which says which of these are emulation only. Then skip or budget the emulation-only ones in the emulated run, and fix what also fails natively. Full list in the worker's report-10g.md.",
   "id": "a_3DDD2EsLB",
-  "position": "YxV",
+  "position": "YoK",
   "provenance": "agent-approved",
   "title": "The emulated x86_64 Linux run fails 15 daemon tests",
   "type": "bug",
-  "updated_at_millis": 1796726224823,
+  "updated_at_millis": 1797172240856,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796661992466},
     {"field":"column","value":"in-progress","at":1796723450307},
-    {"field":"column","value":"review","at":1796726224823}
+    {"field":"column","value":"review","at":1796726224823},
+    {"field":"column","value":"done","at":1797172240856}
   ]
 }

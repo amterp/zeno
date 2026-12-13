@@ -5,22 +5,23 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "created_at_millis": 1796490615270,
   "creator": "Alexander Terp",
   "description": "A harness directory holds `manifest.toml`, which says how to detect the harness, and an optional `adapter.toml`, which says how to install its hooks and wake it. When `adapter.toml` fails to load, the daemon drops the whole directory, so the harness is no longer detected at all. A directory written for adapter contract 2, or one naming an inbox transport a daemon does not know, loses detection on every daemon older than it.\n\n**Evidence**\n\n- `directory::read(dir)?` at `crates/muster-detect/src/manifests.rs:1188` returns the adapter's error for the directory.\n- `check_paths` checks that `{dir}/...` paths exist even inside lines the adapter only prints (`crates/muster-adapters` `directory.rs:314-318, 417-418`), so a path in a message is enough to fail the load.\n\nVerified by reading.\n\n**Fix**\n\nLoad the manifest on its own. When the adapter fails, drop only the adapter, keep detection, and report the adapter's problem in `muster harness list` and `muster window`. Do not check that paths exist in printed lines.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3IjPt0o",
-  "position": "Yzr",
+  "position": "Yqf",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "Any problem in adapter.toml discards the whole harness directory, detection included",
   "type": "bug",
-  "updated_at_millis": 1796551334989,
+  "updated_at_millis": 1797172183258,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490615270},
     {"field":"column","value":"in-progress","at":1796544626253},
-    {"field":"column","value":"review","at":1796551334989}
+    {"field":"column","value":"review","at":1796551334989},
+    {"field":"column","value":"done","at":1797172183258}
   ]
 }

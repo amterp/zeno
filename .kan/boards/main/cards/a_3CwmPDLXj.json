@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "the-api-s-msg-post",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3D5Av9b1E",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "When the API's verbs were built the post verb did not exist yet, so `msg.post` was given the fields and refuses part of them (`proto/muster_api.proto` says \"refused today\"). The post verb now exists for plugins. `docs/contracts.md` 4.2, 4.3, 4.6 and 6.1 say a program's post is the same verb. Today (`crates/muster-daemon/src/api/posting.rs`):\n\n1. an `about` pane on a linked machine is refused INVALID (\"guards on another machine's pane come with the post verb\");\n2. `unless = [\"out_of_reach\"]` is refused INVALID, and any `unless` is refused when `about` is empty, though `out_of_reach` reads the recipients;\n3. `about` is not forwarded into the post, so a banner a program raises about a pane has no pane button;\n4. the operation is kept in `messages::earlier_post`, not the verb store, so `api.operation` and `api.cancel` answer STANDING_NONE for a post.\n\nRoute a program's `msg.post` through the verb path a plugin's post takes (`verbs::call_for_program`, `carry::post`), keeping every ending and refusal the API already documents, and remove \"refused today\" from the schema's comments. Tests: each of the four, plus a repeat after a lost answer, and the conformance cases if the API corpus has any for post.\n\nFinishes a_3C4WSb1C7. Found by the review of the integrated range on 2026-12-07.",
   "id": "a_3CwmPDLXj",
-  "position": "YyL",
+  "position": "YpA",
   "provenance": "approved",
   "title": "The API's msg.post does not go through the post verb",
   "type": "feature",
-  "updated_at_millis": 1796642845081,
+  "updated_at_millis": 1797172220103,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796622836356},
     {"field":"column","value":"in-progress","at":1796632185142},
-    {"field":"column","value":"review","at":1796642845081}
+    {"field":"column","value":"review","at":1796642845081},
+    {"field":"column","value":"done","at":1797172220103}
   ]
 }

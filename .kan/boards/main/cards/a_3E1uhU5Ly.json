@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3E1uhttra",
@@ -30,14 +30,15 @@
   "creator": "Alexander Terp",
   "description": "Built-in `[plugins.compaction]` only accepts percentage thresholds (`nudge_at` / `compact_at` against `context_used`), and the `agy` adapter does not report `context_tokens` (`null` in `pane.facts`). Without uniform `context_tokens` and `context_window`, users cannot configure token-based compaction thresholds across models with different window sizes.\n\nProposal: have every adapter that knows token usage (including `agy`) report `context_tokens` and `context_window` in `pane.facts`, and allow token-based thresholds in `[plugins.compaction]`. From tooling feedback a_3Dk1vAh3n.",
   "id": "a_3E1uhU5Ly",
-  "position": "Ywe",
+  "position": "YnT",
   "provenance": "approved",
   "title": "Expose context_tokens and context_window across adapters, and support token thresholds in compaction",
   "type": "enhancement",
-  "updated_at_millis": 1796801658806,
+  "updated_at_millis": 1797172261462,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796782834984},
     {"field":"column","value":"in-progress","at":1796796155356},
-    {"field":"column","value":"review","at":1796801658806}
+    {"field":"column","value":"review","at":1796801658806},
+    {"field":"column","value":"done","at":1797172261462}
   ]
 }

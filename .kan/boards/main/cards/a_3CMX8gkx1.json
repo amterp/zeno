@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-hook-s-report",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3CMXBtYE7",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "Codex's hook pipes the output of `muster-daemon report --read-messages` through `jq` after the report has acked the read. A `jq` failure there still loses the messages that the hook read now protects up to its print (1fa84682b, a_3C3InJ1X5).\nHave the report print the hook's JSON itself, so nothing stands between the print and the harness, and drop the `jq` step from `extras/harnesses/codex`. Check the other harnesses' hooks for the same pipe.\nFound while building a_3C3InJ1X5 on 2026-12-05.",
   "id": "a_3CMX8gkx1",
-  "position": "Yzy",
+  "position": "Yqm",
   "provenance": "agent-approved",
   "title": "A hook's report emits the hook's JSON itself, so a failed jq loses no messages",
   "type": "bug",
-  "updated_at_millis": 1796551333583,
+  "updated_at_millis": 1797172180273,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796536451435},
     {"field":"column","value":"in-progress","at":1796537847357},
-    {"field":"column","value":"review","at":1796551333583}
+    {"field":"column","value":"review","at":1796551333583},
+    {"field":"column","value":"done","at":1797172180273}
   ]
 }

@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3EICnY5xO",
@@ -18,14 +18,15 @@
   "creator": "Alexander Terp",
   "description": "Failed once under load 20.6 in ./dev gate on 2026-12-09 at crates/muster-cli/tests/cli/plugins.rs:478 (assertion left == right failed: each tick once, in order; left: [9, 8, 10, 11], right: [9, 10, 11, 12]), then passed twice alone. Likely a cursor/ordering race between the initial --lines tail read and the first --follow poll (or log rotation/sorting) in muster plugin logs --follow (a_3E1uoNXps).",
   "id": "a_3EGKXBbYr",
-  "position": "Yvj",
+  "position": "YmY",
   "provenance": "agent-approved",
   "title": "Flaky plugins::logs_reads_what_plugins_logged_from_each_daemons_log sees out-of-order ticks in --follow",
   "type": "bug",
-  "updated_at_millis": 1796821663271,
+  "updated_at_millis": 1797172284716,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796817193953},
     {"field":"column","value":"in-progress","at":1796817974019},
-    {"field":"column","value":"review","at":1796821663271}
+    {"field":"column","value":"review","at":1796821663271},
+    {"field":"column","value":"done","at":1797172284716}
   ]
 }

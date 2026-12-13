@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "linked-machines-do",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3Ctvi2PyK",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "From a machine the person is not homed on, the guard `out_of_reach` checks only that the link to their home is up, so a guarded post passes with every window at home closed. `docs/contracts.md` 4.3 says the guard refuses when no window can show a banner. `PeerHello.home_attended` is only as of the handshake.\n\nSend the home's attended state on linking and on each change (a frame between daemons carrying `bool home_attended`), keep it per link, and have the guard read it. A daemon that never sends the frame is read as the handshake said. Tests between two daemons: a window opens and closes at home after linking, and the far guard follows.\n\nRaised on 2026-12-06 by the build of a_3CqarHm0P, which fixed the same guard at home.",
   "id": "a_3CtvEWAAA",
-  "position": "YyX",
+  "position": "YpL",
   "provenance": "agent-approved",
   "title": "Linked machines do not know whether a window attends at the person's home",
   "type": "bug",
-  "updated_at_millis": 1796618916202,
+  "updated_at_millis": 1797172215948,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796616025863},
     {"field":"column","value":"in-progress","at":1796616045243},
-    {"field":"column","value":"review","at":1796618916202}
+    {"field":"column","value":"review","at":1796618916202},
+    {"field":"column","value":"done","at":1797172215948}
   ]
 }

@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-plugin-cannot",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3CeN9HSMl",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "A plugin's `muster.intent` try can end `no_answer`, the daemon that owns the pane can then record the work `done` late, and the pane can close before the plugin repeats the same use. The caller's binding rightly keeps its expired try's ending, the plugin cannot read the actor's record, and with the pane closed it has nothing to repeat the use against. The wake plugin therefore lists such a wake as closed until the pane reopens and the repeat recovers `done`, or the pane is forgotten.\nThe API's read of an operation already takes a local record's ending (`read_for_program`, contracts 4.4). Give the Lua runtime's read of an operation the same rule, so a watch on a closed pane's wake can clear it without reporting a failure or starting new work on a missing pane.\nScope: no new Lua function. If the same rule cannot be given to the existing read, and a new one is needed, stop and move this card back to ai-proposed with the question, since that adds to the Lua API.\nRaised on 2026-12-06 by the review of the wake plugin's port (a_3C4WTJfjE).",
   "id": "a_3CeMwsXsY",
-  "position": "Yym",
+  "position": "Ypa",
   "provenance": "agent-approved",
   "title": "A plugin cannot learn that its line was typed after the try ended no_answer and the pane closed",
   "type": "bug",
-  "updated_at_millis": 1796603604800,
+  "updated_at_millis": 1797172209680,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796578958755},
     {"field":"column","value":"in-progress","at":1796582391520},
-    {"field":"column","value":"review","at":1796603604800}
+    {"field":"column","value":"review","at":1796603604800},
+    {"field":"column","value":"done","at":1797172209680}
   ]
 }

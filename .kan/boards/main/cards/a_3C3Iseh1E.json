@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "created_at_millis": 1796490620994,
   "creator": "Alexander Terp",
   "description": "The `[inbox]` contract in `adapter.toml` was shaped by its one user, Claude Code: one transport, write-only, one placeholder (`crates/muster-adapters` `inbox.rs:20-24`). The second harness to use it will want the sender, the message id or the session id in its wake line, and an author will assume a written line was received.\n\nRead by a reviewer.\n\nReserve placeholder names for the sender, the message id and the session id now, so a later contract version adds them without clashing with text an adapter already uses. State in the Fencil decision `adapter-inbox` and in `docs/cli/adapters.md` that there is no acknowledgment: Muster counts a wake as delivered once it is written.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
@@ -13,17 +13,18 @@
   "labels": [
     "ai-lo"
   ],
-  "position": "Yzn",
+  "position": "Yqb",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "The inbox contract reserves placeholder names and says that delivered means written",
   "type": "docs",
-  "updated_at_millis": 1796551335961,
+  "updated_at_millis": 1797172185088,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490620994},
     {"field":"column","value":"in-progress","at":1796548194057},
-    {"field":"column","value":"review","at":1796551335961}
+    {"field":"column","value":"review","at":1796551335961},
+    {"field":"column","value":"done","at":1797172185088}
   ]
 }

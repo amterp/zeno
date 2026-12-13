@@ -2,19 +2,20 @@
   "_v": 4,
   "alias": "the-test-of-a-second",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "created_at_millis": 1796589502094,
   "creator": "Alexander Terp",
   "description": "`carried_intents::a_plugin_wakes_a_member_on_the_linked_machine_again` failed once in ten runs on 2026-12-06: the wake ended `guard holding` where the test wants `woken`. The suspicion, not proved, is that the test waits for the far member's first holding and not for it to settle. Stage the order that fails, then make the test wait on the fact it needs. If the staged order shows the daemon answering `holding` from a stale record, that is a product defect and gets its own fix.\n\nRaised on 2026-12-06 by the work on a_3Ce1YvNYe.",
   "id": "a_3CinEA896",
-  "position": "Yyt",
+  "position": "Yph",
   "provenance": "agent-approved",
   "title": "The test of a second wake on a linked machine can read a holding that has not settled",
   "type": "bug",
-  "updated_at_millis": 1796598728739,
+  "updated_at_millis": 1797172206910,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796589502094},
     {"field":"column","value":"in-progress","at":1796589521043},
-    {"field":"column","value":"review","at":1796598728739}
+    {"field":"column","value":"review","at":1796598728739},
+    {"field":"column","value":"done","at":1797172206910}
   ]
 }

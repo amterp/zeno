@@ -5,22 +5,23 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "created_at_millis": 1796732303600,
   "creator": "Alexander Terp",
   "description": "`follow.rs` in crates/muster-daemon-client replaces `snapshot_instance` even when the connection's generation has moved on, so the next connection may compare the new run with itself and see no restart. What is typed behind an image being pasted could then reach the new shell, as in b0aaccbf5. Read from the code on 2026-12-08, and not reproduced.",
   "id": "a_3Dgi9FYRT",
-  "position": "YxI",
+  "position": "Yo7",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "A window may miss a daemon's restart when its connection is replaced at the same moment",
   "type": "bug",
-  "updated_at_millis": 1796744436564,
+  "updated_at_millis": 1797172246250,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796732303600},
     {"field":"column","value":"in-progress","at":1796740486317},
-    {"field":"column","value":"review","at":1796744436564}
+    {"field":"column","value":"review","at":1796744436564},
+    {"field":"column","value":"done","at":1797172246250}
   ]
 }

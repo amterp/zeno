@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "verb-deadlines-keep",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3CPlLzK2C",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "The verbs thread waits for the whole pane restore at a daemon's start, and deadlines keep counting through it, so a verb with a short `give_up_after` can give up before the daemon could have acted. Either start the verbs thread's clock for restored verbs when the restore ends, or act on panes as each is restored.\nRaised on 2026-12-06 by the worker that built the verb cards (a_3C3Ii5jKK, a_3C3IhDXGf), from its two review rounds.",
   "id": "a_3CPlLfKbV",
-  "position": "YzG",
+  "position": "Yq4",
   "provenance": "agent-approved",
   "title": "Verb deadlines keep running while a daemon restores its panes",
   "type": "bug",
-  "updated_at_millis": 1796578135429,
+  "updated_at_millis": 1797172197239,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796544147475},
     {"field":"column","value":"in-progress","at":1796567859293},
-    {"field":"column","value":"review","at":1796578135429}
+    {"field":"column","value":"review","at":1796578135429},
+    {"field":"column","value":"done","at":1797172197239}
   ]
 }

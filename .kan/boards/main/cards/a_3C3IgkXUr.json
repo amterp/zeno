@@ -9,7 +9,7 @@
   "blocked_by": [
     "a_3C3gtMFax"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3C3TNtxSD",
@@ -40,17 +40,18 @@
   "creator": "Alexander Terp",
   "description": "**Builds** `docs/contracts.md`, section 3.2 (the note on `kind`) and section 7's rule for a oneof.\n\nThis keeps `pane-body` (owner-nodded): one oneof, no second field.\n\n- Rename the oneof `body` to `kind` in both schemas. Field numbers stay.\n- Reflection prints a oneof as a key with the oneof's name holding the name of the arm that is set, beside the arm: `\"kind\": \"canvas\", \"canvas\": {...}`. An unset oneof prints `null`. `muster events --json` and the Lua pane both get it from that rule.\n- A reader meeting a pane with no kind lists it and refuses terminal verbs on it. No code path reads unset as terminal.\n- The app's seam gets a oneof in `RosterPane` in place of two optional fields.\n- `ConversationTarget.daemon_id` becomes `daemon`, as `window --json` already says.\n\n**Done when** a test feeds each reader (the CLI's render, the core's roster, the Lua world) a pane with no arm set and finds it listed as unknown and never typed into; `events --json` prints `kind` for all three arms.\n\n**Order** one of the naming cards; any order among them. The first of them built after a release raises the API's minor, and the rest built before the next release share it (section 2).\n\n**What the review found**\n\nA pane is now a terminal, a canvas or a conversation, and \"absent body means terminal\" is the rule a reader applies (`crates/muster-daemon/src/api/panes.rs:83`: `None | Terminal =\u003e Terminal`; `crates/muster-cli/src/render.rs:1672`). An API client built today therefore draws a fourth kind of pane, whenever one is added, as a terminal: it types into it and waits on output that never comes.\n\nThe same fact also has four shapes:\n\n- a `oneof` in the API and in the daemon protocol;\n- two independent optional fields in the seam's `RosterPane` (`proto/muster.proto:3900, 3909`), which allow both or neither;\n- a string `kind` in `muster window --json`;\n- a `terminal: {}` key in `muster events --json`.\n\nThe Fencil decision `pane-body` covers the first two only. Verified by reading.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. Its direction then is replaced by the design above.\n",
   "id": "a_3C3IgkXUr",
-  "position": "ZI",
+  "position": "Yr6",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "A pane's kind is one oneof named kind, printed the same way on every interface",
   "type": "enhancement",
-  "updated_at_millis": 1796538992727,
+  "updated_at_millis": 1797172172162,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490613622},
     {"field":"column","value":"in-progress","at":1796521748047},
-    {"field":"column","value":"review","at":1796538992727}
+    {"field":"column","value":"review","at":1796538992727},
+    {"field":"column","value":"done","at":1797172172162}
   ]
 }

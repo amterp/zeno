@@ -9,7 +9,7 @@
     "a_3C3gtMFax",
     "a_3C3IhDXGf"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3C4XBBg4q",
@@ -34,17 +34,18 @@
   "creator": "Alexander Terp",
   "description": "**Builds** `docs/contracts.md`, section 6.4.\n\n`Submission`, which keyed a program's request by its `Hello` name under the plugin-id grammar, leaves the public schema (a_3C3IhDXGf). What remains is the name itself: 1 to 64 characters of lowercase letters, digits, `-`, `_` and `.`, starting with a letter. A request that takes an operation from a client without a valid name is refused INVALID with a reason that states the grammar. The schema's header says, where it explains operation ids, that two programs with one name share their operation ids and that instances of one program take a name each.\n\n**Done when** a test sends an operation under `lookout.laptop` and has it accepted, and under `Lookout!` and reads the grammar in the refusal; the header and `docs/cli/api.md` state the rule.\n\n**Order** after a_3C3IhDXGf, which removes `Submission`.\n\n**What the review found**\n\nWhen a program submits an intent over the API, the daemon keys it by the client name the program gave in `Hello`, and requires that name to fit the grammar of a plugin id (`crates/muster-daemon/src/api/intents.rs:196-215`). The schema says only that the name \"must not be empty\". Two things follow:\n\n- A client with an ordinary name is refused with no hint in the schema. `extras/api-client-go`'s own name would be.\n- Two runs of one program share a key. A client that restarts and numbers its submissions from 1 again within 10 minutes is answered with the earlier run's outcome, and its new intent is not carried out.\n\nVerified by reading.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. Its direction then is replaced by the design above.\n",
   "id": "a_3C3IfnG92",
-  "position": "Z0",
+  "position": "Yqo",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "A program's client name has a grammar of its own, said in the schema",
   "type": "bug",
-  "updated_at_millis": 1796548192297,
+  "updated_at_millis": 1797172179474,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490613037},
     {"field":"column","value":"in-progress","at":1796544625305},
-    {"field":"column","value":"review","at":1796548192297}
+    {"field":"column","value":"review","at":1796548192297},
+    {"field":"column","value":"done","at":1797172179474}
   ]
 }

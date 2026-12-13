@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3E3mFkx25",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "The macOS window titlebar currently renders in the stock system gray, visually disjointed from Muster's dark theme chrome and terminal panes. Apply the active theme's base background color seamlessly across the titlebar (no separate gray bar or harsh divider) so the whole window reads as one unified surface.",
   "id": "a_3E3dCTdnr",
-  "position": "Ywz",
+  "position": "Yno",
   "provenance": "approved",
   "title": "Theme the macOS window titlebar to blend seamlessly into the window base color",
   "type": "enhancement",
-  "updated_at_millis": 1796790972038,
+  "updated_at_millis": 1797172253490,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796786928835},
     {"field":"column","value":"in-progress","at":1796787665514},
-    {"field":"column","value":"review","at":1796790972038}
+    {"field":"column","value":"review","at":1796790972038},
+    {"field":"column","value":"done","at":1797172253490}
   ]
 }

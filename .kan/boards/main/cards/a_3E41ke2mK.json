@@ -6,7 +6,7 @@
     "backend",
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3E41le7Wh",
@@ -25,14 +25,15 @@
   "creator": "Alexander Terp",
   "description": "When Muster compacts a pane whose previous turn had an unseen finish, the window forgets the finish once the pane reads working (Attention::observed), and restoring finished_unseen when the compaction ends raises a second Done alert - even if the person looked at the pane during compaction. Found during review of 79c7c48f6.",
   "id": "a_3E41ke2mK",
-  "position": "YwI",
+  "position": "Yn7",
   "provenance": "agent-approved",
   "title": "Compacting a pane whose finish nobody has seen alerts Done again even if viewed mid-compaction",
   "type": "bug",
-  "updated_at_millis": 1796810268386,
+  "updated_at_millis": 1797172270289,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796787872599},
     {"field":"column","value":"in-progress","at":1796808299626},
-    {"field":"column","value":"review","at":1796810268386}
+    {"field":"column","value":"review","at":1796810268386},
+    {"field":"column","value":"done","at":1797172270289}
   ]
 }

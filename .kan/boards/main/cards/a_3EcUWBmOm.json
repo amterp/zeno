@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3EcuK9mgb",
@@ -18,14 +18,15 @@
   "creator": "Alexander Terp",
   "description": "Observed during the 0.31.0 -\u003e 0.32.0 upgrade on macOS (2026-12-09).\n\nWhen Muster 0.32.0 started after brew upgrade, live handoff from the 0.31.0 daemon (pid 2954) failed after 5 seconds:\n  daemon.handoff.failed: this daemon's plugins did not stop within 5 s to hand their state over\n\nThe 0.31.0 stalls plugin was churning through old closed panes at ~87% CPU, so it did not stop within the 5 s window. Two follow-on issues made the failed handoff worse than a clean retry:\n1. Muster 0.32.0 attached to the 0.31.0 daemon and pushed its 0.32.0 plugin bundle (requiring Lua API 0.3) over session.set_plugins, which unloaded every built-in plugin on the 0.31.0 daemon (leaving only user init.lua running) and produced no user-facing notice that built-in plugins were down.\n2. Quitting and reopening Muster.app immediately afterward succeeded because the busy stalls plugin had been unloaded.\n\nWorth considering: raising or retrying the plugin-stop timeout during handoff, and avoiding pushing incompatible built-in plugin API versions (or surfacing a clear warning / retry button) when a newer app falls back to an older daemon.",
   "id": "a_3EcUWBmOm",
-  "position": "YvU",
+  "position": "YmJ",
   "provenance": "agent-approved",
   "title": "Failed daemon handoff leaves app pushing newer API plugins to older daemon",
   "type": "bug",
-  "updated_at_millis": 1796885373087,
+  "updated_at_millis": 1797172290525,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796870010168},
     {"field":"column","value":"next","at":1796871002080},
-    {"field":"column","value":"review","at":1796885373087}
+    {"field":"column","value":"review","at":1796885373087},
+    {"field":"column","value":"done","at":1797172290525}
   ]
 }

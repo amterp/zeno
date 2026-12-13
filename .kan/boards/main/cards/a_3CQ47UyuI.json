@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-helper-waiting-on-its",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3CQ484fYE",
@@ -33,14 +33,15 @@
   "creator": "Alexander Terp",
   "description": "A Claude Code helper in plan mode started three Explore sub-agents and ended its turn to wait for them. Each time one finished, the helper woke for about ten seconds, printed a line and went idle again, and the `helpers` plugin told its maker \"went idle without posting since it went to work 10s ago: its turn may have ended on an error\". Two notices in four minutes, both false: `muster window` showed the pane as `done` with `2 sub-agents` and then `1 sub-agent` beside it.\nA pane whose harness reports running sub-agents is waiting on its own work, the same as one that declared a wait. The notice should hold while the sub-agent count is above zero, or say that sub-agents are still running.\nSeen 2026-12-06 with Claude Code in a helper pane, Muster's installed build.",
   "id": "a_3CQ47UyuI",
-  "position": "Ywi",
+  "position": "YnX",
   "provenance": "approved",
   "title": "A helper waiting on its own sub-agents is reported to its maker as idle without posting, once per sub-agent",
   "type": "bug",
-  "updated_at_millis": 1796800419418,
+  "updated_at_millis": 1797172259806,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796544869161},
     {"field":"column","value":"in-progress","at":1796796937328},
-    {"field":"column","value":"review","at":1796800419418}
+    {"field":"column","value":"review","at":1796800419418},
+    {"field":"column","value":"done","at":1797172259806}
   ]
 }

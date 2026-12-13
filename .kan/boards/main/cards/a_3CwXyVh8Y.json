@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-program-s-guarded",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3D1UeMTae",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "A program asks its daemon for `pane.close` on a pane of a linked machine with `guards { operation: ... }` and no `with_maker`. `about()` in `crates/muster-daemon/src/api/carrying.rs:88` matches any close without `with_maker`, so the request is carried raw and the far daemon binds the operation. Then `api.operation` and `api.cancel` asked of the near daemon find nothing; two programs using one operation name through this daemon collide on the far one (`operation_reused`), since every carried request arrives as `muster-daemon.\u003cid\u003e`; and with the link down the close answers NOT_SENT at once where a verb waits. For a local pane `api/acting.rs:22` already sends a guarded close to the verb path. Fix: carry only when there is no `with_maker` and no `guards`. Test: a linked close with an operation, then `api.operation` on the near daemon. Found by the review of the integrated range on 2026-12-07.",
   "id": "a_3CwXyVh8Y",
-  "position": "YyQ",
+  "position": "YpF",
   "provenance": "agent-approved",
   "title": "A program's guarded close of a linked pane is carried raw, not bound as a verb",
   "type": "bug",
-  "updated_at_millis": 1796634070347,
+  "updated_at_millis": 1797172218157,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796622281646},
     {"field":"column","value":"in-progress","at":1796622299528},
-    {"field":"column","value":"review","at":1796634070347}
+    {"field":"column","value":"review","at":1796634070347},
+    {"field":"column","value":"done","at":1797172218157}
   ]
 }

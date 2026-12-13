@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_32xpppZ84",
@@ -30,14 +30,15 @@
   "creator": "Alexander Terp",
   "description": "Claude Code 2.1.323 passes `agent_id` and `agent_type` to PreCompact, PostCompact and the post-compaction SessionStart hook when a subagent compacts. extras/claude-code/hooks/hooks.json reports `--compacting` on PreCompact and `compacted-in` on PostCompact without checking `agent_id`, so a subagent compacting should mark the pane compacting (inferred from the hook text, not yet observed). The PostToolUse hooks already skip input carrying `agent_id`; do the same here. From tooling feedback a_30soVTf5Z.",
   "id": "a_32xpBJc8n",
-  "position": "Zn",
+  "position": "Yrb",
   "provenance": "agent-approved",
   "title": "A subagent's compaction marks the whole Claude Code pane compacting",
   "type": "bug",
-  "updated_at_millis": 1795528975562,
+  "updated_at_millis": 1797172157617,
   "history": [
     {"field":"column","value":"backlog-lo","at":1795147692717},
     {"field":"column","value":"in-progress","at":1795508836316},
-    {"field":"column","value":"review","at":1795528975562}
+    {"field":"column","value":"review","at":1795528975562},
+    {"field":"column","value":"done","at":1797172157617}
   ]
 }

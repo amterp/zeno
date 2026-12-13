@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3CN7O0KJS",
@@ -21,17 +21,18 @@
   "labels": [
     "ai-hi"
   ],
-  "position": "ZN",
+  "position": "YrB",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "A package source starting with --upload-pack= makes git run a command",
   "type": "bug",
-  "updated_at_millis": 1796537844879,
+  "updated_at_millis": 1797172170291,
   "history": [
     {"field":"column","value":"next","at":1796490617142},
     {"field":"column","value":"in-progress","at":1796521746958},
-    {"field":"column","value":"review","at":1796537844879}
+    {"field":"column","value":"review","at":1796537844879},
+    {"field":"column","value":"done","at":1797172170291}
   ]
 }

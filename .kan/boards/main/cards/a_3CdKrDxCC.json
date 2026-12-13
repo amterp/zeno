@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "an-antigravity-pane-mid",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3CdL7QleU",
@@ -21,14 +21,15 @@
   "creator": "Alexander Terp",
   "description": "`muster window` showed `(cannot read the screen)` on an Antigravity pane (agy with gemini-4-neon) twice on 2026-12-06 while its agent was working and its hooks reported `working`. `muster pane read` read the pane without trouble. The second time the screen held `● Explored 3 files (...) (ctrl+o to expand)`, then a braille spinner line `⢿  Reading file...`, then the empty composer and the status line.\nThe screen rules in `extras/harnesses/antigravity` do not seem to cover that screen. Capture it with `muster pane capture` when it shows again and add the rule, or say why the note is right there.\nRaised by an integrator watching a Gemini worker.",
   "id": "a_3CdKrDxCC",
-  "position": "YxO",
+  "position": "YoD",
   "provenance": "agent-approved",
   "title": "An Antigravity pane mid-turn is reported as cannot read the screen",
   "type": "bug",
-  "updated_at_millis": 1796729809714,
+  "updated_at_millis": 1797172243839,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796576495157},
     {"field":"column","value":"in-progress","at":1796723451006},
-    {"field":"column","value":"review","at":1796729809714}
+    {"field":"column","value":"review","at":1796729809714},
+    {"field":"column","value":"done","at":1797172243839}
   ]
 }

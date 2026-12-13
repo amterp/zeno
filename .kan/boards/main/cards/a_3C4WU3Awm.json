@@ -11,7 +11,7 @@
     "a_3C3IxeU3o",
     "a_3C3IojIQa"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3C5dlLlgV",
@@ -36,17 +36,18 @@
   "creator": "Alexander Terp",
   "description": "**Builds** `docs/contracts.md`, section 3, section 6.5 and item 6 of section 9.\n\nRename fields of `proto/muster_daemon.proto` that hold a fact section 3 names: `cwd` to `directory`, `agent` to `harness`, `session_id` to `session`, `label` to `name`, `label_from_session` to `name_from_session`, `MsgAnswer.Group.name` to `group`. Field numbers stay, so nothing changes on the wire and a newer daemon still takes over an older one's panes.\n\nA field that changes its shape or its meaning gets a new number, because two linked daemons can be different builds: `pending`, a list, is a new field, and `pending_compaction`, one enum value, is retired and its number reserved. `state_since_ms` is a new field for the same reason: it dates the published state, which `since_ms` did not.\n\n**Done when** the renames compile through the daemon, the client and the CLI; the handoff tests pass unchanged; a daemon of the build before, linked to this one, reads its panes' pending compaction as absent and not as a wrong value.\n\n**Order** after the naming cards, so each name is settled in the API first.\n",
   "id": "a_3C4WU3Awm",
-  "position": "Z7",
+  "position": "Yqv",
   "provenance": "approved",
   "tags": [
     "contracts"
   ],
   "title": "The daemon protocol uses the contracts design's names for the same facts",
   "type": "chore",
-  "updated_at_millis": 1796548189506,
+  "updated_at_millis": 1797172176456,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796493527192},
     {"field":"column","value":"in-progress","at":1796537846485},
-    {"field":"column","value":"review","at":1796548189506}
+    {"field":"column","value":"review","at":1796548189506},
+    {"field":"column","value":"done","at":1797172176456}
   ]
 }

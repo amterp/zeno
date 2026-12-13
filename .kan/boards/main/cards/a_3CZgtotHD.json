@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "muster-events-json-leaves",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3CZgucb9z",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "`muster events --json` streams `machine_link_changed`, but its first line, the snapshot, leaves out `Snapshot.machine_links`. A link that was already unreachable when the command started is never printed until its state changes.\nAdd `machine_links` to the snapshot line, to `docs/contracts.md` section 7 and `docs/cli/api.md`, and to the golden recording (`corpus/conformance/api-events.jsonl`, line 1).\nRaised on 2026-12-06 by the review of a_3CPlOY3N4.",
   "id": "a_3CZgtotHD",
-  "position": "YzJ",
+  "position": "Yq7",
   "provenance": "agent-approved",
   "title": "muster events --json leaves machine links out of its snapshot",
   "type": "bug",
-  "updated_at_millis": 1796578134799,
+  "updated_at_millis": 1797172196104,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796567809494},
     {"field":"column","value":"in-progress","at":1796567858644},
-    {"field":"column","value":"review","at":1796578134799}
+    {"field":"column","value":"review","at":1796578134799},
+    {"field":"column","value":"done","at":1797172196104}
   ]
 }

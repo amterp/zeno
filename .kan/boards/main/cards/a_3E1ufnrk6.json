@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3E1ugDAUI",
@@ -30,17 +30,18 @@
   "creator": "Alexander Terp",
   "description": "Claude Code 2.1.336 changed `context_window.used_percentage` to count against the auto-compact window rather than the full context window, while Codex hooks still compute a percentage of the full window. As a result, `context_used` in `muster window` and compaction thresholds now mean different things per harness.\n\nOpen decision: standardize `context_used` on either full-window percentage (computing `total_input_tokens / context_window_size` for Claude) or percent-to-auto-compact across every harness, and document the contract in `muster docs`. From tooling feedback a_3B5oDYmZL.",
   "id": "a_3E1ufnrk6",
-  "position": "Ywf",
+  "position": "YnU",
   "provenance": "approved",
   "related": [
     "a_3E1uhU5Ly"
   ],
   "title": "Align context_used percentage meaning across harnesses (auto-compact vs full window)",
   "type": "bug",
-  "updated_at_millis": 1796801658407,
+  "updated_at_millis": 1797172261137,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796782833939},
     {"field":"column","value":"in-progress","at":1796796155049},
-    {"field":"column","value":"review","at":1796801658407}
+    {"field":"column","value":"review","at":1796801658407},
+    {"field":"column","value":"done","at":1797172261137}
   ]
 }

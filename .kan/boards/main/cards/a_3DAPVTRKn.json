@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "dev-ssh-fails-in",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3DDD145wi",
@@ -15,13 +15,14 @@
   "creator": "Alexander Terp",
   "description": "First run of `./dev --ssh` over the contracts work, 2026-12-07, main at 2f388f3ad, after a green full gate. Log: the integrator's `ssh-1-main.log`.\n\n1. `muster-seam --test devenv_verbs`: all four tests fail. They were written without ever being run (the tier needs Docker). `type`, `compact` and `clear` panic at `devenv_verbs.rs:282`, \"expected 1 intent endings in .../daemon.plugins/state/carrier.json\"; `post` times out after 60 s \"waiting for the devenv agent to be woken by the post\". Either the tests are wrong or a verb carried to a devenv pane over SSH does not end; find out which.\n2. `muster-daemon-client --test daemon_client devenv::a_machine_with_no_daemon_gets_this_one_installed_started_and_then_adopted` panics at `devenv.rs:215`, \"the wait was answered by the post\": its `msg wait` printed the wake line for #4 where the test expected it to stay blocked. Probably a behavior this round changed on purpose (what ends a wait); decide from the contract and the commits whether the test or the code is wrong.\n3. `muster-daemon --test daemon machine_links::a_plugin_on_the_laptop_hears_the_devenv_pane_state_and_reads_its_record`: timed out after 20 s waiting for the fake agent to read idle. May be a slow container start; run it alone three times before reading it as a defect.",
   "id": "a_3DAPVTRKn",
-  "position": "YyI",
+  "position": "Yp7",
   "provenance": "agent-approved",
   "title": "./dev --ssh fails in three places on main",
   "type": "bug",
-  "updated_at_millis": 1796661991854,
+  "updated_at_millis": 1797172221256,
   "history": [
     {"field":"column","value":"in-progress","at":1796655322050},
-    {"field":"column","value":"review","at":1796661991854}
+    {"field":"column","value":"review","at":1796661991854},
+    {"field":"column","value":"done","at":1797172221256}
   ]
 }

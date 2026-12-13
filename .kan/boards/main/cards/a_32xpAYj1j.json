@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_32xppeHaz",
@@ -42,14 +42,15 @@
   "creator": "Alexander Terp",
   "description": "A launcher's exit handler ran `muster msg post --to pollen` after its helper pane (jigsaw) had been closed with `pane close`. The message arrived in `@human+pollen` from `@human`, not in `jigsaw+pollen` from the helper. Posting as the person when the pane named by `MUSTER_PANE` is gone puts words in the owner's mouth.\n\nRefuse posts whose `MUSTER_PANE` names a closed pane, or keep the closed pane's identity. From tooling feedback a_30ZbKPQ6t.",
   "id": "a_32xpAYj1j",
-  "position": "Zx",
+  "position": "Yrm",
   "provenance": "agent-approved",
   "title": "A post from a closed pane's environment is attributed to @human",
   "type": "bug",
-  "updated_at_millis": 1795179224769,
+  "updated_at_millis": 1797172152400,
   "history": [
     {"field":"column","value":"backlog-hi","at":1795147692251},
     {"field":"column","value":"in-progress","at":1795149599190},
-    {"field":"column","value":"review","at":1795179224769}
+    {"field":"column","value":"review","at":1795179224769},
+    {"field":"column","value":"done","at":1797172152400}
   ]
 }

@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "api-operation-can",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3CTaepjL5",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "Two narrow races in the verbs module, from the review of a_3C4WSb1C7 on 2026-12-06.\n`api.operation` can report a record's ending before the binding takes it, so a program reads `ended` and then hears a different standing from the same operation.\nA cancel that resolves late can take back a later try under the same operation than the one it was sent for.\nEach needs a test that stages the order directly.",
   "id": "a_3CTaePaoR",
-  "position": "YzE",
+  "position": "Yq2",
   "provenance": "agent-approved",
   "title": "api.operation can read an ending the binding has not taken, and a late cancel can take back a later try",
   "type": "bug",
-  "updated_at_millis": 1796578135836,
+  "updated_at_millis": 1797172197972,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796553269398},
     {"field":"column","value":"in-progress","at":1796567859712},
-    {"field":"column","value":"review","at":1796578135836}
+    {"field":"column","value":"review","at":1796578135836},
+    {"field":"column","value":"done","at":1797172197972}
   ]
 }

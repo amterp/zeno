@@ -8,7 +8,7 @@
   "blocked_by": [
     "a_3C3gtMFax"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3C4XCTxc1",
@@ -36,17 +36,18 @@
   "labels": [
     "ai-lo"
   ],
-  "position": "Zf",
+  "position": "YrT",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "Rename state_since_ms, last_input_at_ms and context_generation everywhere, and take seconds out of window --json",
   "type": "enhancement",
-  "updated_at_millis": 1796525066429,
+  "updated_at_millis": 1797172161675,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490623828},
     {"field":"column","value":"in-progress","at":1796521747612},
-    {"field":"column","value":"review","at":1796525064940}
+    {"field":"column","value":"review","at":1796525064940},
+    {"field":"column","value":"done","at":1797172161675}
   ]
 }

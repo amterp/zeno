@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-plugin-s-cancel-is",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3D1UetRWQ",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "A plugin's `pane:type` on a linked pane ends `unknown` `no_answer`; the plugin repeats the call and it is refused at the call (for example `rate_limited`); it then calls `pane:cancel` and nothing is sent, so the far line can still be typed. `called()` in `crates/muster-lua/src/operations.rs:331` replaces the remembered ending with the refusal, and `may_have_queued_work()` is then false, so `cancel_operation` (`plugin.rs:2048`) skips the host. `docs/contracts.md` 4.4 says a refusal at the call says nothing about earlier tries. Fix: always pass the cancel to the host, as `forget_operation` does. Found by the review of the integrated range on 2026-12-07.",
   "id": "a_3CwXz0zFn",
-  "position": "YyP",
+  "position": "YpE",
   "provenance": "agent-approved",
   "title": "A plugin's cancel is dropped when a refused call follows no_answer",
   "type": "bug",
-  "updated_at_millis": 1796634070676,
+  "updated_at_millis": 1797172218521,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796622281954},
     {"field":"column","value":"in-progress","at":1796622299772},
-    {"field":"column","value":"review","at":1796634070676}
+    {"field":"column","value":"review","at":1796634070676},
+    {"field":"column","value":"done","at":1797172218521}
   ]
 }

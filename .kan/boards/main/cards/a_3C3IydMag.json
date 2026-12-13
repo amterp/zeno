@@ -9,7 +9,7 @@
   "blocked_by": [
     "a_3C3gtMFax"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3C4XCr0qE",
@@ -40,17 +40,18 @@
   "creator": "Alexander Terp",
   "description": "**Builds** `docs/contracts.md`, section 6.3.\n\n- Every request field newer than its request is in `Features.options` as `\u003crequest\u003e.\u003cfield\u003e`; every answer or event field newer than its message is covered by an entry in `Features.fields`.\n- `proto/muster_api.features.toml` lists each such field with the minor it came in and the entry that covers it. A field needs its line for as long as its minor is above the oldest minor served. A copy of the file as the last release shipped is kept beside the schema's baseline.\n- A test fails when a field is in the schema, absent from the baseline's copy of its message and absent from the file, unless this minor is itself the oldest served; when a line of the shipped copy whose minor is still above the oldest served is missing from the file; when the file names a field the schema lacks or an entry a running daemon's `Welcome` does not advertise; and when a line's minor is at or below the oldest minor served.\n- A field whose unset value means something is `optional` or an enum with an unspecified zero. `Policy.delivery` (a_3C3IojIQa) is the case the review found.\n- `pane.guards` moves to `options`.\n\n**Done when** the test runs in the gate and fails for each of its four conditions; a field added in the minor the floor moves to needs no line; a line dropped after the baseline took its field fails the test.\n\n**Order** independent. Fencil: `api-features-rule`.\n\n**What the review found**\n\nA client asks the API's `Features` reply which fields a daemon fills in, so it can tell \"zero\" from \"this daemon is too old to say\". Three things undo that:\n\n- The list is not checked against the schema. The header comment names 3 entries, the daemon sends 11 (`crates/muster-daemon/src/api/mod.rs:44-140`; `proto/muster_api.proto:48-60`), and nothing fails when a new field is left out.\n- `pane.guards` is listed under `requests`, though it is an option on requests.\n- `Policy.when_idle` is a plain bool, so a 0.7 daemon's missing value reads as \"deliver at once\". `NewPost`'s default delivery changed meaning in e60e2f1d2 with no change on the wire.\n\nRead by a reviewer.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. Its direction then is replaced by the design above.\n",
   "id": "a_3C3IydMag",
-  "position": "Z6",
+  "position": "Yqu",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "Features follows a rule a test checks",
   "type": "chore",
-  "updated_at_millis": 1796548189869,
+  "updated_at_millis": 1797172176926,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490624706},
     {"field":"column","value":"in-progress","at":1796537846748},
-    {"field":"column","value":"review","at":1796548189869}
+    {"field":"column","value":"review","at":1796548189869},
+    {"field":"column","value":"done","at":1797172176926}
   ]
 }

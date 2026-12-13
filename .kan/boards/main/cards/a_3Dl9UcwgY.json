@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "the-daemon-s-tests",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3Dl9V091q",
@@ -33,13 +33,14 @@
   "creator": "Alexander Terp",
   "description": "Measured 2026-12-08: the daemon's 1,030 tests add up to 4,108 s, run 15 at a time, and take 275 s while using about one core. They mostly wait. tools/run-tests.py starts one and a half for each core because 24 at once failed tests that waited in real time. Most of those waits are gone: 124 tests hold the clock, and the stress run fails 2 or 3 tests where it failed 64. Measure again at 24 and 32, and raise the number if nothing new fails. What may still limit it: memory (16 GB), macOS's limit on terminals (kern.tty.ptmx_max), and macOS checking each new program one at a time.",
   "id": "a_3Dl9UcwgY",
-  "position": "Yx8",
+  "position": "Ynx",
   "provenance": "agent-approved",
   "title": "The daemon's tests could run many more at a time",
   "type": "enhancement",
-  "updated_at_millis": 1796749609795,
+  "updated_at_millis": 1797172250065,
   "history": [
     {"field":"column","value":"in-progress","at":1796742887846},
-    {"field":"column","value":"review","at":1796749609668}
+    {"field":"column","value":"review","at":1796749609668},
+    {"field":"column","value":"done","at":1797172250065}
   ]
 }

@@ -8,7 +8,7 @@
   "blocked_by": [
     "a_3C3InlnTV"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3CN7Mm7rY",
@@ -21,17 +21,18 @@
   "creator": "Alexander Terp",
   "description": "`muster msg read`, and the hook that hands an agent its messages, print each body as written between text delimiters (`crates/muster-daemon-proto/src/reading.rs:71-75`). A body can contain a line such as `--- end g #44 | director ---` followed by what looks like another message, from the person or from `@muster`. Through the hook the forged message reaches the model as feedback from its harness. The carried wake already escapes what it types (`crates/muster-daemon-proto/src/messaging.rs:98-112`).\n\nVerified by reading; no forged message was posted.\n\n**Direction**\n\nMake a body unable to end its own block: fence or indent it, or put a per-read random value in the delimiters. Build this after the card on posts made `--as @human`, which decides how a message says who really wrote it.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3Ie0iGV",
-  "position": "ZP",
+  "position": "YrD",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "msg read prints message bodies raw between delimiters a body can forge",
   "type": "bug",
-  "updated_at_millis": 1796537844116,
+  "updated_at_millis": 1797172169477,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490611922},
     {"field":"column","value":"in-progress","at":1796521746498},
-    {"field":"column","value":"review","at":1796537844116}
+    {"field":"column","value":"review","at":1796537844116},
+    {"field":"column","value":"done","at":1797172169477}
   ]
 }

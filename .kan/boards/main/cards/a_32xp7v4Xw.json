@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_32xpocHb1",
@@ -36,17 +36,18 @@
   "creator": "Alexander Terp",
   "description": "Codex's in-session \"Approaching rate limits\" selector (Switch to a smaller model / Keep current model / Keep current model, never show again; \"enter select · esc back\") is not read as a dialog. `muster window` showed the pane waiting (it had declared a wait) or idle, and posts to it were held as \"its prompt holds something typed and not sent\". Wakes and assignments sat until the orchestrator pressed Down and Return. Seen on at least four panes in one session.\n\nRead it as blocked, let blocked take precedence over a declared wait, and describe a held wake as waiting on a dialog rather than a draft. Related: a_2xf7BoaPK (the /new worktree dialog). From tooling feedback a_2xwCOXIfO.",
   "id": "a_32xp7v4Xw",
-  "position": "Zw",
+  "position": "Yrl",
   "provenance": "agent-approved",
   "related": [
     "a_2xf7BoaPK"
   ],
   "title": "Codex's rate-limit model selector reads waiting or idle, and holds wakes as a draft",
   "type": "bug",
-  "updated_at_millis": 1795179224936,
+  "updated_at_millis": 1797172152807,
   "history": [
     {"field":"column","value":"backlog-hi","at":1795147690618},
     {"field":"column","value":"in-progress","at":1795150477645},
-    {"field":"column","value":"review","at":1795179224936}
+    {"field":"column","value":"review","at":1795179224936},
+    {"field":"column","value":"done","at":1797172152807}
   ]
 }

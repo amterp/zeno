@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_32xpqLKEM",
@@ -24,14 +24,15 @@
   "creator": "Alexander Terp",
   "description": "On 0.28.0, `muster canvas open red.png --pane \u003cpane\u003e` splits at once (the CLI returns in 0.02 s), but the pane stays black for a noticeable moment before the image draws, from a shell as well. Likely the web view starting or loading after the pane is placed; drawing the pane's background in the canvas theme, or placing the pane once the document is ready, would hide it. From tooling feedback a_32HZ2rDHg.",
   "id": "a_32xpCRW5D",
-  "position": "Yw9",
+  "position": "Ymy",
   "provenance": "agent-approved",
   "title": "A new canvas pane shows black for a moment before its image",
   "type": "bug",
-  "updated_at_millis": 1796813517727,
+  "updated_at_millis": 1797172274205,
   "history": [
     {"field":"column","value":"backlog-lo","at":1795147693412},
     {"field":"column","value":"in-progress","at":1796810270020},
-    {"field":"column","value":"review","at":1796813517727}
+    {"field":"column","value":"review","at":1796813517727},
+    {"field":"column","value":"done","at":1797172274205}
   ]
 }

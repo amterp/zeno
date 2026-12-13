@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-person-s-verb",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3Ce2Ea8jw",
@@ -15,14 +15,15 @@
   "creator": "Alexander Terp",
   "description": "A person's request binds its operation under the session lock without a disk sync of its own since a_3CPlIn3Tl, but it still takes the verbs state's lock, which the verbs thread holds while it syncs or rewrites the journal. So a keystroke-path request can wait for a disk write. A bind that cannot be written also still syncs its ending there.\nSync and rewrite the journal without holding the verbs state's lock.\nRaised on 2026-12-06 by the build of a_3CPlIn3Tl, as the part it left.",
   "id": "a_3Ce1YvNYe",
-  "position": "Yyz",
+  "position": "Ypn",
   "provenance": "agent-approved",
   "title": "A person's verb request can wait on a journal sync the verbs thread is making",
   "type": "bug",
-  "updated_at_millis": 1796593381418,
+  "updated_at_millis": 1797172204350,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796578136653},
     {"field":"column","value":"in-progress","at":1796578162672},
-    {"field":"column","value":"review","at":1796593381418}
+    {"field":"column","value":"review","at":1796593381418},
+    {"field":"column","value":"done","at":1797172204350}
   ]
 }

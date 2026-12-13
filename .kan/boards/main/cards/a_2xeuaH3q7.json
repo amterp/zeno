@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3EdwaBJZo",
@@ -18,16 +18,17 @@
   "creator": "Alexander Terp",
   "description": "From tooling feedback a_2xehWmodH, 2026-11-10. A job-scheduler orchestrator in a pane the owner made (so no maker pane) declared `report --waiting` while two Claude Code subagents ran, and ended its turn. One subagent's integration test hung at 07:27; the orchestrator stayed `waiting` until 20:12, almost 13 hours, when the owner asked for status with an urgent post.\n\na-helper-waiting-on (2169764c, 630b9297) tells a helper's maker after 10 minutes of waiting. A pane with no maker has nobody to tell, so the same hang goes unnoticed.\n\nOptions from the report: tell the owner once a maker-less pane has waited past a limit (a notice, or a mark in `muster window`); or let `report --waiting` take a deadline (e.g. `--until-time 45m`) after which Muster wakes the waiting agent itself, so an orchestrator can enforce the stop times it gives its subagents. Who gets told is a decision for the owner.",
   "id": "a_2xeuaH3q7",
-  "position": "YvN",
+  "position": "YmC",
   "provenance": "approved",
   "related": [
     "a_2nj9krSRa"
   ],
   "title": "A pane nobody made can wait for hours and nobody is told",
   "type": "feature",
-  "updated_at_millis": 1796889051394,
+  "updated_at_millis": 1797172292975,
   "history": [
     {"field":"column","value":"backlog-hi","at":1794363801278},
-    {"field":"column","value":"review","at":1796889051394}
+    {"field":"column","value":"review","at":1796889051394},
+    {"field":"column","value":"done","at":1797172292975}
   ]
 }

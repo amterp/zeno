@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "flaky-under-load",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3CJ6wTmPm",
@@ -15,13 +15,14 @@
   "creator": "Alexander Terp",
   "description": "The test waits for the far daemon to log plugin.helpers.told, then reads the maker's pane on the near daemon and expects one message. In a full gate on 2026-12-05 (main at b18355ec3, load 27.5 with four other builds running) the read returned none (crates/muster-daemon/tests/daemon/linked.rs:1549, left 0, right 1), in the suite and again in the gate runner's own rerun of the test alone. Run alone at load 9 it passed three times out of three in about 15 s.\nThe likely cause is that the far daemon logs told when it hands the post to the link, before the near daemon has kept it, so the test's read can arrive first. The test should wait for the near daemon to hold the post (its own log line or an until loop on the read) instead of reading once.\nFound while integrating; the test is unchanged by that day's commits.",
   "id": "a_3CHRXp2dH",
-  "position": "ZY",
+  "position": "YrM",
   "provenance": "agent-approved",
   "title": "Flaky under load: linked::a_helper_tells_its_maker_on_the_linked_machine reads no notice on the near daemon",
   "type": "bug",
-  "updated_at_millis": 1796528294718,
+  "updated_at_millis": 1797172165132,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796524319993},
-    {"field":"column","value":"review","at":1796528294718}
+    {"field":"column","value":"review","at":1796528294718},
+    {"field":"column","value":"done","at":1797172165132}
   ]
 }

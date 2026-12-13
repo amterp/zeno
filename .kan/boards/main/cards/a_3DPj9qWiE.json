@@ -5,7 +5,7 @@
   "area": [
     "testing"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3DSJeptQT",
@@ -18,17 +18,18 @@
   "creator": "Alexander Terp",
   "description": "Same work as the doorbell card, for the other files under `crates/muster-daemon/tests/daemon/` and the daemon's unit tests: `session_names.rs`, `linked.rs`, `unread.rs`, `waits.rs` and the long tail. The live-harness files (`claude_code_live.rs`, `codex_live.rs`, `opencode_live.rs`) are out of scope: they run only in their own tiers.\nIncludes a_3DPO9D5Es: the wrapper test's fixed 1.5 s sleep, and both daemons' logs in the failure text of the linked API test.",
   "id": "a_3DPj9qWiE",
-  "position": "Yxx",
+  "position": "Yom",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "Fixed sleeps in the rest of the daemon's tests",
   "type": "bug",
-  "updated_at_millis": 1796697996155,
+  "updated_at_millis": 1797172230535,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796691826623},
     {"field":"column","value":"in-progress","at":1796691863332},
-    {"field":"column","value":"review","at":1796697995678}
+    {"field":"column","value":"review","at":1796697995678},
+    {"field":"column","value":"done","at":1797172230535}
   ]
 }

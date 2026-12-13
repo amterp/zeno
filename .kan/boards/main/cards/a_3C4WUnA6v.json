@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3CIHXxUIL",
@@ -21,17 +21,18 @@
   "labels": [
     "ai-hi"
   ],
-  "position": "Ze",
+  "position": "YrS",
   "provenance": "agent-approved",
   "tags": [
     "contracts"
   ],
   "title": "Comments that cite docs/lua-plugins.md for the Lua API cite docs/contracts.md",
   "type": "chore",
-  "updated_at_millis": 1796526319034,
+  "updated_at_millis": 1797172162198,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796493527648},
     {"field":"column","value":"in-progress","at":1796521749261},
-    {"field":"column","value":"review","at":1796526319034}
+    {"field":"column","value":"review","at":1796526319034},
+    {"field":"column","value":"done","at":1797172162198}
   ]
 }

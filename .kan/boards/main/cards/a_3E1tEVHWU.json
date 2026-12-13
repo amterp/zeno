@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3E1tEulFm",
@@ -24,15 +24,16 @@
   "creator": "Alexander Terp",
   "description": "After `/compact` runs in an Antigravity (`agy`) pane, `agy`'s statusline keeps reporting the stale pre-compact `used_percentage` until the next model turn, and `extras/harnesses/agy/plugin/report.py` does not report a compaction/clear to bump `context_generation`. A subsequent idle compaction check sees the stale percentage and fires `/compact` a second time on an already-compacted pane.\n\nFix: detect `/compact` in `extras/harnesses/agy/plugin/report.py` (e.g. `Stop` with `lastUserInput == \"/compact\"`) and report `--compacted` (or clear stale `context_used` / bump `context_generation`) to `muster-daemon`. From tooling feedback a_3Dm6C6zsT.",
   "id": "a_3E1tEVHWU",
-  "position": "Yx2",
+  "position": "Ynr",
   "provenance": "agent-approved",
   "title": "Antigravity adapter does not clear context_used or bump context_generation on /compact",
   "type": "bug",
-  "updated_at_millis": 1796787871513,
+  "updated_at_millis": 1797172252281,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796782778578},
     {"field":"column","value":"next","at":1796782873654},
     {"field":"column","value":"in-progress","at":1796785198926},
-    {"field":"column","value":"review","at":1796787871326}
+    {"field":"column","value":"review","at":1796787871326},
+    {"field":"column","value":"done","at":1797172252281}
   ]
 }

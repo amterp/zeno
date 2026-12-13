@@ -5,21 +5,22 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "created_at_millis": 1796490626056,
   "creator": "Alexander Terp",
   "description": "`muster plugin disable --all-user` is the way out when a person's own plugins misbehave, and `docs/cli/plugins.md:49` promises built-ins keep running. When a user or package plugin has the same name as a built-in, the daemon resolves the shadowing before it checks what is turned off (`crates/muster-daemon/src/plugins/runtime.rs:407-433, 481-488, 723-725`). The shadowing copy is turned off and the built-in under it does not come back, so a person who shadowed `compaction` and then ran the escape hatch has no compaction at all.\n\nRead by a reviewer.\n\n**Fix**\n\nCheck what is turned off first, then resolve shadowing among what is left, so a built-in runs whenever its shadowing copy is off. Add the case to the daemon tests.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3J0npMc",
-  "position": "YzR",
+  "position": "YqF",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "plugin disable --all-user turns off a built-in plugin when a user copy shadows it",
   "type": "bug",
-  "updated_at_millis": 1796578132722,
+  "updated_at_millis": 1797172193156,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490626056},
-    {"field":"column","value":"review","at":1796578132722}
+    {"field":"column","value":"review","at":1796578132722},
+    {"field":"column","value":"done","at":1797172193156}
   ]
 }

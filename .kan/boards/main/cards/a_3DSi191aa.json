@@ -5,22 +5,23 @@
   "area": [
     "testing"
   ],
-  "column": "review",
+  "column": "done",
   "created_at_millis": 1796698932637,
   "creator": "Alexander Terp",
   "description": "gate.yml's final job needs every shard. If a shard fails, GitHub skips the job, and a skipped job counts as passing for a required status check. Nothing is wrong today: there is no branch protection, and ./release reads the whole run's conclusion. Before the job is ever made a required check, give it 'if: always()' and have it fail unless every needs.*.result is success. Raised by the reviewer of the CI split on 2026-12-07.",
   "id": "a_3DSi191aa",
-  "position": "Yxc",
+  "position": "YoR",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "The CI gate job should fail, not be skipped, when a shard fails",
   "type": "chore",
-  "updated_at_millis": 1796717656459,
+  "updated_at_millis": 1797172238543,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796698932637},
     {"field":"column","value":"in-progress","at":1796714899763},
-    {"field":"column","value":"review","at":1796717656459}
+    {"field":"column","value":"review","at":1796717656459},
+    {"field":"column","value":"done","at":1797172238543}
   ]
 }

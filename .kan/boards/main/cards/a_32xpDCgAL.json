@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_32xpqgyTy",
@@ -30,7 +30,7 @@
   "creator": "Alexander Terp",
   "description": "On 0.28.0 a stuck Codex 0.170.0 pane on remote Linux was restarted; the daemon launched `codex resume` with the original id. Before any prompt in the resumed session, `muster window --json` showed `adapter: silent`, `session: null`, `resume: null`, and Restart Agent was grayed out (the menu gates on `resumesAs` in Sources/MusterMac/MusterWindow.swift). The first submitted prompt produced `session.id.reported` and filled both.\n\nKeep the verified session id and resume command through an explicit restart until the resumed harness reports a new identity or exits. Test two consecutive restarts with the second before any prompt. Related: a_2uStCtx9Q, and the stuck card filed with this one. From tooling feedback a_32h3YfcNY.",
   "id": "a_32xpDCgAL",
-  "position": "Zl",
+  "position": "YrZ",
   "provenance": "agent-approved",
   "related": [
     "a_32xpBgrr9",
@@ -38,10 +38,11 @@
   ],
   "title": "Restarting a Codex pane clears its session until its first prompt, leaving Restart Agent disabled",
   "type": "bug",
-  "updated_at_millis": 1795528976252,
+  "updated_at_millis": 1797172158685,
   "history": [
     {"field":"column","value":"backlog-hi","at":1795147693948},
     {"field":"column","value":"in-progress","at":1795508903170},
-    {"field":"column","value":"review","at":1795528976252}
+    {"field":"column","value":"review","at":1795528976252},
+    {"field":"column","value":"done","at":1797172158685}
   ]
 }

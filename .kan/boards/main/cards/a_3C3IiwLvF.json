@@ -9,7 +9,7 @@
     "a_3C3gtMFax",
     "a_3C4WR7lFM"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3C4XC6gjO",
@@ -40,17 +40,18 @@
   "creator": "Alexander Terp",
   "description": "**Builds** `docs/contracts.md`, section 5.2.\n\n- Send `pane.changed` (with `changed`, the top-level fields, for any change but `title` and `last_input_at_ms`), `pane.turn` (for `turn` or `work`), `pane.maker` (for `maker` or `orphan`), `machine.changed` and `banner.answered` (with a_3C3K6DhEB). `pane.state` also fires for `in_reach`, `rest`, `block` and `wait`, and `pane.harness` for `can`, so every field a plugin can read has an event that announces it, apart from `title` and `last_input_at_ms`, which are quiet. `pane.session` also fires for `compacting_itself`, `pane.state` for `in_reach` changing with no change of state, and `machine.changed` has the state `too_old`.\n- Remove `pane.lifecycle`, `pane.wait`, `pane.rest`, `pane.orphaned`, `busy.changed`, `link.changed`. Rename `pane.agent` to `pane.harness` and `pane.unread` to `pane.unread_input`.\n- `muster.on(kind, opts, fn)` keeps today's shape, with `opts` optional. `kind` may be a list, and a built-in kind no daemon sends is refused at load; a kind under `plugin.` is checked only for its form.\n- An event table has `kind`, `at_ms`, and `pane` or `group`; `owned`, `session`, `context` and `rev` go. `pane.closed` carries `last`, the pane's record as it closed. An event's own fields never reuse `kind`, `at_ms`, `pane` or `group`.\n- `msg.posted` carries `entry`, the log entry. `msg.read` says `member` and `place`. A plugin's event carries `plugin`, `namespace`, `name` and its payload under `value`, so a payload may use any key.\n- `scope = \"all\"` hears pane events about linked machines' panes.\n- Events are delivered in batches (a_3C3IhehR8 builds the batch).\n- A test: every kind `muster.on` accepts has a producer in the daemon, and every producer's kind is in the reference table.\n\n**Done when** that test runs in the gate; a second test changes each field of a pane's record in turn and hears the narrower kind 5.2 gives it; a plugin listening with `scope = \"all\"` in the devenv tier hears `pane.state` for a pane on the other machine.\n\n**Order** after the card that makes Lua records the API's, since `changed` names the API's fields.\n\n**What the review found**\n\nA plugin can register a listener for `pane.turn`, `pane.wait`, `pane.rest`, `pane.orphaned`, `link.changed` or `banner.answered`, and `muster plugin test` will deliver those events to it, so its tests pass. No daemon constructs any of the six, so in a running Muster the listener never fires and nothing says why.\n\n**Evidence**\n\n- `muster.on` accepts them: `crates/muster-lua/src/host.rs:584-611`.\n- The test library sends them: `testing/harness.rs:470, 518, 687`.\n- `crates/muster-daemon/src` has no `Kind::PaneTurn`, `Kind::PaneWait`, `Kind::PaneRest`, `Kind::PaneOrphaned`, `Kind::LinkChanged` or `Kind::BannerAnswered`; `Kind::PaneLifecycle` is constructed (`observe.rs:19-26`). Verified with `rg` on the variant names.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work. Its direction then is replaced by the design above.\n",
   "id": "a_3C3IiwLvF",
-  "position": "Yzd",
+  "position": "YqR",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "Lua events are one table: every kind has a sender, and a kind nobody sends is an error",
   "type": "bug",
-  "updated_at_millis": 1796567811399,
+  "updated_at_millis": 1797172188847,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490614980},
     {"field":"column","value":"in-progress","at":1796551337167},
-    {"field":"column","value":"review","at":1796567811399}
+    {"field":"column","value":"review","at":1796567811399},
+    {"field":"column","value":"done","at":1797172188847}
   ]
 }

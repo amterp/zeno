@@ -5,21 +5,22 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "created_at_millis": 1796490626331,
   "creator": "Alexander Terp",
   "description": "The app pushes the person's `init.lua`, their plugins and the packages' plugins to each daemon in one SetPlugins request. If the daemon rejects one plugin, it refuses the whole push (`crates/muster-daemon/src/plugins/pushed.rs:66, 142`), so one typo in one plugin leaves a daemon running the previous push of everything. The app and the daemon also read `plugin.toml` with different strictness (`crates/muster-core` `plugin_code.rs:128-139`; `loader.rs:124`), so the app can push what the daemon then refuses.\n\nRead by a reviewer. How the app shows a refused push to the person was not checked.\n\n**Fix**\n\nAccept each plugin on its own, and report the rejected ones by name in `muster plugin list` and in the app. Parse `plugin.toml` with one function in both places.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3J1FSBX",
-  "position": "Yzf",
+  "position": "YqT",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "One bad plugin makes a daemon refuse the whole plugin push",
   "type": "bug",
-  "updated_at_millis": 1796553271194,
+  "updated_at_millis": 1797172188130,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490626331},
-    {"field":"column","value":"review","at":1796553271194}
+    {"field":"column","value":"review","at":1796553271194},
+    {"field":"column","value":"done","at":1797172188130}
   ]
 }

@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3CN7P2Z26",
@@ -18,17 +18,18 @@
   "creator": "Alexander Terp",
   "description": "A plugin's instruction budget does not cover time spent inside Lua's standard-library C functions, so one slow pattern match runs until the daemon is killed. All plugins on a daemon share one worker thread, and turning a plugin off goes through that same thread, so the person cannot stop it either.\n\n**Reproduced**\n\nWith this line in `init.lua`, `target/debug/muster plugin check` ran for 20 s until killed:\n\n    (\"a\"):rep(200000):find((\"(.-)\"):rep(8)..\"x\")\n\n`while true do end` in the same place was stopped after 2 s by the instruction budget.\n\n**Evidence**\n\n- Budget checks run only in the hook that fires every 10,000 instructions: `crates/muster-lua/src/plugin.rs:778-794`. A C function executes no Lua instructions.\n- `docs/lua-plugins.md` section 7.2 (lines 813-818) says the memory cap bounds this case. It does not: the match above allocates little.\n- `plugin disable`, `disable --all-user`, a SetPlugins push (`crates/muster-daemon/src/plugins/mod.rs:122,364-372`) and the handoff export (`mod.rs:411-424`) all wait on the worker. Read by a reviewer, not run.\n- The daemon reruns its cached push after a restart, so a plugin that hung the last daemon is loaded again by the next.\n\n**Direction**\n\nBound the subject and pattern work of `find`, `match`, `gmatch` and `gsub` in the prelude's wrappers. Handle a push and a disable off the worker thread. Persist a mark while a plugin loads, so that a plugin whose load killed the last daemon starts turned off.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3IlzYBL",
-  "position": "ZL",
+  "position": "Yr9",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "A Lua pattern match runs past every plugin budget and holds the daemon's one plugin worker",
   "type": "bug",
-  "updated_at_millis": 1796537845531,
+  "updated_at_millis": 1797172171068,
   "history": [
     {"field":"column","value":"next","at":1796490616868},
     {"field":"column","value":"in-progress","at":1796521747396},
-    {"field":"column","value":"review","at":1796537845531}
+    {"field":"column","value":"review","at":1796537845531},
+    {"field":"column","value":"done","at":1797172171068}
   ]
 }

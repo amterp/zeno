@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3CPxj822O",
@@ -18,17 +18,18 @@
   "creator": "Alexander Terp",
   "description": "A conversation pane keeps what a person typed and has not sent. In `crates/muster-seam/src/session/conversation.rs` (lines 91-179 and 469-484) `boxes.panes` only ever gets `entry` and `insert`, so the draft for a pane closed past its reopen window appears to stay in the drafts file for good. The file grows, and holds text the person may have chosen not to send.\n\nNot confirmed: this is from reading, and a removal elsewhere may have been missed. Write a seam test first that closes a conversation pane with a draft, passes the reopen window, and reads the drafts file. If the draft is gone, close this card.\n\nFound by the 2026-12-05 review of the 12-03/12-04 work.\n",
   "id": "a_3C3IvlMWN",
-  "position": "ZE",
+  "position": "Yr2",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "A conversation pane's draft is kept in the drafts file after the pane is gone for good",
   "type": "bug",
-  "updated_at_millis": 1796544623498,
+  "updated_at_millis": 1797172173769,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796490622937},
     {"field":"column","value":"in-progress","at":1796532618666},
-    {"field":"column","value":"review","at":1796544623498}
+    {"field":"column","value":"review","at":1796544623498},
+    {"field":"column","value":"done","at":1797172173769}
   ]
 }

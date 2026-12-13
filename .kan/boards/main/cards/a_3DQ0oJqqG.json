@@ -5,7 +5,7 @@
   "area": [
     "testing"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3DTi7ZGGX",
@@ -18,17 +18,18 @@
   "creator": "Alexander Terp",
   "description": "The design is in the spike's proposal (a_3DPjAswKH; its text is copied into this card's first comment when the work is briefed). In short: the suite's time is the sum of its tests' times divided by the jobs run at once, and 4,100 of the daemon's 5,400 job-seconds are tests waiting for product timers: 1,500 s on the detector's 3 s startup grace alone, 660 s in sleeps, the rest on the doorbell's 3 s and 5 s waits. Starting a real daemon is cheap (median 0.87 s).\nWanted: `clock.rs` in muster-daemon with a moved clock for timers that wait on an agent, a person or a policy, and the real clock for those that wait on the machine; a debug daemon given `MUSTER_DAEMON_TEST_CLOCK` dials a socket the test owns, and `advance` returns once the reader, verbs, plugins and doorbell threads have acted. A clippy rule bans direct clock reads outside `clock.rs`. The harness's `run_agent` skips the startup grace, and the ten slowest tests in `doorbell.rs` (489 s between them) advance the clock in place of sleeping.\nDone when the suite's longest test takes under 10 s where it took 96, the ten converted tests pass 50 runs each under load, each converted proof that nothing happened is shown to go red when its guard is broken, and the full gate is green. Expected: the Rust suite from 431 s to about 310 s here, 1,541 s to about 1,100 s on CI.\nNothing public changes: no protocol, no saved format, no dependency. It reverses the Fencil decision `plugin-clock-trait` (level none), which gets a new revision. Starts after the two sleep cards land, since they edit the same test files.",
   "id": "a_3DQ0oJqqG",
-  "position": "Yxs",
+  "position": "Yoh",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "A clock the daemon's tests can move, stage 1: the clock, the startup grace and ten doorbell tests",
   "type": "chore",
-  "updated_at_millis": 1796701319818,
+  "updated_at_millis": 1797172232671,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796692505227},
     {"field":"column","value":"in-progress","at":1796692979519},
-    {"field":"column","value":"review","at":1796701319689}
+    {"field":"column","value":"review","at":1796701319689},
+    {"field":"column","value":"done","at":1797172232671}
   ]
 }

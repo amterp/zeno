@@ -5,22 +5,23 @@
   "area": [
     "testing"
   ],
-  "column": "review",
+  "column": "done",
   "created_at_millis": 1796691827829,
   "creator": "Alexander Terp",
   "description": "`gate.yml` sets `cancel-in-progress: true` for every ref. Of the last 120 gate runs 32 were cancelled, and between 2026-12-04 and 12-07 two runs on main finished green out of 25. During a build that pushes every hour or two main never gets a verdict, and whoever integrates has to hold pushes back to let a run finish.\nWanted: runs on main are never cancelled by a later push; pull-request branches keep cancelling their own older runs.",
   "id": "a_3DPjBmYVW",
-  "position": "Yxv",
+  "position": "Yok",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "A push to main cancels CI's run on the commit before it",
   "type": "chore",
-  "updated_at_millis": 1796698931825,
+  "updated_at_millis": 1797172231634,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796691827829},
     {"field":"column","value":"in-progress","at":1796691863711},
-    {"field":"column","value":"review","at":1796698931825}
+    {"field":"column","value":"review","at":1796698931825},
+    {"field":"column","value":"done","at":1797172231634}
   ]
 }

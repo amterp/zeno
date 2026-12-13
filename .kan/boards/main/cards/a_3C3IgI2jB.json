@@ -9,7 +9,7 @@
     "a_3C3IzUCs0",
     "a_3C3gtMFax"
   ],
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_3C4XE9NGn",
@@ -49,17 +49,18 @@
   "labels": [
     "ai-lo"
   ],
-  "position": "Z5",
+  "position": "Yqt",
   "provenance": "approved",
   "tags": [
     "review-2026-12-05"
   ],
   "title": "A golden file holds the muster events --json stream, and a oneof prints its name",
   "type": "chore",
-  "updated_at_millis": 1796548190224,
+  "updated_at_millis": 1797172177354,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796490613344},
     {"field":"column","value":"in-progress","at":1796537846968},
-    {"field":"column","value":"review","at":1796548190224}
+    {"field":"column","value":"review","at":1796548190224},
+    {"field":"column","value":"done","at":1797172177354}
   ]
 }

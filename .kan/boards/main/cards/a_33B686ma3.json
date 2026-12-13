@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "release-refuses-to",
   "alias_explicit": false,
-  "column": "review",
+  "column": "done",
   "comments": [
     {
       "id": "c_35PpQGRUq",
@@ -21,14 +21,15 @@
   "creator": "Alexander Terp",
   "description": "The release preflight at release:285 refuses any uncommitted change besides the release notes. A factory run leaves its board edits in .kan/ uncommitted in the owner's checkout on purpose (the phone client's factory-board-commits decision), so every factory run allowed to release stops there: muster-1119-iris did on 2026-11-20, with 0.30.0 notes written and nothing bumped.\n\nThe owner asked on 2026-11-20 for the release to go ahead when only .kan/ is dirty. The release commits nothing under .kan/, so leaving those edits alone is safe. Exclude .kan/ from that check, and from any other clean-tree check the script makes, and say so in the script's comment and in the release docs if they describe the check.",
   "id": "a_33B686ma3",
-  "position": "Zq",
+  "position": "Yre",
   "provenance": "approved",
   "title": "./release refuses to run while only board edits are uncommitted",
   "type": "chore",
-  "updated_at_millis": 1795509960845,
+  "updated_at_millis": 1797172156121,
   "history": [
     {"field":"column","value":"next","at":1795179326854},
     {"field":"column","value":"in-progress","at":1795507331442},
-    {"field":"column","value":"review","at":1795509960845}
+    {"field":"column","value":"review","at":1795509960845},
+    {"field":"column","value":"done","at":1797172156121}
   ]
 }
