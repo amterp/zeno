@@ -243,6 +243,8 @@ message SessionRequest {
     // Since 1.23. Ends a machine's SSH connection, if it has one, and opens another at the same
     // local socket. One that was refused a login is tried again.
     ReconnectMachineLink reconnect_machine_link = 111;
+    // Since 1.23. Reconciles only the config schedules of the source named in the request.
+    SetConfigSchedules set_config_schedules = 112;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -2772,8 +2774,29 @@ message Schedules {
   repeated Schedule schedules = 1;
 }
 
+// Since 1.23. All the enabled config schedules this install wants on this daemon.
+message SetConfigSchedules {
+  string source_install = 1;
+  repeated ConfigSchedule schedules = 2;
+}
+
+// Since 1.23.
+message ConfigSchedule {
+  string id = 1;
+  string cron = 2;
+  repeated string argv = 3;
+  // An absolute directory or `~/` on this daemon's machine. Absent uses its home directory.
+  optional string cwd = 4;
+  uint64 catch_up_ms = 5;
+}
+
 // Since 1.22. A command the daemon runs at set times.
 message Schedule {
+  // Since 1.23.
+  enum Source {
+    SOURCE_RUNTIME = 0;
+    SOURCE_CONFIG = 1;
+  }
   enum State {
     STATE_UNSPECIFIED = 0;
     // It has a time to run at.
@@ -2841,6 +2864,10 @@ message Schedule {
   // none, in seconds: what a client prints the times above in, since the daemon read them in
   // its own zone.
   sint32 utc_offset_s = 17;
+  // Since 1.23. An older daemon's schedules read as runtime.
+  Source source = 18;
+  // Since 1.23. The install that declared this schedule, for config schedules only.
+  optional string source_install = 19;
 }
 
 // What a FollowLog found. Records the client asked for that are older than `oldest` have left

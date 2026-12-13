@@ -114,6 +114,130 @@ fn file(daemon: &Daemon, name: &str) -> PathBuf {
     daemon.root().join(name)
 }
 
+fn declaration(id: &str, argv: Vec<String>) -> proto::ConfigSchedule {
+    proto::ConfigSchedule {
+        id: id.to_string(),
+        cron: "* * * * *".to_string(),
+        argv,
+        ..Default::default()
+    }
+}
+
+fn pushing(install: &str, schedules: Vec<proto::ConfigSchedule>) -> proto::request::Service {
+    session(S::SetConfigSchedules(proto::SetConfigSchedules {
+        source_install: install.to_string(),
+        schedules,
+    }))
+}
+
+#[test]
+fn config_schedules_reconcile_one_install_and_survive_restart() {
+    let mut daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    let first_ran = file(&daemon, "first-ran");
+    let mut first = declaration("nightly", marking(&first_ran));
+    first.cwd = Some("~/".to_string());
+    let second = declaration("nightly", sh("true"));
+    expect(&mut control, pushing("first", vec![first.clone()]), proto::Outcome::Done);
+    let original = shown(&mut control, "nightly");
+    assert_eq!(original.source(), proto::schedule::Source::Config);
+    assert_eq!(original.source_install.as_deref(), Some("first"));
+    assert!(Path::new(&original.cwd).is_absolute());
+
+    expect(&mut control, pushing("second", vec![second]), proto::Outcome::Done);
+    let show = Ask::Show(schedule_request::Show { id: "nightly".to_string() });
+    let ambiguous = expect(&mut control, asking(show), proto::Outcome::Refused);
+    assert!(ambiguous.answer.reason.contains("nightly (second)"));
+    let second = shown(&mut control, "nightly (second)");
+    let run = Ask::Run(schedule_request::Run { id: "nightly (first)".to_string() });
+    expect(&mut control, asking(run), proto::Outcome::Done);
+    let completed = ended(&mut control, "nightly (first)", &first_ran, 1);
+
+    expect(&mut control, pushing("first", vec![first.clone()]), proto::Outcome::Done);
+    assert_eq!(shown(&mut control, "nightly (first)"), completed);
+
+    first.cron = "0 0 * * *".to_string();
+    expect(&mut control, pushing("first", vec![first.clone()]), proto::Outcome::Done);
+    let edited = shown(&mut control, "nightly (first)");
+    assert_eq!(edited.last_run, completed.last_run);
+    assert_ne!(edited.next_due_at_ms, completed.next_due_at_ms);
+
+    first.cron = "invalid".to_string();
+    expect(&mut control, pushing("first", vec![first]), proto::Outcome::Refused);
+    assert_eq!(shown(&mut control, "nightly (first)"), edited);
+    assert_eq!(shown(&mut control, "nightly (second)"), second);
+
+    stop(&mut daemon);
+    daemon.restart();
+    let mut control = daemon.connect();
+    assert_eq!(shown(&mut control, "nightly (first)"), edited);
+    expect(&mut control, pushing("first", vec![]), proto::Outcome::Done);
+    assert!(is_gone(&mut control, "nightly (first)"));
+    assert_eq!(shown(&mut control, "nightly"), second);
+}
+
+#[test]
+fn runtime_and_config_schedules_refuse_to_replace_one_another() {
+    let daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    let runtime = |id: &str| schedule_request::Add {
+        id: Some(id.to_string()),
+        replace: true,
+        ..in_a_minute(sh("true"))
+    };
+    let held = added(&mut control, runtime("runtime"));
+    let refused = expect(
+        &mut control,
+        pushing(
+            "first",
+            vec![declaration("runtime", sh("false")), declaration("configured", sh("true"))],
+        ),
+        proto::Outcome::Refused,
+    );
+    assert!(refused.answer.reason.contains("runtime"));
+    assert_eq!(shown(&mut control, "runtime"), held);
+    let why = refusal(&mut control, runtime("configured"));
+    assert!(why.contains("config.toml"), "{why}");
+    let cancel = Ask::Cancel(schedule_request::Cancel { id: "configured".to_string() });
+    let refused = expect(&mut control, asking(cancel), proto::Outcome::Refused);
+    assert_eq!(
+        refused.answer.reason,
+        "schedule 'configured' is declared in config.toml; disable or remove it there"
+    );
+    assert_eq!(shown(&mut control, "configured").source(), proto::schedule::Source::Config);
+}
+
+#[test]
+fn config_edits_and_removals_leave_an_active_run_to_finish() {
+    let daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    let (started, release, finished) =
+        (file(&daemon, "started"), file(&daemon, "release"), file(&daemon, "finished"));
+    let slow = declaration(
+        "slow",
+        sh(&format!(
+            "touch '{}'; for i in 1 2 3 4 5 6 7 8 9 10; do \
+             if [ -e '{}' ]; then touch '{}'; exit; fi; sleep 1; done; exit 1",
+            started.display(),
+            release.display(),
+            finished.display(),
+        )),
+    );
+    let run = || asking(Ask::Run(schedule_request::Run { id: "slow".to_string() }));
+    expect(&mut control, pushing("owner", vec![slow.clone()]), proto::Outcome::Done);
+    expect(&mut control, run(), proto::Outcome::Done);
+    until_some("the scheduled command to start", || started.exists().then_some(()));
+    let running = shown(&mut control, "slow").running.unwrap();
+
+    let edit = proto::ConfigSchedule { argv: sh("false"), ..slow };
+    expect(&mut control, pushing("owner", vec![edit]), proto::Outcome::Done);
+    assert_eq!(shown(&mut control, "slow").running, Some(running));
+    expect(&mut control, pushing("owner", vec![]), proto::Outcome::Done);
+    assert!(is_gone(&mut control, "slow"));
+    std::fs::write(release, "").unwrap();
+    until_some("the removed schedule's command to finish", || finished.exists().then_some(()));
+}
+
 #[test]
 fn a_schedule_for_one_time_runs_then_and_is_kept_a_day() {
     let daemon = Daemon::start_held();

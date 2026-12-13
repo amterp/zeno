@@ -14,6 +14,7 @@
 //! which says what a schedule's pane is doing, and the messages', which a failure is told
 //! through.
 
+mod config;
 mod run;
 mod store;
 
@@ -36,7 +37,7 @@ use proto::schedule_request::{self, Ask};
 
 pub(crate) use run::runner;
 use run::{Files, Standing};
-use store::{Loaded, Ran, Record, Running, State, Trigger, When};
+use store::{Loaded, Ran, Record, Running, Source, State, Trigger, When};
 
 use crate::clock;
 use crate::persist;
@@ -54,7 +55,6 @@ const IDLE: Duration = Duration::from_secs(30);
 /// How long a schedule for one time is kept after it ended, for `muster schedule show`.
 const KEEP_ENDED_MS: u64 = 24 * 60 * 60 * 1000;
 const MAX_SCHEDULES: usize = 512;
-const MAX_ARGV_BYTES: usize = 64 * 1024;
 /// How much of a failed command's standard error a banner quotes.
 const TOLD_STDERR_LINES: usize = 5;
 const TOLD_STDERR_BYTES: usize = 400;
@@ -362,7 +362,7 @@ impl Schedules {
         let mut collected = Vec::new();
         for record in &mut held.records {
             let Some(running) = &record.running else { continue };
-            let files = Files::of(&self.runs, &record.id, running.run);
+            let files = Files::of(&self.runs, &record.run_file_id(), running.run);
             let ran = match run::standing(&files) {
                 Standing::Running => {
                     sleep = sleep.min(POLL);
@@ -557,7 +557,7 @@ impl Schedules {
                 .iter()
                 .filter_map(|record| {
                     let running = record.running.as_ref()?;
-                    Some(Files::of(&self.runs, &record.id, running.run))
+                    Some(Files::of(&self.runs, &record.run_file_id(), running.run))
                 })
                 .collect();
             held.orphans = run::sweep(&self.runs, &kept);
@@ -605,7 +605,7 @@ impl Schedules {
             pane,
             record.window_socket.as_deref(),
         );
-        let files = Files::of(&self.runs, &record.id, running.run);
+        let files = Files::of(&self.runs, &record.run_file_id(), running.run);
         let starting = run::Starting {
             runner,
             argv: &record.argv,
@@ -669,12 +669,8 @@ impl Schedules {
         if add.argv.first().is_none_or(String::is_empty) {
             return Reply::refused("a schedule needs a command to run, after `--`");
         }
-        let argv_bytes: usize = add.argv.iter().map(String::len).sum();
-        if argv_bytes > MAX_ARGV_BYTES || add.argv.iter().any(|word| word.contains('\0')) {
-            return Reply::refused(format!(
-                "that command cannot be kept: it is {argv_bytes} bytes, more than \
-                 {MAX_ARGV_BYTES}, or holds a NUL; put it in a script and schedule the script"
-            ));
+        if let Err(why) = rules::check_command(&add.argv) {
+            return Reply::refused(why);
         }
         if let Some(id) = &add.id
             && let Err(why) = rules::check_id(id)
@@ -703,6 +699,9 @@ impl Schedules {
         let before = held.records.clone();
         if let Some(at) = held.records.iter().position(|record| record.id == id) {
             let existing = &held.records[at];
+            if existing.source == Source::Config {
+                return declared_in_config(&id);
+            }
             if (existing.state == State::Pending || existing.running.is_some()) && !add.replace {
                 return Reply::refused(format!(
                     "a schedule called {id} is already there; --replace puts this one in its \
@@ -722,6 +721,8 @@ impl Schedules {
         }
         let record = Record {
             id,
+            source: Source::Runtime,
+            source_install: None,
             when,
             catch_up_ms: add.catch_up_ms,
             argv: add.argv,
@@ -784,9 +785,9 @@ impl Schedules {
         if let Some(off) = &held.off {
             return Reply::refused(off.clone());
         }
-        match held.records.iter().find(|record| record.id == id) {
-            Some(record) => answer(vec![wire(record, clock::now_ms())]),
-            None => no_schedule(id),
+        match schedule_index(&held.records, id) {
+            Ok(at) => answer(vec![wire(&held.records[at], clock::now_ms())]),
+            Err(reply) => reply,
         }
     }
 
@@ -795,9 +796,13 @@ impl Schedules {
         if let Some(refused) = self.closed(&held) {
             return refused;
         }
-        let Some(at) = held.records.iter().position(|record| record.id == id) else {
-            return no_schedule(id);
+        let at = match schedule_index(&held.records, id) {
+            Ok(at) => at,
+            Err(reply) => return reply,
         };
+        if held.records[at].source == Source::Config {
+            return declared_in_config(&held.records[at].id);
+        }
         let record = held.records.remove(at);
         if let Err(error) = self.save(&held) {
             held.records.insert(at, record);
@@ -813,13 +818,13 @@ impl Schedules {
 
     fn run(&self, shared: &Arc<Shared>, id: &str) -> Reply {
         let now_ms = clock::now_ms();
-        let pane = self
-            .held()
-            .records
-            .iter()
-            .find(|record| record.id == id)
-            .map(|record| record.pane.clone());
-        let Some(pane) = pane else { return no_schedule(id) };
+        let pane = {
+            let held = self.held();
+            match schedule_index(&held.records, id) {
+                Ok(at) => held.records[at].pane.clone(),
+                Err(reply) => return reply,
+            }
+        };
         let (places, standings) = {
             let session = shared.lock();
             let standings: HashMap<String, PaneStanding> = pane
@@ -835,8 +840,9 @@ impl Schedules {
         if let Some(refused) = self.closed(&held) {
             return refused;
         }
-        let Some(at) = held.records.iter().position(|record| record.id == id) else {
-            return no_schedule(id);
+        let at = match schedule_index(&held.records, id) {
+            Ok(at) => at,
+            Err(reply) => return reply,
         };
         if held.records[at].running.is_some() {
             return Reply::refused(format!("schedule {id} is running now; wait for it to end"));
@@ -1100,6 +1106,31 @@ fn no_schedule(id: &str) -> Reply {
     Reply::not_there(format!("this daemon has no schedule called {id}"))
 }
 
+fn declared_in_config(id: &str) -> Reply {
+    Reply::refused(format!(
+        "schedule '{id}' is declared in config.toml; disable or remove it there"
+    ))
+}
+
+fn schedule_index(records: &[Record], id: &str) -> Result<usize, Reply> {
+    let mut matches = records
+        .iter()
+        .enumerate()
+        .filter(|(_, record)| record.id == id || record.qualified_id().as_deref() == Some(id));
+    let (at, first) = matches.next().ok_or_else(|| no_schedule(id))?;
+    let choices: Vec<_> = std::iter::once(first)
+        .chain(matches.map(|(_, record)| record))
+        .filter_map(Record::qualified_id)
+        .collect();
+    if choices.len() > 1 {
+        return Err(Reply::refused(format!(
+            "several installs declare schedule {id}; use one of {}",
+            choices.iter().map(|choice| format!("\"{choice}\"")).collect::<Vec<_>>().join(", ")
+        )));
+    }
+    Ok(at)
+}
+
 fn not_saved(path: &Path, error: &std::io::Error) -> Reply {
     log::error(
         "schedule.not_saved",
@@ -1148,6 +1179,8 @@ mod tests {
     fn once(id: &str) -> Record {
         Record {
             id: id.to_string(),
+            source: Source::Runtime,
+            source_install: None,
             when: When::Once { at_ms: 1000 },
             catch_up_ms: 0,
             argv: vec!["true".to_string()],

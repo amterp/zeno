@@ -709,6 +709,7 @@ pub(crate) fn serve(
             Handled::PushPlugins(set) => shared.plugins.push(*set),
             Handled::PluginLog(reading) => reading.read(),
             Handled::Schedule(asked) => shared.schedules.ask(shared, *asked),
+            Handled::ConfigSchedules(set) => shared.schedules.set_config(shared, *set),
             // Outside the lock too: compiling reads the override directory, which can hang.
             Handled::Manifests(loading) => {
                 let loaded = loading.load();

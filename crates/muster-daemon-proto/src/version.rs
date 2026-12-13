@@ -155,6 +155,9 @@ pub const PLUGIN_LOGS: u32 = 21;
 /// (`SessionRequest.schedule`). An older one refuses the request as unknown.
 pub const SCHEDULES: u32 = 22;
 
+/// The first minor whose daemon reconciles schedules declared in config.toml.
+pub const CONFIG_SCHEDULES: u32 = 23;
+
 /// The first minor whose daemon spells the guard on a helper's parent `parent` in a verb carried
 /// between daemons (`Expect.absent`, `VerbEnded.guard`). An older one knows it only as `maker`.
 pub const PARENT_WORDS: u32 = 21;

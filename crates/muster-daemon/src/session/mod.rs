@@ -705,6 +705,7 @@ pub(crate) enum Handled {
     /// A question about the schedules, answered with the session unlocked: they have a lock of
     /// their own, and write a file.
     Schedule(Box<proto::ScheduleRequest>),
+    ConfigSchedules(Box<proto::SetConfigSchedules>),
 }
 
 /// A `ReadPluginLog` the daemon can answer: its log is on, and the level is one.
@@ -859,6 +860,7 @@ impl Session {
                 S::FollowLog(follow) => self.follow_log(asker, follow.after),
                 S::ReadPluginLog(read) => return self.read_plugin_log(read),
                 S::Schedule(schedule) => return Handled::Schedule(Box::new(schedule)),
+                S::SetConfigSchedules(set) => return Handled::ConfigSchedules(Box::new(set)),
                 S::Replace(replace) => return self.replace(replace),
                 S::Stop(_) => {
                     self.close_everything();

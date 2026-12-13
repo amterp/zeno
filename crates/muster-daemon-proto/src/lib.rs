@@ -224,6 +224,7 @@ pub fn service_name(service: &request::Service) -> &'static str {
             Some(session_request::Request::EnablePlugin(_)) => "session.enable_plugin",
             Some(session_request::Request::ForgetPlugin(_)) => "session.forget_plugin",
             Some(session_request::Request::SetPlugins(_)) => "session.set_plugins",
+            Some(session_request::Request::SetConfigSchedules(_)) => "session.set_config_schedules",
             Some(session_request::Request::Forward(_)) => "session.forward",
             Some(session_request::Request::ForwardLease(_)) => "session.forward_lease",
             Some(session_request::Request::CoreActionRan(_)) => "session.core_action_ran",

@@ -4,6 +4,8 @@
 //! gets `#[serde(default)]`, no field is renamed, and any other change raises [`VERSION`]. A
 //! file from a newer daemon is left as it is, and a damaged one is moved aside.
 
+use std::borrow::Cow;
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use muster_daemon_proto as proto;
@@ -22,6 +24,10 @@ struct Saved {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Record {
     pub(crate) id: String,
+    #[serde(default, skip_serializing_if = "Source::is_runtime")]
+    pub(crate) source: Source,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) source_install: Option<String>,
     pub(crate) when: When,
     pub(crate) catch_up_ms: u64,
     pub(crate) argv: Vec<String>,
@@ -50,6 +56,20 @@ pub(crate) struct Record {
     /// How many runs it has started, which numbers each run's files.
     #[serde(default)]
     pub(crate) runs: u64,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub(crate) enum Source {
+    #[default]
+    Runtime,
+    Config,
+}
+
+impl Source {
+    fn is_runtime(&self) -> bool {
+        *self == Self::Runtime
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -120,6 +140,17 @@ impl Ran {
 }
 
 impl Record {
+    pub(crate) fn run_file_id(&self) -> Cow<'_, str> {
+        match &self.source_install {
+            Some(install) => Cow::Owned(format!("@{install}@{}", self.id)),
+            None => Cow::Borrowed(&self.id),
+        }
+    }
+
+    pub(crate) fn qualified_id(&self) -> Option<String> {
+        self.source_install.as_ref().map(|install| format!("{} ({install})", self.id))
+    }
+
     pub(crate) fn is_once(&self) -> bool {
         matches!(self.when, When::Once { .. })
     }
@@ -144,6 +175,12 @@ impl Record {
         };
         proto::Schedule {
             id: self.id.clone(),
+            source: match self.source {
+                Source::Runtime => schedule::Source::Runtime,
+                Source::Config => schedule::Source::Config,
+            }
+            .into(),
+            source_install: self.source_install.clone(),
             when: Some(match &self.when {
                 When::Once { at_ms } => WireWhen::OnceAtMs(*at_ms),
                 When::Cron(cron) => WireWhen::Cron(cron.clone()),
@@ -235,10 +272,18 @@ fn parse(bytes: &[u8]) -> Loaded {
         return Loaded::Newer(version);
     }
     match serde_json::from_slice::<Saved>(bytes) {
-        Ok(saved) => match saved.schedules.iter().find_map(invalid) {
-            Some(why) => Loaded::Corrupt(why),
-            None => Loaded::Records(saved.schedules),
-        },
+        Ok(saved) => {
+            let mut ids = HashSet::new();
+            for record in &saved.schedules {
+                if let Some(why) = invalid(record) {
+                    return Loaded::Corrupt(why);
+                }
+                if !ids.insert((&record.id, &record.source_install)) {
+                    return Loaded::Corrupt(format!("schedule {} has a duplicate id", record.id));
+                }
+            }
+            Loaded::Records(saved.schedules)
+        }
         Err(error) => Loaded::Corrupt(error.to_string()),
     }
 }
@@ -251,6 +296,15 @@ fn invalid(record: &Record) -> Option<String> {
     }
     if record.argv.is_empty() {
         return Some(format!("schedule {} has no command", record.id));
+    }
+    match (record.source, &record.source_install) {
+        (Source::Runtime, None) => {}
+        (Source::Config, Some(install))
+            if muster_core::schedule::check_id(install).is_ok()
+                && !record.is_once()
+                && record.state == State::Pending
+                && record.pane.is_none() => {}
+        _ => return Some(format!("schedule {} has an invalid source", record.id)),
     }
     if let When::Cron(cron) = &record.when
         && let Err(why) = muster_core::schedule::Cron::parse(cron)
@@ -273,6 +327,8 @@ mod tests {
     fn record() -> Record {
         Record {
             id: "nightly".to_string(),
+            source: Source::Runtime,
+            source_install: None,
             when: When::Cron("0 3 * * *".to_string()),
             catch_up_ms: 3_600_000,
             argv: vec!["sh".to_string(), "-c".to_string(), "true".to_string()],
