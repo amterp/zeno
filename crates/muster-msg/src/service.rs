@@ -2998,7 +2998,7 @@ impl<S: Store> Messaging<S> {
     ) -> Result<Addressee, Refusal> {
         let asked = name;
         let name = self.own(name);
-        let elsewhere = || {
+        let find_elsewhere = || {
             let found: Vec<String> = found
                 .iter()
                 .filter(|each| each.name == asked || each.name == name)
@@ -3020,7 +3020,11 @@ impl<S: Store> Messaging<S> {
         // agent that renamed itself left behind, and the pane means whoever is in it now.
         if let Some(holder) = self.by_pane(name) {
             // Group history keeps the holder even after the pane stops being an address.
-            return if presence.has_pane(name) { Ok(Addressee::made(holder)) } else { elsewhere() };
+            return if presence.has_pane(name) {
+                Ok(Addressee::made(holder))
+            } else {
+                find_elsewhere()
+            };
         }
         let scope: Vec<String> = match group {
             Some(group) => vec![group.to_string()],
@@ -3052,7 +3056,7 @@ impl<S: Store> Messaging<S> {
         if self.may_make_addressed(name, presence) {
             return Ok(Addressee { name: name.to_string(), unmade: true });
         }
-        elsewhere()
+        find_elsewhere()
     }
 
     /// Makes the participant a name means when it is not one yet: the human, where it is homed,
