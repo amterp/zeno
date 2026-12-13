@@ -8,12 +8,17 @@
 //! has gone. The restarted daemon reads its copy back from its own state, so X returns to its
 //! place, and neither copy is written without the other machine's panes on the way.
 //!
+//! It stays whole, and so do the devenv's own tabs, when the laptop's daemon hands over to a newer
+//! one and takes the ssh link with it, as an upgrade does.
+//!
 //! Out of the default gate, and marked `#[ignore]` to keep it there: it needs the devenv
 //! container (`docs/testing.md`), which `./dev --ssh` brings up. Its own binary because it points
 //! `MUSTER_HOME` at a scratch home before anything reads it.
 
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::OnceLock;
 use std::time::Duration;
 
 use muster::proto::{
@@ -24,6 +29,7 @@ use muster::testing::assert_ok;
 use muster_daemon_client::launch::stop;
 use muster_daemon_client::remote::Installed;
 use muster_daemon_proto::launch::LAUNCH_PATIENCE;
+use muster_daemon_proto::session_request;
 use muster_harness::requests::{shape, snapshot};
 use muster_harness::{Control, Daemon, built_linux_daemons, daemon_data, until_some, until_within};
 use muster_ssh::remote_environment;
@@ -48,21 +54,10 @@ fn devenv() -> (String, Vec<String>) {
 fn a_tab_interleaving_the_devenv_comes_back_whole_when_its_daemon_restarts() {
     let home = scratch_home();
     let (host, options) = devenv();
-    let far = remote_environment(&host, &options).unwrap();
-    let installed = Installed::on(&far).expect("the container has a HOME");
-    let far_home = installed
-        .directory
-        .parent()
-        .and_then(Path::parent)
-        .expect("under ~/.muster")
-        .to_string_lossy()
-        .into_owned();
-    let _cleaned = Finally(Box::new(|| {
-        let _ = over_ssh(&host, &options, &format!("rm -rf {}", muster_ssh::quoted(&far_home)));
-    }));
+    let turn = muster::testing::fresh_session();
+    let _cleaned = cleaned_after(&host, &options);
     let laptop = Daemon::start_built();
 
-    let turn = muster::testing::fresh_session();
     let socket = home.join("command.sock");
     let log = home.join("muster.jsonl");
     open_a_window(&home, &socket, &log, &laptop, &host, &options);
@@ -140,6 +135,110 @@ fn a_tab_interleaving_the_devenv_comes_back_whole_when_its_daemon_restarts() {
     let _ = stop(&forwarded, Duration::from_secs(10));
     drop(turn);
     drop(muster::testing::fresh_session());
+}
+
+/// What an upgrade does on the laptop: its daemon hands over, and the ssh link it owns goes with it
+/// and comes back. First under an open window, and then as the app relaunches onto its saved
+/// arrangement while the devenv's daemon hands over too (kan a_32xp8JJJS).
+#[test]
+#[ignore = "needs the devenv container; run through ./dev --ssh"]
+fn the_laptops_daemon_handing_over_keeps_the_devenvs_panes_in_their_tabs() {
+    let home = scratch_home();
+    let (host, options) = devenv();
+    let turn = muster::testing::fresh_session();
+    let _cleaned = cleaned_after(&host, &options);
+    let mut laptop = Daemon::start_built();
+    let socket = home.join("handover.sock");
+    let log = home.join("handover.jsonl");
+    open_a_window(&home, &socket, &log, &laptop, &host, &options);
+
+    let a = made(&request::Payload::CreateTab(CreateTab {
+        daemon_id: "local".to_string(),
+        take_focus: true,
+        ..CreateTab::default()
+    }));
+    let x = split(&a, "right", "devenv");
+    let b = split(&x, "down", "local");
+    let y = made(&request::Payload::CreateTab(CreateTab {
+        daemon_id: "devenv".to_string(),
+        take_focus: true,
+        ..CreateTab::default()
+    }));
+    let z = split(&y, "down", "devenv");
+    let wanted = [
+        format!("columns({a}@local, rows({x}@devenv, {b}@local))"),
+        format!("rows({y}@devenv, {z}@devenv)"),
+    ];
+    let before = until_some("the window to draw the shared tab and the devenv's own", || {
+        let drawn = arranged(&socket);
+        wanted.iter().all(|tree| drawn.iter().any(|(_, held)| held == tree)).then_some(drawn)
+    });
+
+    let link = bound(&link_to_the_devenv(&laptop));
+    handed_over(&laptop.replace(None));
+    until_some("the new daemon to open a link of its own", || {
+        (bound(&link_to_the_devenv(&laptop)) != link).then_some(())
+    });
+    comes_back(&socket, &log, &before, "the laptop's daemon handed over");
+
+    assert_ok(&answer(request::Payload::Quitting(muster::proto::Quitting::default())));
+    turn.relaunch();
+    let mut far = Control::connect(&link_to_the_devenv(&laptop));
+    let instance = far.welcome().instance;
+    let _ = far.send(muster_harness::requests::session(session_request::Request::Replace(
+        session_request::Replace::default(),
+    )));
+    let replacing = laptop.start_replacing(None);
+    start_a_window(&home, &socket, &log);
+    handed_over(&laptop.finish_replacing(replacing));
+    until_some("the devenv's daemon to have handed over", || {
+        let now = Control::connect(&link_to_the_devenv(&laptop)).welcome().instance;
+        (now != instance).then_some(())
+    });
+    comes_back(&socket, &log, &before, "both daemons handed over under a relaunch");
+
+    let _ = stop(&link_to_the_devenv(&laptop), Duration::from_secs(10));
+    let _ = stop(laptop.socket_path(), Duration::from_secs(10));
+    drop(turn);
+    drop(muster::testing::fresh_session());
+}
+
+/// Where the laptop's daemon forwards the devenv's socket.
+fn link_to_the_devenv(laptop: &Daemon) -> PathBuf {
+    muster_harness::requests::machine_link(&mut laptop.connect(), "devenv").local_socket.into()
+}
+
+/// The socket file at `path`, which is another once a new listener has been bound there.
+fn bound(path: &Path) -> Option<(PathBuf, u64)> {
+    let held = std::fs::metadata(path).ok()?.ino();
+    Some((path.to_path_buf(), held))
+}
+
+/// Every tab the window draws, in order, with its tree.
+fn arranged(socket: &Path) -> Vec<(String, String)> {
+    let layouts = read_window(socket).layouts;
+    layouts
+        .into_iter()
+        .map(|layout| (layout.tab_id, layout.tree.as_ref().map(shape_of).unwrap_or_default()))
+        .collect()
+}
+
+/// Waits for the window to draw `before` with both machines attached, and to go on drawing it for
+/// longer than what it does on hearing a machine again takes to land.
+fn comes_back(socket: &Path, log: &Path, before: &[(String, String)], after: &str) {
+    let as_before = || attached(socket) && arranged(socket) == before;
+    let drawn = || {
+        let now = arranged(socket);
+        format!("It draws {now:?}\nand drew {before:?}.\nIts log is {}", log.display())
+    };
+    let what = format!("the window to be as it was once {after}");
+    until_within(&what, LAUNCH_PATIENCE * 2, as_before, drawn);
+    std::thread::sleep(Duration::from_secs(3));
+    assert!(as_before(), "it moved panes again after {after}. {}", drawn());
+}
+
+fn handed_over(answer: &muster_daemon_proto::Answer) {
+    assert_eq!(answer.outcome(), muster_daemon_proto::Outcome::Done, "{}", answer.reason);
 }
 
 /// Waits for the laptop's daemon and the devenv's to hold `copies` as their copies of `tab`.
@@ -255,9 +354,16 @@ fn open_a_window(
         ),
     )
     .expect("the config can be written");
+    start_a_window(home, socket, log);
+}
+
+/// Opens a window on the config and the saved arrangement in `home`, as a launch does.
+fn start_a_window(home: &Path, socket: &Path, log: &Path) {
+    let state = socket.with_extension("window-1.toml");
     for payload in [
         request::Payload::Startup(Startup {
-            config_path: config.to_string_lossy().into_owned(),
+            state_path: state.to_string_lossy().into_owned(),
+            config_path: home.join("config.toml").to_string_lossy().into_owned(),
             daemon_data_path: daemon_data().to_string(),
             remote_daemons_path: built_linux_daemons().to_string_lossy().into_owned(),
             log_path: log.to_string_lossy().into_owned(),
@@ -271,17 +377,19 @@ fn open_a_window(
     until_within(
         "the window to attach both daemons",
         LAUNCH_PATIENCE * 2,
-        || {
-            let window = read_window(socket);
-            ["local", "devenv"].iter().all(|id| {
-                window
-                    .daemons
-                    .iter()
-                    .any(|machine| machine.daemon_id == *id && machine.state == "connected")
-            })
-        },
+        || attached(socket),
         || format!("It shows {:?}. The window's log is {}", read_window(socket), log.display()),
     );
+}
+
+fn attached(socket: &Path) -> bool {
+    let window = read_window(socket);
+    ["local", "devenv"].iter().all(|id| {
+        window
+            .daemons
+            .iter()
+            .any(|machine| machine.daemon_id == *id && machine.state == "connected")
+    })
 }
 
 fn read_window(socket: &Path) -> Window {
@@ -314,6 +422,18 @@ fn over_ssh(host: &str, options: &[String], script: &str) -> String {
     )
 }
 
+/// Takes what the window installs on the devenv away again once dropped.
+fn cleaned_after(host: &str, options: &[String]) -> Finally<'static> {
+    let far = remote_environment(host, options).unwrap();
+    let installed = Installed::on(&far).expect("the container has a HOME");
+    let far_home = installed.directory.parent().and_then(Path::parent).expect("under ~/.muster");
+    let script = format!("rm -rf {}", muster_ssh::quoted(&far_home.to_string_lossy()));
+    let (host, options) = (host.to_string(), options.to_vec());
+    Finally(Box::new(move || {
+        let _ = over_ssh(&host, &options, &script);
+    }))
+}
+
 /// Runs its closure when dropped, so the container is left as it was found even when an
 /// assertion fails.
 struct Finally<'a>(Box<dyn Fn() + 'a>);
@@ -324,17 +444,23 @@ impl Drop for Finally<'_> {
     }
 }
 
-/// A home this test owns, so nothing here can resolve to a real one.
+/// A home these tests own, so nothing here can resolve to a real one.
 fn scratch_home() -> PathBuf {
-    let path = PathBuf::from(format!("/tmp/muster-test/devenv-spanning-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&path);
-    std::fs::create_dir_all(&path).expect("the harness root should be writable");
-    // SAFETY: the first thing the one test here does, so no thread of this binary has read the
-    // environment yet. The seam reads it on the first request rather than at load.
-    unsafe {
-        std::env::set_var("MUSTER_HOME", &path);
-    }
-    path
+    static HOME: OnceLock<PathBuf> = OnceLock::new();
+    let made = || {
+        let path =
+            PathBuf::from(format!("/tmp/muster-test/devenv-spanning-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).expect("the harness root should be writable");
+        // SAFETY: the first thing each test here does, and the others wait for it, so no thread
+        // of this binary has read the environment yet. The seam reads it on the first request
+        // rather than at load.
+        unsafe {
+            std::env::set_var("MUSTER_HOME", &path);
+        }
+        path
+    };
+    HOME.get_or_init(made).clone()
 }
 
 fn answer(payload: request::Payload) -> Response {
