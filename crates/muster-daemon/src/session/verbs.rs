@@ -149,18 +149,16 @@ pub(super) fn close_facts(record: &proto::Pane) -> PaneFacts {
     muster_lua::host::pane_facts(&pane)
 }
 
-/// A compaction's focus and the prompt to carry on with, each typed as one line, or why one
-/// cannot be.
+/// Validates a compaction's focus and follow-up prompt.
 pub(crate) fn compact_lines(
     compact: &pane_request::Compact,
 ) -> Result<(Option<&str>, Option<&str>), Reply> {
     lines::compact_lines(compact.focus.as_deref(), compact.then.as_deref()).map_err(Reply::refused)
 }
 
-/// The prompt to carry on with once a compaction or a clear has run, typed as one line, or why
-/// it cannot be.
-pub(crate) fn then_line(then: Option<&str>) -> Result<Option<&str>, Reply> {
-    lines::then_line(then).map_err(Reply::refused)
+/// Validates the follow-up prompt for a clear.
+pub(crate) fn then_prompt(then: Option<&str>) -> Result<Option<&str>, Reply> {
+    lines::then_prompt(then).map_err(Reply::refused)
 }
 
 /// Forgets what was to be typed for an agent that has left its pane, saying so when anything was.
@@ -369,7 +367,7 @@ impl Session {
         let pane = asked.pane();
         let (focus, then) = match asked {
             Asking::Compact(compact) => compact_lines(compact),
-            Asking::Clear(clear) => then_line(clear.then.as_deref()).map(|then| (None, then)),
+            Asking::Clear(clear) => then_prompt(clear.then.as_deref()).map(|then| (None, then)),
         }
         .map_err(|reply| Refused::of("invalid", reply))?;
         let Some(manifests) = self.detecting.manifests() else {

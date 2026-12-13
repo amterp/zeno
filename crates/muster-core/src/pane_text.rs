@@ -157,6 +157,9 @@ const KEY_REDRAW_QUIET: Duration = Duration::from_millis(100);
 /// already scrolled away.
 const CONFIRM_ROWS: u32 = 300;
 
+/// The smaller canonical input buffer of the supported PTY hosts, including a terminator.
+pub const MIN_CANONICAL_LINE_BYTES: usize = 1024;
+
 /// Whether a send is checked against what its pane's agent's prompt already holds: one that
 /// types text, unless asked to add to it. Keys and Return alone are how a dialog is answered and
 /// a prompt submitted, and so is a lone space with Return, which submits a Claude Code prompt

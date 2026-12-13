@@ -406,7 +406,7 @@ message CompactPane {
   string focus = 3;
 
   // A prompt typed at the agent's next idle, empty prompt once the compaction has run, so it
-  // carries on. One line. Empty: none.
+  // carries on. Up to 64 KiB. Line feeds require bracketed paste. Empty means no follow-up.
   string then = 4;
 
   // Conditions the pane must still meet, checked when the daemon takes it and again before it is
@@ -444,8 +444,8 @@ message ClearAgent {
   // Empty means the pane the keyboard is on.
   string pane_id = 2;
 
-  // A prompt typed at the agent's next idle, empty prompt once the clear has run. One line.
-  // Empty: none.
+  // A prompt typed at the agent's next idle, empty prompt once the clear has run.
+  // Up to 64 KiB. Line feeds require bracketed paste. Empty means no follow-up.
   string then = 3;
 
   // As CompactPane's.
@@ -1649,6 +1649,9 @@ message SendToPane {
   // `keys`, `append` or `confirm`, for a pane running no agent Muster recognizes, and for one
   // already holding a send. `enter` is implied.
   bool when_idle = 8;
+
+  // Sends even if a canonical terminal would discard an oversized line.
+  bool force = 9;
 }
 
 // Keeps answering with what panes' agents are doing, instead of answering once.

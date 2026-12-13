@@ -57,7 +57,7 @@ pub(super) fn clear(
     asked: &api::ClearAgent,
 ) {
     let then = (!asked.then.is_empty()).then(|| asked.then.clone());
-    let checked = crate::session::then_line(then.as_deref()).map(|_| ());
+    let checked = crate::session::then_prompt(then.as_deref()).map(|_| ());
     let intent = checked.map_err(|refusal| refusal.reason).and_then(|()| {
         Ok(Intent::Clear {
             pane: asked.pane.clone(),

@@ -829,10 +829,16 @@ fn sent(shared: &Shared, send: &pane_request::Send) -> Reply {
         Ok(input) => input,
         Err(refusal) => return Reply::refused(format!("{refusal}; nothing was sent")),
     };
-    if let Err(refused) = shared.lock().pane_io(&send.pane) {
-        return refused;
+    let io = match shared.lock().pane_io(&send.pane) {
+        Ok(io) => io,
+        Err(refused) => return refused,
+    };
+    if send.check_canonical
+        && let Err(refusal) = crate::input::check_canonical_send(&send.pane, &io, &send.text)
+    {
+        return Reply::refused(refusal);
     }
-    match crate::input::typed(shared, &send.pane, input) {
+    match crate::input::typed_into(shared, &send.pane, &io, input) {
         Ok(()) => Reply::done(),
         Err(refusal) => Reply::refused(refusal),
     }

@@ -14,6 +14,9 @@ use crate::msg_request::{self, Request as Asked};
 /// baseline follows, and the `compatible` test holds the two together.
 pub const PROTOCOL: Version = Version { major: 1, minor: 23 };
 
+/// The first minor that checks a pane's canonical input limit on an answered send.
+pub const GUARDED_SENDS: u32 = 23;
+
 /// The first minor that can receive a live OSC 7577 credential and a pending launch descriptor.
 pub const PROGRAM_RESUME: u32 = 20;
 

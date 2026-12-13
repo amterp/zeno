@@ -177,25 +177,29 @@ older than it, which says to read with `--no-window` until it is updated.
 This is about the keyboard. To tell an agent something, post it a message
 (`muster docs msg`): it arrives whole, and the post says whom it woke.
 
-`muster pane send` exits 0 when the pane's daemon queued the text for the program in the pane
-(below). That is not the same as the program having received the text, and three things routinely
-make them differ.
+`muster pane send` exits 0 when the pane's daemon queues the text. A program may ignore queued
+text or leave it sitting in its prompt.
 
 A **dialog or a menu reads keys and ignores text.** The text goes to the pane as a paste, and the
 select lists in Claude Code's and Codex's dialogs redraw unchanged when pasted at, digits and
 letters included. `--key` presses keys, which they do read; Return, from `--enter`, was always
 one.
 
-A terminal in **canonical mode** - anything reading stdin without a line editor of its own,
-`cat` and a shell script's `read` among them - accepts a line of at most 1024 bytes including
-its terminator, and **never delivers a longer one** rather than cutting it. The screen still
-echoes the first thousand-odd characters, so a pane read afterwards looks like a message that
-arrived and stopped. It did not arrive at all, and on macOS the terminal then drops every byte
-sent after it, the Return included, so nothing more reaches that program until `--key ctrl+c`
-interrupts it. This is the receiving terminal's limit rather
-than Muster's or the daemon's, and a program that has taken the terminal for itself, which every
-agent harness has, is not held to it. An interactive shell is not affected - readline and zle run
-in raw mode.
+For an immediate send, the receiving daemon checks the terminal's **canonical mode** setting
+before queueing text. Programs such as `cat` and shell scripts using `read` often use this mode.
+The daemon refuses the whole send if a line exceeds the kernel's input buffer. Including the
+terminator, the limit is 1,024 bytes on macOS and 4,096 bytes on Linux. Ask the receiving program
+to read a file for longer lines, or pass `--force` to bypass the check. With `--force`, macOS can
+discard a line whole and Linux can truncate it even when the screen echoes the text. Programs
+reading in raw mode keep the usual send limit.
+
+The check covers lines in the supplied text. A partial line already waiting in the terminal
+can still contribute to an overflow. If an older daemon cannot check canonical mode, or a pane
+is holding input behind an image paste, a potentially oversized send needs `--force` or a retry
+after the upgrade or image paste.
+
+Each compaction focus and follow-up prompt accepts up to 64 KiB. A focus must fit on one line.
+Multiline follow-ups require the agent to enable bracketed paste.
 
 And a **harness that reads the text as a paste** may leave it unsubmitted. `--enter` presses
 Return, and whether Return submits is the harness's to decide: Claude Code has been measured

@@ -3848,6 +3848,7 @@ fn send_to_pane(window: WindowId, send: &proto::SendToPane) -> Response {
         send.text.clone(),
         send.keys.clone(),
         send.enter,
+        send.force,
     );
     if let Err(refusal) = queued {
         return placed(Err(refusal), &target);

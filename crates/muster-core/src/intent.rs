@@ -826,6 +826,7 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
         _text: String,
         _keys: Vec<String>,
         _enter: bool,
+        _check_canonical: bool,
     ) -> Result<(), Refusal> {
         Err(Refusal::Declined(format!("{} cannot answer a send", self.description())))
     }

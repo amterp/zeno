@@ -241,7 +241,7 @@ fn a_clear_asked_through_the_api_is_typed_once_the_agent_is_idle() {
     daemon.set_agent_state("p1", proto::AgentState::Working);
     let mut api = daemon.api();
 
-    refused_as(&api.ask(clear("p1", "two\nlines")), api::Refusal::Invalid);
+    refused_as(&api.ask(clear("p1", "two\0lines")), api::Refusal::Invalid);
     refused_as(&api.ask(clear("p2", "")), api::Refusal::Unspecified);
     refused_as(&api.ask(clear("p9", "")), api::Refusal::NotFound);
     let asked = api.ask(clear("p1", "read brief.md"));

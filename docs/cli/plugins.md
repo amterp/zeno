@@ -264,10 +264,12 @@ An intent is matched by the fields the plugin's call was given, plus `intent`, t
 
 The test host keeps the rule for a repeated operation that a daemon keeps, described under "What an
 intent comes to". A cancel is recorded and ends nothing by itself in a test: to say the daemon took
-the work back, finish the try with `"cancelled"`. A compaction's `focus` or a `then_prompt` that a
-daemon cannot type as one line ends its try `refused` with `invalid` in a pane running an agent, as
-a daemon ends it: one that, with the whitespace at its ends trimmed, is longer than 512 bytes or
-holds a newline or other control character.
+the work back, finish the try with `"cancelled"`. For `pane:compact` and `pane:clear`, the test
+host and daemon apply the same validation. Each `focus` and `then_prompt` accepts up to 64 KiB
+after trimming surrounding whitespace. A focus must fit on one line. A follow-up prompt may
+contain line feeds and goes to the agent as a bracketed paste followed by Return. Both fields
+refuse other control characters. Invalid text ends the try `refused` with `invalid` in a pane
+running an agent.
 
 A test file may `require` the plugin's own modules, such as `require("lib.thresholds")`, to
 test a function directly. It gets its own copy: the plugin under test is loaded separately for

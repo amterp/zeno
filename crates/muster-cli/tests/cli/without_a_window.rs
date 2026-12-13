@@ -1102,7 +1102,8 @@ fn a_send_the_pane_never_shows_is_refused(here: &Here) {
     let mut control = here.daemon.connect();
     until_text(&mut control, "p1", "cat\n");
     let long = format!("{}end", "x".repeat(1100));
-    let ran = here.muster(&["pane", "send", "--pane", "p1", "--enter", "--confirm", &long]);
+    let ran =
+        here.muster(&["pane", "send", "--pane", "p1", "--enter", "--confirm", "--force", &long]);
     let refused = refused_with(&ran, 1);
     assert!(
         refused.contains("only its start shows") && refused.contains("canonical mode"),

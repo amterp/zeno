@@ -648,6 +648,9 @@ message PaneRequest {
     // Refused with `keys`, for a pane running no agent Muster recognizes, and for a pane already
     // holding a line to type. `enter` is implied.
     bool when_idle = 5;
+
+    // Since 1.23. Refuses text whose lines would exceed the pane's canonical input buffer.
+    bool check_canonical = 6;
   }
 
   // No longer sent or read since 1.20; kept because a published schema declared it.
@@ -704,8 +707,8 @@ message PaneRequest {
     // harness takes it. One line. Absent or blank: compacted without one.
     optional string focus = 2;
     // Since 1.6. A prompt typed at the agent's next idle, empty prompt once the compaction has
-    // run, so an agent compacted mid-task carries on. One line. Absent or blank: none, and the
-    // agent waits at its prompt as before. A compaction given up drops its prompt with it.
+    // run, so an agent compacted mid-task carries on. Up to 64 KiB. Line feeds require bracketed
+    // paste. The agent waits at its prompt if this is absent or blank, or if compaction gives up.
     optional string then = 3;
     // Since 1.20. What must still hold for it to be queued, and the name it is queued under.
     Guards guards = 4;
@@ -719,7 +722,7 @@ message PaneRequest {
   message Clear {
     string pane = 1;
     // A prompt typed at the agent's next idle, empty prompt once the clear has run, as a
-    // Compact's `then` is. One line. Absent or blank: none.
+    // Compact's `then` is. Up to 64 KiB. Line feeds require bracketed paste.
     optional string then = 2;
     // Since 1.20. As a Compact's.
     Guards guards = 3;

@@ -635,6 +635,7 @@ fn send_when_idle(
             keys: Vec::new(),
             enter: true,
             when_idle: true,
+            ..Default::default()
         }));
     let since = daemon_proto::version::SENDS_WHEN_IDLE;
     let answer =
@@ -649,6 +650,19 @@ fn send_when_idle(
 /// Types the send into `pane`, refused when the daemon says nothing was typed.
 fn type_send(socket: &Path, pane: &str, send: &muster_proto::SendToPane) -> Result<(), Trouble> {
     let (stream, welcome) = daemon::connect_welcomed(socket, ConnectionKind::Control)?;
+    let unguarded = daemon_proto::version::too_old(
+        daemon::OURS,
+        welcome.protocol.as_ref(),
+        daemon_proto::version::GUARDED_SENDS,
+        "check canonical input",
+        "sent",
+    );
+    if !send.force
+        && send.text.len() >= pane_text::MIN_CANONICAL_LINE_BYTES
+        && let Some(refusal) = &unguarded
+    {
+        return Err(Trouble::Refused(format!("{refusal} Use --force to send without checking.")));
+    }
     let answers_sends = daemon_proto::version::too_old(
         daemon::OURS,
         welcome.protocol.as_ref(),
@@ -667,6 +681,7 @@ fn type_send(socket: &Path, pane: &str, send: &muster_proto::SendToPane) -> Resu
             keys: send.keys.clone(),
             enter: send.enter,
             when_idle: false,
+            check_canonical: !send.force && unguarded.is_none(),
         }));
     let answer = answered(stream, socket, service)?;
     match answer.outcome() {

@@ -41,6 +41,10 @@ impl Line for Compaction {
         !step.follow_up
     }
 
+    fn needs_bracketed_paste(step: &Step, text: &str) -> bool {
+        step.follow_up && text.contains('\n')
+    }
+
     fn wanted(seen: &Seen) -> Option<(Step, &str)> {
         seen.compact.as_ref().map(|step| (step.clone(), step.line.as_str()))
     }

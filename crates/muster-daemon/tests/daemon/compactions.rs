@@ -1364,9 +1364,9 @@ fn a_compaction_delivers_a_64_kib_focus_and_multiline_follow_up() {
     muster_harness::write_local_script(
         &agent,
         &format!(
-            "{}\nprintf '\\033[?2004hPROBE-PROMPT> '\n\
+            "{}\nprintf '\\033[?2004hPROBE-STATE:IDLE\\r\\nPROBE-PROMPT> '\n\
              head -c {} > \"$HOME/focus.received\"\n\
-             printf '\\033[H\\033[2Jcompaction read\\r\\nPROBE-PROMPT> '\n\
+             printf '\\033[H\\033[2JPROBE-PROMPT> '\n\
              head -c {} > \"$HOME/follow-up.received\"\n\
              printf '\\033[H\\033[2JPROBE-PROMPT> [Pasted text #1 +2 lines]'\n\
              head -c 1 > \"$HOME/return.received\"\n\
@@ -1384,9 +1384,7 @@ fn a_compaction_delivers_a_64_kib_focus_and_multiline_follow_up() {
             ..create("p1", in_new_tab("t1"))
         },
     );
-    until_text(&mut control, "p1", "PROBE-PROMPT>");
-    daemon.advance(STARTUP_GRACE);
-    daemon.until_agent("p1", proto::AgentState::Idle);
+    daemon.until_agent_started("p1", proto::AgentState::Idle);
     let mut p1 = Pane { daemon, control };
     let asked = p1.compact_then(Some(&focus), Some(&follow_up));
     assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
@@ -1402,11 +1400,15 @@ fn a_compaction_delivers_a_64_kib_focus_and_multiline_follow_up() {
     };
     p1.daemon.advance(QUIET);
     assert_eq!(check("focus.received", &command), None, "compaction command bytes");
-    until_text(&mut p1.control, "p1", "compaction read");
     p1.daemon.advance(SETTLE);
     p1.daemon.advance(QUIET);
     assert_eq!(check("follow-up.received", &prompt), None, "follow-up prompt bytes");
-    until_text(&mut p1.control, "p1", "[Pasted text #1 +2 lines]");
+    let returned = p1.daemon.root().join("home/return.received");
+    until_some("the folded prompt to appear or be submitted", || {
+        (read_text(&mut p1.control, "p1", 0, 0).text.contains("[Pasted text #1 +2 lines]")
+            || returned.metadata().is_ok_and(|file| file.len() != 0))
+        .then_some(())
+    });
     p1.daemon.advance(SETTLE);
     assert_eq!(check("return.received", b"\r"), None, "only a second Return");
 }
@@ -1475,7 +1477,7 @@ fn a_clear_is_refused_where_nothing_could_type_it() {
     assert_eq!(shell.clear_then(None), proto::Outcome::Refused, "a shell has no context");
 
     let mut p1 = Pane::with_an_agent();
-    assert_eq!(p1.clear_then(Some("two\nlines")), proto::Outcome::Refused, "two lines");
+    assert_eq!(p1.clear_then(Some("two\0lines")), proto::Outcome::Refused, "control character");
     let elsewhere = proto::pane_request::Clear { pane: "p9".to_string(), then: None, guards: None };
     let asked = p1.control.ask(pane(proto::pane_request::Request::Clear(elsewhere)));
     assert_eq!(asked.outcome(), proto::Outcome::NotThere);

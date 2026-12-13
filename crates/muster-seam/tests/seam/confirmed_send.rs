@@ -43,6 +43,41 @@ const READING: &str = "fixture-is-reading";
 /// on a runner slower than the machine it was written on.
 const DRAWS_AFTER: f32 = 0.3;
 
+#[test]
+fn a_window_passes_the_canonical_guard_and_force_to_the_daemon() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    make(
+        &mut daemon.connect(),
+        pane_request::Create {
+            command: Some(format!(
+                "{}; echo {READING}; exec cat",
+                muster_harness::stty("icanon icrnl -inlcr -igncr -echo")
+            )),
+            ..create("p1", in_new_tab("t1"))
+        },
+    );
+    assert_ok(&answer(request::Payload::Startup(Startup {
+        config_path: daemon.muster_config().to_string_lossy().into_owned(),
+        ..Startup::default()
+    })));
+    assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
+    let pane = the_only_pane();
+    wait_until_reading(&pane);
+    let send = |force| {
+        answer(request::Payload::SendToPane(SendToPane {
+            pane_id: pane.clone(),
+            text: "x".repeat(5000),
+            enter: true,
+            force,
+            ..SendToPane::default()
+        }))
+    };
+    let refusal = refused(&send(false));
+    assert!(refusal.contains("canonical mode") && refusal.contains("--force"), "{refusal}");
+    assert_ok(&send(true));
+}
+
 /// A confirmed send to a pane that draws what it is handed, only later than an echo would, is
 /// confirmed: slow is not the same as deaf.
 #[test]

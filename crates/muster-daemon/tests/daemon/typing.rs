@@ -393,9 +393,6 @@ fn a_long_send_reaches_a_raw_reader_whole() {
     received(&out, text.as_bytes());
 }
 
-/// A line sent to a program reading lines arrives as the terminal's line discipline delivers it:
-/// the daemon writes to a real pty and adds no limit of its own. 1023 characters and a return
-/// fit the smallest line buffer a kernel here keeps, macOS's 1024 bytes.
 #[test]
 fn a_line_sent_to_a_line_reader_arrives_whole() {
     let daemon = daemon();
@@ -404,19 +401,32 @@ fn a_line_sent_to_a_line_reader_arrives_whole() {
     make(
         &mut control,
         proto::pane_request::Create {
-            command: Some(format!("echo ready; cat > {}", out.display())),
+            command: Some(format!(
+                "{}; echo ready; cat > {}",
+                muster_harness::stty("icanon icrnl -inlcr -igncr -echo"),
+                out.display()
+            )),
             grid: Some(GRID),
             ..create("lines", in_new_tab("t-lines"))
         },
     );
     until_text(&mut control, "lines", "ready");
-    let line = "x".repeat(1023);
-    let mut input = Input::connect(daemon.socket_path());
-    input.send(
-        "lines",
-        Event::Send(input_event::Send { text: line.clone(), enter: true, ..Default::default() }),
-    );
-    received(&out, format!("{line}\n").as_bytes());
+    let line_bytes = if cfg!(target_os = "macos") { 1023 } else { 4095 };
+    let line = "x".repeat(line_bytes);
+    let send = |text| {
+        pane(proto::pane_request::Request::Send(proto::pane_request::Send {
+            pane: "lines".to_string(),
+            text,
+            enter: true,
+            check_canonical: true,
+            ..Default::default()
+        }))
+    };
+    let refusal = expect(&mut control, send(format!("ignored\nx{line}")), proto::Outcome::Refused);
+    assert!(refusal.answer.reason.contains("canonical mode"));
+
+    expect(&mut control, send(format!("{line}\r{line}")), proto::Outcome::Done);
+    received(&out, format!("{line}\n{line}\n").as_bytes());
 }
 
 #[test]
@@ -633,7 +643,7 @@ fn a_sends_return_after_keys_submits_at_a_shell_left_in_the_kitty_keyboard_proto
         text: format!("echo sent > {}", marker.display()),
         keys: vec!["end".to_string()],
         enter: true,
-        when_idle: false,
+        ..Default::default()
     };
     expect(&mut control, pane(proto::pane_request::Request::Send(send)), proto::Outcome::Done);
     until("the shell to run what was sent", || marker.exists(), ());

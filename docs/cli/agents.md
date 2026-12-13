@@ -351,8 +351,12 @@ one command:
 
     muster pane compact "keep the plan and the failing test" --then "carry on with step 3 of the plan"
 
-The prompt is one line of at most 512 bytes, as a focus is; a longer brief belongs in a file the
-prompt names. A later compaction replaces a prompt still waiting along with the compaction, and a
+The focus and the follow-up prompt each accept up to 64 KiB after trimming surrounding whitespace.
+Keep the focus on one line. The follow-up can include line feeds, which Muster sends as a single
+bracketed paste followed by Return. The agent must enable bracketed paste to receive a multiline
+prompt. Both fields refuse other control characters.
+
+A later compaction replaces a prompt still waiting along with the compaction, and a
 compaction the daemon gives up typing, because something was typed into the pane after it or a
 dialog opened over it, takes its prompt with it. A compaction still waiting, and its prompt, go when
 the agent leaves its pane, a restart included: neither is typed into the agent that comes next,

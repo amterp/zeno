@@ -54,7 +54,7 @@ pub(crate) use schedules::{PaneStanding, RunPlaces};
 pub(crate) use settings::Loading;
 use settings::harness_has_resume;
 use verbs::close_facts;
-pub(crate) use verbs::{Asking, Bound, Queueing, Refused, compact_lines, then_line};
+pub(crate) use verbs::{Asking, Bound, Queueing, Refused, compact_lines, then_prompt};
 
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::ffi::OsString;

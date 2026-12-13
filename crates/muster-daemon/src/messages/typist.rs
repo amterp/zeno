@@ -5,7 +5,7 @@
 //!
 //! It is typed as a ring at an idle prompt is, under the same guards ([`super::doorbell`]): the
 //! agent idle or waiting, nothing typed into the pane for a few seconds nor drawn there for half
-//! a second, and its prompt read as empty just before, one line and its Return in one write. It
+//! a second, and its prompt read as empty just before, the text and its Return in one write. It
 //! is never typed at work, and never into a pane something else is reaching meanwhile: a line can
 //! wait for the turn to end, and a Return typed at work can answer a dialog that opened meanwhile.
 //!
@@ -51,6 +51,10 @@ pub(crate) trait Line {
     /// starts is not the agent going to work.
     fn chore(_what: &Self::What) -> bool {
         true
+    }
+
+    fn needs_bracketed_paste(_what: &Self::What, _text: &str) -> bool {
+        false
     }
 
     /// The line still to be typed into the pane's agent, if one is, and what it is for.
@@ -143,6 +147,10 @@ pub(crate) fn look<L: Line>(
             }
         }
         let input = input_for::<L>(&what, prompt::as_typed(line));
+        if matches!(&input, Input::BracketedPrompt(_)) && !seen.io.bracketed_paste() {
+            L::given_up(shared, pane, &what, "its prompt did not enable bracketed paste");
+            continue;
+        }
         let output_seq = seen.io.screen().content_seq();
         let mut input = Some(input);
         let mut type_it = || input.take().is_some_and(|input| seen.io.queue(input));
@@ -253,7 +261,9 @@ fn second_looks<L: Line>(
 
 /// What types `text` and its Return for a line of `what`'s.
 fn input_for<L: Line>(what: &L::What, text: String) -> Input {
-    if L::chore(what) {
+    if L::needs_bracketed_paste(what, &text) {
+        Input::BracketedPrompt(text)
+    } else if L::chore(what) {
         Input::Chore { text, enter: true }
     } else {
         Input::Ring { text, enter: true }

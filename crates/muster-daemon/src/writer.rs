@@ -73,6 +73,7 @@ pub(crate) enum Input {
         text: String,
         enter: bool,
     },
+    BracketedPrompt(String),
     /// The doorbell taking back a ring of its own that nobody needs any more: Backspace pressed
     /// once for each character it typed, at a prompt seen holding that ring and nothing else.
     TakeBack {
@@ -124,6 +125,7 @@ impl Input {
                 | Input::Send { .. }
                 | Input::Press(_)
                 | Input::Ring { .. }
+                | Input::BracketedPrompt(_)
                 | Input::TakeBack { .. }
                 | Input::Chore { .. }
                 | Input::RestartLine(_)
@@ -135,7 +137,9 @@ impl Input {
         match self {
             _ if self.is_pointer() => None,
             Input::Chore { .. } | Input::RestartLine(_) => Some(TypedBy::Chore),
-            Input::Ring { .. } | Input::TakeBack { .. } => Some(TypedBy::Doorbell),
+            Input::Ring { .. } | Input::BracketedPrompt(_) | Input::TakeBack { .. } => {
+                Some(TypedBy::Doorbell)
+            }
             _ => Some(TypedBy::Someone),
         }
     }
@@ -193,6 +197,7 @@ impl Input {
                 | Input::Send { .. }
                 | Input::Press(_)
                 | Input::Ring { .. }
+                | Input::BracketedPrompt(_)
         )
     }
 
@@ -793,15 +798,11 @@ impl Writer {
                 }
                 encode_paste(&text, false)
             }
+            Input::BracketedPrompt(_) if !modes.bracketed_paste => Vec::new(),
+            Input::BracketedPrompt(text) => self.text_and_return(&mut encoding, text, true),
             Input::Send { text, enter, .. }
             | Input::Ring { text, enter }
-            | Input::Chore { text, enter } => {
-                let mut bytes = sent_text(text, modes.bracketed_paste);
-                if enter {
-                    bytes.extend(self.enter(&mut encoding));
-                }
-                bytes
-            }
+            | Input::Chore { text, enter } => self.text_and_return(&mut encoding, text, enter),
             Input::RestartLine(text) => {
                 // Readline may already have read bytes that the terminal flush cannot remove.
                 // End of line and kill line go outside the command's bracketed paste.
@@ -830,6 +831,14 @@ impl Writer {
                 unreachable!("a reset or a clear is performed before anything is encoded")
             }
         }
+    }
+
+    fn text_and_return(&self, encoding: &mut Encoding, text: String, enter: bool) -> Vec<u8> {
+        let mut bytes = sent_text(text, encoding.modes.bracketed_paste);
+        if enter {
+            bytes.extend(self.enter(encoding));
+        }
+        bytes
     }
 
     /// What is done to the pane itself rather than encoded for its program, with whatever the

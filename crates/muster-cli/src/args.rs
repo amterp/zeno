@@ -1568,6 +1568,10 @@ enum Doing {
         #[arg(long)]
         append: bool,
 
+        /// Send even if a line is too long for the pane's canonical input buffer
+        #[arg(long)]
+        force: bool,
+
         /// Send what this file holds instead, less its trailing newlines
         //
         // Beside the positional rather than instead of it, because the two costs are different
@@ -2801,7 +2805,18 @@ fn pane(
             env: env.iter().cloned().collect(),
             ..RestartAgent::default()
         })),
-        Doing::Send { pane, self_pane, keys, enter, confirm, append, file, when_idle, args } => {
+        Doing::Send {
+            pane,
+            self_pane,
+            keys,
+            enter,
+            confirm,
+            append,
+            force,
+            file,
+            when_idle,
+            args,
+        } => {
             check_sent_keys(keys).map_err(Failure::Refused)?;
             // None is the pane this runs in, which only --self asks for.
             let (target, text): (Option<String>, &[String]) =
@@ -2837,6 +2852,7 @@ fn pane(
                 keys: keys.clone(),
                 append: *append,
                 when_idle: *when_idle,
+                force: *force,
                 ..SendToPane::default()
             })));
             match from {

@@ -289,7 +289,7 @@ fn cannot_be_typed(intent: &Intent) -> bool {
         Intent::Compact { focus, then, .. } => {
             lines::compact_lines(focus.as_deref(), then.as_deref()).is_err()
         }
-        Intent::Clear { then, .. } => lines::then_line(then.as_deref()).is_err(),
+        Intent::Clear { then, .. } => lines::then_prompt(then.as_deref()).is_err(),
         _ => false,
     }
 }

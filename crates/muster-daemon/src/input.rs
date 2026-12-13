@@ -17,6 +17,7 @@ use muster_daemon_proto::{self as proto, input_event, input_event::perform};
 use muster_vt::{MouseAction, MouseButton, MouseEvent};
 
 use crate::pane::PaneIo;
+use crate::pty;
 use crate::session::{Reply, Shared};
 use crate::writer::{Input, OwnedKey, Wheel};
 
@@ -185,7 +186,35 @@ pub(crate) fn typed(shared: &Shared, pane: &str, input: Input) -> Result<(), Str
             refused.reason
         }
     })?;
-    if queue_direct(shared, pane, &io, input) {
+    typed_into(shared, pane, &io, input)
+}
+
+pub(crate) fn check_canonical_send(pane: &str, io: &PaneIo, text: &str) -> Result<(), String> {
+    if text.is_empty() {
+        return Ok(());
+    }
+    let modes = pty::canonical_input(io.master()).map_err(|why| {
+        format!("could not check pane {pane}'s terminal mode: {why}. Nothing was sent.")
+    })?;
+    let Some(modes) = modes else { return Ok(()) };
+    let fenced = io.bracketed_paste().then(|| muster_vt::encode_paste(text, true));
+    if pty::over_canonical_limit(fenced.as_deref().unwrap_or(text.as_bytes()), &modes) {
+        return Err(format!(
+            "pane {pane} is in canonical mode and accepts at most {} bytes per line including \
+             its terminator. Nothing was sent. Pass input via a file or use --force to send anyway.",
+            pty::CANONICAL_LINE_BYTES
+        ));
+    }
+    Ok(())
+}
+
+pub(crate) fn typed_into(
+    shared: &Shared,
+    pane: &str,
+    io: &PaneIo,
+    input: Input,
+) -> Result<(), String> {
+    if queue_direct(shared, pane, io, input) {
         return Ok(());
     }
     Err(if io.discards().is_restarting() {

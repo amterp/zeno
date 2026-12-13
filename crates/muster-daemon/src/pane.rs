@@ -486,6 +486,10 @@ impl PaneIo {
         poison::lock(&self.screen, "daemon.pane.screen")
     }
 
+    pub(crate) fn bracketed_paste(&self) -> bool {
+        self.screen().terminal().mode(muster_vt::Mode::BRACKETED_PASTE)
+    }
+
     pub(crate) fn is_closed(&self) -> bool {
         self.closed.load(Ordering::Acquire)
     }

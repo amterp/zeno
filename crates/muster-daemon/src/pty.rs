@@ -4,7 +4,7 @@
 //! whatever another thread opened a moment before the fork (`descriptors.rs`).
 
 use std::io;
-use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
+use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -208,6 +208,55 @@ pub(crate) fn queued(master: BorrowedFd<'_>) -> io::Result<Queued> {
     if unsafe { libc::ioctl(slave.as_raw_fd(), libc::FIONREAD as _, &raw mut bytes) } == -1 {
         return Err(io::Error::last_os_error());
     }
+    let modes = terminal_modes(slave.as_fd())?;
+    Ok(Queued {
+        bytes: u32::try_from(bytes).unwrap_or(0),
+        canonical: modes.c_lflag & libc::ICANON != 0,
+    })
+}
+
+/// The canonical input settings, read from the slave because only it sees the line discipline.
+pub(crate) fn canonical_input(master: BorrowedFd<'_>) -> io::Result<Option<libc::termios>> {
+    let slave = open_slave(master)?;
+    let modes = terminal_modes(slave.as_fd())?;
+    Ok((modes.c_lflag & libc::ICANON != 0).then_some(modes))
+}
+
+// The kernels count bytes, including the newline. macOS drops an overlong line and Linux
+// discards any payload beyond its first 4095 bytes.
+#[cfg(target_os = "macos")]
+pub(crate) const CANONICAL_LINE_BYTES: usize = muster_core::pane_text::MIN_CANONICAL_LINE_BYTES;
+#[cfg(target_os = "linux")]
+pub(crate) const CANONICAL_LINE_BYTES: usize = 4096;
+
+pub(crate) fn over_canonical_limit(input: &[u8], modes: &libc::termios) -> bool {
+    let delimiter = |byte, index| byte != libc::_POSIX_VDISABLE && byte == modes.c_cc[index];
+    let mut line_bytes = 0;
+    for &byte in input {
+        let byte = if modes.c_iflag & libc::ISTRIP != 0 { byte & 0x7f } else { byte };
+        let byte = match byte {
+            b'\r' if modes.c_iflag & libc::IGNCR != 0 => continue,
+            b'\r' if modes.c_iflag & libc::ICRNL != 0 => b'\n',
+            b'\n' if modes.c_iflag & libc::INLCR != 0 => b'\r',
+            byte => byte,
+        };
+        if byte == b'\n'
+            || delimiter(byte, libc::VEOL)
+            || delimiter(byte, libc::VEOF)
+            || (modes.c_lflag & libc::IEXTEN != 0 && delimiter(byte, libc::VEOL2))
+        {
+            line_bytes = 0;
+        } else {
+            line_bytes += 1;
+            if line_bytes == CANONICAL_LINE_BYTES {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn terminal_modes(slave: BorrowedFd<'_>) -> io::Result<libc::termios> {
     let mut modes = std::mem::MaybeUninit::<libc::termios>::uninit();
     // SAFETY: tcgetattr fills the termios it is given. The slave's, not the master's: on Linux
     // the master has modes of its own.
@@ -215,11 +264,7 @@ pub(crate) fn queued(master: BorrowedFd<'_>) -> io::Result<Queued> {
         return Err(io::Error::last_os_error());
     }
     // SAFETY: tcgetattr succeeded and filled it.
-    let modes = unsafe { modes.assume_init() };
-    Ok(Queued {
-        bytes: u32::try_from(bytes).unwrap_or(0),
-        canonical: modes.c_lflag & libc::ICANON != 0,
-    })
+    Ok(unsafe { modes.assume_init() })
 }
 
 /// Throws away what the pane's program has not yet read. Only the slave can: flushing the

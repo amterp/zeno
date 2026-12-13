@@ -948,6 +948,7 @@ impl BackendChannel for DaemonBackend {
         text: String,
         keys: Vec<String>,
         enter: bool,
+        check_canonical: bool,
     ) -> Result<(), Refusal> {
         self.pane_request(pane_request::Request::Send(pane_request::Send {
             pane: pane.to_string(),
@@ -955,6 +956,7 @@ impl BackendChannel for DaemonBackend {
             keys,
             enter,
             when_idle: false,
+            check_canonical,
         }))
         .map(|_| ())
     }
@@ -970,6 +972,7 @@ impl BackendChannel for DaemonBackend {
             keys: Vec::new(),
             enter: true,
             when_idle: true,
+            ..Default::default()
         }))
         .map(|_| ())
     }

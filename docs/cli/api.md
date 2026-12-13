@@ -253,10 +253,10 @@ Welcome lists the option `pane.reopen.machine`.
 ### pane.compact
 
 Compacts the context of the agent in a pane, as `muster pane compact` does, with an optional focus
-and a prompt to carry on with, each one line. The daemon types it once the agent is idle at an
-empty prompt, never in the middle of a turn. A pane running no agent, or one whose harness Muster
-cannot compact, is refused. A compaction already queued for the pane is replaced, and ends
-`superseded`.
+and a prompt to carry on with. Each accepts up to 64 KiB. The focus must fit on one line, and
+multiline follow-ups use bracketed paste. The daemon types the compaction once the agent is idle
+at an empty prompt. A pane running no agent, or one whose harness Muster cannot compact, is
+refused. A compaction already queued for the pane is replaced and ends `superseded`.
 
 Since 0.8, `guards` (`pane.guards` in `features.options`) say what must still hold, so a client
 that decided from an earlier read acts only if nothing has moved since. `expect` names fields of

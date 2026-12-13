@@ -787,7 +787,8 @@ message ReopenPane {
 
 // Compacting the context of the agent in a pane, typed once the agent is idle at an empty
 // prompt and never in the middle of a turn. Refused for a pane with no agent, or one whose
-// harness Muster cannot compact, and INVALID for a focus or prompt of more than one line.
+// harness Muster cannot compact. Both text fields accept up to 64 KiB after trimming.
+// Only the follow-up prompt can contain line feeds. Other control characters are invalid.
 message CompactAgent {
   // The pane's id.
   string pane = 1;
@@ -849,8 +850,9 @@ message Expect {
 // Clearing the context of the agent in a pane, which begins a new session in its harness, typed
 // as `pane.compact` is: once the agent is idle at an empty prompt, never in the middle of a turn,
 // and in its place when a compaction is still to be typed. Refused for a pane with no agent, or
-// one whose harness Muster cannot clear, and INVALID for a prompt of more than one line. A Codex
-// agent reports its new session only at its first prompt, so until then the pane's
+// one whose harness Muster cannot clear. The follow-up prompt accepts up to 64 KiB after trimming.
+// Line feeds require bracketed paste, and other control characters are invalid. A Codex agent
+// reports its new session only at its first prompt, so until then the pane's
 // `context_change` and a restart still name the old one.
 message ClearAgent {
   // The pane's id.

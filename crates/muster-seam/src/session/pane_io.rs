@@ -13,7 +13,7 @@ use muster_core::intent::{ActionCaller, BackendIntent, PluginActionStep, PluginA
 use muster_core::mirror::Health;
 use muster_core::mirror::backend::PaneId;
 use muster_core::open_url::LoopbackHost;
-use muster_core::pane_text::{PaneText, Scope};
+use muster_core::pane_text::{MIN_CANONICAL_LINE_BYTES, PaneText, Scope};
 
 use crate::ffi;
 use crate::proto::{CanvasChanged, Event, event};
@@ -368,8 +368,9 @@ pub(crate) fn send_to_pane(
     text: String,
     keys: Vec<String>,
     enter: bool,
+    force: bool,
 ) -> Result<(), Refusal> {
-    let (channel, input, answers_sends) = {
+    let (channel, input, answers_sends, check_canonical) = {
         let session = poison::lock(&SESSION, "session");
         let backend = session.backends.get(daemon).ok_or_else(|| {
             Refusal::Declined(format!(
@@ -403,15 +404,40 @@ pub(crate) fn send_to_pane(
         {
             return Err(Refusal::Declined(refused));
         }
-        // Typing held behind an image being pasted is queued and sent once the image lands, so a
-        // send then joins the queue, unanswered, rather than overtaking the image.
+        // Typing held behind an image paste is released on the unanswered input stream.
+        let holds_image = backend.images.holds(pane);
         let answers_sends = speaks.is_some()
             && older_than(muster_daemon_proto::version::SENDS_ANSWERED, "answer a send").is_none()
-            && !backend.images.holds(pane);
-        (Arc::clone(&backend.channel), Arc::clone(&backend.input), answers_sends)
+            && !holds_image;
+        let unguarded =
+            older_than(muster_daemon_proto::version::GUARDED_SENDS, "check canonical input");
+        if !force && text.len() >= MIN_CANONICAL_LINE_BYTES {
+            if let Some(refused) = &unguarded {
+                return Err(Refusal::Declined(format!(
+                    "{refused} Use --force to send without checking."
+                )));
+            }
+            if !answers_sends {
+                let retry = if holds_image {
+                    "the pane's image paste finishes"
+                } else {
+                    "the daemon reconnects"
+                };
+                return Err(Refusal::Declined(format!(
+                    "cannot check canonical input for pane {pane} yet. Nothing was sent. \
+                     Retry after {retry}, or use --force to send without checking."
+                )));
+            }
+        }
+        (
+            Arc::clone(&backend.channel),
+            Arc::clone(&backend.input),
+            answers_sends,
+            !force && unguarded.is_none(),
+        )
     };
     if answers_sends {
-        return channel.send(pane, text, keys, enter);
+        return channel.send(pane, text, keys, enter, check_canonical);
     }
     input.send(pane, InputEvent::Send { text, keys, enter }).map_err(|not_sent| {
         Refusal::Declined(format!(
