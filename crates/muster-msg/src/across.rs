@@ -1743,7 +1743,7 @@ impl<S: Store> Messaging<S> {
             return Ok(None);
         }
         if let Some(holder) = self.by_pane(name) {
-            return Ok(Some(holder));
+            return Ok(presence.has_pane(name).then_some(holder));
         }
         if presence.has_pane(name) {
             return Ok(Some(name.to_string()));

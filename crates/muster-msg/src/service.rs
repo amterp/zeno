@@ -2998,6 +2998,19 @@ impl<S: Store> Messaging<S> {
     ) -> Result<Addressee, Refusal> {
         let asked = name;
         let name = self.own(name);
+        let elsewhere = || {
+            let found: Vec<String> = found
+                .iter()
+                .filter(|each| each.name == asked || each.name == name)
+                .map(|each| each.there.clone())
+                .collect();
+            match found.as_slice() {
+                [] => Err(renamed(name, presence)
+                    .unwrap_or_else(|| Refusal::NoSuchParticipant { name: asked.to_string() })),
+                [only] => Ok(Addressee::made(only.clone())),
+                _ => Err(Refusal::WhichParticipant { name: name.to_string(), candidates: found }),
+            }
+        };
         if name == HUMAN
             && let Some(home) = self.human_elsewhere(presence)
         {
@@ -3006,7 +3019,8 @@ impl<S: Store> Messaging<S> {
         // Before any name: a participant named after a pane that it no longer holds is what an
         // agent that renamed itself left behind, and the pane means whoever is in it now.
         if let Some(holder) = self.by_pane(name) {
-            return Ok(Addressee::made(holder));
+            // Group history keeps the holder even after the pane stops being an address.
+            return if presence.has_pane(name) { Ok(Addressee::made(holder)) } else { elsewhere() };
         }
         let scope: Vec<String> = match group {
             Some(group) => vec![group.to_string()],
@@ -3038,17 +3052,7 @@ impl<S: Store> Messaging<S> {
         if self.may_make_addressed(name, presence) {
             return Ok(Addressee { name: name.to_string(), unmade: true });
         }
-        let found: Vec<String> = found
-            .iter()
-            .filter(|each| each.name == asked || each.name == name)
-            .map(|each| each.there.clone())
-            .collect();
-        match found.as_slice() {
-            [] => Err(renamed(name, presence)
-                .unwrap_or_else(|| Refusal::NoSuchParticipant { name: name.to_string() })),
-            [only] => Ok(Addressee::made(only.clone())),
-            _ => Err(Refusal::WhichParticipant { name: name.to_string(), candidates: found }),
-        }
+        elsewhere()
     }
 
     /// Makes the participant a name means when it is not one yet: the human, where it is homed,
