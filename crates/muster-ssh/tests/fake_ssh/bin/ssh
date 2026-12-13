@@ -1,17 +1,21 @@
 #!/bin/sh
 # Each test has its own control path, so parallel tests write to separate logs.
-ctl=""; near=""; mode="run"; op=""
+ctl=""; near=""; mode="run"; op=""; config=""
 while [ $# -gt 0 ]; do
   case "$1" in
     -S) ctl="$2"; shift 2 ;;
     -L) near="${2%%:*}"; shift 2 ;;
     -M) mode="master"; shift ;;
     -O) mode="control"; op="$2"; shift 2 ;;
-    -o|-p|-F) shift 2 ;;
+    -G) mode="config"; shift ;;
+    -F) config="$2"; shift 2 ;;
+    -o|-p) shift 2 ;;
     -N) shift ;;
     *) break ;;
   esac
 done
+# A login of its own names no master, so the config file every test passes says whose it is.
+case "$ctl" in ""|none) ctl="${config%.config}" ;; esac
 state="$ctl.d"
 mkdir -p "$state"
 echo "$mode $op" >> "$state/log"
@@ -34,5 +38,8 @@ case "$mode" in
         kill "$(cat "$state/master")" 2>/dev/null; rm -f "$ctl"; exit 0 ;;
       *) exit 0 ;;
     esac ;;
-  *) exit 0 ;;
+  config)
+    if [ -e "$state/proxied" ]; then echo "proxyjump bastion"; fi ;;
+  *)
+    if [ -e "$state/refused" ]; then echo "Permission denied (publickey)." >&2; exit 255; fi ;;
 esac

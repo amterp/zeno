@@ -1,7 +1,8 @@
 //! A cable plugged in under a master that was opened on wifi.
 
+use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use muster_ssh::{Connection, Routes, Tunnel};
@@ -13,9 +14,7 @@ use crate::fake;
 #[derive(Default)]
 struct Laptop {
     cabled: AtomicBool,
-    unreachable: AtomicBool,
-    opened_on: Mutex<Vec<(u32, String)>>,
-    tried: AtomicUsize,
+    opened_on: Mutex<HashMap<u32, String>>,
 }
 
 impl Laptop {
@@ -27,13 +26,7 @@ impl Laptop {
 impl Routes for Laptop {
     fn held_by(&self, master: u32) -> Option<Connection> {
         let mut opened_on = self.opened_on.lock().unwrap();
-        let interface = match opened_on.iter().find(|(seen, _)| *seen == master) {
-            Some((_, interface)) => interface.clone(),
-            None => {
-                opened_on.push((master, self.route()));
-                self.route()
-            }
-        };
+        let interface = opened_on.entry(master).or_insert_with(|| self.route()).clone();
         Some(Connection { interface, remote: SocketAddr::from((Ipv4Addr::LOCALHOST, 22)) })
     }
 
@@ -42,8 +35,7 @@ impl Routes for Laptop {
     }
 
     fn reaches(&self, _remote: SocketAddr) -> bool {
-        self.tried.fetch_add(1, Ordering::SeqCst);
-        !self.unreachable.load(Ordering::SeqCst)
+        true
     }
 }
 
@@ -68,29 +60,45 @@ fn a_master_moves_to_the_interface_its_host_is_now_reached_by() {
     laptop.cabled.store(true, Ordering::SeqCst);
     fake::until("a second master", &control, || fake::count(&control, "master") == 2);
     fake::until("the second master to be on the cable", &control, || {
-        laptop.opened_on.lock().unwrap().iter().any(|(_, interface)| interface == "en8")
+        laptop.opened_on.lock().unwrap().values().any(|interface| interface == "en8")
     });
     let exits = fake::count(&control, "control exit");
     assert_eq!(exits, 1, "the first master was not asked to leave: {:?}", fake::asked(&control));
     drop(tunnel);
 }
 
-#[test]
-fn a_master_stays_where_it_is_when_the_new_interface_cannot_reach_its_host() {
-    let (laptop, scratch) = (Arc::new(Laptop::default()), fake::Scratch::new());
-    laptop.unreachable.store(true, Ordering::SeqCst);
-    let (tunnel, control) = open(&laptop, &scratch);
-
+/// Plugs the cable in, and checks that the master is still the first one once `looked` and two
+/// more checks have gone by.
+fn stays(laptop: &Laptop, control: &str, what: &str, looked: &str) {
     laptop.cabled.store(true, Ordering::SeqCst);
-    fake::until("the new interface to be tried", &control, || {
-        laptop.tried.load(Ordering::SeqCst) > 0
+    fake::until(what, control, || fake::count(control, looked) > 0);
+    let checked = fake::count(control, "control check");
+    fake::until("two more checks", control, || {
+        fake::count(control, "control check") >= checked + 2
     });
-    let checked = fake::count(&control, "control check");
-    fake::until("two more checks", &control, || {
-        fake::count(&control, "control check") >= checked + 2
-    });
-    let asked = fake::asked(&control);
-    assert_eq!(fake::count(&control, "control exit"), 0, "a working master was ended: {asked:?}");
-    assert_eq!(fake::count(&control, "master"), 1, "a second master was started: {asked:?}");
+    let asked = fake::asked(control);
+    assert_eq!(fake::count(control, "control exit"), 0, "a working master was ended: {asked:?}");
+    assert_eq!(fake::count(control, "master"), 1, "a second master was started: {asked:?}");
+}
+
+/// The host may be out of reach by the new interface, or the login the master was opened with may
+/// no longer work, as with a certificate that has expired.
+#[test]
+fn a_master_stays_where_it_is_when_a_new_login_fails() {
+    let (laptop, scratch) = (Arc::new(Laptop::default()), fake::Scratch::new());
+    let (tunnel, control) = open(&laptop, &scratch);
+    fake::refuse_logins(&control);
+    stays(&laptop, &control, "a login to be tried", "run");
+    drop(tunnel);
+}
+
+/// The only connection such a master can hold is one it forwards.
+#[test]
+fn a_master_behind_a_proxy_stays_where_it_is() {
+    let (laptop, scratch) = (Arc::new(Laptop::default()), fake::Scratch::new());
+    let (tunnel, control) = open(&laptop, &scratch);
+    fake::behind_a_proxy(&control);
+    stays(&laptop, &control, "its config to be read", "config");
+    assert_eq!(fake::count(&control, "run"), 0, "{:?}", fake::asked(&control));
     drop(tunnel);
 }

@@ -54,7 +54,7 @@ impl Drop for Scratch {
 pub(crate) fn forward(directory: &Path) -> Forward {
     Forward {
         host: "devenv".to_string(),
-        options: Vec::new(),
+        options: vec!["-F".into(), directory.join("m.ctl.config").to_string_lossy().into_owned()],
         control_path: directory.join("m.ctl").to_string_lossy().into_owned(),
         local_socket: directory.join("m.sock").to_string_lossy().into_owned(),
         remote_socket: "/home/dev/.muster/daemon/d.sock".to_string(),
@@ -72,6 +72,22 @@ pub(crate) fn slow_checks(control_path: &str, count: u32) {
     let state = format!("{control_path}.d");
     std::fs::create_dir_all(&state).expect("the fake's state directory should be makeable");
     std::fs::write(format!("{state}/slow"), count.to_string()).expect("slow should be writable");
+}
+
+/// Puts this control path's host behind a `ProxyJump`.
+pub(crate) fn behind_a_proxy(control_path: &str) {
+    mark(control_path, "proxied");
+}
+
+/// Refuses every new login from here on, as once a certificate has expired.
+pub(crate) fn refuse_logins(control_path: &str) {
+    mark(control_path, "refused");
+}
+
+fn mark(control_path: &str, what: &str) {
+    let state = format!("{control_path}.d");
+    std::fs::create_dir_all(&state).expect("the fake's state directory should be makeable");
+    std::fs::write(format!("{state}/{what}"), "").expect("the marker is writable");
 }
 
 /// Ends the spawned master and gives its control path to one without a forward.
