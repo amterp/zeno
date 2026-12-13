@@ -146,9 +146,9 @@ const CODEX: Harness = Harness {
         "/../../extras/harnesses/codex/plugin/hooks/hooks.json"
     )),
     reports: &[
-        ("SessionStart", "[report][--clear]"),
-        ("SubagentStart", "[report][--subagent-started]"),
-        ("SubagentStop", "[report][--subagent-stopped]"),
+        ("SessionStart", "[report][--agent][codex][--clear]"),
+        ("SubagentStart", "[report][--agent][codex][--subagent-started]"),
+        ("SubagentStop", "[report][--agent][codex][--subagent-stopped]"),
         (
             "UserPromptSubmit",
             "[report][--agent][codex][--state][working][--waiting][][--read-messages][all]\
@@ -417,12 +417,13 @@ fn codexs_hooks_report_its_context_from_its_transcripts_last_token_count() {
         hook.stdin.take().unwrap().write_all(input.to_string().as_bytes()).unwrap();
         assert!(hook.wait().unwrap().success(), "a hook never fails a session");
         muster_harness::until(
-            "the context report, which runs in the background",
+            "the context report",
             || arguments.exists(),
             || format!("{event}: nothing reported"),
         );
         let said = std::fs::read_to_string(&arguments).unwrap();
-        let counts = "[report][--context-window-tokens][258400][--context-tokens][19313]";
+        let counts =
+            "[report][--agent][codex][--context-window-tokens][258400][--context-tokens][19313]";
         assert!(said.starts_with(counts), "{event} in {shell}: {said}");
         // The effort changes only between turns, so it is read once a turn ends rather than
         // after every tool call.
@@ -433,6 +434,59 @@ fn codexs_hooks_report_its_context_from_its_transcripts_last_token_count() {
         };
         assert!(said.ends_with(model), "{event} in {shell}: {said}");
     }
+}
+
+#[test]
+fn nested_codex_hooks_cannot_replace_the_panes_model_and_context() {
+    use crate::support::{Daemon, create, in_new_tab, make, snapshot, until_file};
+
+    let daemon = Daemon::start_detecting_as("codex", &[]);
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    daemon.set_agent_state("p1", proto::AgentState::Working);
+    let context = commands(&CODEX, "PostToolUse")
+        .into_iter()
+        .find(|command| command.contains("token_count"))
+        .unwrap();
+    let report = daemon.root().join("report");
+    let receipt = daemon.root().join("report-exit");
+    muster_harness::write_script(
+        &report,
+        &format!(
+            "\"$REAL_DAEMON\" \"$@\"\nprintf '%s' \"$?\" > '{0}.part'\nmv '{0}.part' '{0}'\n",
+            receipt.display()
+        ),
+    );
+    let run = |mode: &str, model: &str, transcript: &str| {
+        let hook = daemon.root().join("hook");
+        let input = daemon.root().join("hook-input");
+        let payload = serde_json::json!({"transcript_path": transcript, "model": model});
+        std::fs::write(&input, payload.to_string()).unwrap();
+        muster_harness::write_script(
+            &hook,
+            &format!(
+                "export REAL_DAEMON=\"$MUSTER_DAEMON\" MUSTER_DAEMON='{}'\n\
+                 exec < '{}'\n{context}\n",
+                report.display(),
+                input.display(),
+            ),
+        );
+        daemon.type_into("p1", &format!("{mode} {}", hook.display()));
+        until_file(&receipt, "the real daemon to answer the report");
+        let status = std::fs::read_to_string(&receipt).unwrap();
+        std::fs::remove_file(&receipt).unwrap();
+        status
+    };
+    assert_eq!(run("hook-run", "parent-model", ROLLOUT_TAIL), "0");
+    let parent = snapshot(&mut control).panes.remove(0).facts.unwrap();
+    assert_eq!(parent.model.as_deref(), Some("parent-model"));
+    assert_eq!(parent.context_tokens, Some(19_313));
+
+    assert_eq!(run("nested-run", "child-model", ROLLOUT_COMPACTED), "1");
+    let after = snapshot(&mut control).panes.remove(0).facts.unwrap();
+    assert_eq!(after.model, parent.model);
+    assert_eq!(after.context_tokens, parent.context_tokens);
 }
 
 /// A Codex 0.167.0 rollout around a `/compact`: the count before it, the compaction, and the
@@ -473,12 +527,13 @@ fn codexs_post_compact_hook_reports_the_context_the_compaction_left() {
         hook.stdin.take().unwrap().write_all(input.to_string().as_bytes()).unwrap();
         assert!(hook.wait().unwrap().success(), "a hook never fails a session");
         muster_harness::until(
-            "the context report, which runs in the background",
+            "the context report",
             || arguments.exists(),
             || format!("{shell}: nothing reported"),
         );
         let said = std::fs::read_to_string(&arguments).unwrap();
-        let counts = "[report][--context-window-tokens][475000][--context-tokens][30291]";
+        let counts =
+            "[report][--agent][codex][--context-window-tokens][475000][--context-tokens][30291]";
         assert_eq!(said, counts, "{shell}");
     }
 }
