@@ -757,6 +757,30 @@
     },
     {
       "expect": {
+        "state": "blocked",
+        "prompt": null
+      },
+      "given": {
+        "agent": "claude",
+        "screen": "────────────────────────────────────\n  WARNING: Claude Code running in\n  Bypass Permissions mode\n\n  In Bypass Permissions mode, Claude\n  Code will not ask for your approval\n  before running potentially dangerous\n  commands.\n\n    No, exit\n  ❯ Yes, I accept\n\n  enter to confirm · n to cancel\n"
+      },
+      "name": "claude: bypass permissions warning with the n to cancel footer",
+      "why": "The startup dialog still needs an answer when it names n as its cancel key."
+    },
+    {
+      "expect": {
+        "state": "idle",
+        "prompt": ""
+      },
+      "given": {
+        "agent": "claude",
+        "screen": "  WARNING: Claude Code running in Bypass Permissions mode\n    No, exit\n  ❯ Yes, I accept\n  enter to confirm · n to cancel\n\n────────────────────────────────────\n❯\n────────────────────────────────────\n  ⏵⏵ bypass permissions on\n"
+      },
+      "name": "claude: bypass permissions warning quoted above the composer",
+      "why": "A real composer below the warning means the text belongs to the conversation."
+    },
+    {
+      "expect": {
         "state": "idle"
       },
       "given": {

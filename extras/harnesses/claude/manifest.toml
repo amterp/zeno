@@ -1,5 +1,5 @@
 id = "claude"
-version = "2026.12.13.1"
+version = "2026.12.13.2"
 min_engine_version = 21
 updated_at = "2026-12-13T00:00:00Z"
 aliases = ["claude-code"]
@@ -209,6 +209,19 @@ any = [
     { contains = ["↑/↓ to navigate"] },
     { contains = ["↑↓ to navigate"] },
   ] },
+]
+
+[[rules]]
+id = "bypass_permissions_warning"
+state = "blocked"
+priority = 1150
+region = "after_composer_border"
+visible_blocker = true
+regex = ['(?im)^[ \t]*warning:[ \t]+claude\s+code\s+running\s+in\s+bypass\s+permissions\s+mode[ \t]*$']
+line_regex = [
+  '^\s*❯?\s*No, exit\s*$',
+  '^\s*❯?\s*Yes, I accept\s*$',
+  '(?i)^\s*enter to confirm · (?:esc|n) to cancel\s*$',
 ]
 
 [[rules]]
