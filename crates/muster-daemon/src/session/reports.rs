@@ -13,7 +13,7 @@ use crate::detect;
 use crate::effects::{Report, Reported};
 use crate::facts;
 use crate::messages::{Block, BlockNotice, Declared, Over};
-use crate::pane::{Pane, PaneIo, Turns, TypedBy};
+use crate::pane::{Pane, PaneIo, TerminalPane, Turns, TypedBy};
 use crate::pty;
 use crate::state_since;
 
@@ -305,15 +305,28 @@ enum Kept {
 
 /// Whether a report leaves standing the wait the agent declared, although it says no wait: one
 /// with a state, from the adapter's prompt hook. The agent saying no wait itself ends any.
-fn keeps_wait(pane: &Pane, states: bool, report: &pane_request::Report) -> Kept {
+fn keeps_wait(
+    pane: &Pane,
+    agent: &str,
+    state: Option<muster_detect::State>,
+    report: &pane_request::Report,
+) -> Kept {
     let Some(terminal) = pane.body.terminal() else { return Kept::No };
-    if !states
+    if state.is_none()
         || report.waiting.as_deref() != Some("")
         || !terminal.holds_declared_wait(&pane.record)
     {
         return Kept::No;
     }
     if pane.record.facts.as_ref().is_some_and(wait_has_condition) {
+        if state == Some(muster_detect::State::Working)
+            && pane.record.harness.as_deref() == Some(agent)
+            && pane.record.agent_state() != proto::AgentState::Blocked
+            && !terminal.answering
+            && human_replied(&pane.record, terminal)
+        {
+            return Kept::No;
+        }
         return Kept::OnCondition;
     }
     if pane.record.facts.as_ref().is_some_and(deadline_passed) {
@@ -321,6 +334,12 @@ fn keeps_wait(pane: &Pane, states: bool, report: &pane_request::Report) -> Kept 
     }
     let typed = terminal.io.prompted_by(clock::now());
     if typed.is_some_and(TypedBy::is_musters) { Kept::ThroughPrompt } else { Kept::No }
+}
+
+fn human_replied(record: &proto::Pane, terminal: &TerminalPane) -> bool {
+    record.facts.as_ref().is_some_and(|facts| {
+        facts.waiting_until_messages_from.iter().any(|sender| muster_msg::is_human(sender))
+    }) && terminal.io.direct_submission_since(terminal.wait_declared_at)
 }
 
 /// What a report said of the agent's wait, for when its turn ends: said, which keeps it as the
@@ -334,6 +353,7 @@ fn heard_of_waiting(pane: &mut Pane, said: bool, spoken: bool, kept: Kept) {
         turns.wait_carried = false;
         turns.wait_serial += 1;
         turns.wait_started_ms = Some(clock::now_ms());
+        terminal.wait_declared_at = Some(clock::now());
         let pid = pane.record.facts.as_ref().and_then(|facts| facts.waiting_until_exits);
         turns.wait_process_started =
             pid.and_then(|pid| i32::try_from(pid).ok()).and_then(pty::process_started);
@@ -521,7 +541,7 @@ impl Session {
             || cleared
             || names_a_change
             || report.subagent() != proto::SubagentChange::None;
-        let kept = keeps_wait(&self.panes[index], own_state.is_some(), &report);
+        let kept = keeps_wait(&self.panes[index], &agent, own_state, &report);
         if kept != Kept::No {
             report.waiting = None;
         }
@@ -1231,6 +1251,14 @@ impl Session {
                     terminal.turns.finished_before =
                         record.finished_unseen || is_waiting(record.facts.as_ref());
                     carry_through_musters_turn(record, &mut terminal.turns, &terminal.io);
+                    if !answering
+                        && state == proto::AgentState::Working
+                        && human_replied(record, terminal)
+                    {
+                        forget_wait(record, "direct reply");
+                        terminal.turns.wait_declared = false;
+                        terminal.turns.wait_carried = false;
+                    }
                 }
                 // An agent that reports its own state ends its own turns: a sub-agent's tool
                 // call can read as a turn here after the agent's turn has ended.

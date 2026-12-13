@@ -248,6 +248,7 @@ struct Typed {
     someones_text: Option<Moment>,
     /// Who typed the last input that could be a prompt.
     by: TypedBy,
+    direct_submission: Option<Moment>,
     /// Who typed what started the agent's current turn, as it started; none for a turn nothing
     /// typed started, as a finished background task starts one in Claude Code.
     turn: Option<TypedBy>,
@@ -618,10 +619,25 @@ impl PaneIo {
         if let Some(by) = by {
             typed.prompted = Some(at);
             typed.by = by;
+            if by.is_musters() {
+                typed.direct_submission = None;
+            }
         }
         if someones_text {
             typed.someones_text = Some(at);
         }
+    }
+
+    pub(crate) fn submitted_directly(&self, at: Moment) {
+        poison::lock(&self.typed, "daemon.pane.typed").direct_submission = Some(at);
+    }
+
+    pub(crate) fn direct_submission_since(&self, since: Option<Moment>) -> bool {
+        let now = clock::now();
+        let typed = poison::lock(&self.typed, "daemon.pane.typed");
+        typed.direct_submission.is_some_and(|at| {
+            since.is_none_or(|since| at > since) && now.saturating_duration_since(at) < TYPED_TURN
+        })
     }
 
     /// Who typed what a turn starting now started with: the last thing typed, a moment ago. None
@@ -1256,6 +1272,7 @@ pub(crate) struct TerminalPane {
     /// then worth saving as it goes.
     pub(crate) last_save: Option<LastSave>,
     pub(crate) turns: Turns,
+    pub(crate) wait_declared_at: Option<Moment>,
     pub(crate) helper_launch: HelperLaunch,
     /// The pane's name and its agent's session name, kept in step. Not handed over: a daemon
     /// that took the pane over hears the session's name again from its next report.
@@ -1624,6 +1641,7 @@ impl Pane {
                 adopted: !child && process.is_some(),
                 last_save: None,
                 turns: watching.turns,
+                wait_declared_at: None,
                 helper_launch,
                 session_name: SessionName::default(),
                 compaction: Compaction::default(),

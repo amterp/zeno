@@ -222,10 +222,11 @@ impl Input {
 /// dialog's text field would otherwise read as answering it at every key. Each key's legacy
 /// encoding and the kitty keyboard protocol's are both read, since a harness may ask for either.
 fn answers(bytes: &[u8]) -> bool {
-    bytes.ends_with(b"\r")
-        || bytes.ends_with(b"\x1b[13u")
-        || bytes == b"\x1b"
-        || bytes == b"\x1b[27u"
+    submits(bytes) || bytes == b"\x1b" || bytes == b"\x1b[27u"
+}
+
+fn submits(bytes: &[u8]) -> bool {
+    bytes.ends_with(b"\r") || bytes.ends_with(b"\x1b[13u")
 }
 
 /// How long a paced write waits, given when the pane was last written to.
@@ -646,6 +647,12 @@ impl Writer {
         }
         // Before the write and after each piece of it the program takes: a write the program
         // is slow to take is echoed piece by piece while it goes on.
+        if keyed
+            && submits(&bytes)
+            && let Some(io) = self.io.upgrade()
+        {
+            io.submitted_directly(clock::now());
+        }
         let wrote_input = || {
             if typed && let Some(io) = self.io.upgrade() {
                 io.wrote_input(clock::now(), someones, by);

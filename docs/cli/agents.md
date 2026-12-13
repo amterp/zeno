@@ -94,8 +94,9 @@ A wait names at most 32 senders. Declared after that pane's message reached you 
 you posted to it again, it is not held, since the answer has come. Other senders and compactions
 leave it active. A message queued behind a draft or dialog has not been delivered yet. The sender
 is read as `msg post --to` reads a name: a pane id, callsign, or unique name, on this machine or a
-linked one, or `@human` for the person, whose message ends it from any machine and from the
-banner. An unknown or ambiguous name, your own pane, a closed pane, an empty wait, or combining
+linked one, or `@human` for the person. A message from the person ends the wait from any machine
+or from the banner. The wait also ends when they start a new turn by replying in the pane.
+An unknown or ambiguous name, your own pane, a closed pane, an empty wait, or combining
 `--until-message-from` with `--until-exits` is refused. Declaring another wait or an empty wait replaces or clears either
 condition.
 

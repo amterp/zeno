@@ -640,12 +640,37 @@ fn a_direct_reply_ends_the_wait_on_the_human() {
         assert_eq!(declared.outcome(), proto::Outcome::Done, "{}", declared.answer.reason);
         assert_eq!(worker.waits_on_senders(), ["@human"]);
 
-        worker.daemon.set_agent_state("p1", proto::AgentState::Working);
+        worker.daemon.start_turn_unasked();
+        worker.daemon.until_agent("p1", proto::AgentState::Working);
+        assert_eq!(worker.waits_on_senders(), ["@human"], "a turn without a reply ended the wait");
+        worker.daemon.end_turn_unasked();
+        worker.daemon.until_agent("p1", proto::AgentState::Idle);
+
         if with_hook {
+            worker.daemon.type_into("p1", "the human answered");
+            until_text(&mut worker.control, "p1", "tick 1");
             worker.hook_reports(proto::AgentState::Working);
+        } else {
+            worker.daemon.set_agent_state("p1", proto::AgentState::Working);
         }
         assert!(worker.waiting_on().is_none(), "the human started a turn (hook: {with_hook})");
+
+        let again = worker.declares_from("@human");
+        assert_eq!(again.outcome(), proto::Outcome::Done, "{}", again.answer.reason);
+        worker.hook_reports(proto::AgentState::Working);
+        assert_eq!(worker.waits_on_senders(), ["@human"], "the same prompt ended a fresh wait");
     }
+}
+
+#[test]
+fn a_direct_reply_does_not_end_a_wait_only_on_another_pane() {
+    let mut worker = Pane::with_an_agent();
+    make(&mut worker.control, create("p2", in_new_tab("t2")));
+    let declared = worker.declares_from("p2");
+    assert_eq!(declared.outcome(), proto::Outcome::Done, "{}", declared.answer.reason);
+
+    worker.daemon.set_agent_state("p1", proto::AgentState::Working);
+    assert_eq!(worker.waits_on_senders(), ["p2"]);
 }
 
 /// Pane `p1` and the panes `others`, each with an agent, and `p1` working: a turn in which what
