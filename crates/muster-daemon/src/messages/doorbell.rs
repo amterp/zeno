@@ -202,9 +202,10 @@ pub(crate) struct Left {
     /// How many times Return has been pressed for it since it was left, and when last.
     presses: u8,
     pressed: Option<Moment>,
-    /// The wake that last gave it its Returns again, by group and newest message: the same wake
-    /// looked at again while it waits gives none, so they stay bounded per post.
-    rearmed_by: Option<(String, u64)>,
+    /// The wakes that gave it its Returns again, as each group's newest message when it did: the
+    /// same wake looked at again while it waits gives none, so they stay bounded per post, however
+    /// many groups have a wake waiting behind it.
+    rearmed_by: HashMap<String, u64>,
     /// Typed into the prompt of an agent at work, which takes it into the running turn: so its
     /// Return is pressed again while that agent works too, [`AT_WORK_PRESSES`] times at most,
     /// counted apart from the presses once it is idle.
@@ -241,7 +242,7 @@ impl Left {
             of: LeftOf::Line,
             presses,
             pressed: None,
-            rearmed_by: None,
+            rearmed_by: HashMap::new(),
             at_work: false,
             presses_at_work: 0,
             looked: None,
@@ -260,7 +261,7 @@ impl Left {
             // At work, where its last Return was just pressed or its prompt just looked at; idle,
             // where Return is due at the first look.
             pressed: rung.at_work.then(clock::now),
-            rearmed_by: None,
+            rearmed_by: HashMap::new(),
             at_work: rung.at_work,
             presses_at_work: 0,
             looked: None,
@@ -762,21 +763,21 @@ fn looked_at_work(
 /// A pane with no line left gets its last ring back as one when the prompt holds that ring and
 /// nothing else ([`find_left`]).
 fn rearm_left(shared: &Shared, wake: &Wake, seen: &Seen, held: &str) {
-    let by = (wake.notice.group.clone(), wake.notice.last);
+    let by = (wake.notice.group.as_str(), wake.notice.last);
     let pane = pane_of(wake);
     let mut messages = shared.messages();
     if !messages.left.contains_key(pane) {
-        find_left(&mut messages, pane, seen, held, &by);
+        find_left(&mut messages, pane, seen, held, by);
         return;
     }
     let Some(left) = messages.left.get_mut(pane) else { return };
     if left.presses > PRESSES
-        && left.rearmed_by.as_ref() != Some(&by)
+        && left.rearmed_by.get(by.0) != Some(&by.1)
         && prompt::is_only(held, &left.text)
     {
         left.presses = 0;
         left.pressed = None;
-        left.rearmed_by = Some(by);
+        left.rearmed_by.insert(by.0.to_string(), by.1);
         log::info("msg.ring.left_rearmed", fields! { "pane" => pane });
     }
 }
@@ -789,16 +790,17 @@ fn rearm_left(shared: &Shared, wake: &Wake, seen: &Seen, held: &str) {
 /// later wake would wait behind it as behind somebody's draft. Not while the ring is still
 /// looked after, nor once anybody has typed into the pane since it was typed, when the prompt
 /// may hold more than the screen shows; and once for each wake, as a line is re-armed.
-fn find_left(messages: &mut Messages, pane: &str, seen: &Seen, held: &str, by: &(String, u64)) {
+fn find_left(messages: &mut Messages, pane: &str, seen: &Seen, held: &str, by: (&str, u64)) {
     if messages.rung.iter().any(|rung| pane_of(&rung.wake) == pane) {
         return;
     }
     let Some(last) = messages.last_rung.get_mut(pane) else { return };
     let typed_since = seen.io.someone_typed_at().is_some_and(|at| at > last.typed);
-    if typed_since || last.rearmed_by.as_ref() == Some(by) || !prompt::is_only(held, &last.text) {
+    let found_by = last.rearmed_by.get(by.0) == Some(&by.1);
+    if typed_since || found_by || !prompt::is_only(held, &last.text) {
         return;
     }
-    last.rearmed_by = Some(by.clone());
+    last.rearmed_by.insert(by.0.to_string(), by.1);
     let left = Left { presses: 0, pressed: None, known_unsent: true, ..last.clone() };
     messages.left.insert(pane.to_string(), left);
     log::info("msg.ring.left_found", fields! { "pane" => pane });

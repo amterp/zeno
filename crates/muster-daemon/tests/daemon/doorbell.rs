@@ -2030,6 +2030,24 @@ fn a_spent_left_ring_gets_its_returns_again_once_per_post() {
     assert_eq!(logging.count_logged(later, &[sent]), PRESSES, "pressed again with no new post");
 }
 
+/// Wakes from two groups that wait behind one spent left ring re-arm it once each. Neither gives
+/// it its Returns again for the other having done so since.
+#[test]
+fn wakes_from_two_groups_re_arm_a_spent_left_ring_once_each() {
+    let mut agent = heedless(Agent::in_a_pane());
+    let mut logging = following(&agent.daemon);
+    agent.post("p1", "a brief");
+    agent.daemon.advance(QUIET);
+    agent.until_ring_shows();
+    agent.spend_returns();
+
+    agent.posting_as("critic", "p1", "a review", false);
+    agent.posting_as("tester", "p1", "a result", false);
+    let later = agent.pass(ANSWER, 6 * PRESSES);
+    let sent = r#""event":"msg.ring.left_sent""#;
+    assert_eq!(logging.count_logged(later, &[sent]), 2 * PRESSES, "Returns for two posts");
+}
+
 /// `agent`, discarding every Return typed into it from now on.
 fn heedless(mut agent: Agent) -> Agent {
     agent.type_in("heedless", true);
