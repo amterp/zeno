@@ -17,7 +17,7 @@ use crate::packages::{self, PackageSpec};
 
 use super::{
     Config, ThemeFile, built_in_theme, check_plugin_settings, config_from_table, directory_path,
-    flatten_keymap_entries, parse_table, theme,
+    flatten_keymap_entries, parse_table, schedules, theme,
 };
 
 const MAX_INCLUDE_DEPTH: usize = 8;
@@ -177,6 +177,7 @@ impl<'a> Loader<'a> {
             },
             packages::read,
         )?;
+        schedules::check_targets(&config)?;
         if let Some(built_in) = self.around.built_in_plugins.filter(|plugins| plugins.is_dir()) {
             let installed =
                 installed_plugins(&config, root_path, built_in, self.around.muster_home);
@@ -441,7 +442,7 @@ fn merge_table(base: &mut Table, layer: &Table, root: bool) {
             }
             (Some(Value::Table(base)), Value::Table(layer)) => merge_table(base, layer, false),
             (Some(Value::Array(base)), Value::Array(layer))
-                if root && matches!(key.as_str(), "daemon" | "directory") =>
+                if root && matches!(key.as_str(), "daemon" | "directory" | "schedule") =>
             {
                 for entry in layer {
                     let id = entry_key(key, entry);
@@ -463,7 +464,7 @@ fn merge_table(base: &mut Table, layer: &Table, root: bool) {
 
 fn entry_key<'a>(key: &str, entry: &'a Value) -> Option<&'a str> {
     match key {
-        "daemon" => entry.get("id")?.as_str(),
+        "daemon" | "schedule" => entry.get("id")?.as_str(),
         "directory" => entry.get("path")?.as_str().map(directory_path),
         _ => None,
     }

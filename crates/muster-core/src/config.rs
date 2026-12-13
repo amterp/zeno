@@ -37,9 +37,11 @@ use crate::link_latency::SshLatency;
 
 mod file;
 mod resume;
+mod schedules;
 mod theme;
 pub use file::{PackageConfig, Read, ReadError, Surroundings, read, read_packages, resolve_theme};
 pub use resume::{ResumeAction, ResumeFlag, ResumeRule, parse_resume_rules};
+pub use schedules::ConfigSchedule;
 pub use theme::{
     BUILT_IN_THEMES, ChromeColors, ChromeSurface, ThemeFile, ThemeOffer, ThemeSource,
     built_in_theme, find_theme, theme_offers,
@@ -53,6 +55,7 @@ pub use theme::{
 pub struct Config {
     /// In the order the file lists them, which is the order their regions are laid out.
     pub daemons: Vec<Daemon>,
+    pub schedules: Vec<ConfigSchedule>,
     /// Which chord asks for which of Muster's own actions, with the file's answers over the
     /// defaults. A file that names none leaves every default in place.
     pub bindings: Bindings,
@@ -663,10 +666,11 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 33] = [
+const ROOT_KEYS: [&str; 34] = [
     "theme",
     "chrome",
     "daemon",
+    "schedule",
     "keymap",
     "text",
     "option_as_alt",
@@ -766,7 +770,9 @@ pub fn parse_with_theme(
     text: &str,
     load_theme: impl FnOnce(&str) -> Result<ThemeFile, String>,
 ) -> Result<Config, String> {
-    config_from_table(&parse_table(text)?, load_theme, crate::packages::read)
+    let config = config_from_table(&parse_table(text)?, load_theme, crate::packages::read)?;
+    schedules::check_targets(&config)?;
+    Ok(config)
 }
 
 fn parse_table(text: &str) -> Result<toml::Table, String> {
@@ -834,6 +840,7 @@ fn config_from_table(
     });
     Ok(Config {
         daemons,
+        schedules: schedules::read(root)?,
         bindings,
         given_up,
         refused_sections,

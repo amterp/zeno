@@ -13,6 +13,26 @@ use muster_core::input::{Action, Bindings, Chord, Modifiers};
 use muster_core::link_latency::SshLatency;
 use serde_json::{Value, json};
 
+#[test]
+fn invalid_schedule_fields_name_the_problem() {
+    let valid = "[[schedule]]\nid = 'nightly'\ncron = '0 3 * * *'\ncommand = ['run']\n";
+    for (text, field) in [
+        (valid.replace("nightly", ".hidden"), "id"),
+        (valid.replace("0 3 * * *", "* * * *"), "cron"),
+        (valid.replace("['run']", "[]"), "command"),
+        (format!("{valid}daemon = 'local'\ndaemons = ['local']\n"), "daemon"),
+        (format!("{valid}daemons = []\n"), "daemon"),
+        (format!("{valid}daemon = 'unknown'\n"), "unknown"),
+        (format!("{valid}catch_up = '24'\n"), "catch_up"),
+        (format!("{valid}enabled = 'no'\n"), "enabled"),
+        (format!("{valid}cwd = 'relative'\n"), "cwd"),
+        (format!("{valid}{valid}"), "nightly"),
+    ] {
+        let refusal = config::parse(&text).unwrap_err();
+        assert!(refusal.contains(field), "{refusal}");
+    }
+}
+
 mod includes {
     use std::fs;
     use std::path::PathBuf;
@@ -54,6 +74,40 @@ mod includes {
             Err(ReadError::Refused(detail)) => detail,
             other => panic!("expected a config refusal, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_schedule_replaces_the_whole_entry_and_can_target_a_daemon_in_another_file() {
+        let files = Files::new("schedules");
+        files.write(
+            "schedules.toml",
+            "[[schedule]]\nid = 'nightly'\ncron = '0 1 * * *'\ncommand = ['old']\n\
+             cwd = '~/old'\n[[schedule]]\nid = 'remote'\ncron = '0 2 * * *'\n\
+             command = ['run']\ndaemon = 'build'\n",
+        );
+        files.write(
+            "config.toml",
+            "include = ['schedules.toml']\n[[daemon]]\nid = 'build'\nhost = 'builder'\n\
+             [[schedule]]\nid = 'nightly'\ncron = '0 3 * * *'\ncommand = ['new']\nenabled = false\n",
+        );
+        let config = files.read().config.unwrap();
+        let [nightly, remote] = config.schedules.as_slice() else {
+            panic!("{:?}", config.schedules)
+        };
+        assert_eq!(nightly.id, "nightly");
+        assert_eq!(nightly.command, ["new"]);
+        assert!(!nightly.enabled);
+        assert_eq!(nightly.cwd, None);
+        assert_eq!(nightly.catch_up_ms, 0);
+        assert_eq!(nightly.daemons, ["local"]);
+        assert_eq!(remote.daemons, ["build"]);
+
+        files.write(
+            "schedules.toml",
+            "[[schedule]]\nid = 'nightly'\ncron = 'never'\ncommand = ['old']\n",
+        );
+        let refusal = refusal(files.read());
+        assert!(refusal.contains("schedules.toml") && refusal.contains("cron"), "{refusal}");
     }
 
     #[test]

@@ -48,6 +48,22 @@ pub fn due(due_at_ms: u64, now_ms: u64, catch_up_ms: u64) -> Due {
 /// The longest id a schedule may have.
 pub const ID_MAX_BYTES: usize = 64;
 
+pub const MAX_ARGV_BYTES: usize = 64 * 1024;
+
+pub fn check_command(argv: &[String]) -> Result<(), String> {
+    if argv.first().is_none_or(String::is_empty) {
+        return Err("a schedule needs a command to run".into());
+    }
+    let argv_bytes: usize = argv.iter().map(String::len).sum();
+    if argv_bytes > MAX_ARGV_BYTES || argv.iter().any(|word| word.contains('\0')) {
+        return Err(format!(
+            "that command cannot be kept: it is {argv_bytes} bytes, more than \
+             {MAX_ARGV_BYTES}, or holds a NUL; put it in a script and schedule the script"
+        ));
+    }
+    Ok(())
+}
+
 /// Whether `id` can name a schedule: lowercase letters, digits, `.`, `_` and `-`, starting with
 /// a letter or digit. It becomes part of a file name, and is typed on a command line.
 pub fn check_id(id: &str) -> Result<(), String> {
