@@ -775,6 +775,28 @@ fn two_wakes_waiting_for_one_pane_are_rung_one_at_a_time() {
     assert_eq!((about("integrator"), about("critic")), (1, 1), "{rung:?}");
 }
 
+/// An agent that takes its ring and goes to work can show a screen with no prompt on it, where
+/// nothing says the ring was sent but the work itself. That is the ring taken: the agent stays
+/// woken, so it is rung once more if it goes idle without reading.
+#[test]
+fn a_ring_whose_agent_went_to_work_at_a_screen_with_no_prompt_was_taken() {
+    let mut agent = Agent::in_a_pane();
+    let posted = agent.posting_as("promptless", "p1", "stop: the schema changed", true);
+    assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Woken);
+    agent.until_rung(1);
+    agent.until_painted();
+    agent.daemon.until_agent("p1", proto::AgentState::Working);
+
+    let at_work = agent.pass(ANSWER, 2);
+    let ended = r#""event":"msg.ring.ended""#;
+    assert_eq!(agent.logged(at_work, &[ended]), 0, "a ring its agent took was given up");
+
+    agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    agent.daemon.advance(QUIET);
+    let rung = agent.until_rung(2);
+    assert!(rung[1].contains("still unread"), "{rung:?}");
+}
+
 /// `muster pane new --run claude` and then a post to the pane it printed: the post comes before
 /// detection has found the agent, and is rung once it has and the agent is idle (MIP-4, section
 /// 14).

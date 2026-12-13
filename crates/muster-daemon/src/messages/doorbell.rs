@@ -1627,6 +1627,9 @@ fn press_again(shared: &Shared, pressing: Vec<Pressing>) -> bool {
             AtPrompt::Not(unseen, judged) if !rung.returned => {
                 pressed.push(covered(rung, &unseen, &judged));
             }
+            // Its Return was pressed and its agent is at work, on a screen that does not show
+            // its prompt: taken, as far as anything can say.
+            AtPrompt::Not(Unseen::AtWork, _) => went_to_work(shared, rung),
             AtPrompt::Not(unseen, _) => ending.push((rung, unseen.why())),
         }
     }
@@ -1640,6 +1643,30 @@ fn press_again(shared: &Shared, pressing: Vec<Pressing>) -> bool {
         ended(&mut messages, rung, why);
     }
     any
+}
+
+/// Lets go of a ring typed with its Return whose agent's screen reads at work when its prompt is
+/// looked for, though its state did not say so: a turn begun since its state was read, or an
+/// urgent ring, which an agent at work does not end. It is left as a ring whose agent's state
+/// went to work is ([`unanswered_rings`]), with the agent still counted woken: a turn that
+/// started from something else leaves the ring in the prompt, and its Return is pressed again
+/// once the agent is idle. Called with no lock held.
+fn went_to_work(shared: &Shared, rung: Rung) {
+    log::info(
+        "msg.ring.left",
+        fields! {
+            "name" => rung.wake.name,
+            "group" => rung.wake.notice.group,
+            "returned" => rung.returned,
+            "why" => Unseen::AtWork.why(),
+        },
+    );
+    if let Via::Pane(pane) = &rung.wake.via {
+        shared.messages().left.insert(pane.clone(), Left::ring(&rung, false));
+    }
+    if let Some(wait) = rung.wait {
+        wait.finish(shared);
+    }
 }
 
 /// Takes back a ring nobody needs any more: Backspace once for each character it typed, only at

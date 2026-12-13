@@ -27,6 +27,10 @@
 # Its last line is its prompt, `PROBE-PROMPT> `, left for the terminal's echo of what is typed,
 # so a line half typed into it shows there as it would in an agent's prompt.
 #
+# A line with `promptless` in it puts the agent to work with `PROBE-OUTPUT` where its prompt was,
+# as an agent's output pushes its prompt out of the rows its rules read, until a line puts it in
+# another state. A wake from a sender of that name does it, so no test has to type the line.
+#
 # `heedless` discards every Return typed from then on (`stty igncr`), as a harness that swallows
 # one does: what is typed sits in its prompt, Backspace still erases it, and only a line ended with
 # a newline (LF) is read, which puts Returns back, as SIGVTALRM does with nothing typed.
@@ -135,6 +139,7 @@ signalled=
 heedless=
 animator=
 deaf=
+promptless=
 prompt_hooks=
 wakes_unreported=
 case "$1" in
@@ -167,8 +172,10 @@ paint() {
         # Drawn faint, then the cursor goes back to where typing starts, as a prompt's does.
         hint='\033[2mtry something\033[22m\033[13D'
     fi
-    printf '\033[2J\033[Hscreen-agent - fake coding agent, detected by screen\ntick %s%s\n\nPROBE-STATE:%s\n%bPROBE-PROMPT> %s%b' \
-        "$tick" "${draft:+ with a draft}" "$(echo "$state" | tr '[:lower:]' '[:upper:]')" "$menu_line" "$draft" "$hint"
+    prompt='PROBE-PROMPT> '
+    if [ -n "$promptless" ]; then prompt='PROBE-OUTPUT'; fi
+    printf '\033[2J\033[Hscreen-agent - fake coding agent, detected by screen\ntick %s%s\n\nPROBE-STATE:%s\n%b%s%s%b' \
+        "$tick" "${draft:+ with a draft}" "$(echo "$state" | tr '[:lower:]' '[:upper:]')" "$menu_line" "$prompt" "$draft" "$hint"
 }
 
 if [ "$2" = unechoed ]; then
@@ -361,9 +368,10 @@ while :; do
             animator= ;;
         *nomenu*)  menu= ;;
         *menu*)    menu=yes ;;
-        *working*) state=working ;;
-        *blocked*) state=blocked ;;
-        *idle*)    state=idle ;;
+        *promptless*) state=working promptless=yes ;;
+        *working*) state=working promptless= ;;
+        *blocked*) state=blocked promptless= ;;
+        *idle*)    state=idle promptless= ;;
         *quit*)
             [ -n "$animator" ] && kill "$animator"
             exit 0 ;;
