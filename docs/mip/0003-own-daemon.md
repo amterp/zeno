@@ -144,11 +144,11 @@ it.
 it never writes into a run's log: that file would stop describing it when the run ended, and grow
 or dangle after. It ignores `MUSTER_LOG_FILE`, which it would otherwise inherit from whichever run
 started it. It writes a file of its own beside its socket, `~/.muster/daemon/<install>.log`, and
-rotates it itself to `<install>.log.1` past 4 MiB, so at most about 8 MiB is on disk; nothing else
-holds the file open, which is what makes renaming it enough. `MUSTER_LOG=0` turns it off and
-`MUSTER_LOG_LEVEL` sets its level, as for every Muster process. It also keeps its last thousand
-records, numbered from 1 for each run of the daemon, and a control connection that sends
-`FollowLog` gets them, then every record after, as `LogLine` messages. That is how each run's
+rotates it to `<install>.log.1` when the active file would exceed 64 MiB. The two files use about
+128 MiB at most. Rotation renames the active file, and readers open it by name when they need it.
+`MUSTER_LOG=0` turns logging off and `MUSTER_LOG_LEVEL` sets its level, as for every Muster process.
+The daemon also keeps its last thousand records, numbered from 1 for each run. A control connection
+that sends `FollowLog` gets them, then every record after, as `LogLine` messages. That is how each run's
 single timeline gets the daemon's side, for a daemon on a devenv as much as one on this machine,
 over the connection the app already holds. What a person typed is never in it: the daemon logs no
 input's content, and does not read `MUSTER_LOG_INPUT`.

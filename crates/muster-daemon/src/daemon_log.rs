@@ -25,7 +25,7 @@ use crate::control::Outbox;
 
 /// Past this the file is rotated to `<name>.log.1`, replacing the one before: at most twice this
 /// on disk.
-const FILE_BYTES: u64 = 4 << 20;
+const FILE_BYTES: u64 = 64 << 20;
 
 /// How many records the daemon holds for a client that starts following.
 const KEPT: usize = 1000;
@@ -138,7 +138,7 @@ fn both_files(path: &Path, mut between: impl FnMut()) -> std::io::Result<(Vec<u8
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => (Vec::new(), None),
             Err(error) => return Err(error),
         };
-        // Rotations come 4 MiB apart, so a third in a row is not waited out.
+        // Each intervening rotation means a full file was written, so stop after three tries.
         if read == before || tries == 3 {
             return Ok((older, newer));
         }
