@@ -6,18 +6,27 @@
     "backend",
     "shell"
   ],
-  "column": "backlog-hi",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3GqpXdhv2",
+      "body": "Landed on main (fix(canvas): show the pane name with its callsign). The roster uses the document title for an unnamed canvas and the callsign alone when it has no title; the Mac header shows the callsign or color chip beside the given name and any distinct document title. To check: open a canvas, rename its pane, and read the agent list and the pane header.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797199710570
+    }
+  ],
   "created_at_millis": 1797194858217,
   "creator": "Alexander Terp",
   "description": "Fix canvas pane identity across core roster and `PaneHeader` so canvas panes always show their callsign (or colored chip) and given name / title in the top-left (`canvas-web-view@r2` / `6msut44a`).\n\n## Root Causes\n1. `crates/muster-core/src/roster.rs:1126-1139` (`pane_beside_callsign`) has a Conversation arm and no Canvas arm, so unnamed canvases fall through to directory/harness text in the sidebar, omni bar (`crates/muster-seam/src/omni_bar.rs:94`), and notifications.\n2. `Sources/MusterMac/PaneHeader.swift:220-221` uses `shown?.givenName` only when `documentKind == \"Conversation\"`, dropping `givenName` on Canvas panes (`muster canvas open --name foo` or `muster pane rename`).\n\n## Scope\n- Add a Canvas arm to `pane_beside_callsign` in `crates/muster-core/src/roster.rs` returning `givenName` when non-empty, else `canvas.title` (never directory/harness).\n- Update `Sources/MusterMac/PaneHeader.swift` so canvas panes always render their callsign (or colored `CallsignChip`) and `givenName` / `canvasTitle` consistently in the top-left (deduplicating when `givenName == canvasTitle`, and falling back cleanly to callsign alone when title is empty).\n\n## Verification\n- Commit failing core roster test + `Tests/MusterMacTests/PaneHeaderTests.swift` cases (renamed canvas, unnamed canvas with title, colored chip canvas, empty-title canvas) before the fix, then verify `./dev --changed` passes.",
   "id": "a_3GonIzkTw",
   "parent": "a_3EIkJWG9a",
-  "position": "b3z",
+  "position": "Zc",
   "provenance": "approved",
   "title": "C0: Fix canvas pane name and callsign in core roster and PaneHeader",
   "type": "bug",
-  "updated_at_millis": 1797194858217,
+  "updated_at_millis": 1797199710836,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797194858217}
+    {"field":"column","value":"backlog-hi","at":1797194858217},
+    {"field":"column","value":"review","at":1797199710279}
   ]
 }
