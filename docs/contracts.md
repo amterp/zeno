@@ -1300,6 +1300,25 @@ and the omni bar, a keybinding, `muster action run`, and the API's `plugin.list_
 it is refused `needs_window`. So do the core actions that run through a window's own menus, which
 are refused that way where no window can run them.
 
+An action's spec can declare `menus = { "omni", "pane", "agent_row", "tab" }` using any subset
+of those names. Omit `menus` for an omni bar item. An empty list places the action in no menu.
+The complete action catalog stays available to keybindings, the CLI, and the API. Matching
+right-click items appear below the built-in items, after a divider.
+
+`when` filters menu items against state the app already has. Every key must match. `kind` accepts
+`terminal`, `canvas`, or `conversation`. `harness` and `state` accept a string or a list of
+strings, and any value in a list can match. `state` uses the state the window shows, including
+`done`. `floating`, `hidden`, and `quiet` take booleans. `daemon` takes `local`, `remote`, or
+a configured daemon name. `has_decoration` checks for a decoration key on the pane.
+The omni bar tests the focused pane when it belongs to the action's daemon. A tab menu tests
+the tab's `hidden` flag and the daemon holding that part of the tab. A predicate that needs a
+pane cannot match a tab menu.
+
+Picking a pane or agent row action targets the pane under the menu, subject to the action's
+`pane` spec. Picking a tab action supplies `ctx.tab` and `ctx.daemon`. An action that requires
+a pane cannot appear in a tab menu. `run_on` accepts `pane` by default or `workstation`. The
+catalog carries this preference. Workstation routing arrives with the workspace actions.
+
 ### 5.12 Values
 
 A value that crosses between Lua and JSON, in the store, a record, an event, `data` or a setting,

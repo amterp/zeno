@@ -368,11 +368,34 @@ const RECORDS: &[Record] = &[
         ],
     },
     Record {
+        name: "Action menu options",
+        fields: items![
+            V05 "menus" "list of strings" "Use any of omni, pane, agent_row, and tab. Omit the list to use only omni. An empty list places the action in no menu.";
+            V05 "when" "table" "Show the action when every predicate matches the menu's target. See Action menu predicates.";
+            V05 "run_on" "string" "Routing preference, pane by default or workstation. Workstation routing arrives with the workspace actions.";
+        ],
+    },
+    Record {
+        name: "Action menu predicates",
+        fields: items![
+            V05 "kind" "string" "Pane kind, terminal, canvas, or conversation.";
+            V05 "harness" "string or list of strings" "Match any of these harness IDs.";
+            V05 "state" "string or list of strings" "Match any of these displayed pane states.";
+            V05 "floating" "boolean" "Whether the pane floats.";
+            V05 "hidden" "boolean" "Whether the tab is hidden.";
+            V05 "quiet" "boolean" "Whether the pane is quiet.";
+            V05 "daemon" "string" "Use local, remote, or a configured daemon name.";
+            V05 "has_decoration" "string" "Match a decoration key on the pane.";
+        ],
+    },
+    Record {
         name: "Action context",
         fields: items![
             V01 "args" "map" "Named action arguments.";
             V01 "pane" "Pane" "Pane this action is about, when given.";
             V02 "caller_pane" "Pane" "Pane the caller sits in, when known.";
+            V05 "tab" "string" "ID of the tab whose menu supplied the action.";
+            V05 "daemon" "string" "ID of the daemon that runs the tab action.";
             V01 "interactive" "boolean" "The caller can interact with the action.";
             V01 "caller" "string" "Who invoked the action.";
         ],
