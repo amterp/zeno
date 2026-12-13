@@ -3479,6 +3479,7 @@ pub(crate) fn reset_open_url_rate_limit() {
     OPEN_URL_LIMITER.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
 }
 
+#[derive(Clone, Copy)]
 enum UrlMachine {
     Caller,
     Here,

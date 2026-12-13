@@ -174,7 +174,8 @@ fn count_folder_bytes(
     total_bytes: &mut u64,
     cancellation: &ImageCancellation,
 ) -> Result<(), String> {
-    let read_error = |path: &Path, error| format!("{path:?} cannot be read: {error}");
+    let read_error =
+        |path: &Path, error| format!("{} cannot be read: {error}", shown(&path.to_string_lossy()));
     let mut folders: Vec<PathBuf> = vec![root.to_owned()];
     while let Some(folder) = folders.pop() {
         if cancellation.is_canceled() {
@@ -191,7 +192,10 @@ fn count_folder_bytes(
             } else if metadata.is_file() {
                 count_bytes(total_bytes, metadata.len())?;
             } else {
-                return Err(format!("{:?} is not a regular file or folder", entry.path()));
+                return Err(format!(
+                    "{} is not a regular file or folder",
+                    shown(&entry.path().to_string_lossy())
+                ));
             }
         }
     }
