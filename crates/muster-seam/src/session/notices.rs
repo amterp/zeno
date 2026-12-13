@@ -118,11 +118,10 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
             announce_bootstrap(daemon, changes, unreadable);
             release_closed_forwards(daemon, None);
         }
+        Notice::Changed(change @ Change::PaneTitleChanged) => {
+            return publish::publish_title_change(change.kind());
+        }
         Notice::Changed(change) => {
-            if matches!(change, Change::PaneTitleChanged) {
-                publish::publish_title_change(change.kind());
-                return;
-            }
             if let Change::TabAdded(tab) | Change::TabRelabelled(tab) | Change::TabRecolored(tab) =
                 &change
             {
