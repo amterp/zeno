@@ -655,7 +655,7 @@ TOOL_CALL_TEST = "harness_hooks::a_tool_calls_report_and_read_within_budget"
 // from a count of `#[ignore]` in the tree, and the runner answered with one more than that.
 // A ```ignore example is skipped too, and no grep of the source would have said so.
 SKIPPED_SUITES = [
-    { "language": "Rust", "suite": "muster-ssh's devenv tests", "skipped": 7,
+    { "language": "Rust", "suite": "muster-ssh's devenv tests", "skipped": 8,
       "note": "need the devenv container; ./dev --ssh runs them" },
     { "language": "Rust", "suite": "muster-daemon-client's devenv test", "skipped": 1,
       "note": "needs the devenv container; ./dev --ssh runs it" },
