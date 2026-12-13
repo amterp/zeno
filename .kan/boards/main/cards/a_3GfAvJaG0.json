@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "zoom-fullscreen-2-or",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "ideas",
+  "comments": [
+    {
+      "id": "c_3GfAvvFWn",
+      "body": "2026-12-13 re-triage: human-raised in ideas (blocked) pending dedicated UX design session comparing multi-select + zoom against pane grouping and alternatives.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171933511
+    }
+  ],
+  "created_at_millis": 1797171933301,
+  "creator": "Alexander Terp",
+  "description": "Owner note (notes WVIOBB8UBeM): ability to easily fullscreen 2 or more panes, or group panes within a tab.\n\nToday pane zoom (⌘⇧Enter) fullscreens a single pane. Explore UX options in a dedicated design session - for example, multi-selecting panes via ⌘-click (or ⇧-click to select a range) and pressing ⌘⇧Enter to zoom only the selected panes while hiding the rest, as well as grouping panes within a tab and alternative flows.",
+  "id": "a_3GfAvJaG0",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b0e",
+  "provenance": "human-raised",
+  "title": "Zoom/fullscreen 2 or more panes together, or group panes within a tab",
+  "type": "feature",
+  "updated_at_millis": 1797171933511,
+  "history": [
+    {"field":"column","value":"ideas","at":1797171933301}
+  ]
+}
