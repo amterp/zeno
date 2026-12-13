@@ -23,7 +23,7 @@ pub(super) fn file(path: &str, content: &str) -> PluginFile {
 }
 
 /// The user plugin, from an `init.lua` holding `init`.
-fn init_lua(init: &str) -> PushedPlugin {
+pub(crate) fn init_lua(init: &str) -> PushedPlugin {
     PushedPlugin {
         source: proto::PluginSourceKind::User.into(),
         name: "user".to_string(),

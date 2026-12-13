@@ -6,8 +6,11 @@ use crate::linked::{
     HoldPeerFrame, LINKING, cut, in_pane, is_reply, join, link, link_at, msg, named,
 };
 use crate::plugins::saved_when;
+use crate::pushed_plugins::{init_lua, pushed};
 use crate::support::*;
 use proto::msg_request::{self, Request as Asked};
+use proto::schedule_request::{self, Ask, add::When};
+use proto::session_request::Request::Schedule;
 
 const MANIFEST: &str = "name = \"poster\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
 
@@ -611,4 +614,55 @@ fn a_repeat_of_a_post_whose_answer_was_lost_goes_to_its_first_home() {
         assert_eq!(bodies_of(&mut far_control, "big"), ["lost"], "cut: {while_cut}");
         assert_eq!(bodies_of(&mut near_control, "pair"), Vec::<String>::new());
     }
+}
+
+/// Runs a schedule on the far machine that fails at once.
+fn fail_a_schedule(far_control: &mut Control, id: &str) {
+    let add = schedule_request::Add {
+        id: Some(id.to_string()),
+        when: Some(When::InMs(1)),
+        argv: vec!["false".to_string()],
+        ..Default::default()
+    };
+    let asking = Schedule(proto::ScheduleRequest { ask: Some(Ask::Add(add)) });
+    expect(far_control, session(asking), proto::Outcome::Done);
+}
+
+fn heard_of(near_control: &mut Control, words: &str) {
+    until_some(&format!("the person to be told of {words}"), || {
+        let told = snapshot(near_control).human;
+        told.iter().any(|notice| notice.said.contains(words)).then_some(())
+    });
+}
+
+/// What Muster itself has to say on a machine the person is not homed on reaches them at home.
+#[test]
+fn a_schedule_failing_on_a_linked_machine_tells_the_person_at_their_home() {
+    let Linked { far, mut near_control, mut far_control, _holding, near: _near } = linked();
+    fail_a_schedule(&mut far_control, "nightly");
+    heard_of(&mut near_control, "`nightly`");
+    let log = std::fs::read_to_string(far.root().join("daemon.log")).unwrap();
+    assert!(!log.contains("schedule.not_told"), "{log}");
+}
+
+#[test]
+fn a_plugin_stopping_on_a_linked_machine_tells_the_person_at_their_home() {
+    let Linked { far, mut near_control, mut far_control, _holding, near: _near } = linked();
+    let broken = vec![init_lua("error('broken on purpose')")];
+    pushed(&mut far_control, broken, &serde_json::Value::Null);
+    heard_of(&mut near_control, "Plugin `user`");
+    let log = std::fs::read_to_string(far.root().join("daemon.log")).unwrap();
+    assert!(!log.contains("plugin.stopped.untold"), "{log}");
+}
+
+/// A failure while the two machines are apart is kept, and told once they are linked again.
+#[test]
+fn a_schedule_failing_while_the_link_is_down_is_told_once_it_returns() {
+    let Linked { near, far, mut near_control, mut far_control, _holding: holding } = linked();
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
+    cut(holding, &mut near_log, &mut far_log, 1);
+    fail_a_schedule(&mut far_control, "nightly");
+    far_log.logged_until("schedule.failed", LINKING);
+    let _holding = link(&near, &far, &mut near_log, 2);
+    heard_of(&mut near_control, "`nightly`");
 }
