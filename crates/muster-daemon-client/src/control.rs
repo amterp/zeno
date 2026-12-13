@@ -400,38 +400,16 @@ impl Control {
         code: &muster_core::plugin_code::PluginCode,
         settings_json: &str,
     ) -> Pending {
-        use muster_core::plugin_code::Source;
-        use sha2::{Digest, Sha256};
-        let plugins = code
-            .plugins
-            .iter()
-            .map(|plugin| session_request::PushedPlugin {
-                source: match plugin.source {
-                    Source::Package => proto::PluginSourceKind::Package,
-                    Source::Local => proto::PluginSourceKind::Local,
-                    Source::User => proto::PluginSourceKind::User,
-                }
-                .into(),
-                name: plugin.name.clone(),
-                package: plugin.package.clone().unwrap_or_default(),
-                repository: plugin.repository.clone().unwrap_or_default(),
-                replaces: plugin.replaces.clone(),
-                files: plugin
-                    .files
-                    .iter()
-                    .map(|(path, content)| session_request::PluginFile {
-                        path: path.clone(),
-                        content: content.clone(),
-                        sha256: Sha256::digest(content).to_vec(),
-                    })
-                    .collect(),
-            })
-            .collect();
-        self.ask(session(session_request::Request::SetPlugins(session_request::SetPlugins {
-            plugins,
-            settings_json: settings_json.to_string(),
-            pushed_by: pusher(),
-        })))
+        self.ask(session(crate::config::set_plugins(code, settings_json)))
+    }
+
+    pub fn set_config_schedules(
+        &self,
+        schedules: &muster_core::daemon_settings::ConfigSchedules,
+        daemon: &str,
+        remote: bool,
+    ) -> Pending {
+        self.ask(session(crate::config::set_schedules(schedules, daemon, remote)))
     }
 
     pub fn set_human_name(&self, name: Option<String>) -> Pending {
@@ -644,16 +622,6 @@ fn read_messages(
     }
     log::info("daemon.control.ended", fields! { "why" => why });
     deliver(Delivered::Ended(why), requests);
-}
-
-/// Who a push came from, for `muster plugin status`: two apps pushing to one daemon are usually on
-/// two machines, so the machine is named as well as the version.
-fn pusher() -> String {
-    let version = env!("CARGO_PKG_VERSION");
-    match muster_core::host::name() {
-        host if host.is_empty() => format!("Muster {version}"),
-        host => format!("Muster {version} on {host}"),
-    }
 }
 
 #[cfg(test)]

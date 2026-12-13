@@ -8,7 +8,7 @@
 //! Pure, so the one rule here that is a decision rather than a copy - what palette a config
 //! that named only some colours stands for - is answerable to a test.
 
-use crate::config::{ClipboardWrite, Config, Cursor, Rgb, Shell};
+use crate::config::{ClipboardWrite, Config, ConfigSchedule, Cursor, Rgb, Shell};
 use crate::plugin_code::PluginCode;
 
 /// Ghostty's own default background and foreground (`src/config/Config.zig`), which the
@@ -55,6 +55,14 @@ pub struct DaemonSettings {
     /// The plugins beside the config file, which the side that reads the file reads too: a
     /// config alone pushes none.
     pub plugin_code: PluginCode,
+    pub config_schedules: Option<ConfigSchedules>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ConfigSchedules {
+    pub source_install: String,
+    pub schedules: Vec<ConfigSchedule>,
+    pub local_daemon: String,
 }
 
 /// The colours programs are told the terminal has, when they ask.
@@ -110,6 +118,7 @@ impl DaemonSettings {
             human_name: config.human_name.clone(),
             plugin_settings: config.panes.plugin_settings.clone(),
             plugin_code: PluginCode::default(),
+            config_schedules: None,
         }
     }
 }

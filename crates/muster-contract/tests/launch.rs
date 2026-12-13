@@ -133,7 +133,12 @@ fn the_app_as_it_ships_paints_every_pane() {
     // app's environment, and an app opened by Launch Services has launchd's four directories and
     // nothing else.
     let scratch = Scratch::new("bundle");
-    scratch.write_config(SHELL_CONFIG);
+    scratch.write_config(&format!("include = ['schedules.toml']\n{SHELL_CONFIG}"));
+    let included = scratch.muster_home().join("schedules.toml");
+    let schedule = |cron: &str| {
+        format!("[[schedule]]\nid = 'nightly'\ncron = '{cron}'\ncommand = ['/usr/bin/true']\n")
+    };
+    std::fs::write(&included, schedule("0 3 * * *")).unwrap();
 
     let mut app = Running::start(&bundled_app(), &scratch, &[("PATH", LAUNCHD_PATH)], &[]);
     app.until_settled();
@@ -141,7 +146,20 @@ fn the_app_as_it_ships_paints_every_pane() {
     let daemon_parent = of(&read_log(&app.log), "daemon.started")
         .find_map(|record| field(record, "daemon_pid"))
         .map(|pid| parent_of(&pid));
+    let scheduled = || muster(&scratch, &["schedule", "list", "--json"]);
+    until(
+        "the bundled app to send the included schedule",
+        || scheduled().contains("0 3 * * *"),
+        scheduled,
+    );
+    std::fs::write(&included, schedule("0 4 * * *")).unwrap();
+    until(
+        "the included edit to reach the daemon without an explicit reload",
+        || scheduled().contains("0 4 * * *"),
+        scheduled,
+    );
     let records = app.stop();
+    assert_eq!(of(&records, "daemon.started").count(), 1);
 
     let starting = expect_event(
         &records,

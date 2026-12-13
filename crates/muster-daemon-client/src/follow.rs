@@ -300,6 +300,8 @@ fn took_over(following: &Following, connection: &Connection, instance: u64) -> b
 #[derive(Debug)]
 pub struct Follower {
     connection: Arc<Connection>,
+    daemon: String,
+    remote: bool,
     thread: Option<std::thread::JoinHandle<()>>,
 }
 
@@ -313,10 +315,12 @@ impl Follower {
             Arc::new(Connection { patience: following.patience, ..Connection::default() });
         let notify = notifier(&following.daemon, &connection, notify)?;
         let shared = Arc::clone(&connection);
+        let daemon = following.daemon.clone();
+        let remote = following.remote;
         let thread = std::thread::Builder::new()
             .name(format!("muster-follow-{}", following.daemon))
             .spawn(move || follow(&following, &shared, &mirror, &notify))?;
-        Ok(Follower { connection, thread: Some(thread) })
+        Ok(Follower { connection, daemon, remote, thread: Some(thread) })
     }
 
     pub fn connection(&self) -> Arc<Connection> {
@@ -417,11 +421,12 @@ impl Follower {
     /// Tells the daemon these settings now, if connected, and at every connect after. Only
     /// what differs from the last settings is sent, once the daemon has taken those.
     pub fn configure(&self, settings: &DaemonSettings) {
-        let previous = lock(&self.connection.settings).replace(settings.clone());
+        let mut current = lock(&self.connection.settings);
+        let previous = current.replace(settings.clone());
         if let Some(control) = self.connection.control() {
             let mut sent = lock(&self.connection.settings_sent);
             let previous = previous.filter(|_| sent.iter().all(taken));
-            *sent = send_settings(&control, previous.as_ref(), settings);
+            *sent = send_settings(&control, previous.as_ref(), settings, &self.daemon, self.remote);
         }
     }
 }
@@ -626,9 +631,12 @@ fn connect(
         );
     }
 
-    let settings = lock(&connection.settings).clone();
-    if let Some(settings) = settings {
-        *lock(&connection.settings_sent) = send_settings(&control, None, &settings);
+    {
+        let settings = lock(&connection.settings);
+        if let Some(settings) = settings.as_ref() {
+            *lock(&connection.settings_sent) =
+                send_settings(&control, None, settings, &following.daemon, following.remote);
+        }
     }
     send_presence(connection, &control);
     // At every connect, a reconnect after a handoff included: the daemon keeps its panes across
@@ -881,6 +889,8 @@ fn send_settings(
     control: &Control,
     previous: Option<&DaemonSettings>,
     settings: &DaemonSettings,
+    daemon: &str,
+    remote: bool,
 ) -> Vec<Pending> {
     let mut sent = Vec::new();
     if previous.is_none_or(|previous| previous.shell != settings.shell) {
@@ -918,6 +928,24 @@ fn send_settings(
     }) && takes_plugins(control.welcome())
     {
         sent.push(control.set_plugins(&settings.plugin_code, &settings.plugin_settings));
+    }
+    if let Some(schedules) = &settings.config_schedules {
+        if minor >= proto::version::CONFIG_SCHEDULES {
+            sent.push(control.set_config_schedules(schedules, daemon, remote));
+        } else if previous.is_none_or(|before| before.config_schedules.as_ref() != Some(schedules))
+            && let proto::session_request::Request::SetConfigSchedules(set) =
+                crate::config::set_schedules(schedules, daemon, remote)
+            && !set.schedules.is_empty()
+        {
+            log::warn(
+                "daemon.config_schedules.not_pushed",
+                fields! {
+                    "daemon" => daemon,
+                    "impact" => "this daemon is too old to run schedules from config.toml",
+                    "check" => "update Muster on this daemon's machine",
+                },
+            );
+        }
     }
     if previous.is_none_or(|previous| previous.human_name != settings.human_name) {
         sent.push(control.set_human_name(human_name(settings)));

@@ -12,6 +12,7 @@ libc.workspace = true
 muster-frame.workspace = true
 muster-core.workspace = true
 muster-daemon-proto.workspace = true
+sha2.workspace = true
 
 [lints]
 workspace = true

@@ -5,6 +5,7 @@
 //! start, and the CLI links only this rather than everything the app needs to install a daemon on
 //! another machine.
 
+pub mod config;
 pub mod environment;
 pub mod latency;
 pub mod launch;

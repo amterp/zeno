@@ -21,6 +21,7 @@ struct Plan {
     socket: PathBuf,
     implicit: bool,
     set: proto::SetMachineLinks,
+    schedules: Option<Asked>,
 }
 
 struct Configuration {
@@ -67,6 +68,15 @@ pub(super) fn configure(daemons: &[Daemon], sync_harnesses: bool, retry_refused:
         return;
     };
     let machines: Vec<_> = daemons.iter().filter_map(ssh_machine).collect();
+    let schedules = if locals.is_empty() {
+        super::daemon_settings().and_then(|settings| {
+            settings.config_schedules.as_ref().map(|schedules| {
+                muster_daemon_client::config::set_schedules(schedules, "local", false)
+            })
+        })
+    } else {
+        None
+    };
     let assets = carried();
     let path = |path: Option<PathBuf>| path.map(|path| path.to_string_lossy().into_owned());
     let set = proto::SetMachineLinks {
@@ -89,7 +99,7 @@ pub(super) fn configure(daemons: &[Daemon], sync_harnesses: bool, retry_refused:
             && !locals.contains(&socket)
             && (!set.machines.is_empty() || current.owner.is_some());
         current.generation += 1;
-        current.plan = Some(Plan { socket, implicit, set });
+        current.plan = Some(Plan { socket, implicit, set, schedules });
         current.generation
     };
     let started = std::thread::Builder::new()
@@ -164,19 +174,20 @@ fn publish(generation: u64) {
         {
             let sent = {
                 let _sending = poison::lock(&SENDING, "sending machine link configuration");
-                let (set, record) = {
+                let (set, record, schedules) = {
                     let mut current = poison::lock(&CURRENT, "machine link configuration");
                     let Some(plan) = &current.plan else { return };
                     if generation != current.generation {
                         return;
                     }
                     let set = plan.set.clone();
+                    let schedules = plan.schedules.clone();
                     let record = current.record.clone();
                     if !set.machines.is_empty() {
                         // Pin before sending: the daemon can keep the list even if its reply is lost.
                         current.owner = Some(socket.clone());
                     }
-                    (set, record)
+                    (set, record, schedules)
                 };
                 if !set.machines.is_empty()
                     && let Some(record) = &record
@@ -193,6 +204,14 @@ fn publish(generation: u64) {
                 }
                 let empty = set.machines.is_empty();
                 let replied = ask(&mut stream, Asked::SetMachineLinks(set));
+                if implicit
+                    && welcome.protocol.is_some_and(|p| p.minor >= proto::version::CONFIG_SCHEDULES)
+                    && replied.as_ref().is_ok_and(|answer| answer.outcome() == proto::Outcome::Done)
+                    && let Some(schedules) = schedules
+                    && let Err(why) = ask(&mut stream, schedules)
+                {
+                    log::warn("schedule.coordinator_not_pushed", fields! { "error" => why });
+                }
                 if empty
                     && replied.as_ref().is_ok_and(|answer| answer.outcome() == proto::Outcome::Done)
                 {

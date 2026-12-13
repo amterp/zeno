@@ -4119,7 +4119,7 @@ fn apply_config(path: &str) {
     if path.is_empty() {
         // No file reads as an empty one, which names the default theme's colors: without
         // this, the daemons answer a program with libghostty's while the window draws those.
-        session::set_daemon_settings(DaemonSettings::default());
+        session::set_daemon_settings(daemon_settings(&config::Config::default(), ""));
         return;
     }
     session::startup::set_config_path(path);
@@ -4170,20 +4170,10 @@ fn muster_home() -> Option<std::path::PathBuf> {
 /// the installed packages, which are read whenever the file is.
 fn daemon_settings(config: &config::Config, path: &str) -> DaemonSettings {
     let mut settings = DaemonSettings::from(config);
+    let home = muster_home();
+    use muster_daemon_client::config as pushing;
     if let Some(directory) = std::path::Path::new(path).parent() {
-        settings.plugin_code =
-            muster_core::plugin_code::PluginCode::read(directory, muster_home().as_deref());
-        // What config.toml lets each package replace, as saved, rather than as its record last
-        // took it at a fetch: the push follows the file at once.
-        for plugin in &mut settings.plugin_code.plugins {
-            let named =
-                plugin.package.as_deref().map(|label| label.split('@').next().unwrap_or(label));
-            if let Some(spec) =
-                config.packages.iter().find(|spec| Some(spec.name.as_str()) == named)
-            {
-                plugin.replaces.clone_from(&spec.replaces);
-            }
-        }
+        settings.plugin_code = pushing::plugins(config, directory, home.as_deref());
         for unread in &settings.plugin_code.unread {
             log::warn(
                 "config.plugin_unread",
@@ -4195,6 +4185,15 @@ fn daemon_settings(config: &config::Config, path: &str) -> DaemonSettings {
                 },
             );
         }
+    }
+    const SCHEDULES_PROBLEM: &str = "config-schedule-source";
+    let disabled = std::env::var(pushing::DISABLE_SCHEDULES).as_deref() == Ok("1");
+    match pushing::schedules(config, home.as_deref(), disabled) {
+        Ok(schedules) => {
+            session::problems::clear_problem(SCHEDULES_PROBLEM, "accepted");
+            settings.config_schedules = schedules;
+        }
+        Err(why) => session::problems::raise_problem(SCHEDULES_PROBLEM, Severity::Warning, &why),
     }
     settings
 }
@@ -4432,6 +4431,7 @@ fn reload_config() -> Response {
         return Response::ok();
     };
 
+    session::set_daemon_settings(daemon_settings(&config, &path));
     // Only attached local daemons may wait for a relaunch.
     let waiting = session::attaching::follow_changed(&config);
     if waiting.is_empty() {
@@ -4471,10 +4471,6 @@ fn reload_config() -> Response {
     if session::set_canvas_scripts(config.canvas_scripts) {
         session::refetch_html_canvases();
     }
-    // Unlike `[[daemon]]`, not left for a relaunch, because a relaunch would not fix it: the
-    // daemon outlives every launch and would go on with the settings it was last told. Each
-    // followed daemon is told what changed now; a shell reaches the panes it opens from now on.
-    session::set_daemon_settings(daemon_settings(&config, &path));
     // Recorded even though it is not acted on, so the next reload compares against this file
     // rather than reporting the same unapplied change forever.
     session::startup::set_configured_daemons(&config.daemons);
