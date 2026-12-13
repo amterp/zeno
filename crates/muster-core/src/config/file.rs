@@ -110,7 +110,7 @@ impl<'a> Loader<'a> {
         let path = std::path::absolute(path).map_err(ReadError::Root)?;
         self.watch_file(&path);
         let text = fs::read_to_string(&path).map_err(ReadError::Root)?;
-        let table = parse_table(&text).map_err(|detail| in_file(&path, detail))?;
+        let table = parse_table(&text).map_err(|detail| in_file(&path, &detail))?;
         let (merged, layers) = self.compose(&path, table).map_err(ReadError::Refused)?;
         let theme_source = layers
             .iter()
@@ -119,9 +119,9 @@ impl<'a> Loader<'a> {
             .map_or(path.as_path(), |layer| layer.path.as_path());
         let config = self.finish(&merged, &path, theme_source, &layers).map_err(|detail| {
             if layers.is_empty() {
-                in_file(&path, detail)
+                in_file(&path, &detail)
             } else {
-                ReadError::Refused(in_layers(detail, &layers, &[]))
+                ReadError::Refused(in_layers(&detail, &layers, &[]))
             }
         })?;
         if !layers.is_empty()
@@ -129,7 +129,7 @@ impl<'a> Loader<'a> {
         {
             let keys = if section.section == "text" { &["text"][..] } else { &["keymap", "text"] };
             return Err(ReadError::Refused(in_layers(
-                format!("[{}]: {}", section.section, section.detail),
+                &format!("[{}]: {}", section.section, section.detail),
                 &layers,
                 keys,
             )));
@@ -377,11 +377,11 @@ impl<'a> Loader<'a> {
     }
 }
 
-fn in_file(path: &Path, detail: String) -> ReadError {
+fn in_file(path: &Path, detail: &str) -> ReadError {
     ReadError::Refused(format!("{}: {detail}", path.display()))
 }
 
-fn in_layers(detail: String, layers: &[Layer], keys: &[&str]) -> String {
+fn in_layers(detail: &str, layers: &[Layer], keys: &[&str]) -> String {
     let paths: BTreeSet<_> = layers
         .iter()
         .filter(|layer| keys.is_empty() || keys.iter().any(|key| layer.table.contains_key(*key)))

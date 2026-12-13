@@ -100,6 +100,9 @@ fn read_specs(root: &toml::Table, require_pin: bool) -> Result<Vec<PackageSpec>,
         }
         let text = |key: &str| -> Result<Option<String>, String> {
             match block.get(key) {
+                None if require_pin && matches!(key, "source" | "commit") => {
+                    Err(refused(format!("{scope} has no `{key}`.")))
+                }
                 None => Ok(None),
                 Some(toml::Value::String(text)) if !text.trim().is_empty() => {
                     Ok(Some(text.clone()))
@@ -112,8 +115,6 @@ fn read_specs(root: &toml::Table, require_pin: bool) -> Result<Vec<PackageSpec>,
         let source = text("source")?;
         if let Some(source) = &source {
             check_source(source).map_err(|problem| refused(format!("{scope}: {problem}.")))?;
-        } else if require_pin {
-            return Err(refused(format!("{scope} has no `source`.")));
         }
         let path = text("path")?;
         if let Some(path) = &path {
@@ -128,9 +129,6 @@ fn read_specs(root: &toml::Table, require_pin: bool) -> Result<Vec<PackageSpec>,
                  lowercase hex digits."
             )));
         }
-        if require_pin && commit.is_none() {
-            return Err(refused(format!("{scope} has no `commit`.")));
-        }
         let auto_update = match block.get("auto_update") {
             None => false,
             Some(toml::Value::Boolean(on)) => *on,
@@ -141,21 +139,7 @@ fn read_specs(root: &toml::Table, require_pin: bool) -> Result<Vec<PackageSpec>,
                 )));
             }
         };
-        let replaces = match block.get("replaces") {
-            None => Vec::new(),
-            Some(toml::Value::Array(items)) => items
-                .iter()
-                .map(|item| item.as_str().map(str::to_string))
-                .collect::<Option<Vec<_>>>()
-                .ok_or_else(|| {
-                    refused(format!("{scope} lists something other than text in `replaces`."))
-                })?,
-            Some(_) => {
-                return Err(refused(format!(
-                    "{scope} sets `replaces` to something other than a list of names."
-                )));
-            }
-        };
+        let replaces = read_replaces(block.get("replaces"), &scope).map_err(refused)?;
         let branch = text("branch")?;
         if let (Some(source), Some(commit)) = (source, commit) {
             specs.push(PackageSpec {
@@ -170,6 +154,18 @@ fn read_specs(root: &toml::Table, require_pin: bool) -> Result<Vec<PackageSpec>,
         }
     }
     Ok(specs)
+}
+
+fn read_replaces(value: Option<&toml::Value>, scope: &str) -> Result<Vec<String>, String> {
+    let Some(value) = value else { return Ok(Vec::new()) };
+    let items = value.as_array().ok_or_else(|| {
+        format!("{scope} sets `replaces` to something other than a list of names.")
+    })?;
+    items
+        .iter()
+        .map(|item| item.as_str().map(str::to_string))
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(|| format!("{scope} lists something other than text in `replaces`."))
 }
 
 /// Why `name` cannot name a package, if it cannot: `[<namespace>/]<name>`, each part
