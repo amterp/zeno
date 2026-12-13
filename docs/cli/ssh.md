@@ -79,7 +79,7 @@ list` shows it with the pane's ID, and Muster removes it when the pane closes or
 browser could not be opened. Run from the SSH pane, the command prints that the window
 opened the port rather than a URL, since the address is on the window's machine.
 
-## Click a localhost link in an SSH pane
+## Open a localhost link from an SSH pane
 
 Cmd-clicking an `http://` or `https://` link to `localhost`, `127.0.0.1` or `[::1]` in an SSH
 pane opens that machine's port, not the Mac's. The window forwards the port as `muster forward
@@ -89,6 +89,10 @@ unchanged. The local port is the link's own port when nothing on the Mac answers
 free port otherwise. `localhost` stays `localhost`, so a server's origin checks still see the
 host it expects; `[::1]` becomes `127.0.0.1`, because the forward listens on IPv4. A click is
 not subject to `open_urls`, which covers programs that ask to open URLs.
+
+Running `muster open <url>` or using `BROWSER=muster-open` from an SSH pane uses the same
+forward for these loopback links. Program requests still follow `open_urls` and the browser
+open rate limits.
 
 ## Drop files on a pane
 

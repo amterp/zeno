@@ -297,7 +297,9 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::SplitPane(split) => split_pane(window, &split),
         request::Payload::SetFloatingPane(set) => set_floating_pane(window, &set),
         request::Payload::OpenCanvas(open) => open_canvas(window, open, from_pane),
-        request::Payload::OpenUrl(open) => open_url(window, &open, from_pane),
+        request::Payload::OpenUrl(open) => {
+            open_url(window, &open.url, from_pane, UrlMachine::Caller)
+        }
         request::Payload::WriteCanvas(write) => write_canvas(window, write, from_pane),
         request::Payload::ReadCanvas(read) => read_canvas(window, &read, from_pane),
         request::Payload::CanvasPage(page) => canvas_page(&page),
@@ -654,7 +656,7 @@ fn open_pane_port(window: WindowId, open: &proto::OpenPanePort, from_pane: &str)
     };
     let host = if port.address.is_ipv6() { "[::1]" } else { "127.0.0.1" };
     let url = format!("http://{host}:{}/", port.address.port());
-    let opened = open_url(window, &proto::OpenUrl { url: url.clone() }, from_pane);
+    let opened = open_url(window, &url, from_pane, UrlMachine::Here);
     if let Some(response::Payload::Failure(_)) = &opened.payload {
         if let Some(made) = port.made {
             session::remove_forward(&made);
@@ -702,10 +704,29 @@ fn open_pane_link(window: WindowId, open: proto::OpenPaneLink) -> Response {
             .for_window(&window_name),
         );
     };
-    let forwarding = move || match session::forward_link_port(&daemon, &pane, link.host, link.port)
+    let forwarding = move || match forward_link(&daemon, &pane, &link) {
+        Ok(url) => opened(url, String::new()),
+        Err(why) => opened(String::new(), why),
+    };
+    if let Err(error) =
+        std::thread::Builder::new().name("pane link forward".into()).spawn(forwarding)
     {
-        Ok(Some(local_port)) => opened(link.here(local_port), String::new()),
-        Ok(None) => opened(open.url.clone(), String::new()),
+        return Response::failure(format!("could not start forwarding the link: {error}"));
+    }
+    Response {
+        payload: Some(response::Payload::PaneLinkOpening(proto::PaneLinkOpening {
+            forwarding: true,
+        })),
+    }
+}
+
+fn forward_link(
+    daemon: &DaemonId,
+    pane: &PaneId,
+    link: &muster_core::open_url::LoopbackLink,
+) -> Result<String, String> {
+    match session::forward_link_port(daemon, pane, link.host, link.port) {
+        Ok(local_port) => Ok(link.here(local_port)),
         Err(why) => {
             log::warn(
                 "pane_link.forward_failed",
@@ -719,18 +740,8 @@ fn open_pane_link(window: WindowId, open: proto::OpenPaneLink) -> Response {
                                 `muster forward list` for the coordinator's forward limit",
                 },
             );
-            opened(String::new(), format!("could not forward port {}: {why}", link.port));
+            Err(format!("could not forward port {}: {why}", link.port))
         }
-    };
-    if let Err(error) =
-        std::thread::Builder::new().name("pane link forward".into()).spawn(forwarding)
-    {
-        return Response::failure(format!("could not start forwarding the link: {error}"));
-    }
-    Response {
-        payload: Some(response::Payload::PaneLinkOpening(proto::PaneLinkOpening {
-            forwarding: true,
-        })),
     }
 }
 
@@ -3468,7 +3479,12 @@ pub(crate) fn reset_open_url_rate_limit() {
     OPEN_URL_LIMITER.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
 }
 
-fn open_url(window: WindowId, open: &proto::OpenUrl, from_pane: &str) -> Response {
+enum UrlMachine {
+    Caller,
+    Here,
+}
+
+fn open_url(window: WindowId, url: &str, from_pane: &str, machine: UrlMachine) -> Response {
     if !session::open_urls_allowed() {
         let reason = "open_urls is set to deny in config.toml";
         log::warn(
@@ -3481,7 +3497,7 @@ fn open_url(window: WindowId, open: &proto::OpenUrl, from_pane: &str) -> Respons
         );
         return Response::failure(reason);
     }
-    let valid = match muster_core::open_url::validate(&open.url) {
+    let mut valid = match muster_core::open_url::validate(url) {
         Ok(valid) => valid,
         Err(reason) => {
             log::warn(
@@ -3532,6 +3548,18 @@ fn open_url(window: WindowId, open: &proto::OpenUrl, from_pane: &str) -> Respons
             "too many URLs opened recently; wait a few seconds before opening another",
         );
     }
+    if matches!(machine, UrlMachine::Caller)
+        && let Some(source) = &context.remote_pane
+        && let Some(link) = muster_core::open_url::loopback_link(&valid.url)
+    {
+        valid = match forward_link(&source.daemon, &source.pane, &link)
+            .and_then(|url| muster_core::open_url::validate(&url))
+        {
+            Ok(forwarded) => forwarded,
+            Err(reason) => return Response::failure(reason),
+        };
+    }
+    let origin = valid.origin();
     // Log scheme, host, and origin only: the URL path or query may carry OAuth or login tokens.
     log::info(
         "open_url.requested",

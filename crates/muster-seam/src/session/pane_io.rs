@@ -148,6 +148,7 @@ pub(crate) struct OpenUrlContext {
     pub daemon_id: String,
     pub pane_id: String,
     pub source: String,
+    pub remote_pane: Option<PaneKey>,
 }
 
 /// Resolves an open window and the calling pane's human-readable label for `muster open`.
@@ -169,8 +170,8 @@ pub(crate) fn open_url_context(
         open
     };
     let window_name = session.windows[target].name.to_string();
-    let (daemon_id, pane_id, source) = if from_pane.is_empty() {
-        (String::new(), String::new(), String::new())
+    let (daemon_id, pane_id, source, remote_pane) = if from_pane.is_empty() {
+        (String::new(), String::new(), String::new(), None)
     } else {
         let pane_key = PaneId::new(from_pane);
         match session.locate(&pane_key) {
@@ -192,13 +193,14 @@ pub(crate) fn open_url_context(
                     })
                     .unwrap_or_else(|| from_pane.to_string());
                 let source = if remote { format!("{label}@{daemon}") } else { label };
-                (daemon.to_string(), from_pane.to_string(), source)
+                let remote_pane = remote.then(|| PaneKey::new(&daemon, &pane_key));
+                (daemon.to_string(), from_pane.to_string(), source, remote_pane)
             }
             // Never echo an unrecognized caller-supplied `MUSTER_PANE` string into the UI notice.
-            None => (String::new(), String::new(), String::new()),
+            None => (String::new(), String::new(), String::new(), None),
         }
     };
-    Ok(OpenUrlContext { window: window_name, daemon_id, pane_id, source })
+    Ok(OpenUrlContext { window: window_name, daemon_id, pane_id, source, remote_pane })
 }
 
 pub(crate) fn plugin_actions(window: WindowId) -> Vec<crate::proto::OmniBarPluginAction> {
@@ -590,9 +592,7 @@ pub(crate) fn forward_pane_port(
     })
 }
 
-/// Forwards `port` on the loopback of the SSH machine `pane` runs on to this machine, for a link
-/// to it that somebody clicked there, and says which port here reaches it. `None` for a pane on
-/// this machine, where the link already works.
+/// Forwards a link's port on the SSH pane's machine and returns the port that reaches it here.
 ///
 /// The forward is the one `forward_pane_port` makes, named for the pane, so a second click
 /// shares it and it goes when the pane does. It listens on the same port here when nothing
@@ -603,11 +603,11 @@ pub(crate) fn forward_link_port(
     pane: &PaneId,
     host: LoopbackHost,
     port: u16,
-) -> Result<Option<u16>, String> {
+) -> Result<u16, String> {
     let socket = {
         let state = poison::lock(&SESSION, "session");
         if !state.remote(daemon) {
-            return Ok(None);
+            return Err("the pane's SSH link is no longer attached".into());
         }
         state.daemon_socket(daemon).ok_or("the pane's SSH link is no longer attached")?
     };
@@ -619,7 +619,7 @@ pub(crate) fn forward_link_port(
             .or_else(|_| machine_links::prepare_forward(daemon, pane, socket, target, 0))?
     };
     let forward = kept_while_pane_open(daemon, pane, forward)?;
-    Ok(Some(forward.local_port))
+    Ok(forward.local_port)
 }
 
 /// `forward`, made for `pane`, if the pane is still open. Its close releases the forwards made

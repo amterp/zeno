@@ -38,6 +38,9 @@ IPv6 literal and no userinfo, whitespace, control, or invisible formatting chara
 URLs, bare local or remote file paths, `javascript:`, `ssh:`, `mailto:`, custom schemes, and
 shorthand/non-canonical numeric hosts (such as `127.1` or `0x7f000001`) are refused.
 
+From an SSH pane, Muster forwards HTTP(S) links to `localhost`, `127.0.0.1` or `[::1]` to
+the Mac before opening them. The forward belongs to the calling pane, as for cmd-click.
+
 Rapid opens are rate-limited (4 per 10 seconds per pane, 8 per 10 seconds globally) so a loop
 cannot flood the browser. The Mac window shows a brief transient notice naming the URL origin and
 capped source pane label, and logs only the scheme, host, and origin in the run log so query

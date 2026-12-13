@@ -31,3 +31,30 @@ why = '''
 A localhost link printed on a devenv names the devenv's port, so opening it on the Mac reached the wrong server or none. Reusing the pane-owned forward gives it an owner and keeps repeated clicks from piling up forwards. Keeping the port and the `localhost` host preserves the origin a dev server, CORS rule, cookie or OAuth redirect was configured with; macOS browsers fall back from ::1 to 127.0.0.1 for localhost, and the forward listens on IPv4 (ssh-forward-listeners), which is also why [::1] is rewritten. A bind probe cannot detect a local wildcard listener on macOS, where SO_REUSEADDR lets a 127.0.0.1 bind succeed and shadow it, so the probe connects. `open_urls` covers programs asking to open URLs; a click is the person, as a local cmd-click already is.
 '''
 change = "Record, after review, that a click over the command socket is refused and that a forward made while its pane closed is released."
+
+[[revisions]]
+id = "1m8szfyd"
+base = "8du45c58"
+date = 2026-12-13
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+An HTTP(S) link to localhost, 127.0.0.1, or [::1] in an SSH pane uses a pane-owned forward when
+opened by cmd-click or by muster open from that pane. It uses the link's port or the scheme's
+default. The window makes or reuses the same kind of forward as muster forward open, with the
+lifetime in pane-port-forward-lifetime. It uses the link's port on the Mac when nothing answers
+there on either loopback, checked by connecting, and a system-picked port otherwise. The browser
+keeps the path, query, and fragment. The URL retains localhost and uses 127.0.0.1 for IP literals.
+The remote target is IPv6 for [::1] and for localhost when the pane listens on IPv6 alone.
+
+A cmd-click comes only from the window, runs off the main thread, and shows a sheet on failure.
+A program open keeps its URL validation, open_urls setting, rate limits, and source attribution.
+It answers failure without opening a browser if the forward fails. A forward made after its pane
+closed is released. Other links and opens without a recognized SSH pane need no forward.
+'''
+why = '''
+A localhost link printed on a devenv names the devenv's port, so opening it on the Mac reached the wrong server or none. Reusing the pane-owned forward gives it an owner and keeps repeated clicks from piling up forwards. Keeping the port and the `localhost` host preserves the origin a dev server, CORS rule, cookie or OAuth redirect was configured with; macOS browsers fall back from ::1 to 127.0.0.1 for localhost, and the forward listens on IPv4 (ssh-forward-listeners), which is also why [::1] is rewritten. A bind probe cannot detect a local wildcard listener on macOS, where SO_REUSEADDR lets a 127.0.0.1 bind succeed and shadow it, so the probe connects. `open_urls` covers programs asking to open URLs; a click is the person, as a local cmd-click already is.
+'''
+change = "Use the pane-owned forward when an SSH pane opens a loopback link through muster open."

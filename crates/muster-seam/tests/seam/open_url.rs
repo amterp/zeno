@@ -146,7 +146,7 @@ fn open_url_ignores_unknown_pane_and_enforces_rate_limit() {
     // Unknown caller-supplied MUSTER_PANE string must not be echoed into the notice source.
     let unknown_pane = dispatch_socket(&Request {
         payload: Some(request::Payload::OpenUrl(OpenUrl {
-            url: "https://example.org/docs".to_string(),
+            url: "http://localhost:38123/docs".to_string(),
         })),
         from_pane: "accounts.google.com".to_string(),
         ..Request::default()
@@ -155,6 +155,7 @@ fn open_url_ignores_unknown_pane_and_enforces_rate_limit() {
     {
         let events = OPENED.lock().unwrap();
         assert_eq!(events.len(), 1);
+        assert_eq!(events[0].1.url, "http://localhost:38123/docs");
         assert!(
             events[0].1.source.is_empty(),
             "unknown from_pane echoed into source: {:?}",
@@ -238,13 +239,16 @@ fn open_urls_deny_refuses_opens_until_reloaded_to_allow() {
 
     let allowed = dispatch_socket(&Request {
         payload: Some(request::Payload::OpenUrl(OpenUrl {
-            url: "https://example.com/allowed".to_string(),
+            url: "http://localhost:38123/allowed".to_string(),
         })),
         from_pane: "p1".to_string(),
         ..Request::default()
     });
     assert!(matches!(allowed.payload, Some(response::Payload::Ok(_))), "{allowed:?}");
-    assert_eq!(OPENED.lock().unwrap().len(), 1);
+    let events = OPENED.lock().unwrap();
+    assert_eq!(events.len(), 1);
+    assert_eq!(events[0].1.url, "http://localhost:38123/allowed");
+    drop(events);
 
     muster::ffi::muster_set_event_callback(None);
 }

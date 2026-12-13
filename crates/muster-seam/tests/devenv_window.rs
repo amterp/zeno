@@ -574,13 +574,21 @@ fn answer(payload: request::Payload) -> Response {
 /// What the window said about the last link it forwarded.
 static FORWARDED: std::sync::Mutex<Option<muster::proto::PaneLinkOpened>> =
     std::sync::Mutex::new(None);
+static PROGRAM_OPENED: std::sync::Mutex<Option<muster::proto::OpenUrlRequested>> =
+    std::sync::Mutex::new(None);
 
 extern "C" fn forwarded_links(bytes: *const u8, len: usize) {
     // SAFETY: the callback owns a readable buffer for this call, as include/muster.h defines.
     let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
     let event = muster::proto::Event::decode(bytes).expect("an event this build knows");
-    if let Some(muster::proto::event::Payload::PaneLinkOpened(opened)) = event.payload {
-        *FORWARDED.lock().unwrap() = Some(opened);
+    match event.payload {
+        Some(muster::proto::event::Payload::PaneLinkOpened(opened)) => {
+            *FORWARDED.lock().unwrap() = Some(opened);
+        }
+        Some(muster::proto::event::Payload::OpenUrlRequested(opened)) => {
+            *PROGRAM_OPENED.lock().unwrap() = Some(opened);
+        }
+        _ => {}
     }
 }
 
@@ -709,34 +717,47 @@ fn dropped_files_are_copied_to_the_devenv_and_their_paths_typed_before_held_inpu
 
 #[test]
 #[ignore = "needs the devenv container; run through ./dev --ssh"]
-fn a_loopback_link_in_a_devenv_pane_opens_through_a_forward_it_shares_on_a_second_click() {
+fn clicking_a_loopback_link_and_muster_open_in_a_devenv_pane_share_a_forward() {
     let _turn = muster::testing::fresh_session();
     *FORWARDED.lock().unwrap() = None;
+    *PROGRAM_OPENED.lock().unwrap() = None;
     muster::ffi::muster_set_event_callback(Some(forwarded_links));
     let home = scratch_home();
     let (host, options) = devenv();
     let (socket, pane, _stopped) = a_devenv_shell(&home, &host, &options, "pane-link.jsonl");
+    let here = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = here.local_addr().unwrap().port();
     // Debian's perl-base carries IO::Socket, and the container has no other way to serve.
     type_into(
         &socket,
         &pane,
-        "perl -MIO::Socket::INET -e '$s = IO::Socket::INET->new(LocalAddr => \"127.0.0.1\", \
-         LocalPort => 0, Listen => 5, ReuseAddr => 1) or die; $| = 1; print \"PORT=\", \
-         $s->sockport, \"=\\n\"; while ($c = $s->accept) { <$c>; print $c \"HTTP/1.0 200 OK\\r\\n\
-         \\r\\nhello from the devenv\"; close $c }'",
+        &format!(
+            "perl -MIO::Socket::INET -e '$s = IO::Socket::INET->new(LocalAddr => \"127.0.0.1\", \
+             LocalPort => {port}, Listen => 5, ReuseAddr => 1) or die; $| = 1; print \"LINK_READY\\n\"; \
+             while ($c = $s->accept) {{ <$c>; print $c \"HTTP/1.0 200 OK\\r\\n\
+             \\r\\nhello from the devenv\"; close $c }}' &"
+        ),
     );
-    let port: u16 = until_some("the devenv server to say its port", || {
-        let text = read_pane(&socket, &pane);
-        let at = text.rfind("PORT=")?;
-        text[at + 5..].split('=').next()?.parse().ok()
-    });
+    until_within(
+        "the devenv server to be listening",
+        LAUNCH_PATIENCE,
+        || read_pane(&socket, &pane).lines().any(|line| line.trim() == "LINK_READY"),
+        || read_pane(&socket, &pane),
+    );
+    let url = format!("http://localhost:{port}/app?q=1#top");
+    type_into(&socket, &pane, &format!("~/.muster/bin/muster open '{}'", url));
+    let program =
+        until_some("the program's forwarded URL", || PROGRAM_OPENED.lock().unwrap().clone());
+    assert_eq!(program.daemon_id, "devenv");
+    assert_eq!(program.pane_id, pane);
+    assert_ne!(program.url, url, "the Mac's original port is occupied");
 
     let click = || {
         *FORWARDED.lock().unwrap() = None;
         let answered = answer(request::Payload::OpenPaneLink(muster::proto::OpenPaneLink {
             daemon_id: "devenv".into(),
             pane_id: pane.clone(),
-            url: format!("http://localhost:{port}/app?q=1#top"),
+            url: url.clone(),
         }));
         assert!(
             matches!(answered.payload, Some(response::Payload::PaneLinkOpening(ref opening))
@@ -747,6 +768,7 @@ fn a_loopback_link_in_a_devenv_pane_opens_through_a_forward_it_shares_on_a_secon
     };
     let opened = click();
     assert!(opened.error.is_empty(), "{opened:?}");
+    assert_eq!(opened.url, program.url, "the click shares the program's forward");
     let rest = opened.url.strip_prefix("http://localhost:").expect("the host is kept");
     let (local, path) = rest.split_once('/').unwrap();
     assert_eq!(path, "app?q=1#top");
