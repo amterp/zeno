@@ -161,13 +161,28 @@ priority = 50
 region = "composer"
 line_regex = ['^>(?:\s|$)']
 prompt = '^> ?'
+# Match literal prefixes when a narrow pane clips the hint before or within the key binding.
 prompt_placeholder = '''(?x) ^(?:
-  (?:Auto\ mode:\ edits\ &\ safe\ commands\ auto-approved
-  |Accept-edits\ mode:\ file\ edits\ auto-approved
-  |Plan\ mode:\ research\ &\ plan\ only)\ \(shift\+tab\ to\ cycle\)
-  |(?:Auto\ mode:\ edits\ &\ safe\ commands\ a[a-z-]*
-  |Accept-edits\ mode:\ file\ edits\ auto[a-z-]*
-  |Plan\ mode:\ research\ &\ plan\ only)(?:\ \([a-z+\ ]*)?\.\.\.
+  (?:
+    Auto\ mode:\ edits\ &\ safe\ commands\ auto-approved
+    |Accept-edits\ mode:\ file\ edits\ auto-approved
+    |Plan\ mode:\ research\ &\ plan\ only
+  )(?:\ \(shift\+tab\ to\ cycle\)|(?:\ (?:\(
+    |\(s|\(sh|\(shi|\(shif|\(shift|\(shift\+|\(shift\+t|\(shift\+ta|\(shift\+tab
+    (?:\ (?:t|to(?:\ (?:c|cy|cyc|cycl|cycle\)?)?)?)?)?
+  )?)?\.\.\.)
+  |(?:
+    Auto\ mode:(?:\ (?:e|ed|edi|edit|edits(?:\ (?:&(?:\ (?:s|sa|saf|safe
+      (?:\ (?:c|co|com|comm|comma|comman|command|commands)?)?
+    )?)?)?)?)?)?
+    |Accept-edits\ mode:(?:\ (?:f|fi|fil|file(?:\ (?:e|ed|edi|edit|edits)?)?)?)?
+    |(?:Auto\ mode:\ edits\ &\ safe\ commands|Accept-edits\ mode:\ file\ edits)
+      \ (?:a|au|aut|auto|auto-|auto-a|auto-ap|auto-app|auto-appr|auto-appro|auto-approv
+      |auto-approve|auto-approved)?
+    |Plan\ mode:(?:\ (?:r|re|res|rese|resea|resear|researc|research
+      (?:\ (?:&(?:\ (?:p|pl|pla|plan(?:\ (?:o|on|onl|only)?)?)?)?)?)?
+    )?)?
+  )\.\.\.
 )$'''
 
 # A status line of the person's own takes the place of the count, so the rows of the panel above

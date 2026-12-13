@@ -77,6 +77,30 @@
       },
       "given": {
         "agent": "agy",
+        "screen": "──────────────────────────────\n> Accept-edits mode: file ...\n──────────────────────────────\n"
+      },
+      "name": "agy 1.5.30: Accept-edits hint clipped after a space at 30 columns",
+      "why": "The empty composer stays readable when the hint is clipped between words."
+    },
+    {
+      "expect": {
+        "state": "idle",
+        "prompt": "Accept-edits mode: file errors..."
+      },
+      "given": {
+        "agent": "agy",
+        "screen": "────────────────────────────────────────\n> Accept-edits mode: file errors...\n────────────────────────────────────────\n"
+      },
+      "name": "agy: draft ending in dots after words from the Accept-edits hint",
+      "why": "Only a prefix of the actual hint can be its clipped form."
+    },
+    {
+      "expect": {
+        "state": "idle",
+        "prompt": ""
+      },
+      "given": {
+        "agent": "agy",
         "screen": "────────────────────────────────────────────────────────────\n> Plan mode: research & plan only (shift+tab to cycle)\n────────────────────────────────────────────────────────────\n? for shortcuts\n"
       },
       "name": "agy: empty Plan composer",
