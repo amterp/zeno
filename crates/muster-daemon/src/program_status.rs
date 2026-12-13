@@ -1,5 +1,5 @@
-use muster_daemon_proto::ProgramStatus;
 use muster_daemon_proto::program_status::{Kind, State};
+use muster_daemon_proto::{Pane, ProgramStatus};
 use muster_vt::{ProgramStatusKind, ProgramStatusState, ShellStep};
 
 use crate::clock;
@@ -9,6 +9,31 @@ const MAX_RECORDS: usize = 64;
 
 pub(crate) fn finished_command(record: &ProgramStatus) -> bool {
     record.is_command() && matches!(record.state(), State::Done | State::Error)
+}
+
+/// Applies what the terminal rendered, including a plain shell command that ended unseen.
+pub(crate) fn apply_to_pane(pane: &mut Pane, records: Vec<ProgramStatus>) -> bool {
+    if pane.program_status == records {
+        return false;
+    }
+    if pane.harness.is_none() {
+        let command = |records: &[ProgramStatus]| {
+            records
+                .iter()
+                .find(|record| record.is_command())
+                .map(|record| (record.state(), record.since_ms))
+        };
+        let next = command(&records);
+        if next != command(&pane.program_status) {
+            match next {
+                Some((State::Done | State::Error, _)) => pane.finished_unseen = true,
+                Some((State::Working, _)) => pane.finished_unseen = false,
+                _ => {}
+            }
+        }
+    }
+    pane.program_status = records;
+    true
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

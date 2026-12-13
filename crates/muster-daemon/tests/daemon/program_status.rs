@@ -248,7 +248,7 @@ fn a_shells_command_reads_working_and_a_long_ones_end_asks_for_the_person() {
 
 #[test]
 fn seeing_a_shell_command_clears_its_finish_and_leaves_other_statuses() {
-    let daemon = daemon();
+    let mut daemon = daemon();
     let mut control = terminal(&daemon, EVAL_LOOP);
     until_text(&mut control, "p1", "ready");
     done_after(&mut control, 0);
@@ -273,6 +273,18 @@ fn seeing_a_shell_command_clears_its_finish_and_leaves_other_statuses() {
     write(&daemon, "\\033]133;C\\007\\033]133;D;0\\007");
     records(&mut control, &[(COMMAND, State::Done)]);
     assert!(finished_unseen(&mut control));
+
+    let replaced = daemon.replace(None);
+    assert_eq!(replaced.outcome(), proto::Outcome::Done, "{}", replaced.reason);
+    let mut control = daemon.connect();
+    records(&mut control, &[(COMMAND, State::Done)]);
+    assert!(finished_unseen(&mut control));
+    expect(&mut control, seen(), proto::Outcome::Done);
+    let replaced = daemon.replace(None);
+    assert_eq!(replaced.outcome(), proto::Outcome::Done, "{}", replaced.reason);
+    let mut control = daemon.connect();
+    records(&mut control, &[]);
+    assert!(!finished_unseen(&mut control));
 }
 
 #[test]

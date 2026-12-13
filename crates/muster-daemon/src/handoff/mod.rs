@@ -1166,7 +1166,7 @@ fn send_pane(link: &mut UnixStream, pane: &HandedPane, carries_resume: bool) -> 
     let (program_status_group, shell_integrated) = {
         let screen = pane.io.screen();
         let status = &screen.program_status;
-        record.program_status = status.records();
+        crate::program_status::apply_to_pane(&mut record, status.records());
         (status.foreground_job(), status.shell_integrated())
     };
     let resume = if carries_resume {
