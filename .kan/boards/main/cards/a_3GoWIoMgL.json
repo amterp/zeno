@@ -21,6 +21,12 @@
       "body": "Also 2026-12-13, each failed once under load and passed alone: agent_states::focusing_the_window_clears_a_finished_shell_command_without_typing; waits::a_wait_on_a_process_outlasts_turns_and_prompts; muster-daemon-client remote::tests::a_remote_daemon_that_finds_the_lock_held_by_an_exiting_daemon_retries ('first attempt never hit the held lock'); muster-cli waiting_on_agents::pane_wait_follows_a_plain_panes_command_from_shell_integration (15 s timeout).",
       "author": "Alexander Terp",
       "created_at_millis": 1797199711697
+    },
+    {
+      "id": "c_3GslopSv6",
+      "body": "Also 2026-12-13: muster-harness clock::everything_an_advance_leads_to_is_done_when_it_returns failed once under load; on Linux two handoff tests failed on a finishing command and a shell prompt drawn between snapshots, each passing twice alone.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797204334039
     }
   ],
   "created_at_millis": 1797194204754,
@@ -31,7 +37,7 @@
   "provenance": "agent-approved",
   "title": "🎲 Four daemon tests failed once under four workers' load and passed alone",
   "type": "bug",
-  "updated_at_millis": 1797199711697,
+  "updated_at_millis": 1797204334040,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797194204754}
   ]
