@@ -106,6 +106,23 @@ fn a_file_that_is_not_toml_is_refused_whole() {
 }
 
 #[test]
+fn config_check_reads_and_validates_includes() {
+    let scratch = Scratch::new();
+    scratch.write("include = [\"~/shared.toml\"]\n");
+    let included = scratch.0.join("home/shared.toml");
+    std::fs::write(&included, "[font]\nsize = 16\n").unwrap();
+    let (code, said) = scratch.check(&[]);
+    assert_eq!(code, 0, "{said}");
+
+    std::fs::write(&included, "[font]\nsize = \"large\"\n").unwrap();
+    let (code, said) = scratch.check(&["--json"]);
+    assert_eq!(code, 1, "{said}");
+    let answer: Value = serde_json::from_str(&said).expect(&said);
+    let refusal = answer["refused"].as_str().unwrap();
+    assert!(refusal.contains("shared.toml") && refusal.contains("size"), "{said}");
+}
+
+#[test]
 fn a_file_named_outright_that_is_missing_is_refused() {
     let scratch = Scratch::new();
     let output = Command::new(env!("CARGO_BIN_EXE_muster"))

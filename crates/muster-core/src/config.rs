@@ -36,7 +36,7 @@ use crate::composition::{Daemon, DaemonId, Endpoint};
 mod file;
 mod resume;
 mod theme;
-pub use file::{Surroundings, read, resolve_theme};
+pub use file::{Read, ReadError, Surroundings, read, resolve_theme};
 pub use resume::{ResumeAction, ResumeFlag, ResumeRule, parse_resume_rules};
 pub use theme::{
     BUILT_IN_THEMES, ChromeColors, ChromeSurface, ThemeFile, ThemeOffer, ThemeSource,
@@ -758,21 +758,26 @@ pub fn parse_with_theme(
     text: &str,
     load_theme: impl FnOnce(&str) -> Result<ThemeFile, String>,
 ) -> Result<Config, String> {
+    config_from_table(&parse_table(text)?, load_theme, crate::packages::read)
+}
+
+fn parse_table(text: &str) -> Result<toml::Table, String> {
     // The parser's own message is appended rather than reworded, because it carries the line
     // and the column and nothing here could reconstruct either.
-    let root: Value = toml::from_str(text).map_err(|error| {
+    toml::from_str(text).map_err(|error| {
         format!(
             "the config file is not valid TOML, so none of it was applied and Muster is \
              attached to whatever it can find for itself rather than to what this file \
              names. The parser says: {error}"
         )
-    })?;
-    let root = root.as_table().ok_or_else(|| {
-        "the config file's top level is not a table, which no TOML document should be able \
-         to produce. None of it was applied. This is a bug in the parser rather than in the \
-         file."
-            .to_string()
-    })?;
+    })
+}
+
+fn config_from_table(
+    root: &toml::Table,
+    load_theme: impl FnOnce(&str) -> Result<ThemeFile, String>,
+    read_packages: impl FnOnce(&toml::Table) -> Result<Vec<crate::packages::PackageSpec>, String>,
+) -> Result<Config, String> {
     if root.contains_key("resume") {
         return Err("OSC 7577 resume rules live in the owning daemon's `~/.muster/resume.toml` \
              (`$MUSTER_HOME/resume.toml` if set), not in `config.toml`. Move them to \
@@ -844,7 +849,7 @@ pub fn parse_with_theme(
             "refresh_adapters_at_launch",
             "refreshes, when Muster launches, each harness's copy of its adapter that differs",
         )?,
-        packages: crate::packages::read(root)?,
+        packages: read_packages(root)?,
     })
 }
 

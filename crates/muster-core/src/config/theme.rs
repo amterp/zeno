@@ -105,7 +105,7 @@ pub const BUILT_IN_THEMES: [&str; 6] = [
 ];
 
 /// The built-in theme a config that names none gets.
-const DEFAULT_THEME: &str = "onedark-pro";
+pub(super) const DEFAULT_THEME: &str = "onedark-pro";
 
 /// The renderer's own colors with a platform-colored agent list.
 const LEGACY_THEME: &str = "muster-legacy";
@@ -160,6 +160,18 @@ pub fn theme_offers(
 
 /// The theme `name` reaches, or none when no layer offers it.
 pub fn find_theme(name: &str, muster_home: Option<&Path>) -> Result<Option<ThemeFile>, String> {
+    find_theme_with(name, muster_home, |path| {
+        let text = std::fs::read_to_string(path)
+            .map_err(|error| format!("Could not read theme file {}: {error}.", path.display()))?;
+        Ok(ThemeFile::new(path.display().to_string(), text))
+    })
+}
+
+pub(super) fn find_theme_with(
+    name: &str,
+    muster_home: Option<&Path>,
+    read: impl FnOnce(&Path) -> Result<ThemeFile, String>,
+) -> Result<Option<ThemeFile>, String> {
     let offers = theme_offers(muster_home)?;
     let Some(in_use) = offers.get(name).and_then(|offered| offered.last()) else { return Ok(None) };
     let offered = &offers[name];
@@ -179,12 +191,7 @@ pub fn find_theme(name: &str, muster_home: Option<&Path>) -> Result<Option<Theme
     }
     match &in_use.path {
         None => Ok(built_in_theme(name)),
-        Some(path) => {
-            let text = std::fs::read_to_string(path).map_err(|error| {
-                format!("Could not read theme file {}: {error}.", path.display())
-            })?;
-            Ok(Some(ThemeFile::new(path.display().to_string(), text)))
-        }
+        Some(path) => read(path).map(Some),
     }
 }
 

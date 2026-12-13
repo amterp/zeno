@@ -12,6 +12,207 @@ use muster_core::config::{self, GivenUp, TakenBy};
 use muster_core::input::{Action, Bindings, Chord, Modifiers};
 use serde_json::{Value, json};
 
+mod includes {
+    use std::fs;
+    use std::path::PathBuf;
+
+    use muster_core::config::{self, Read, ReadError, Surroundings};
+
+    struct Files(PathBuf);
+
+    impl Files {
+        fn new(name: &str) -> Self {
+            let path =
+                std::env::temp_dir().join(format!("muster-config-{name}-{}", std::process::id()));
+            fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+
+        fn write(&self, path: &str, text: &str) {
+            let path = self.0.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+
+        fn read(&self) -> Read {
+            config::read(
+                &self.0.join("config.toml"),
+                &Surroundings { home: Some(&self.0), ..Surroundings::default() },
+            )
+        }
+    }
+
+    impl Drop for Files {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn refusal(read: Read) -> String {
+        match read.config {
+            Err(ReadError::Refused(detail)) => detail,
+            other => panic!("expected a config refusal, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn nested_includes_apply_before_the_file_that_names_them() {
+        let files = Files::new("precedence");
+        files.write(
+            "config.toml",
+            "include = [\"layers/shared.toml\", \"~/local.toml\", \"?missing.toml\"]\n\
+             [font]\nsize = 17\n",
+        );
+        files.write(
+            "layers/shared.toml",
+            "include = [\"base.toml\"]\n[font]\nfamily = \"Shared\"\nsize = 14\n\
+             [shell]\nignore_commands = [\"old\"]\n",
+        );
+        files.write(
+            "layers/base.toml",
+            "theme = \"./colors.toml\"\n[font]\nfamily = \"Base\"\nsize = 13\n\
+             [packages.example]\nsource = \"https://example.com/example.git\"\n\
+             commit = \"0123456789abcdef0123456789abcdef01234567\"\n",
+        );
+        files.write("layers/colors.toml", "[colors]\nbackground = \"#123456\"\n");
+        files.write(
+            "local.toml",
+            "[font]\nfamily = \"Local\"\n[shell]\nignore_commands = [\"new\"]\n\
+             [packages.example]\nauto_update = true\n",
+        );
+        let read = files.read();
+        assert!(read.watched_paths.contains(&files.0.join("layers/colors.toml")));
+        let config = read.config.unwrap();
+        assert_eq!(config.appearance.font.family.as_deref(), Some("Local"));
+        assert_eq!(config.appearance.font.size, Some(17.0));
+        assert_eq!(config.appearance.colors.background.unwrap().to_string(), "#123456");
+        assert_eq!(config.panes.shell.ignore_commands, ["new"]);
+        assert!(config.packages[0].auto_update);
+        assert_eq!(config.packages[0].source, "https://example.com/example.git");
+    }
+
+    #[test]
+    fn glob_order_and_the_keyed_arrays_keep_the_first_position() {
+        let files = Files::new("glob");
+        files.write("config.toml", "include = [\"layers/*.toml\"]\n");
+        files.write(
+            "layers/20-local.toml",
+            "[[daemon]]\nid = \"second\"\nhost = \"new\"\n\
+             [[directory]]\npath = \"~/work\"\nplugins.compaction.enabled = false\n",
+        );
+        files.write(
+            "layers/10-shared.toml",
+            "[[daemon]]\nid = \"first\"\nhost = \"first\"\n\
+             [[daemon]]\nid = \"second\"\nhost = \"old\"\n\
+             [[daemon]]\nid = \"third\"\nhost = \"third\"\n\
+             [[directory]]\npath = \"~/work/\"\nplugins.compaction.compact_at = 80\n\
+             [[directory]]\npath = \"~/other\"\nplugins.compaction.enabled = true\n",
+        );
+        let read = files.read();
+        assert!(read.watched_paths.contains(&files.0.join("layers")));
+        let config = read.config.unwrap();
+        let names: Vec<_> = config.daemons.iter().map(|daemon| daemon.id.as_str()).collect();
+        assert_eq!(names, ["first", "second", "third"]);
+        assert!(matches!(
+            &config.daemons[1].endpoint,
+            muster_core::composition::Endpoint::Ssh { host, .. } if host == "new"
+        ));
+        let settings: serde_json::Value =
+            serde_json::from_str(&config.panes.plugin_settings).unwrap();
+        assert_eq!(settings["directory"][0]["path"], "~/work");
+        assert_eq!(
+            settings["directory"][0]["plugins"]["compaction"],
+            serde_json::json!({"enabled": false})
+        );
+        assert_eq!(settings["directory"][1]["path"], "~/other");
+    }
+
+    #[test]
+    fn missing_optional_paths_watch_the_nearest_existing_directory() {
+        let files = Files::new("missing");
+        files.write("config.toml", "include = [\"?local/deep/one.toml\", \"?glob/deep/*.toml\"]\n");
+        fs::create_dir(files.0.join("glob")).unwrap();
+        fs::create_dir(files.0.join("local")).unwrap();
+        let read = files.read();
+        assert!(read.watched_paths.contains(&files.0.join("glob")));
+        assert!(read.watched_paths.contains(&files.0.join("local")));
+        read.config.unwrap();
+
+        files.write("glob/deep/bad.toml", "[font\n");
+        let bad = files.read();
+        assert!(bad.watched_paths.contains(&files.0.join("glob/deep/bad.toml")));
+        let detail = refusal(bad);
+        assert!(detail.contains("bad.toml") && detail.contains("line 1, column"), "{detail}");
+
+        files.write("config.toml", "include = [\"local/deep/one.toml\"]\n");
+        let required = files.read();
+        assert!(required.watched_paths.contains(&files.0.join("local")));
+        assert!(refusal(required).contains("one.toml"));
+    }
+
+    #[test]
+    fn validates_each_file_and_names_the_sources_of_merged_chord_conflicts() {
+        let files = Files::new("validation");
+        files
+            .write("config.toml", "include = [\"bad.toml\", \"second.toml\"]\n[font]\nsize = 15\n");
+        files.write("bad.toml", "[font]\nsize = \"large\"\n");
+        let detail = refusal(files.read());
+        assert!(detail.contains("bad.toml") && detail.contains("size"), "{detail}");
+
+        files.write("bad.toml", "[font]\nszie = 11\n");
+        let detail = refusal(files.read());
+        assert!(detail.contains("bad.toml") && detail.contains("szie"), "{detail}");
+
+        files.write("bad.toml", "[keymap]\ncore.zoom = \"cmd+shift+z\"\n");
+        files.write("second.toml", "[text]\n\"cmd+shift+z\" = \"z\"\n");
+        let detail = refusal(files.read());
+        for expected in ["bad.toml", "second.toml", "cmd+shift+z", "[keymap]", "[text]"] {
+            assert!(detail.contains(expected), "{detail}");
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn canonical_cycle_names_the_chain() {
+        let files = Files::new("cycle");
+        files.write("config.toml", "include = [\"one.toml\"]\n");
+        files.write("one.toml", "include = [\"alias.toml\"]\n");
+        std::os::unix::fs::symlink("config.toml", files.0.join("alias.toml")).unwrap();
+        let read = files.read();
+        assert!(read.watched_paths.contains(&files.0.join("alias.toml")));
+        let detail = refusal(read);
+        assert!(
+            detail.contains("cycle") && detail.contains("one.toml") && detail.contains(" -> "),
+            "{detail}"
+        );
+    }
+
+    #[test]
+    fn include_limits_count_depth_and_files_separately() {
+        let files = Files::new("limits");
+        files.write("config.toml", "include = [\"1.toml\"]\n");
+        for number in 1..8 {
+            files.write(
+                &format!("{number}.toml"),
+                &format!("include = [\"{}.toml\"]\n", number + 1),
+            );
+        }
+        files.write("8.toml", "");
+        files.read().config.unwrap();
+        files.write("8.toml", "include = [\"9.toml\"]\n");
+        files.write("9.toml", "");
+        assert!(refusal(files.read()).contains("nesting exceeds 8"));
+
+        for number in 0..64 {
+            files.write(&format!("many/{number:02}.toml"), "");
+        }
+        files.write("config.toml", "include = [\"many/*.toml\"]\n");
+        files.read().config.unwrap();
+        files.write("many/64.toml", "");
+        assert!(refusal(files.read()).contains("more than 64 files"));
+    }
+}
+
 /// The knobs a file set, as lines, leaving out the ones it left alone.
 ///
 /// Exact equality against the default, which is what is wanted: the question is whether the

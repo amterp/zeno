@@ -4234,13 +4234,21 @@ impl Reading {
 /// refusal clears it here, and that disappearance is the only confirmation anybody gets that
 /// a save was accepted.
 fn read_config(path: &str, reading: Reading) -> Option<config::Config> {
-    let text = match std::fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) => {
+    let muster_home = muster_home();
+    let home =
+        std::env::var_os("HOME").filter(|home| !home.is_empty()).map(std::path::PathBuf::from);
+    let built_in_plugins = session::startup::daemon_data().map(|data| data.join("plugins"));
+    let around = config::Surroundings {
+        muster_home: muster_home.as_deref(),
+        home: home.as_deref(),
+        built_in_plugins: built_in_plugins.as_deref(),
+    };
+    match config::read(path.as_ref(), &around).config {
+        Err(config::ReadError::Root(error)) => {
             let detail = format!(
-                "Muster could not read its config file at {path}: {error}. It is running on \
-                 defaults until that file can be read. Check that the path exists and is \
-                 readable."
+                "Muster could not read its config file at {path}: {error}. {} \
+                 Check that the path exists and is readable.",
+                reading.impact()
             );
             log::warn(
                 &reading.event("unreadable"),
@@ -4253,20 +4261,8 @@ fn read_config(path: &str, reading: Reading) -> Option<config::Config> {
                 },
             );
             session::problems::raise_problem(CONFIG_PROBLEM, Severity::Error, &detail);
-            return None;
+            None
         }
-    };
-    let muster_home = muster_home();
-    let home =
-        std::env::var_os("HOME").filter(|home| !home.is_empty()).map(std::path::PathBuf::from);
-    let built_in_plugins = session::startup::daemon_data().map(|data| data.join("plugins"));
-    let around = config::Surroundings {
-        muster_home: muster_home.as_deref(),
-        home: home.as_deref(),
-        built_in_plugins: built_in_plugins.as_deref(),
-    };
-    let parsed = config::read(&text, path.as_ref(), &around);
-    match parsed {
         Ok(mut config) => {
             if config.refused_sections.is_empty() {
                 session::problems::clear_problem(CONFIG_PROBLEM, "accepted");
@@ -4293,7 +4289,7 @@ fn read_config(path: &str, reading: Reading) -> Option<config::Config> {
             }
             Some(config)
         }
-        Err(refusal) => {
+        Err(config::ReadError::Refused(refusal)) => {
             log::warn(
                 &reading.event("refused"),
                 fields! {

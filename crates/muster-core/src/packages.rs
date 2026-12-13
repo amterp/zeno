@@ -57,6 +57,14 @@ pub struct PackageSpec {
 
 /// Reads `[packages]` from a config file's root table: none when it is absent.
 pub fn read(root: &toml::Table) -> Result<Vec<PackageSpec>, String> {
+    read_specs(root, true)
+}
+
+pub(crate) fn check_layer(root: &toml::Table) -> Result<(), String> {
+    read_specs(root, false).map(|_| ())
+}
+
+fn read_specs(root: &toml::Table, require_pin: bool) -> Result<Vec<PackageSpec>, String> {
     let Some(value) = root.get("packages") else { return Ok(Vec::new()) };
     let refused = |problem: String| {
         format!(
@@ -101,18 +109,27 @@ pub fn read(root: &toml::Table) -> Result<Vec<PackageSpec>, String> {
                 }
             }
         };
-        let source = text("source")?.ok_or_else(|| refused(format!("{scope} has no `source`.")))?;
-        check_source(&source).map_err(|problem| refused(format!("{scope}: {problem}.")))?;
+        let source = text("source")?;
+        if let Some(source) = &source {
+            check_source(source).map_err(|problem| refused(format!("{scope}: {problem}.")))?;
+        } else if require_pin {
+            return Err(refused(format!("{scope} has no `source`.")));
+        }
         let path = text("path")?;
         if let Some(path) = &path {
             check_path(path).map_err(|problem| refused(format!("{scope}: {problem}.")))?;
         }
-        let commit = text("commit")?.ok_or_else(|| refused(format!("{scope} has no `commit`.")))?;
-        if !is_commit(&commit) {
+        let commit = text("commit")?;
+        if let Some(commit) = &commit
+            && !is_commit(commit)
+        {
             return Err(refused(format!(
                 "{scope} pins `commit` to {commit:?}, which is not a whole commit id: 40 or 64 \
                  lowercase hex digits."
             )));
+        }
+        if require_pin && commit.is_none() {
+            return Err(refused(format!("{scope} has no `commit`.")));
         }
         let auto_update = match block.get("auto_update") {
             None => false,
@@ -139,15 +156,18 @@ pub fn read(root: &toml::Table) -> Result<Vec<PackageSpec>, String> {
                 )));
             }
         };
-        specs.push(PackageSpec {
-            name: name.clone(),
-            source,
-            path,
-            commit,
-            branch: text("branch")?,
-            auto_update,
-            replaces,
-        });
+        let branch = text("branch")?;
+        if let (Some(source), Some(commit)) = (source, commit) {
+            specs.push(PackageSpec {
+                name: name.clone(),
+                source,
+                path,
+                commit,
+                branch,
+                auto_update,
+                replaces,
+            });
+        }
     }
     Ok(specs)
 }

@@ -8,7 +8,7 @@ use std::fmt::Write as _;
 use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
-use muster_core::config::{self, Config, Surroundings};
+use muster_core::config::{self, Config, ReadError, Surroundings};
 use serde_json::json;
 
 use crate::Trouble;
@@ -35,9 +35,15 @@ pub(crate) fn run(
     };
     // A window reads a file named outright even when nothing is there, and raises a config error.
     let named_outright = named.is_some() || environment.get(CONFIG).is_some_and(|n| !n.is_empty());
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == ErrorKind::NotFound && named_outright => {
+    let home = environment.get("HOME").filter(|home| !home.is_empty()).map(PathBuf::from);
+    let built_in_plugins = built_in_plugins(environment);
+    let around = Surroundings {
+        muster_home: muster_home.as_deref(),
+        home: home.as_deref(),
+        built_in_plugins: built_in_plugins.as_deref(),
+    };
+    let read = match config::read(&path, &around).config {
+        Err(ReadError::Root(error)) if error.kind() == ErrorKind::NotFound && named_outright => {
             let trouble = Trouble::Refused(format!(
                 "there is no config file at {}. A window told to read that file raises a config \
                  error and runs on its defaults.",
@@ -45,7 +51,7 @@ pub(crate) fn run(
             ));
             return crate::report(&trouble, json, errors);
         }
-        Err(error) if error.kind() == ErrorKind::NotFound => {
+        Err(ReadError::Root(error)) if error.kind() == ErrorKind::NotFound => {
             let said = if json {
                 json!({
                     "path": path, "exists": false, "applies": true, "refused": null,
@@ -58,7 +64,7 @@ pub(crate) fn run(
             let _ = writeln!(out, "{said}");
             return 0;
         }
-        Err(error) => {
+        Err(ReadError::Root(error)) => {
             let trouble = Trouble::Refused(format!(
                 "could not read the config file at {}: {error}. A window could not read it \
                  either, and would run on its defaults.",
@@ -66,15 +72,9 @@ pub(crate) fn run(
             ));
             return crate::report(&trouble, json, errors);
         }
+        Err(ReadError::Refused(detail)) => Err(detail),
+        Ok(config) => Ok(config),
     };
-    let home = environment.get("HOME").filter(|home| !home.is_empty()).map(PathBuf::from);
-    let built_in_plugins = built_in_plugins(environment);
-    let around = Surroundings {
-        muster_home: muster_home.as_deref(),
-        home: home.as_deref(),
-        built_in_plugins: built_in_plugins.as_deref(),
-    };
-    let read = config::read(&text, &path, &around);
     let _ = writeln!(out, "{}", said(&path, &read, built_in_plugins.is_some(), json));
     match read {
         Ok(config) if config.refused_sections.is_empty() => 0,

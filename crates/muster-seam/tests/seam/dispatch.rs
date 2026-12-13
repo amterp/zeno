@@ -155,6 +155,46 @@ fn a_reload_with_a_refused_keymap_keeps_the_running_chords() {
     let _ = std::fs::remove_file(&config);
 }
 
+#[test]
+fn a_refused_include_keeps_the_running_config_until_the_next_valid_reload() {
+    use muster_core::input::OptionAsAlt;
+
+    let config = std::env::temp_dir().join(format!("muster-include-{}.toml", std::process::id()));
+    let included = config.with_extension("layer.toml");
+    let include_name = included.file_name().unwrap().to_str().unwrap();
+    let write_config = |option_as_alt: &str| {
+        std::fs::write(
+            &config,
+            format!("include = [{include_name:?}]\noption_as_alt = {option_as_alt:?}\n"),
+        )
+        .unwrap();
+    };
+    let reload =
+        || answer(&Request::new(request::Payload::ReloadConfig(muster::proto::ReloadConfig {})));
+    write_config("left");
+    std::fs::write(&included, "[keymap]\ncore.zoom = \"cmd+shift+z\"\n").unwrap();
+    let _turn = muster::testing::fresh_session();
+    assert!(is_ok(&answer(&Request::new(request::Payload::Startup(Startup {
+        config_path: config.to_string_lossy().into_owned(),
+        ..Startup::default()
+    })))));
+    assert_eq!(muster::testing::pane_input().option_as_alt, OptionAsAlt::LeftOnly);
+    assert_eq!(zoom_chord().as_deref(), Some("KeyZ"));
+
+    write_config("right");
+    std::fs::write(&included, "[keymap]\ncore.zoom = \"cmd+wat\"\n").unwrap();
+    assert!(is_ok(&reload()));
+    assert_eq!(muster::testing::pane_input().option_as_alt, OptionAsAlt::LeftOnly);
+    assert_eq!(zoom_chord().as_deref(), Some("KeyZ"));
+
+    std::fs::write(&included, "[keymap]\ncore.zoom = \"cmd+shift+x\"\n").unwrap();
+    assert!(is_ok(&reload()));
+    assert_eq!(muster::testing::pane_input().option_as_alt, OptionAsAlt::RightOnly);
+    assert_eq!(zoom_chord().as_deref(), Some("KeyX"));
+    let _ = std::fs::remove_file(&config);
+    let _ = std::fs::remove_file(&included);
+}
+
 /// A save that breaks `[text]` keeps the running `[keymap]` as well as the running `[text]`, and the
 /// other way round, since the file's two blocks were checked for chords both take only against
 /// each other. The rest of the file still applies.
