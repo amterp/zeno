@@ -2687,6 +2687,46 @@ fn a_helper_waiting_on_a_pane_that_closes_is_not_noticed_waiting() {
     assert_eq!(held, None);
 }
 
+#[test]
+fn a_helper_whose_launch_fails_tells_its_waiting_parent() {
+    let mut agent = Agent::in_a_pane();
+    let release = agent.daemon.root().join("release-helper");
+    let create = proto::pane_request::Create {
+        command: Some(format!(
+            "while [ ! -f '{}' ]; do sleep 0.02; done; false",
+            release.display()
+        )),
+        ..helper("p2", "p1", among_helpers("t2", "helpers"))
+    };
+    make(&mut agent.control, create);
+    agent.post("p2", "review the changes");
+    expect(
+        &mut agent.control,
+        pane(proto::pane_request::Request::Report(proto::pane_request::Report {
+            pane: "p1".to_string(),
+            waiting: Some("the review".to_string()),
+            waiting_until_message_from: Some("p2".to_string()),
+            ..Default::default()
+        })),
+        proto::Outcome::Done,
+    );
+    std::fs::write(release, "").unwrap();
+    until_some("the parent to stop waiting for the failed launch", || {
+        let records = snapshot(&mut agent.control).panes;
+        assert!(records.iter().any(|pane| pane.pane == "p2"), "helper closed");
+        let parent = records.into_iter().find(|pane| pane.pane == "p1").unwrap();
+        parent.facts.and_then(|facts| facts.waiting).is_none().then_some(())
+    });
+    until_some("the helper's exit notice", || {
+        let messages = agent.read_in_its_pane();
+        messages
+            .iter()
+            .any(|msg| msg.starts_with("@muster: ") && msg.contains("exited with status 1"))
+            .then_some(())
+    });
+    assert!(agent.read_in_its_pane().is_empty());
+}
+
 /// A helper that blocks while its parent is at work is held until the parent can hear it, and told
 /// then while it is still blocked: a post to a parent at work would wait for its turn to end
 /// anyway. The advice names the helper by its callsign, which no other pane can hold.
