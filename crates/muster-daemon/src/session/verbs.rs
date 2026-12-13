@@ -870,14 +870,24 @@ impl Session {
     }
 }
 
-/// Says why a prompt a person was answered for once it was held was never typed: nothing else
-/// will tell them.
+/// Logs the outcome of a prompt whose caller was answered when it was held.
 fn prompt_dropped(pane: &str, ended: &ready_line::Ended) {
     let what = match ended.asker {
         ready_line::Asker::FirstPrompt => "the first prompt the pane was made with",
         ready_line::Asker::Send | ready_line::Asker::Verb => {
             "the prompt `pane send --when-idle` held"
         }
+    };
+    let (impact, check) = if ended.ending.outcome == muster_verbs::Outcome::Unknown {
+        (
+            format!("Muster queued {what} but could not confirm that the agent took it"),
+            "check the pane for the prompt or the agent's response before sending it again",
+        )
+    } else {
+        (
+            format!("Muster did not type {what}"),
+            "check the pane and send the prompt again when its agent is ready",
+        )
     };
     log::warn(
         "pane.prompt.dropped",
@@ -886,11 +896,8 @@ fn prompt_dropped(pane: &str, ended: &ready_line::Ended) {
             "asker" => ended.asker.as_str(),
             "outcome" => ended.ending.outcome.as_str(),
             "reason" => ended.ending.reason.map(muster_verbs::Reason::as_str).unwrap_or_default(),
-            "impact" => format!("{what} was not typed, or may not have been submitted; the agent never got it"),
-            "check" => "`muster pane read` on the pane: a dialog may still be open, the program may \
-                        not be an agent Muster recognizes, the agent may never have gone idle, or \
-                        the prompt may sit unsent in its input; send it again once the agent is \
-                        ready",
+            "impact" => impact,
+            "check" => check,
         },
     );
 }

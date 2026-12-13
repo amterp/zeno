@@ -93,8 +93,7 @@ impl Line for ReadyLine {
             fields! {
                 "pane" => pane,
                 "why" => why,
-                "impact" => "the line a plugin asked to have typed is not typed; the plugin hears \
-                             gave_up and may ask again",
+                "impact" => "Muster could not confirm that the agent took the line",
                 "check" => "what the pane shows: the line may sit in the agent's prompt beside \
                             something typed after it, or a dialog may have opened over it",
             },

@@ -135,6 +135,19 @@ fn a_first_prompt_waits_out_a_startup_dialog() {
 }
 
 #[test]
+fn a_first_prompt_that_opens_a_dialog_was_taken() {
+    let daemon = Daemon::start_held();
+    made_with_prompt(&daemon, "", "blocked");
+    daemon.until_agent_started("p1", proto::AgentState::Idle);
+    daemon.advance(Duration::from_secs(1));
+    until_heard(&daemon, "blocked");
+    daemon.until_agent("p1", proto::AgentState::Blocked);
+    daemon.advance(Duration::from_secs(6));
+    assert_eq!(logged(&daemon, "plugin.line.taken").len(), 1);
+    assert!(logged(&daemon, "pane.prompt.dropped").is_empty());
+}
+
+#[test]
 fn a_first_prompt_waits_for_a_rename_to_reach_the_agent() {
     let daemon = Daemon::start_held();
     let mut control = daemon.connect();

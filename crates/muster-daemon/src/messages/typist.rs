@@ -316,6 +316,13 @@ fn second_look<L: Line>(
         // Its screen at work while its state is not yet: an agent's idle report outranks its
         // screen until the screen has said otherwise for a moment longer than this look waits.
         AtPrompt::Not(Unseen::AtWork, _) if L::TAKEN_AT_WORK => Second::Taken,
+        AtPrompt::Not(Unseen::Covered(_), _)
+            if L::TAKEN_AT_WORK
+                && seen.activity == Some(Activity::Blocked)
+                && output_seq != typed.output_seq =>
+        {
+            Second::Taken
+        }
         AtPrompt::Not(unseen @ (Unseen::Covered(_) | Unseen::NoPrompt), _) => {
             pending(&unseen.why())
         }
