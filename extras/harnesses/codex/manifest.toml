@@ -1,7 +1,7 @@
 id = "codex"
-version = "2026.12.05.1"
+version = "2026.12.13.1"
 min_engine_version = 21
-updated_at = "2026-12-05T00:00:00Z"
+updated_at = "2026-12-13T00:00:00Z"
 
 # Stop runs before Codex accepts commands again; its working spinner covers the remaining hooks.
 defer_idle_while_working = true
@@ -42,6 +42,9 @@ otherwise = "whole_recent"
 [regions.before_composer]
 end = { row = "current_prompt" }
 otherwise = "whole_recent"
+
+[regions.before_live_composer]
+end = { row = "current_prompt" }
 
 [regions.screen_without_composer]
 start = { row = "current_prompt" }
@@ -266,6 +269,18 @@ not = [{ line_regex = ['^(?:[•◦][ \t]+)?Reconnect failed — check the endpo
 # Codex's composer stays under its working line and takes what is typed; Return holds the line
 # "to be submitted after next tool call" and empties the composer (docs/observations/
 # codex-0.154.0.md, section 6). An urgent ring is typed here, read in the composer alone.
+prompt = '^›\s?'
+prompt_region = "composer"
+
+# The refusal ends the turn without a Stop hook. Require it to be the last transcript cell so
+# it can supersede a timer above it without hiding a later turn.
+[[rules]]
+id = "content_filter_returned_to_composer"
+state = "idle"
+priority = 510
+region = "before_live_composer"
+visible_idle = true
+regex = ['(?m)^ⓘ This content can[’\x27]t be shown[ \t]*\n[ \t]+We\s+take\s+extra\s+care\s+with\s+some\s+cybersecurity\s+requests\.[^\n]*\n(?:[ \t]+[^\n]*\n|\n|─+\n)*\z']
 prompt = '^›\s?'
 prompt_region = "composer"
 

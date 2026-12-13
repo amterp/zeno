@@ -72,7 +72,8 @@ A hook reports a compaction, typed or automatic, once Antigravity's transcript r
   adapter's hooks installed. Codex reports idle before its Stop hooks finish, while it still
   refuses commands. Its manifest sets `defer_idle_while_working = true` (detection engine 19),
   which keeps the idle report until the spinner or another explicit working indicator ends.
-  Other harnesses keep their existing report precedence unless their manifest opts in.
+  With that option, a transition to an explicit idle screen also discards a working report.
+  Codex uses this when a content filter ends its turn without running the Stop hook.
 - **Context used, model and cost**: shown on the pane's record. Claude Code reports all three
   through the statusline in its adapter, with the effort its model runs at. Codex has no
   statusline command, so its hooks report its context, read off its transcript, and its model,

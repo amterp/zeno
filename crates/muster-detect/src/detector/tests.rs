@@ -1521,6 +1521,53 @@ fn codex_keeps_an_idle_report_until_its_working_spinner_ends() {
 }
 
 #[test]
+fn codex_abort_ends_working_even_while_the_status_line_keeps_redrawing() {
+    let mut run = Run::new();
+    run.manifests = crate::manifests::shipped_in_checkout();
+    run.processes.agent = "codex";
+    run.tick();
+    run.pane.group = Some(AGENT_GROUP);
+    run.tick();
+    run.settle();
+    let codex = Agent::new("codex");
+
+    run.pane.set_title("⠹ worker");
+    run.paint("◦ Working (3s • esc to interrupt)\n›");
+    run.detector.report(codex.clone(), State::Working, run.now);
+    run.run_for(Duration::from_secs(2), None);
+
+    let abort = concat!(
+        "ⓘ This content can’t be shown\n",
+        "  We take extra care with some cybersecurity requests.\n",
+        "  Learn more: https://help.openai.com/en/articles/20001326\n\n",
+        "› Ask Codex to do anything\n────────────────────────────────────────",
+    );
+    run.pane.set_title("worker");
+    let redraw = |seconds: u64| format!("{abort}\n  13:00:{seconds:02} · last call 769m ago");
+    for seconds in 0..15 {
+        run.run_for(Duration::from_secs(1), Some(&redraw(seconds)));
+    }
+    let state = |run: &mut Run| run.detector.effective(run.now, &run.manifests).unwrap();
+    let ended = state(&mut run);
+    assert_eq!((ended.state, ended.reported), (State::Idle, false));
+
+    run.detector.report(codex, State::Working, run.now);
+    for seconds in 15..20 {
+        run.run_for(Duration::from_secs(1), Some(&redraw(seconds)));
+    }
+    let next = state(&mut run);
+    assert_eq!((next.state, next.reported), (State::Working, true));
+
+    run.pane.set_title("⠹ worker");
+    run.run_for(Duration::from_secs(1), Some("◦ Working (0s • esc to interrupt)\n›"));
+    run.pane.set_title("worker");
+    let after_new_request = abort.replace("› Ask", "› Try another task\n\n› Ask");
+    run.run_for(Duration::from_secs(2), Some(&after_new_request));
+    let next = state(&mut run);
+    assert_eq!((next.state, next.reported), (State::Working, true));
+}
+
+#[test]
 fn codexs_idle_report_gives_way_to_its_rate_limit_dialog() {
     let mut run = Run::new();
     run.manifests = crate::manifests::shipped_in_checkout();

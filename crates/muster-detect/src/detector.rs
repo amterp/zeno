@@ -736,6 +736,15 @@ impl Detector {
             now,
             &mut self.pending_idle,
         ) {
+            if next.state == State::Idle
+                && next.visible
+                && next != self.published
+                && !process_exited
+                && let Some(agent) = agent.as_ref()
+                && manifests.defers_idle_while_working(agent)
+            {
+                self.reporting.retire_working(agent);
+            }
             self.published = next;
             self.waiting = waiting;
             if process_exited {
