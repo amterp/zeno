@@ -102,6 +102,7 @@ pub(crate) struct Typed<W> {
     written: Moment,
     /// When it was typed, or Return last pressed for it.
     at: Moment,
+    output_seq: u64,
     presses: u8,
 }
 
@@ -142,6 +143,7 @@ pub(crate) fn look<L: Line>(
             }
         }
         let input = input_for::<L>(&what, prompt::as_typed(line));
+        let output_seq = seen.io.screen().content_seq();
         let mut input = Some(input);
         let mut type_it = || input.take().is_some_and(|input| seen.io.queue(input));
         match L::dispatch(shared, pane, &what, &mut type_it) {
@@ -158,7 +160,7 @@ pub(crate) fn look<L: Line>(
         );
         let at = clock::now();
         let line = line.to_string();
-        typing.insert(pane.clone(), Typed { what, line, written: at, at, presses: 0 });
+        typing.insert(pane.clone(), Typed { what, line, written: at, at, output_seq, presses: 0 });
         doorbell::sooner(next, at + doorbell::SETTLE);
     }
 }
@@ -203,7 +205,7 @@ fn second_looks<L: Line>(
             doorbell::sooner(next, due);
             return true;
         }
-        match second_look::<L>(shared, pane, seen, typed) {
+        match second_look::<L>(shared, pane, seen, typed, now) {
             Second::Dropped => false,
             Second::Taken => {
                 ended.push((pane.clone(), typed.what.clone(), None));
@@ -211,6 +213,10 @@ fn second_looks<L: Line>(
             }
             Second::Pressed => {
                 doorbell::sooner(next, typed.at + doorbell::ANSWER);
+                true
+            }
+            Second::Pending => {
+                doorbell::sooner(next, now + doorbell::SETTLE);
                 true
             }
             Second::Ended(why) => {
@@ -259,6 +265,7 @@ enum Second {
     Dropped,
     Taken,
     Pressed,
+    Pending,
     Ended(String),
 }
 
@@ -267,14 +274,26 @@ fn second_look<L: Line>(
     pane: &str,
     seen: &Seen,
     typed: &mut Typed<L::What>,
+    now: Moment,
 ) -> Second {
     if seen.io.someone_typed_at().is_some_and(|at| at > typed.at) {
         return Second::Ended("something was typed into its pane after it".to_string());
     }
-    if L::TAKEN_AT_WORK && !matches!(seen.activity, Some(Activity::Idle | Activity::Waiting)) {
+    if L::TAKEN_AT_WORK && seen.activity == Some(Activity::Working) {
         return Second::Taken;
     }
+    let output_seq = seen.io.screen().content_seq();
+    let pending = |why: &str| {
+        if now < typed.at + doorbell::ANSWER {
+            Second::Pending
+        } else {
+            Second::Ended(why.to_string())
+        }
+    };
     match prompt::look(&seen.io, &seen.agent, &shared.detecting, false) {
+        AtPrompt::Empty { .. } if output_seq == typed.output_seq => {
+            pending("its prompt did not redraw after typing")
+        }
         AtPrompt::Empty { .. } => Second::Taken,
         AtPrompt::Holds(held)
             if prompt::is_only(&held, &typed.line) || prompt::is_folded(&held, &typed.line) =>
@@ -290,12 +309,16 @@ fn second_look<L: Line>(
             }
             typed.presses += 1;
             typed.at = clock::now();
+            typed.output_seq = output_seq;
             Second::Pressed
         }
         AtPrompt::Holds(_) => Second::Ended(format!("its prompt holds more than the {}", L::NOUN)),
         // Its screen at work while its state is not yet: an agent's idle report outranks its
         // screen until the screen has said otherwise for a moment longer than this look waits.
         AtPrompt::Not(Unseen::AtWork, _) if L::TAKEN_AT_WORK => Second::Taken,
+        AtPrompt::Not(unseen @ (Unseen::Covered(_) | Unseen::NoPrompt), _) => {
+            pending(&unseen.why())
+        }
         AtPrompt::Not(unseen, _) => Second::Ended(unseen.why().to_string()),
     }
 }

@@ -146,9 +146,10 @@ fn a_first_prompt_waits_for_a_rename_to_reach_the_agent() {
     };
     make(&mut control, create);
     daemon.until_agent_started("p1", proto::AgentState::Blocked);
-    daemon.set_agent_state("p1", proto::AgentState::Idle);
     daemon.type_into("p1", "deaf 600");
-    until_text(&mut control, "p1", "tick 2");
+    until_text(&mut control, "p1", "tick 1");
+    daemon.end_turn_unasked();
+    daemon.until_agent("p1", proto::AgentState::Idle);
 
     daemon.advance(Duration::from_secs(3));
     assert_eq!(logged(&daemon, "session.name.typed").len(), 1);
@@ -158,7 +159,7 @@ fn a_first_prompt_waits_for_a_rename_to_reach_the_agent() {
 
     daemon.hear_again_unasked();
     until_heard(&daemon, "/rename builder");
-    until_text(&mut control, "p1", "tick 3");
+    until_text(&mut control, "p1", "tick 2");
     daemon.advance(Duration::from_secs(1));
     until_heard(&daemon, "read brief.md and start");
     assert_eq!(heard(&daemon, "read brief.md and start"), 1);
