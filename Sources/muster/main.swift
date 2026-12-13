@@ -45,6 +45,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // means is the core's, and where a caller on this machine should look for this process is
     // an OS question - which is why the pid in the name is decided here.
     let config = configPath()
+    if let config {
+      let watcher = ConfigWatcher(path: config) { Core.reloadConfig() }
+      self.watcher = watcher
+      Core.configRead = { [weak watcher] paths in watcher?.updateConfigPaths(paths) }
+    }
     let daemon = daemonLocation(executable: CommandLine.arguments[0])
     // Sockets from Musters that were killed refuse every connection, and finding the endpoint
     // means trying the ones that are there - so left alone they make the CLI slower to answer
@@ -194,11 +199,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return
       }
       // After the window is up, so a save landing during launch cannot ask for a reload
-      // before there is anything to repaint. Nothing to watch when no config file was found:
-      // the reload action still works and finds nothing, which is the same answer.
-      if let config {
-        let watcher = ConfigWatcher(path: config) { Core.reloadConfig() }
-        self.watcher = watcher
+      // before there is anything to repaint.
+      if let watcher, let config {
         if !watcher.start() {
           Core.warn(
             "config.watch.failed",

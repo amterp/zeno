@@ -25,8 +25,8 @@ private struct Scratch {
 
   /// Writes over the file's own bytes, as `printf > config.toml` and an editor's write-in-place
   /// mode do: the file changes and the directory holding it does not.
-  func writeInPlace(_ text: String) throws {
-    let handle = try FileHandle(forWritingTo: config)
+  func writeInPlace(_ text: String, to file: URL? = nil) throws {
+    let handle = try FileHandle(forWritingTo: file ?? config)
     try handle.truncate(atOffset: 0)
     try handle.write(contentsOf: Data(text.utf8))
     try handle.close()
@@ -40,18 +40,33 @@ private struct Scratch {
   }
 }
 
-/// Counts the watcher's calls.
 @MainActor
-private final class Calls {
+private final class Reloads {
   var count = 0
+  var configPaths: () -> [String] = { [] }
+  var read: () -> String? = { nil }
+  private(set) var contents: String?
+  private weak var watcher: ConfigWatcher?
+
+  func watch(_ config: URL) -> ConfigWatcher {
+    let watcher = ConfigWatcher(path: config.path) { [weak self] in
+      guard let self else { return }
+      self.contents = self.read()
+      self.watcher?.updateConfigPaths(self.configPaths())
+      self.count += 1
+    }
+    self.watcher = watcher
+    watcher.updateConfigPaths(configPaths())
+    return watcher
+  }
 }
 
 @MainActor
 @Test func aConfigWrittenInPlaceIsReadAgain() async throws {
   let scratch = try Scratch()
   defer { scratch.remove() }
-  let calls = Calls()
-  let watcher = ConfigWatcher(path: scratch.config.path) { calls.count += 1 }
+  let calls = Reloads()
+  let watcher = calls.watch(scratch.config)
   #expect(watcher.start())
 
   try scratch.writeInPlace("scrollback = 2\n")
@@ -66,8 +81,8 @@ private final class Calls {
   // one would miss every write in place after it.
   let scratch = try Scratch()
   defer { scratch.remove() }
-  let calls = Calls()
-  let watcher = ConfigWatcher(path: scratch.config.path) { calls.count += 1 }
+  let calls = Reloads()
+  let watcher = calls.watch(scratch.config)
   #expect(watcher.start())
 
   try scratch.replace("scrollback = 2\n")
@@ -84,8 +99,8 @@ private final class Calls {
   defer { scratch.remove() }
   let themes = scratch.directory.appendingPathComponent("themes", isDirectory: true)
   let theme = themes.appendingPathComponent("evening.toml")
-  let calls = Calls()
-  let watcher = ConfigWatcher(path: scratch.config.path) { calls.count += 1 }
+  let calls = Reloads()
+  let watcher = calls.watch(scratch.config)
   #expect(watcher.start())
 
   // Creating themes/ and adding a theme file after start() is picked up automatically.
@@ -106,4 +121,59 @@ private final class Calls {
   _ = try FileManager.default.replaceItemAt(theme, withItemAt: tmp)
   await until("a replacing theme save to be noticed") { calls.count >= 3 }
   watcher.stop()
+}
+
+@MainActor
+@Test func aReplacingSaveDoesNotStopWatchingAnIncludedFile() async throws {
+  let scratch = try Scratch()
+  defer { scratch.remove() }
+  let layers = scratch.directory.appendingPathComponent("layers", isDirectory: true)
+  let included = layers.appendingPathComponent("local.toml")
+  try FileManager.default.createDirectory(at: layers, withIntermediateDirectories: true)
+  try Data("option_as_alt = \"left\"\n".utf8).write(to: included)
+  let calls = Reloads()
+  calls.configPaths = { [layers.path, included.path] }
+  calls.read = { try? String(contentsOf: included, encoding: .utf8) }
+  let watcher = calls.watch(scratch.config)
+  #expect(watcher.start())
+  defer { watcher.stop() }
+
+  try Data("option_as_alt = \"right\"\n".utf8).write(to: included, options: .atomic)
+  await until("a replacing save to an include to be noticed") {
+    calls.contents == "option_as_alt = \"right\"\n"
+  }
+  try scratch.writeInPlace("option_as_alt = \"always\"\n", to: included)
+  await until("an in-place save to the new include to be noticed") {
+    calls.contents == "option_as_alt = \"always\"\n"
+  }
+}
+
+@MainActor
+@Test func creatingAMissingOptionalIncludeAddsAWatchOnItsFile() async throws {
+  let scratch = try Scratch()
+  defer { scratch.remove() }
+  let parent = scratch.directory.appendingPathComponent("settings", isDirectory: true)
+  let missing = parent.appendingPathComponent("local", isDirectory: true)
+  let included = missing.appendingPathComponent("local.toml")
+  try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true)
+  let calls = Reloads()
+  calls.read = { try? String(contentsOf: included, encoding: .utf8) }
+  calls.configPaths = {
+    FileManager.default.fileExists(atPath: included.path)
+      ? [missing.path, included.path]
+      : [parent.path]
+  }
+  let watcher = calls.watch(scratch.config)
+  #expect(watcher.start())
+  defer { watcher.stop() }
+
+  try FileManager.default.createDirectory(at: missing, withIntermediateDirectories: true)
+  try Data("option_as_alt = \"left\"\n".utf8).write(to: included)
+  await until("an optional include to be discovered") {
+    calls.contents == "option_as_alt = \"left\"\n"
+  }
+  try scratch.writeInPlace("option_as_alt = \"right\"\n", to: included)
+  await until("an in-place edit to the optional include to be noticed") {
+    calls.contents == "option_as_alt = \"right\"\n"
+  }
 }
