@@ -88,6 +88,19 @@ pub struct Param {
     pub required: bool,
     pub default: Option<Json>,
     pub help: String,
+    /// A flag that may be given more than once, handed to the handler as a list.
+    #[serde(default)]
+    pub repeatable: bool,
+    /// The last positional argument, taking every word left and handed over as a list.
+    #[serde(default)]
+    pub variadic: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ParamPlace {
+    ActionArg,
+    CommandFlag,
+    CommandArg,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -152,6 +165,14 @@ fn refuse_unknown(fields: &JsonMap, known: &[&str], what: &str) -> Result<(), St
     }
 }
 
+fn boolean(fields: &JsonMap, key: &str, what: &str) -> Result<bool, String> {
+    match fields.get(key) {
+        Some(Json::Bool(value)) => Ok(*value),
+        Some(_) => Err(format!("{what}: `{key}` must be true or false")),
+        None => Ok(false),
+    }
+}
+
 fn text(fields: &JsonMap, key: &str, what: &str) -> Result<String, String> {
     match fields.get(key) {
         Some(Json::String(text)) => Ok(text.clone()),
@@ -161,7 +182,7 @@ fn text(fields: &JsonMap, key: &str, what: &str) -> Result<String, String> {
 }
 
 impl Param {
-    fn parse(name: &str, spec: &Json, what: &str) -> Result<Param, String> {
+    fn parse(name: &str, spec: &Json, what: &str, place: ParamPlace) -> Result<Param, String> {
         let what = format!("{what}: `{name}`");
         if !valid_name(name) {
             return Err(format!(
@@ -171,7 +192,13 @@ impl Param {
         let Json::Object(spec) = spec else {
             return Err(format!("{what} must be a table with a `type`"));
         };
-        refuse_unknown(spec, &["name", "type", "values", "required", "default", "help"], &what)?;
+        let mut known = vec!["name", "type", "values", "required", "default", "help"];
+        match place {
+            ParamPlace::ActionArg => {}
+            ParamPlace::CommandFlag => known.push("repeatable"),
+            ParamPlace::CommandArg => known.push("variadic"),
+        }
+        refuse_unknown(spec, &known, &what)?;
         let kind = match spec.get("type") {
             Some(Json::String(word)) => ParamType::parse(word)
                 .ok_or_else(|| format!("{what} has type `{word}`, which is not {PARAM_TYPES}"))?,
@@ -189,19 +216,60 @@ impl Param {
         if (kind == ParamType::Enum) == values.is_empty() {
             return Err(format!("{what}: an `enum` lists its `values`, and no other type does"));
         }
-        let required = match spec.get("required") {
-            Some(Json::Bool(required)) => *required,
-            Some(_) => return Err(format!("{what}: `required` must be true or false")),
-            None => false,
-        };
-        Ok(Param {
+        let mut param = Param {
             name: name.to_string(),
             kind,
             values,
-            required,
+            required: boolean(spec, "required", &what)?,
             default: spec.get("default").cloned(),
             help: text(spec, "help", &what)?,
-        })
+            repeatable: boolean(spec, "repeatable", &what)?,
+            variadic: boolean(spec, "variadic", &what)?,
+        };
+        if param.takes_list() {
+            param.default = match param.default {
+                Some(Json::Object(empty)) if empty.is_empty() => Some(Json::Array(Vec::new())),
+                Some(default)
+                    if !(default.is_array()
+                        || param.repeatable && param.defaults_to_current_pane()) =>
+                {
+                    return Err(format!("{what} takes a list, so its `default` must be one"));
+                }
+                default => default,
+            };
+        }
+        Ok(param)
+    }
+
+    fn takes_list(&self) -> bool {
+        self.repeatable || self.variadic
+    }
+
+    fn defaults_to_current_pane(&self) -> bool {
+        self.kind == ParamType::Pane && self.default.as_ref().is_some_and(|word| word == "current")
+    }
+
+    /// Reads every value given, which for a parameter that takes no list is at most one.
+    /// `None` when there is nothing to hand over.
+    fn read_all(&self, given: &[&str], clock: &dyn Clock) -> Result<Option<Json>, String> {
+        let Some(last) = given.last() else { return Ok(None) };
+        if !self.takes_list() {
+            return self.read(last, clock).map(Some);
+        }
+        given
+            .iter()
+            .map(|word| self.read(word, clock))
+            .collect::<Result<Vec<_>, _>>()
+            .map(|values| Some(Json::Array(values)))
+    }
+
+    fn placeholder(&self) -> String {
+        format!("<{}>{}", self.name, if self.variadic { "..." } else { "" })
+    }
+
+    /// What a handler gets for one that was left out and has no default.
+    fn left_out(&self) -> Option<Json> {
+        self.takes_list().then(|| Json::Array(Vec::new()))
     }
 
     /// Reads one value as a person typed it.
@@ -262,10 +330,15 @@ impl Param {
     }
 }
 
-fn named_params(spec: &JsonMap, key: &str, what: &str) -> Result<Vec<Param>, String> {
+fn named_params(
+    spec: &JsonMap,
+    key: &str,
+    what: &str,
+    place: ParamPlace,
+) -> Result<Vec<Param>, String> {
     match spec.get(key) {
         Some(Json::Object(params)) => {
-            params.iter().map(|(name, spec)| Param::parse(name, spec, what)).collect()
+            params.iter().map(|(name, spec)| Param::parse(name, spec, what, place)).collect()
         }
         Some(_) => Err(format!("{what}: `{key}` must be a table of named parameters")),
         None => Ok(Vec::new()),
@@ -326,7 +399,7 @@ impl ActionSpec {
             name: name.to_string(),
             title: text(spec, "title", &what)?,
             pane,
-            args: named_params(spec, "args", &what)?,
+            args: named_params(spec, "args", &what, ParamPlace::ActionArg)?,
             interactive,
             menus,
             when,
@@ -441,7 +514,7 @@ impl CommandSpec {
             return Err(format!("{what}: the spec must be a table"));
         };
         refuse_unknown(fields, &["summary", "flags", "args", "subcommands"], &what)?;
-        let flags = named_params(fields, "flags", &what)?;
+        let flags = named_params(fields, "flags", &what, ParamPlace::CommandFlag)?;
         if let Some(taken) =
             flags.iter().find(|flag| ["json", "help"].contains(&flag.name.as_str()))
         {
@@ -451,7 +524,7 @@ impl CommandSpec {
             Some(Json::Array(args)) => args
                 .iter()
                 .map(|arg| match arg.get("name").and_then(Json::as_str) {
-                    Some(name) => Param::parse(name, arg, &what),
+                    Some(name) => Param::parse(name, arg, &what, ParamPlace::CommandArg),
                     None => Err(format!("{what}: each of `args` needs a `name`")),
                 })
                 .collect::<Result<Vec<_>, _>>()?,
@@ -461,6 +534,14 @@ impl CommandSpec {
             }
             None => Vec::new(),
         };
+        if let Some((_, before_last)) = args.split_last()
+            && let Some(early) = before_last.iter().find(|arg| arg.variadic)
+        {
+            return Err(format!(
+                "{what}: `{}` is `variadic`, which only the last of `args` may be",
+                early.name
+            ));
+        }
         let subcommands = match fields.get("subcommands") {
             Some(Json::Object(subcommands)) => subcommands
                 .iter()
@@ -490,14 +571,19 @@ impl CommandSpec {
             return Ok(None);
         }
         let Some(flag) = raw.command.pane_flag() else { return Ok(None) };
-        Ok(raw.flags.get(flag.name.as_str()).copied().map(str::to_owned).or_else(|| {
-            let default = flag.default.as_ref()?.as_str()?;
-            if default == "current" {
-                current_pane.map(str::to_owned)
-            } else {
-                Some(default.to_owned())
-            }
-        }))
+        Ok(raw
+            .flags
+            .get(flag.name.as_str())
+            .and_then(|given| given.last())
+            .map(|pane| (*pane).to_owned())
+            .or_else(|| {
+                let default = flag.default.as_ref()?.as_str()?;
+                if default == "current" {
+                    current_pane.map(str::to_owned)
+                } else {
+                    Some(default.to_owned())
+                }
+            }))
     }
 
     fn pane_flag(&self) -> Option<&Param> {
@@ -549,7 +635,7 @@ impl CommandSpec {
                 break;
             }
             let Some(flag) = word.strip_prefix("--").filter(|_| !only_positional) else {
-                raw.positional.push(word);
+                raw.positional.push(word.as_str());
                 continue;
             };
             if flag.is_empty() {
@@ -578,7 +664,7 @@ impl CommandSpec {
                 (None, ParamType::Bool) => "true",
                 (None, _) => words.next().ok_or_else(|| format!("`--{name}` needs a value"))?,
             };
-            raw.flags.insert(name, value);
+            raw.flags.entry(name).or_default().push(value);
         }
         Ok(raw)
     }
@@ -598,13 +684,16 @@ impl CommandSpec {
         }
         let mut flags = JsonMap::new();
         for param in &command.flags {
-            if let Some(value) = given.get(param.name.as_str()) {
-                flags.insert(param.name.clone(), param.read(value, clock)?);
+            if let Some(given) = given.get(param.name.as_str())
+                && let Some(value) = param.read_all(given, clock)?
+            {
+                flags.insert(param.name.clone(), value);
             }
         }
         command.fill_flags(&mut flags, current_pane, &usage())?;
 
-        if positional.len() > command.args.len() {
+        let variadic = command.args.last().is_some_and(|last| last.variadic);
+        if positional.len() > command.args.len() && !variadic {
             return Err(format!(
                 "`{}` takes {} argument(s), and was given {}. Try `{} --help`",
                 usage(),
@@ -615,17 +704,17 @@ impl CommandSpec {
         }
         let mut args = JsonMap::new();
         for (index, param) in command.args.iter().enumerate() {
-            match (positional.get(index), &param.default) {
-                (Some(given), _) => {
-                    args.insert(param.name.clone(), param.read(given, clock)?);
+            let rest = positional.get(index..).unwrap_or_default();
+            let given = if param.variadic { rest } else { &rest[..rest.len().min(1)] };
+            let value = match param.read_all(given, clock)?.or_else(|| param.default.clone()) {
+                None if param.required => {
+                    return Err(format!("`{}` needs {}", usage(), param.placeholder()));
                 }
-                (None, Some(default)) => {
-                    args.insert(param.name.clone(), default.clone());
-                }
-                (None, None) if param.required => {
-                    return Err(format!("`{}` needs <{}>", usage(), param.name));
-                }
-                (None, None) => {}
+                None => param.left_out(),
+                value => value,
+            };
+            if let Some(value) = value {
+                args.insert(param.name.clone(), value);
             }
         }
         Ok(Parsed::Run { path: path.join(" "), flags, args, json })
@@ -643,16 +732,16 @@ impl CommandSpec {
                 continue;
             }
             match &param.default {
-                Some(Json::String(current))
-                    if param.kind == ParamType::Pane && current == "current" =>
-                {
+                Some(_) if param.defaults_to_current_pane() => {
                     let Some(pane) = current_pane else {
                         return Err(format!(
                             "`{usage}` acts on the pane it is run in, and this is not one. Pass `--{}`",
                             param.name
                         ));
                     };
-                    flags.insert(param.name.clone(), Json::String(pane.to_string()));
+                    let pane = Json::String(pane.to_string());
+                    let value = if param.repeatable { Json::Array(vec![pane]) } else { pane };
+                    flags.insert(param.name.clone(), value);
                 }
                 Some(default) => {
                     flags.insert(param.name.clone(), default.clone());
@@ -660,7 +749,11 @@ impl CommandSpec {
                 None if param.required => {
                     return Err(format!("`{usage}` needs `--{}`", param.name));
                 }
-                None => {}
+                None => {
+                    if let Some(empty) = param.left_out() {
+                        flags.insert(param.name.clone(), empty);
+                    }
+                }
             }
         }
         Ok(())
@@ -674,7 +767,8 @@ impl CommandSpec {
         }
         for arg in &self.args {
             let (open, close) = if arg.required { ('<', '>') } else { ('[', ']') };
-            let _ = write!(first, " {open}{}{close}", arg.name);
+            let rest = if arg.variadic { "..." } else { "" };
+            let _ = write!(first, " {open}{}{close}{rest}", arg.name);
         }
         lines.push(first);
         if !self.summary.is_empty() {
@@ -685,6 +779,9 @@ impl CommandSpec {
             let mut line = format!("  {shown}  {}", param.kind.as_str());
             if !param.values.is_empty() {
                 let _ = write!(line, " ({})", param.values.join(", "));
+            }
+            if param.repeatable {
+                line.push_str(" [repeatable]");
             }
             if param.required {
                 line.push_str(", required");
@@ -697,7 +794,7 @@ impl CommandSpec {
         if !self.args.is_empty() {
             lines.push(String::new());
             lines.push("Arguments:".to_string());
-            lines.extend(self.args.iter().map(|arg| describe(arg, format!("<{}>", arg.name))));
+            lines.extend(self.args.iter().map(|arg| describe(arg, arg.placeholder())));
         }
         lines.push(String::new());
         lines.push("Flags:".to_string());
@@ -720,8 +817,8 @@ impl CommandSpec {
 struct Words<'a> {
     command: &'a CommandSpec,
     path: Vec<&'a str>,
-    flags: BTreeMap<&'a str, &'a str>,
-    positional: Vec<&'a String>,
+    flags: BTreeMap<&'a str, Vec<&'a str>>,
+    positional: Vec<&'a str>,
     json: bool,
     help: bool,
 }
@@ -870,6 +967,164 @@ mod tests {
         assert!(refusal(json!({ "colour": "red" })).contains("has `colour`"));
         assert!(refusal(json!({ "args": { "id": { "type": "int" } } })).contains("must be a list"));
         assert!(CommandSpec::parse(&plugin(), "Wake Up", &json!({})).is_err());
+    }
+
+    fn gather(spec: &Json, words: &[&str]) -> Result<(Json, Json), String> {
+        let words: Vec<String> = words.iter().map(|word| (*word).to_string()).collect();
+        match CommandSpec::parse(&plugin(), "gather", spec)?.read(
+            &words,
+            Some("p1"),
+            &FakeClock::new(),
+        )? {
+            Parsed::Run { flags, args, .. } => Ok((Json::Object(flags), Json::Object(args))),
+            Parsed::Help(help) => panic!("help was printed: {help}"),
+        }
+    }
+
+    #[test]
+    fn a_repeatable_flag_is_a_list_in_the_order_given() {
+        let spec = json!({ "flags": {
+            "pane": { "type": "pane", "repeatable": true },
+            "in": { "type": "duration", "repeatable": true },
+            "loud": { "type": "bool", "repeatable": true },
+            "once": { "type": "string" },
+        } });
+        let (flags, _) = gather(
+            &spec,
+            &[
+                "--pane",
+                "otter",
+                "--in=1s",
+                "--pane=heron",
+                "--in",
+                "2s",
+                "--loud",
+                "--loud",
+                "--once",
+                "a",
+                "--once",
+                "b",
+            ],
+        )
+        .unwrap();
+        assert_eq!(
+            flags,
+            json!({ "pane": ["otter", "heron"], "in": [1000, 2000], "loud": [true, true], "once": "b" })
+        );
+        assert_eq!(gather(&spec, &[]).unwrap().0, json!({ "pane": [], "in": [], "loud": [] }));
+        assert!(gather(&spec, &["--in", "1s", "--in", "soon"]).is_err());
+    }
+
+    #[test]
+    fn a_repeatable_flag_left_out_takes_its_default_or_is_asked_for() {
+        let flag = |flag: Json| json!({ "flags": { "pane": flag } });
+        let current = flag(json!({ "type": "pane", "repeatable": true, "default": "current" }));
+        assert_eq!(gather(&current, &[]).unwrap().0, json!({ "pane": ["p1"] }));
+        let listed = flag(json!({ "type": "pane", "repeatable": true, "default": ["otter"] }));
+        assert_eq!(gather(&listed, &[]).unwrap().0, json!({ "pane": ["otter"] }));
+        assert_eq!(gather(&listed, &["--pane", "x"]).unwrap().0, json!({ "pane": ["x"] }));
+        let empty = flag(json!({ "type": "pane", "repeatable": true, "default": {} }));
+        assert_eq!(gather(&empty, &[]).unwrap().0, json!({ "pane": [] }), "Lua's empty table");
+        let required = flag(json!({ "type": "pane", "repeatable": true, "required": true }));
+        assert!(gather(&required, &[]).unwrap_err().contains("needs `--pane`"));
+        let single = flag(json!({ "type": "pane", "repeatable": true, "default": "otter" }));
+        assert!(gather(&single, &[]).unwrap_err().contains("`default` must be one"));
+    }
+
+    #[test]
+    fn a_variadic_argument_takes_every_word_left() {
+        let spec = json!({
+            "flags": { "loud": { "type": "bool" } },
+            "args": [
+                { "name": "id", "type": "int" },
+                { "name": "argv", "type": "string", "variadic": true },
+            ],
+        });
+        assert_eq!(
+            gather(&spec, &["7", "make", "--loud", "deploy"]).unwrap(),
+            (json!({ "loud": true }), json!({ "id": 7, "argv": ["make", "deploy"] }))
+        );
+        assert_eq!(
+            gather(&spec, &["7", "--", "make", "--loud", "-h", "--json", "--", "--help"]).unwrap(),
+            (
+                json!({}),
+                json!({ "id": 7, "argv": ["make", "--loud", "-h", "--json", "--", "--help"] })
+            ),
+            "words after `--` are the inner command's, its flags included"
+        );
+        assert_eq!(gather(&spec, &["7"]).unwrap().1, json!({ "id": 7, "argv": [] }));
+        assert_eq!(gather(&spec, &[]).unwrap().1, json!({ "argv": [] }));
+
+        let required = json!({ "args": [
+            { "name": "ids", "type": "int", "variadic": true, "required": true },
+        ] });
+        assert_eq!(gather(&required, &["3", "4"]).unwrap().1, json!({ "ids": [3, 4] }));
+        assert!(gather(&required, &["3", "four"]).unwrap_err().contains("not a whole number"));
+        assert!(gather(&required, &[]).unwrap_err().contains("needs <ids>..."));
+    }
+
+    #[test]
+    fn list_parameters_are_refused_where_they_cannot_work() {
+        let refusal = |spec: Json| CommandSpec::parse(&plugin(), "gather", &spec).unwrap_err();
+        let early = refusal(json!({ "args": [
+            { "name": "argv", "type": "string", "variadic": true },
+            { "name": "id", "type": "int" },
+        ] }));
+        assert!(early.contains("`argv` is `variadic`, which only the last"), "{early}");
+        assert!(
+            refusal(json!({ "args": [ { "name": "id", "type": "int", "repeatable": true } ] }))
+                .contains("has `repeatable`")
+        );
+        assert!(
+            refusal(json!({ "flags": { "id": { "type": "int", "variadic": true } } }))
+                .contains("has `variadic`")
+        );
+        assert!(
+            refusal(json!({ "flags": { "id": { "type": "int", "repeatable": "yes" } } }))
+                .contains("`repeatable` must be true or false")
+        );
+        for field in ["repeatable", "variadic"] {
+            let spec = json!({ "title": "Pick", "args": { "id": { "type": "int", field: true } } });
+            let refused = ActionSpec::parse(&plugin(), "pick", &spec).unwrap_err();
+            assert!(refused.contains(&format!("has `{field}`")), "{refused}");
+        }
+    }
+
+    #[test]
+    fn help_marks_what_takes_several_values() {
+        let spec = json!({
+            "flags": {
+                "pane": { "type": "pane", "repeatable": true, "required": true, "help": "Pane to watch" },
+            },
+            "args": [ { "name": "argv", "type": "string", "variadic": true } ],
+        });
+        let help = |spec: &Json| {
+            let words = ["--help".to_string()];
+            CommandSpec::parse(&plugin(), "gather", spec)
+                .unwrap()
+                .command_help(&words)
+                .unwrap()
+                .unwrap()
+        };
+        let shown = help(&spec);
+        assert!(shown.starts_with("muster gather [flags] [argv]...\n"), "{shown}");
+        assert!(shown.contains("  <argv>...  string\n"), "{shown}");
+        assert!(shown.contains("--pane  pane [repeatable], required: Pane to watch"), "{shown}");
+        let required = json!({ "args": [
+            { "name": "argv", "type": "string", "variadic": true, "required": true },
+        ] });
+        assert!(help(&required).starts_with("muster gather <argv>...\n"));
+    }
+
+    #[test]
+    fn a_spec_cached_before_lists_existed_still_loads() {
+        let mut cached = serde_json::to_value(wake()).unwrap();
+        for flag in cached["flags"].as_array_mut().unwrap() {
+            let flag = flag.as_object_mut().unwrap();
+            flag.remove("repeatable");
+            flag.remove("variadic");
+        }
+        assert_eq!(serde_json::from_value::<CommandSpec>(cached).unwrap(), wake());
     }
 
     #[test]

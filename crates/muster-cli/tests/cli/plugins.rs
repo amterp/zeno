@@ -667,6 +667,13 @@ muster.command("sample", {
     read = { args = { { name = "item", type = "string" } }, run = function() return "read" end },
   },
 })
+muster.command("gather", {
+  flags = { from = { type = "string", repeatable = true }, loud = { type = "bool", repeatable = true } },
+  args = { { name = "argv", type = "string", variadic = true } },
+  run = function(ctx)
+    return { json = { from = ctx.flags.from, loud = #ctx.flags.loud, argv = ctx.args.argv } }
+  end,
+})
 muster.command("window", { run = function() return "SHADOWED" end })
 "#,
         ),
@@ -688,6 +695,18 @@ muster.command("window", { run = function() return "SHADOWED" end })
     let doc: serde_json::Value = serde_json::from_slice(&literal_help.stdout).unwrap();
     assert_eq!(doc, serde_json::json!({ "word": "--help", "json": true }));
 
+    let gathered = daemon_cli(
+        &daemon,
+        None,
+        &["gather", "--json", "--from=a", "--loud", "--from", "b", "--", "make", "-h", "--json"],
+    );
+    assert!(gathered.status.success(), "{gathered:?}");
+    let doc: serde_json::Value = serde_json::from_slice(&gathered.stdout).unwrap();
+    assert_eq!(
+        doc,
+        serde_json::json!({ "from": ["a", "b"], "loud": 1, "argv": ["make", "-h", "--json"] })
+    );
+
     let listing = daemon_cli(&daemon, None, &["plugin", "status", "scratch"]);
     let listing = String::from_utf8_lossy(&listing.stdout);
     assert!(listing.contains("shadowed command: window"), "{listing}");
@@ -696,6 +715,9 @@ muster.command("window", { run = function() return "SHADOWED" end })
     let completion = String::from_utf8_lossy(&completion.stdout);
     assert!(completion.contains("sample"), "{completion}");
     assert!(completion.contains("--mode"), "{completion}");
+    assert!(completion.contains("'*--from="), "offered again once given: {completion}");
+    assert!(completion.contains("'*--loud["), "offered again once given: {completion}");
+    assert!(completion.contains("'*::_plugin-positional-0"), "{completion}");
     assert!(completion.contains("_plugin-positional-0:_default"), "{completion}");
     assert!(!completion.contains("A test command's summary"));
     assert!(!completion.contains("choice with 'quotes' and parentheses()"));
@@ -713,6 +735,9 @@ muster.command("window", { run = function() return "SHADOWED" end })
     assert!(help.status.success(), "{help:?}");
     assert!(String::from_utf8_lossy(&help.stdout).contains("--word"));
     assert!(String::from_utf8_lossy(&help.stderr).contains("may be stale"));
+    let help = daemon_cli(&daemon, None, &["gather", "--help"]);
+    let help = String::from_utf8_lossy(&help.stdout);
+    assert!(help.contains("[argv]...") && help.contains("[repeatable]"), "{help}");
     let root = daemon_cli(&daemon, None, &["--help"]);
     assert!(String::from_utf8_lossy(&root.stdout).contains("Plugin commands (cached)"));
 }

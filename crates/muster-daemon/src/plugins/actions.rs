@@ -226,5 +226,7 @@ pub(super) fn describe_param(param: Param) -> proto::PluginParam {
         required: param.required,
         default_json: param.default.map(|json| json.to_string()),
         help: param.help,
+        repeatable: param.repeatable,
+        variadic: param.variadic,
     }
 }

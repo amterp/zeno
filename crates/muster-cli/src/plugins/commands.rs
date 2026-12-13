@@ -177,5 +177,7 @@ fn param(wire: proto::PluginParam) -> Option<Param> {
         required: wire.required,
         default: wire.default_json.and_then(|json| serde_json::from_str(&json).ok()),
         help: wire.help,
+        repeatable: wire.repeatable,
+        variadic: wire.variadic,
     })
 }

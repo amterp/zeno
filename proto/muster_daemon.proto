@@ -2320,6 +2320,10 @@ message PluginParam {
   bool required = 4;
   optional string default_json = 5;
   string help = 6;
+  // Since 1.23. A command's flag that may be given more than once.
+  bool repeatable = 7;
+  // Since 1.23. A command's last positional argument, which takes every word left.
+  bool variadic = 8;
 }
 
 // A question an action's handler asks the person who ran it, with `ui.pick` or `ui.input`. The

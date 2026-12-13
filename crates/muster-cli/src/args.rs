@@ -3495,15 +3495,22 @@ fn completion_command(spec: &muster_lua::command::CommandSpec) -> Option<clap::C
             continue;
         }
         let mut argument = clap::Arg::new(flag.name.clone()).long(flag.name.clone());
-        if flag.kind == ParamType::Bool {
-            argument = argument.action(clap::ArgAction::SetTrue);
-        }
+        argument = match (flag.kind, flag.repeatable) {
+            (ParamType::Bool, false) => argument.action(clap::ArgAction::SetTrue),
+            (ParamType::Bool, true) => argument.action(clap::ArgAction::Count),
+            (_, true) => argument.action(clap::ArgAction::Append),
+            (_, false) => argument,
+        };
         command = command.arg(argument);
     }
     for (index, arg) in spec.args.iter().enumerate() {
         let mut argument = clap::Arg::new(format!("_plugin-positional-{index}"));
         if valid_name(&arg.name) {
             argument = argument.value_name(arg.name.clone());
+        }
+        // clap panics on one that takes many words anywhere but last.
+        if arg.variadic && index + 1 == spec.args.len() {
+            argument = argument.num_args(0..);
         }
         command = command.arg(argument);
     }
