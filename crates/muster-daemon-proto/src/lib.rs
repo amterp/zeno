@@ -197,6 +197,10 @@ pub fn service_name(service: &request::Service) -> &'static str {
             }
             Some(session_request::Request::SetMachineLinks(_)) => "session.set_machine_links",
             Some(session_request::Request::GetMachineLink(_)) => "session.get_machine_link",
+            Some(session_request::Request::ListMachineLinks(_)) => "session.list_machine_links",
+            Some(session_request::Request::ReconnectMachineLink(_)) => {
+                "session.reconnect_machine_link"
+            }
             Some(session_request::Request::StopLinkedDaemon(_)) => "session.stop_linked_daemon",
             Some(session_request::Request::ReadHarnesses(_)) => "session.read_harnesses",
             Some(session_request::Request::ListPlugins(_)) => "session.list_plugins",

@@ -832,6 +832,8 @@ impl Session {
                 }
                 S::SetMachineLinks(_)
                 | S::GetMachineLink(_)
+                | S::ListMachineLinks(_)
+                | S::ReconnectMachineLink(_)
                 | S::StopLinkedDaemon(_)
                 | S::Forward(_)
                 | S::ForwardLease(_) => Reply::unsupported(),

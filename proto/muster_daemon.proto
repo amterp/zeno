@@ -237,6 +237,12 @@ message SessionRequest {
     ScheduleRequest schedule = 102;
     // Since 1.22.
     SetPersistScrollback set_persist_scrollback = 103;
+    // Since 1.23. Every SSH machine this daemon is configured to reach, and how its link is.
+    // Answered with MachineLinks. A read: it changes nothing and produces no event.
+    ListMachineLinks list_machine_links = 110;
+    // Since 1.23. Ends a machine's SSH connection, if it has one, and opens another at the same
+    // local socket. One that was refused a login is tried again.
+    ReconnectMachineLink reconnect_machine_link = 111;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -2126,6 +2132,8 @@ message Answer {
     PluginPrompt plugin_prompt = 58;
     // Since 1.22.
     Schedules schedules = 59;
+    // Since 1.23.
+    MachineLinks machine_links = 65;
   }
 }
 
@@ -2383,6 +2391,41 @@ message MachineLinkInfo {
   string remote_socket = 3;
   optional string remote_home = 4;
   bool started = 5;
+}
+
+// Since 1.23.
+message ListMachineLinks {}
+
+// Since 1.23. Answered DONE once the old connection has ended and another is being opened, which
+// ListMachineLinks follows. NOT_THERE when no machine of that name is configured.
+message ReconnectMachineLink {
+  string name = 1;
+}
+
+// Since 1.23. By name.
+message MachineLinks {
+  repeated MachineLinkStatus links = 1;
+}
+
+// Since 1.23.
+message MachineLinkStatus {
+  string name = 1;
+  // As the config file spells it.
+  string host = 2;
+  // `connecting`, `connected`, `unreachable`, `authentication_failed`, `host_key_failed` or
+  // `too_old`, as the API's MachineLinkState names them.
+  string state = 3;
+  // Why the link is in that state. Empty when there is nothing to add.
+  string detail = 4;
+  // This machine's ends of the connection: the forward to the far daemon's socket and the SSH
+  // master's control socket. Both empty while there is none.
+  string local_socket = 5;
+  string control_socket = 6;
+  // The network interface the connection is on, and the one a new connection to the host would
+  // leave by, such as `en0`. Both absent when they cannot be told: while the connection is down,
+  // through a proxy, and on Linux.
+  optional string interface = 7;
+  optional string preferred_interface = 8;
 }
 
 message ForwardEndpoint {

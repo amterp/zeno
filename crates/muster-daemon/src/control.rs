@@ -480,6 +480,14 @@ pub(crate) fn serve(
                 request: Some(session_request::Request::GetMachineLink(asked)),
             })) => Handled::Reply(shared.machine_links.get(&asked)),
             Some(Service::Session(proto::SessionRequest {
+                request: Some(session_request::Request::ListMachineLinks(_)),
+            })) => Handled::Reply(shared.machine_links.list()),
+            Some(Service::Session(proto::SessionRequest {
+                request: Some(session_request::Request::ReconnectMachineLink(asked)),
+            })) => {
+                Handled::Reply(crate::machine_links::MachineLinks::reconnect(shared, &asked.name))
+            }
+            Some(Service::Session(proto::SessionRequest {
                 request: Some(session_request::Request::StopLinkedDaemon(asked)),
             })) => Handled::Reply(shared.machine_links.stop_linked_daemon(&asked)),
             Some(Service::Session(proto::SessionRequest {

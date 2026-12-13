@@ -138,7 +138,8 @@ impl MachineLinks {
         if state.saved.as_ref() != Some(&saved) {
             self.save(&mut state, saved)?;
         }
-        let retired = self.reconcile(shared, &mut state, asked.retry_refused);
+        let retired =
+            self.reconcile(shared, &mut state, |worker| asked.retry_refused && worker.is_refused());
         Self::sync_connected(shared, &state);
         drop(state);
         drop(retired);
@@ -192,6 +193,39 @@ impl MachineLinks {
             },
             _ => Reply::refused(state.detail.clone()),
         }
+    }
+
+    pub(crate) fn list(&self) -> Reply {
+        let links = poison::lock(&self.state, "machine links")
+            .workers
+            .values()
+            .map(|worker| worker.described())
+            .collect();
+        Reply {
+            detail: Some(Box::new(proto::answer::Detail::MachineLinks(proto::MachineLinks {
+                links,
+            }))),
+            ..Reply::done()
+        }
+    }
+
+    /// Gives the machine a new worker, whatever the old one was doing: holding a connection,
+    /// waiting to try again, or stopped by a refused login.
+    pub(crate) fn reconnect(shared: &Arc<Shared>, name: &str) -> Reply {
+        let links = &shared.machine_links;
+        let mut state = poison::lock(&links.state, "machine links");
+        if state.paused {
+            return Reply::refused(HANDING_OVER);
+        }
+        if !state.workers.contains_key(name) {
+            return Reply::not_there(format!("no configured SSH link named {name}"));
+        }
+        log::info("machine_links.reconnecting", fields! { "machine" => name });
+        let retired = links.reconcile(shared, &mut state, |worker| worker.machine.name == name);
+        drop(state);
+        drop(retired);
+        links.resume_forwards();
+        Reply::done()
     }
 
     pub(crate) fn stop_linked_daemon(&self, asked: &proto::StopLinkedDaemon) -> Reply {
@@ -375,7 +409,7 @@ impl MachineLinks {
         let mut state = poison::lock(&links.state, "machine links");
         state.paused = false;
         poison::lock(&links.incoming, "incoming SSH forwards").paused = false;
-        let retired = links.reconcile(shared, &mut state, false);
+        let retired = links.reconcile(shared, &mut state, |_| false);
         drop(state);
         drop(retired);
         links.resume_forwards();
@@ -420,14 +454,14 @@ impl MachineLinks {
         &self,
         shared: &Arc<Shared>,
         state: &mut Configured,
-        retry_refused: bool,
+        reopens: impl Fn(&Worker) -> bool,
     ) -> Vec<forwards::Running> {
         let Some(saved) = &state.saved else { return Vec::new() };
         let replaced: BTreeSet<_> = state
             .workers
             .values()
             .filter(|worker| {
-                (retry_refused && worker.is_refused())
+                reopens(worker)
                     || saved.suspended.contains(&worker.machine.name)
                         != worker.suppress_start.load(Ordering::Acquire)
             })
@@ -608,6 +642,27 @@ impl Worker {
             state.tunnel.take()
         };
         drop(tunnel);
+    }
+
+    fn described(&self) -> proto::MachineLinkStatus {
+        let state = poison::lock(&self.state, "machine link");
+        let tunnel = state.tunnel.as_ref().map(|(tunnel, _)| tunnel);
+        let path = |of: fn(&Tunnel) -> &str| tunnel.map(of).unwrap_or_default().to_string();
+        let interfaces = tunnel.and_then(Tunnel::interfaces);
+        proto::MachineLinkStatus {
+            name: self.machine.name.clone(),
+            host: self.machine.host.clone(),
+            state: state
+                .status
+                .as_str_name()
+                .trim_start_matches("MACHINE_LINK_STATE_")
+                .to_lowercase(),
+            detail: state.detail.clone(),
+            local_socket: path(Tunnel::local_socket_path),
+            control_socket: path(Tunnel::control_path),
+            interface: interfaces.as_ref().map(|on| on.held.clone()),
+            preferred_interface: interfaces.map(|on| on.preferred),
+        }
     }
 
     fn matches_socket(&self, local_socket: &str) -> bool {

@@ -1270,3 +1270,87 @@ fn a_managed_link_syncs_installed_packages_harness_directories() {
         || format!("{:?}", far_harnesses(far)),
     );
 }
+
+/// What `near` says of each SSH machine it is configured to reach, by name.
+fn links(control: &mut Control) -> std::collections::BTreeMap<String, proto::MachineLinkStatus> {
+    let asked = proto::session_request::Request::ListMachineLinks(proto::ListMachineLinks {});
+    let answer = control.ask(session(asked)).answer;
+    let Some(proto::answer::Detail::MachineLinks(links)) = answer.detail else {
+        panic!("the daemon did not list its links: {}", answer.reason);
+    };
+    links.links.into_iter().map(|link| (link.name.clone(), link)).collect()
+}
+
+fn reconnect(control: &mut Control, name: &str, outcome: proto::Outcome) {
+    let asked = proto::ReconnectMachineLink { name: name.to_string() };
+    expect(control, session(proto::session_request::Request::ReconnectMachineLink(asked)), outcome);
+}
+
+#[test]
+fn reconnecting_opens_one_more_master_at_the_same_socket_and_keeps_forwards() {
+    let ssh = Ssh::start();
+    let mut control = ssh.near.connect();
+    set(&mut control, vec![ssh.machine("devenv")], false);
+    let mut asking = ssh.near.connect();
+    let mut connected = || {
+        let mut link = None;
+        until(
+            "the link to connect",
+            || {
+                link = links(&mut asking).remove("devenv").filter(|link| link.state == "connected");
+                link.is_some()
+            },
+            || format!("{:?}", ssh.statuses().machine_links),
+        );
+        link.unwrap()
+    };
+    let before = connected();
+    assert_eq!((before.host.as_str(), before.detail.as_str()), ("devenv", ""));
+    let master = std::fs::read_to_string(&before.control_socket).expect("the stand-in's master");
+    let upstream = ssh.near.root().join("upstream");
+    let _listening = UnixListener::bind(&upstream).unwrap();
+    let action = forward_from(&upstream, false);
+    let kept = forward(&ssh.near, &mut control, action, proto::Outcome::Done).pop().unwrap();
+
+    reconnect(&mut control, "devenv", proto::Outcome::Done);
+
+    let after = connected();
+    assert_eq!(after.local_socket, before.local_socket, "bridges dial the path they were given");
+    let replaced = std::fs::read_to_string(&after.control_socket).expect("a second master");
+    assert_ne!(replaced, master, "the old master still holds the link");
+    assert_eq!(ssh.calls("devenv"), 2, "one master before and one after");
+    let list = proto::forward_request::Action::List(proto::forward_request::List::default());
+    let listed = forward(&ssh.near, &mut control, list, proto::Outcome::Done).pop().unwrap();
+    assert_eq!((listed.id, listed.bound), (kept.id, kept.bound));
+    muster_daemon_client::dial(
+        Path::new(&after.local_socket),
+        proto::ConnectionKind::Control,
+        "test",
+    )
+    .expect("the far daemon answers at the same socket");
+}
+
+#[test]
+fn reconnecting_tries_a_refused_login_again() {
+    let ssh = Ssh::start();
+    let mut control = ssh.near.connect();
+    set(&mut control, vec![ssh.machine("auth")], false);
+    let refused = |control: &mut Control, times: usize| {
+        until(
+            "the login to be refused",
+            || {
+                ssh.calls("auth") == times
+                    && links(control)["auth"].state == "authentication_failed"
+            },
+            || format!("{:?}", ssh.statuses().machine_links),
+        );
+    };
+    refused(&mut control, 1);
+    let link = links(&mut control).remove("auth").unwrap();
+    assert_eq!(link.detail, "auth: Permission denied (publickey).");
+    assert_eq!((link.local_socket.as_str(), link.interface), ("", None));
+
+    reconnect(&mut control, "auth", proto::Outcome::Done);
+    refused(&mut control, 2);
+    reconnect(&mut control, "elsewhere", proto::Outcome::NotThere);
+}

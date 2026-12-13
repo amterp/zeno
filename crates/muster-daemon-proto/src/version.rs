@@ -51,6 +51,10 @@ pub const PANE_POST_ATTRIBUTION: u32 = 20;
 /// The first minor that holds SSH links on its own and declares the human's home to peers.
 pub const MACHINE_LINKS: u32 = 20;
 
+/// The first minor whose daemon lists its SSH links and reopens one when asked
+/// (`ListMachineLinks`, `ReconnectMachineLink`).
+pub const LINK_HEALTH: u32 = 23;
+
 /// The first minor with daemon-owned SSH forwards.
 pub const SSH_FORWARDS: u32 = 20;
 
