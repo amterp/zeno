@@ -17,6 +17,7 @@ public enum Core {
   private static let conversationActions = DispatchQueue(
     label: "muster.conversationActions", qos: .userInitiated)
   @MainActor private static var lanes: [String: WindowLane] = [:]
+  @MainActor public static var configRead: (@MainActor ([String]) -> Void)?
   /// Swapped for a recorder in tests. Background requests capture it before leaving the main
   /// thread, so changing it cannot redirect an in-flight request or its diagnostic records.
   nonisolated(unsafe) public static var dispatcher: Dispatcher = CoreDispatcher()
@@ -2728,6 +2729,8 @@ public enum Core {
   /// hand over one of its own rather than overwriting whatever the developer last copied.
   @MainActor static func deliver(_ event: Muster_Event, pasteboard: NSPasteboard = .general) {
     switch event.payload {
+    case .configRead(let read):
+      configRead?(read.watchedConfigPaths)
     case .paneTypeable(let typeable):
       info("pane.typeable", ["daemon": typeable.daemonID, "pane": typeable.paneID])
     case .paneStateChanged(let changed):

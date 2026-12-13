@@ -3527,6 +3527,7 @@ message Event {
     PluginActionsChanged plugin_actions_changed = 105;
     PaneLinkOpened pane_link_opened = 106;
     FileDropChanged file_drop_changed = 107;
+    ConfigRead config_read = 108;
   }
 
   // The window this event is for, by its name, or empty for one about the whole app: what the
@@ -3535,6 +3536,12 @@ message Event {
 }
 
 message PluginActionsChanged {}
+
+// Files and directories that can change the next config read. Sent after a startup or reload
+// attempt, including when the config was refused.
+message ConfigRead {
+  repeated string watched_config_paths = 1;
+}
 
 // A canvas's document moved independently of its place in the tree. A parked canvas can
 // also receive this event. On reset, discard replies from the previous attachment and

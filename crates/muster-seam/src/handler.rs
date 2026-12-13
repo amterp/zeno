@@ -4243,7 +4243,15 @@ fn read_config(path: &str, reading: Reading) -> Option<config::Config> {
         home: home.as_deref(),
         built_in_plugins: built_in_plugins.as_deref(),
     };
-    match config::read(path.as_ref(), &around).config {
+    let read = config::read(path.as_ref(), &around);
+    crate::ffi::emit(&proto::Event::new(event::Payload::ConfigRead(proto::ConfigRead {
+        watched_config_paths: read
+            .watched_paths
+            .into_iter()
+            .map(|path| path.to_string_lossy().into_owned())
+            .collect(),
+    })));
+    match read.config {
         Err(config::ReadError::Root(error)) => {
             let detail = format!(
                 "Muster could not read its config file at {path}: {error}. {} \

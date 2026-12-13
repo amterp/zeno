@@ -157,7 +157,22 @@ fn a_reload_with_a_refused_keymap_keeps_the_running_chords() {
 
 #[test]
 fn a_refused_include_keeps_the_running_config_until_the_next_valid_reload() {
+    use std::sync::Mutex;
+
+    use muster::proto::{Event, event};
     use muster_core::input::OptionAsAlt;
+
+    static WATCHED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+    extern "C" fn record_paths(bytes: *const u8, len: usize) {
+        // The event buffer is valid for the duration of this callback.
+        let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+        if let Ok(Event { payload: Some(event::Payload::ConfigRead(read)), .. }) =
+            Event::decode(bytes)
+        {
+            *WATCHED.lock().unwrap() = read.watched_config_paths;
+        }
+    }
 
     let config = std::env::temp_dir().join(format!("muster-include-{}.toml", std::process::id()));
     let included = config.with_extension("layer.toml");
@@ -174,16 +189,23 @@ fn a_refused_include_keeps_the_running_config_until_the_next_valid_reload() {
     write_config("left");
     std::fs::write(&included, "[keymap]\ncore.zoom = \"cmd+shift+z\"\n").unwrap();
     let _turn = muster::testing::fresh_session();
+    muster::ffi::muster_set_event_callback(Some(record_paths));
+    let assert_watching_include = || {
+        let watched = std::mem::take(&mut *WATCHED.lock().unwrap());
+        assert!(watched.iter().any(|path| path == &*included.to_string_lossy()), "{watched:?}");
+    };
     assert!(is_ok(&answer(&Request::new(request::Payload::Startup(Startup {
         config_path: config.to_string_lossy().into_owned(),
         ..Startup::default()
     })))));
+    assert_watching_include();
     assert_eq!(muster::testing::pane_input().option_as_alt, OptionAsAlt::LeftOnly);
     assert_eq!(zoom_chord().as_deref(), Some("KeyZ"));
 
     write_config("right");
     std::fs::write(&included, "[keymap]\ncore.zoom = \"cmd+wat\"\n").unwrap();
     assert!(is_ok(&reload()));
+    assert_watching_include();
     assert_eq!(muster::testing::pane_input().option_as_alt, OptionAsAlt::LeftOnly);
     assert_eq!(zoom_chord().as_deref(), Some("KeyZ"));
 
