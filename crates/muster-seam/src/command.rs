@@ -187,15 +187,17 @@ impl CommandEndpoint {
                 // A caller that hangs up mid-answer would otherwise raise SIGPIPE and take the
                 // whole window with it, so a connection that cannot be protected is not served.
                 if let Err(error) = muster_daemon_client::silence_sigpipe(&stream) {
+                    // Darwin can return EINVAL if the peer closed before SO_NOSIGPIPE was set.
+                    if matches!(error.raw_os_error(), Some(libc::EINVAL | libc::ECONNRESET)) {
+                        continue;
+                    }
                     log::warn(
                         "command.unprotected",
                         fields! {
                             "error" => error,
                             "impact" => "this one command was refused unanswered, since \
                                          answering a caller that hangs up could end the window",
-                            "check" => "the error names why the socket option failed; this is \
-                                        likely a bug, since it succeeds on every socket macOS \
-                                        hands out",
+                            "check" => "the error names why setting SO_NOSIGPIPE failed",
                         },
                     );
                     continue;
