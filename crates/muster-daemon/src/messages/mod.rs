@@ -233,6 +233,10 @@ pub(crate) struct Messages {
     /// between its prompt being read as empty and the ring being kept in `rung`, when nothing else
     /// says the prompt is about to be filled.
     ringing: HashSet<String>,
+    /// The panes whose rings a doorbell look has taken out of `rung` to look at their prompts
+    /// without this lock, until it keeps each or lets it go: they hold a ring not yet taken all
+    /// the while, though `rung` does not say so.
+    pressing: HashSet<String>,
     /// Lines the doorbell's thread typed with their Return and possibly left unsent in a prompt,
     /// by pane: sent while the prompt holds exactly that, unless a ring's messages have been read
     /// since, when it is taken back.
@@ -327,6 +331,7 @@ impl Messages {
             rung: Vec::new(),
             in_hand: HashSet::new(),
             ringing: HashSet::new(),
+            pressing: HashSet::new(),
             left: HashMap::new(),
             last_rung: HashMap::new(),
             carried: HashMap::new(),
@@ -3829,6 +3834,9 @@ mod tests {
         assert!(!doorbell::claim(&mut messages, "p3"), "a ring for another group is untaken");
         assert!(messages.ringing.is_empty(), "a pane that was not claimed is marked as rung");
         messages.rung.clear();
+        messages.pressing.insert("p3".to_string());
+        assert!(!doorbell::claim(&mut messages, "p3"), "its ring is out of `rung` to be looked at");
+        messages.pressing.clear();
         assert!(doorbell::claim(&mut messages, "p3"));
     }
 

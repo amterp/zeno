@@ -491,8 +491,12 @@ pub(crate) fn ring_all(shared: &Shared, ringing: Vec<(Wake, Seen)>) -> Vec<Came>
 /// Whether a ring may be typed into `pane` now, which marks the pane as being rung: not while it
 /// holds a ring not yet taken, for any group, nor while another caller is ringing it.
 pub(super) fn claim(messages: &mut Messages, pane: &str) -> bool {
-    let rung = messages.rung.iter().any(|rung| pane_of(&rung.wake) == pane);
-    !rung && messages.ringing.insert(pane.to_string())
+    !holds_a_ring(messages, pane) && messages.ringing.insert(pane.to_string())
+}
+
+/// Whether `pane` holds a ring not yet taken: one kept in `rung`, or one a look has out of it.
+fn holds_a_ring(messages: &Messages, pane: &str) -> bool {
+    messages.pressing.contains(pane) || messages.rung.iter().any(|rung| pane_of(&rung.wake) == pane)
 }
 
 /// What came of ringing one pane, with what is to be kept of it.
@@ -791,7 +795,7 @@ fn rearm_left(shared: &Shared, wake: &Wake, seen: &Seen, held: &str) {
 /// looked after, nor once anybody has typed into the pane since it was typed, when the prompt
 /// may hold more than the screen shows; and once for each wake, as a line is re-armed.
 fn find_left(messages: &mut Messages, pane: &str, seen: &Seen, held: &str, by: (&str, u64)) {
-    if messages.rung.iter().any(|rung| pane_of(&rung.wake) == pane) {
+    if holds_a_ring(messages, pane) {
         return;
     }
     let Some(last) = messages.last_rung.get_mut(pane) else { return };
@@ -1584,6 +1588,7 @@ fn unanswered_rings(
         sooner(next, at);
         messages.rung.push(rung);
     }
+    messages.pressing = pressing.iter().map(|due| pane_of(&due.rung.wake).to_string()).collect();
     pressing
 }
 
@@ -1672,11 +1677,9 @@ fn press_again(shared: &Shared, pressing: Vec<Pressing>) -> bool {
             AtPrompt::Not(unseen, _) => ending.push((rung, unseen.why())),
         }
     }
-    if pressed.is_empty() && ending.is_empty() {
-        return false;
-    }
     let any = !pressed.is_empty();
     let mut messages = shared.messages();
+    messages.pressing.clear();
     messages.rung.extend(pressed);
     for (rung, why) in &ending {
         ended(&mut messages, rung, why);
