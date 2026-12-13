@@ -6,7 +6,8 @@
     "shell"
   ],
   "blocked_by": [
-    "a_2hIfvJdL0"
+    "a_2hIfvJdL0",
+    "a_3GnaY5vJF"
   ],
   "column": "backlog-hi",
   "comments": [
@@ -15,6 +16,12 @@
       "body": "Approved in 2026-12-13 triage.",
       "author": "Alexander Terp",
       "created_at_millis": 1797189666485
+    },
+    {
+      "id": "c_3GqZDYzcc",
+      "body": "2026-12-13: deferred behind M2.2 (a_3GnaY5vJF). MoveTab carries only a window destination, so a same-window reorder needs a relative placement, and local-daemon-workspace-state moves durable tab order from core composition into the local daemon. Building the drag on the current path would be redone by that work.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797199083081
     }
   ],
   "created_at_millis": 1792200263804,
@@ -25,7 +32,7 @@
   "provenance": "approved",
   "title": "Drag a tab in the sidebar to reorder tabs",
   "type": "feature",
-  "updated_at_millis": 1797189666486,
+  "updated_at_millis": 1797199083081,
   "history": [
     {"field":"column","value":"backlog-lo","at":1792200263804},
     {"field":"column","value":"backlog-hi","at":1797189666285}
