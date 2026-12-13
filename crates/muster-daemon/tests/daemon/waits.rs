@@ -632,6 +632,22 @@ fn sender_waits_refuse_unknown_ambiguous_and_self_targets_without_changing_facts
     assert_eq!(worker.declares_from("reviewer").outcome(), proto::Outcome::Refused);
 }
 
+#[test]
+fn a_direct_reply_ends_the_wait_on_the_human() {
+    for with_hook in [false, true] {
+        let mut worker = Pane::with_an_agent();
+        let declared = worker.declares_from("@human");
+        assert_eq!(declared.outcome(), proto::Outcome::Done, "{}", declared.answer.reason);
+        assert_eq!(worker.waits_on_senders(), ["@human"]);
+
+        worker.daemon.set_agent_state("p1", proto::AgentState::Working);
+        if with_hook {
+            worker.hook_reports(proto::AgentState::Working);
+        }
+        assert!(worker.waiting_on().is_none(), "the human started a turn (hook: {with_hook})");
+    }
+}
+
 /// Pane `p1` and the panes `others`, each with an agent, and `p1` working: a turn in which what
 /// `p1` reads is read in the turn it declares in.
 fn worker_beside(others: &[(&str, &str)]) -> Pane {
