@@ -1,0 +1,28 @@
+{
+  "_v": 4,
+  "alias": "m2-4-lua-api-cli",
+  "alias_explicit": false,
+  "area": [
+    "backend",
+    "shell"
+  ],
+  "blocked_by": [
+    "a_3GnaTRl4l",
+    "a_3GnaUQTnu",
+    "a_3GnaYyevk"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1797191985664,
+  "creator": "Alexander Terp",
+  "description": "Expose `window.*`, `tab.*`, and placement verbs/reads/events across Lua, Daemon API, and CLI, wire `run_on = \"workstation\"`, and verify the scratchpad capability test end-to-end (`local-daemon-workspace-state@59msy41d`, `shared-verbs@wiui5ea4`).\n\n## Scope\n- **Lua reads (`muster.*`):** `muster.windows()`, `muster.window.focused()`, `muster.tabs(window_id?)`, `muster.tab.active(window_id?)`, `muster.pane.focused()`, `muster.displays()`.\n- **Lua events (`muster.on`):** `window.opened`, `window.closed`, `window.focused`, `window.frame_changed`, `displays.changed`, `tab.opened`, `tab.closed`, `tab.focused`, `tab.reordered`, `pane.focused`.\n- **Shared verbs (all with `operation`, guards, yieldable in actions/commands/`muster lua`, carrying over `PeerFrame.verb_try`):**\n  - `muster.pane.focus(pane, opts)`, `muster.pane.move(pane, { tab?, window?, split?, floating?, scope?, rect?, minimized?, operation })`, `muster.pane.set_rect(pane, rect, opts)`, plus `window?` and `scope?` (`\"tab\" | \"window\"`) on `muster.pane.new`.\n  - `muster.window.new(opts)`, `muster.window.close(window_id, opts)`, `muster.window.focus(window_id, opts)`, `muster.window.set_frame(window_id, { x, y, w, h, display? }, opts)` (returns honest `unsupported` on compositors that forbid positioning; no hardcoded presets).\n  - `muster.tab.new(opts)`, `muster.tab.focus(tab_id, opts)`, `muster.tab.reorder(tab_id, { window?, before?, after?, index? }, opts)`, `muster.tab.rename(tab_id, name, opts)`, `muster.tab.color(tab_id, color, opts)`, `muster.tab.close(tab_id, opts)`.\n- **Remote-pane action routing (`run_on = \"workstation\"`):** When a keybound, omni-bar, or menu action with `run_on = \"workstation\"` fires while keyboard focus sits on a remote SSH devenv pane, route `RunPluginAction` to the workstation daemon passing `{ pane, daemon, tab, window }` in `ctx`.\n- **Capability verification #1 (`a_3GezBFySg`):** Write an end-to-end integration test running a ~35-line user `init.lua` toggleable scratchpad plugin (`run_on = \"workstation\"`, `scope = \"window\"`, `floating = true`, `quiet = true`, `minimized` toggle) from BOTH a local pane AND a remote SSH devenv pane, proving zero hardcoded scratchpad code is needed in core.\n\n## Verification \u0026 Docs\n- Unit tests in `crates/muster-lua` + daemon integration tests for every `window.*`/`tab.*`/`pane.move`/`pane.focus` verb, `run_on = \"workstation\"`, and the end-to-end scratchpad Lua plugin test (local + remote focus).\n- Update `docs/contracts.md`, `crates/muster-lua/src/reference.rs`, and `docs/cli/`.",
+  "id": "a_3GnaZp6Zb",
+  "parent": "a_3Geyqm6yy",
+  "position": "b3m",
+  "provenance": "approved",
+  "title": "M2.4: Lua/API/CLI window and tab verbs, workstation action routing, and scratchpad test",
+  "type": "feature",
+  "updated_at_millis": 1797191985664,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797191985664}
+  ]
+}

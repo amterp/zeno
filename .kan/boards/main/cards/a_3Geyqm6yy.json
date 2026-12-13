@@ -6,7 +6,7 @@
     "backend",
     "shell"
   ],
-  "column": "ideas",
+  "column": "backlog-hi",
   "comments": [
     {
       "id": "c_3GeyrG4vh",
@@ -19,18 +19,16 @@
   "creator": "Alexander Terp",
   "description": "Window-level state (which window holds which tab, cross-machine tab composition, focus, window size/position, monitors/spaces) currently lives in the macOS app rather than the local daemon, so Lua plugins and external clients cannot drive window arrangement and future OS shells would have to re-implement it.\n\nExplore moving workspace/window state into the local workstation daemon (abstracted cleanly across OSes, with the native shell reporting OS display/window facts and applying state changes), and exposing window-management primitives to Lua (moving/resizing windows across monitors and spaces, splitting tabs/panes into new windows, programmatic layout changes). From tooling feedback a_3FfvFwZAE.",
   "id": "a_3Geyqm6yy",
-  "labels": [
-    "blocked"
-  ],
-  "position": "b0a",
-  "provenance": "endorsed",
+  "position": "Yzg",
+  "provenance": "approved",
   "related": [
     "a_3Geyn6iew"
   ],
   "title": "Explore moving workspace and window state into the local daemon and exposing it to Lua",
   "type": "feature",
-  "updated_at_millis": 1797189668489,
+  "updated_at_millis": 1797191980026,
   "history": [
-    {"field":"column","value":"ideas","at":1797171469172}
+    {"field":"column","value":"ideas","at":1797171469172},
+    {"field":"column","value":"backlog-hi","at":1797191980025}
   ]
 }

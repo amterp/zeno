@@ -1,0 +1,28 @@
+{
+  "_v": 4,
+  "alias": "m3-2-cmd-click-link",
+  "alias_explicit": false,
+  "area": [
+    "backend",
+    "shell",
+    "renderer"
+  ],
+  "blocked_by": [
+    "a_3GnablVJG",
+    "a_3GnaTRl4l"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1797191987597,
+  "creator": "Alexander Terp",
+  "description": "Wire cmd-click execution for custom link rules: `.hyperlink` `LinkPolicy` evaluation for URL templates and `RunPluginAction` dispatch for Lua action rules (`programmable-link-rules@gprpw35k`).\n\n## Scope\n- **URL template clicks:** When Ghostty reports click on a custom `url` rule (`rule_index \u003e= 0`), expand the validated template (percent-encoded captures by default) and hand the resulting URL to `LinkPolicy.decide` as **`.hyperlink`** (NOT `.text`), routing through existing confirmation rules, `open_urls` setting, and SSH localhost forwarding.\n- **Lua action clicks:** When Ghostty reports click on a custom `action` rule, dispatch `RunPluginAction` to the workstation daemon passing `{ match = \"$0\", captures = { ... }, pane = pane_id, daemon = daemon_id }`. Document clearly that `match` and `captures` are untrusted terminal text and must never be interpolated into shell strings (use `muster.exec` argv arrays).\n- **Fallback:** `rule_index == -1` keeps existing default URL and OSC 8 behavior unchanged.\n\n## Verification \u0026 Docs\n- Swift `LinkPolicy` tests proving expanded custom URL templates are judged as `.hyperlink` (never `.text`) and respect `open_urls = \"deny\"` and SSH localhost forwarding.\n- End-to-end integration test covering both `config.toml` `PROJ-1234` -\u003e tracker URL and a Lua plugin turning Kan card IDs (`a_[A-Za-z0-9]{9}`) into a cmd-click action opening a canvas (`a_3GezEa0TR`).\n- Update `docs/configuration.md` and `docs/contracts.md`.",
+  "id": "a_3Gnacx3Iq",
+  "parent": "a_3GezEa0TR",
+  "position": "b3p",
+  "provenance": "approved",
+  "title": "M3.2: Cmd-click link URL opening (.hyperlink) and Lua action dispatch",
+  "type": "feature",
+  "updated_at_millis": 1797191987597,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797191987597}
+  ]
+}

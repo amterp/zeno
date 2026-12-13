@@ -1,0 +1,22 @@
+{
+  "_v": 4,
+  "alias": "m1-1-expose-daemon",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1797191981685,
+  "creator": "Alexander Terp",
+  "description": "Extend the shared verb vocabulary (`shared-verbs@wiui5ea4`, `plugin-intents-in-process@3gl5e73q`) with daemon-owned pane and canvas verbs across `muster-lua`, `proto/muster_api.proto`, `proto/muster_daemon.proto`, and CLI.\n\n## Scope (only what the daemon already owns outright; focus \u0026 cross-tab placement belong to M2)\n- Bump `PLUGIN_API = 0.2` (keeping `PLUGIN_API_MINIMUM = 0.1`), add `Features.workspace_verbs`, update `crates/muster-baseline` (sharing the single next schema minor after shipped baseline).\n- Verbs (all carry `operation`, optional `expect`/`unless` guards, standard `docs/contracts.md` 4.5 outcome words, carried across linked machines via `PeerFrame.verb_try` - never `PeerFrame.api`, reusing the existing 20 intents/sec cap from `docs/contracts.md` 5.13):\n  - `muster.pane.new(opts)`: wraps existing `NewPane` (`operation`, `run`, `cwd`, `env`, `hidden`, `quiet`, `helper_of`, `title`); optional `command` (`string[]`) shell-quotes safely into `run`.\n  - `muster.pane.rename(pane, name, opts)` (new `RenamePane`), `muster.pane.color(pane, color, opts)` (new `ColorPane`), `muster.pane.quiet(pane, bool, opts)` (new `SetQuiet`), `muster.pane.mark_unread` / `mark_seen` (new `SetSeen`), `muster.pane.hide` / `show` (new `SetHidden`).\n  - `muster.pane.restart(pane, opts)`: wraps existing `RestartAgent` (also closes `a_3EkTsqzcL`).\n  - `muster.canvas.open(opts)` (`NewCanvas`, 4 MiB limit), `muster.canvas.write(pane, opts)` (`WriteCanvas`), `muster.canvas.read(pane)` (`ReadCanvas`).\n- Non-blocking by contract (`docs/lua-plugins.md` 4.5 \u0026 7.2): in listeners/timers, verb calls submit immediately and complete via `intent.ended`; in yieldable contexts (actions, CLI commands, `muster lua`), support coroutine yielding (`mlua::Thread`) to return the ended intent directly.\n\n## Verification \u0026 Docs\n- Unit tests in `crates/muster-lua` (mock `Host`: idempotency via `operation`, guards, async `intent.ended` in listeners, coroutine yield in actions, rate cap).\n- Real daemon integration tests covering local and `PeerFrame.verb_try` cross-machine carrying and `peer_too_old` refusal.\n- Update `docs/contracts.md` (sections 4 \u0026 5) and `crates/muster-lua/src/reference.rs`.",
+  "id": "a_3GnaTRl4l",
+  "parent": "a_3Geyn6iew",
+  "position": "b3f",
+  "provenance": "approved",
+  "title": "M1.1: Expose daemon-owned pane and canvas verbs in Lua, API, and CLI",
+  "type": "feature",
+  "updated_at_millis": 1797191981685,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797191981685}
+  ]
+}

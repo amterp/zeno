@@ -6,7 +6,7 @@
     "backend",
     "shell"
   ],
-  "column": "ideas",
+  "column": "backlog-hi",
   "comments": [
     {
       "id": "c_3GeynchsR",
@@ -19,11 +19,8 @@
   "creator": "Alexander Terp",
   "description": "Lua plugins can only register actions in the omni bar/keymap (not pane/row/tab right-click menus) and only have six orchestration verbs (`compact`, `clear`, `type`, `close`, `post`, `ring`). Because Lua is sandboxed from shelling out, daemon-owned workspace primitives (unread/attention state, quiet, hide/show, rename, color, custom badges, canvas open/write, restart, split) are unreachable from user plugins.\n\nExplore extending `muster.action` with declarative menu placement and visibility filters (pane/row/tab right-click menus, evaluated synchronously from mirrored state), and exposing daemon-owned workspace/attention primitives as Lua verbs. From tooling feedback a_3FfeHWjkN.",
   "id": "a_3Geyn6iew",
-  "labels": [
-    "blocked"
-  ],
-  "position": "b0Z",
-  "provenance": "endorsed",
+  "position": "Yzi",
+  "provenance": "approved",
   "related": [
     "a_3B65IZ4md",
     "a_3E2PDvhhF",
@@ -31,8 +28,9 @@
   ],
   "title": "Expose context menus and daemon-owned workspace primitives to Lua plugins",
   "type": "feature",
-  "updated_at_millis": 1797189668338,
+  "updated_at_millis": 1797191979048,
   "history": [
-    {"field":"column","value":"ideas","at":1797171466886}
+    {"field":"column","value":"ideas","at":1797171466886},
+    {"field":"column","value":"backlog-hi","at":1797191979048}
   ]
 }

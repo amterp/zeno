@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "m1-4-muster-lua-one",
+  "alias_explicit": false,
+  "area": [
+    "backend",
+    "shell"
+  ],
+  "blocked_by": [
+    "a_3GnaVMjvx"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1797191983425,
+  "creator": "Alexander Terp",
+  "description": "Implement `muster lua` (one-shot live eval + ephemeral `--watch` plugins), `muster plugin stop`, headless `plugin reload --from-disk`, and window load-error banners (`ephemeral-lua-scripts@uj3p1mpl`).\n\n## Scope\n- Reserve `lua` in `CORE_CLI_COMMANDS`.\n- **Mode A - One-shot live evaluation:** `muster lua [-e code | file | -] [--json] [--pane ref] [--daemon name | --here] [--timeout dur]`\n  - Defaults to the workstation local daemon (holding the cross-machine mirror) even from an SSH pane; `--here` targets `$MUSTER_PANE`'s owning daemon and `--daemon \u003cname\u003e` targets any attached daemon. `muster.exec`/`muster.fs` run on whichever daemon runs the script.\n  - Executes in an isolated single-use Lua state supporting coroutine yielding up to `--timeout` (default 30s), returns captured `print()` logs and JSON/text return value, and tears down cleanly on completion or CLI disconnect (killing in-flight execs).\n- **Mode B - Ephemeral watchers:** `muster lua --watch [-e code | file | -] [--name id] [--ttl dur] [--until-pane-closed [pane]] [--no-ttl]`\n  - Loads into dedicated `Layer::Ephemeral` (cap: 16 ephemeral plugins; cannot shadow built-in/package/user plugins; completely untouched by app `SetPlugins` pushes; never persisted to disk or carried across daemon handoff/restart).\n  - Defaults to `--ttl 4h` if neither `--ttl`, `--until-pane-closed`, nor `--no-ttl` is given. Prints assigned ID, expiry, and `muster plugin stop \u003cid\u003e`.\n  - Visible in `muster plugin list`/`status` with `source = \"ephemeral\"`, `owner_pane`, `expires_at_ms`. Add `muster plugin stop \u003cname\u003e` and `muster plugin stop --all-ephemeral`. Emit `plugin.ephemeral.loaded/expired/stopped` run-log events.\n- **Hot reload delta (building on existing `muster plugin reload` and `ConfigWatcher`):**\n  - Add `muster plugin reload --from-disk [name]` (pushing local `init.lua` and `~/.muster/plugins/` to attached daemons without an open `Muster.app` window), printing `file:line: message` errors to stderr with non-zero exit on failure.\n  - Surface a throttled error banner in the window when a saved `init.lua` or local plugin fails to load (throttled per error text so rapid saves do not spam banners).\n\n## Verification \u0026 Docs\n- Unit tests in `crates/muster-lua` (`Layer::Ephemeral` isolation, TTL expiry, pane-close auto-unload, `SetPlugins` immunity) and daemon + CLI integration tests for one-shot eval (including yielding on `muster.exec`), `--watch`, `plugin stop`, and headless `--from-disk` reload.\n- Update `docs/lua-plugins.md`, `docs/contracts.md`, and `muster docs plugins`.",
+  "id": "a_3GnaWGYct",
+  "parent": "a_3GeyQDRsK",
+  "position": "b3i",
+  "provenance": "approved",
+  "title": "M1.4: muster lua one-shot and ephemeral watchers plus headless reload push",
+  "type": "feature",
+  "updated_at_millis": 1797191983425,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797191983425}
+  ]
+}

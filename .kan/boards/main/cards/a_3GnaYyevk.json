@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "m2-3-owner-side",
+  "alias_explicit": false,
+  "area": [
+    "backend",
+    "shell"
+  ],
+  "blocked_by": [
+    "a_3GnaY5vJF"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1797191985094,
+  "creator": "Alexander Terp",
+  "description": "Implement window-scoped floating panes (`scope = \"window\"`) with explicit owner-side placement and cross-tab rendering (`floating-pane-placement@au4tojmq`).\n\n## Scope\n- **Owning daemon side:** Add placement variant `WindowFloat { workstation_daemon: String, window_id: String, rev: u64 }` alongside `Tiled`, `TabFloat`, and `Hidden` (persisted on disk and carried across handoffs). Report `layout = \"window_float\"` and `hidden = false` (with `minimized` boolean) so a window-scoped float never lists as a hidden pane in `muster window` or confuses helper/attention logic.\n- **Workstation daemon side:** Track `{ pane_id, daemon, bounds, minimized, z_order, rev }` in `WindowRecord.floating` and include it in `WorkspaceSnapshot`.\n- **Reconciliation rules:** Per-pane monotonic `rev` resolves cross-link races. If the pane closes on its owner (even while offline), the workstation removes the stale entry on reconnect. If window `W` closes or workstation loses `workspace.json`, the owning daemon transitions the pane to `Hidden` so the running process survives.\n- **Core view \u0026 Mac shell:** Render window-scoped floating panes above whichever tab is active in their window, staying visible across tab switches, supporting minimize/restore, drag/resize bounds, focus, and both terminal and canvas panes (local or remote).\n\n## Verification \u0026 Docs\n- Daemon integration tests for `WindowFloat` persistence, handoff, offline close reconciliation, window-close transition to `Hidden`, and `hidden == false` invariant.\n- Real-app `--contract` test verifying a window-scoped float stays pinned above tab switches and toggles via `minimized`.",
+  "id": "a_3GnaYyevk",
+  "parent": "a_3GezBFySg",
+  "position": "b3l",
+  "provenance": "approved",
+  "title": "M2.3: Owner-side WindowFloat placement and cross-tab window-scoped floating panes",
+  "type": "feature",
+  "updated_at_millis": 1797191985094,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797191985094}
+  ]
+}

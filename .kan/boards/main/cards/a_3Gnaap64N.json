@@ -1,0 +1,22 @@
+{
+  "_v": 4,
+  "alias": "m3-0-carried",
+  "alias_explicit": false,
+  "area": [
+    "renderer"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1797191986259,
+  "creator": "Alexander Terp",
+  "description": "Add the fifth carried libghostty patch (`deps/ghostty-patches/0005-config-custom-links.patch`) so Muster can register ordered custom link regexes ahead of Ghostty's built-in URL matcher (`programmable-link-rules@gprpw35k`).\n\n## Background\nAt the pinned libghostty commit, `deps/ghostty/src/config/Config.zig:8805-8810` returns `error.NotImplemented` for `link = \u003cregex\u003e`, `:4931` hardcodes the default URL matcher at `links.items[0]`, and `openUrl` resolves `.text` matches as filesystem paths.\n\n## Scope\n- Follow existing patches 0001-0004 style (C API only, no changed default behavior when no custom links are set):\n  1. Add `ghostty_config_set_links` (or equivalent C API) replacing the config's custom link regex list compiled by Ghostty's Oniguruma engine **ahead of** the built-in URL matcher (OSC 8 remains highest priority).\n  2. Expose the winning custom rule index (or `-1` for default URL matcher / OSC 8) and raw matched text + capture slices directly from Ghostty's Oniguruma match on `mouse_over_link`, `open_url`, and `ghostty_surface_read_link`, with no filesystem path resolution for custom rules.\n- Update `Sources/MusterRenderer/` bindings to expose ordered rule registration and rule index + capture slices on hover/click callbacks.\n- Document the re-pin checklist for patch 0005 beside patches 0001-0004.\n\n## Verification\n- Real-surface `--contract` test verifying: (a) custom regex rule matches ahead of default URL matcher, (b) OSC 8 hyperlinks still win over custom rules, (c) hover and click report exact rule index, raw matched text, and capture slices without path resolution, and (d) invalid regexes fail registration cleanly without crashing.",
+  "id": "a_3Gnaap64N",
+  "parent": "a_3GezEa0TR",
+  "position": "b3n",
+  "provenance": "approved",
+  "title": "M3.0: Carried libghostty patch 0005 for ordered custom Oniguruma link rules",
+  "type": "feature",
+  "updated_at_millis": 1797191986259,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797191986259}
+  ]
+}
