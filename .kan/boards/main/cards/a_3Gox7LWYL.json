@@ -3,6 +3,14 @@
   "alias": "a-wake-is-held-as",
   "alias_explicit": false,
   "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3GpFzWdwb",
+      "body": "Same pane, same hour: muster pane compact answered exit 0 and then sat at 'compaction queued, waiting for an empty prompt' for 5 minutes with the empty prompt drawn. /compact typed with pane send ran at once. The queued one stayed pending afterwards ('waiting for its turn to end') and pane compact has no way to cancel it, so it can fire mid-assignment the next time the agent idles at an empty prompt.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797195960747
+    }
+  ],
   "created_at_millis": 1797195235357,
   "creator": "Alexander Terp",
   "description": "2026-12-13, 0.33.0. Four helpers and their reviewers shared the helpers tab once it was brought on screen, leaving each pane about 24 columns wide. Claude Code's empty prompt row was visible in pane read, but msg post answered 'rung once its prompt is empty ... its prompt is not on its screen' and the wake sat for minutes, with the stalls notice following. Typing into the pane with pane send worked. Either the prompt rule misses the clipped prompt box at that width, or a helper pane should keep a readable size (see a_2izzXwq3v, a full-size terminal for reads whatever the window shows).",
@@ -11,7 +19,7 @@
   "provenance": "ai-proposed",
   "title": "A wake is held as 'its prompt is not on its screen' for a Claude Code pane about 24 columns wide, though its empty prompt is drawn",
   "type": "bug",
-  "updated_at_millis": 1797195235357,
+  "updated_at_millis": 1797195960747,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797195235357}
   ]
