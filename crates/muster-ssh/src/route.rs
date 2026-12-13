@@ -5,7 +5,7 @@
 
 use std::ffi::CStr;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, UdpSocket};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The connection an ssh master holds to its host.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -53,6 +53,65 @@ impl Routes for SystemRoutes {
 
     fn reaches(&self, remote: SocketAddr) -> bool {
         TcpStream::connect_timeout(&remote, REACHED_WITHIN).is_ok()
+    }
+}
+
+/// When a master should be replaced by one on the interface its host is now reached by.
+#[derive(Debug, Default)]
+pub(crate) struct Rerouting {
+    differing: Option<(Pair, u32)>,
+    tried_at: Option<Instant>,
+    /// Moved for already. A master still on the old interface was pinned there, as by a
+    /// `BindAddress`, so it is left alone until the interfaces change.
+    moved_for: Option<Pair>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Pair {
+    held: String,
+    preferred: String,
+}
+
+impl Rerouting {
+    /// Polls in a row that must find the same other interface preferred. A cable being plugged
+    /// in can come and go for a second or two.
+    const SETTLED_POLLS: u32 = 5;
+
+    /// A move blanks every pane on the machine for a moment, so a link that flaps is not followed.
+    const APART: Duration = Duration::from_mins(1);
+
+    /// Takes one poll's interfaces, and says whether to try moving the master now.
+    pub(crate) fn due(&mut self, held: &str, preferred: &str, now: Instant) -> bool {
+        if held == preferred {
+            self.differing = None;
+            self.moved_for = None;
+            return false;
+        }
+        let pair = Pair { held: held.to_string(), preferred: preferred.to_string() };
+        if self.moved_for.as_ref() == Some(&pair) {
+            return false;
+        }
+        let polls = match self.differing.take() {
+            Some((before, polls)) if before == pair => polls.saturating_add(1),
+            _ => 1,
+        };
+        self.differing = Some((pair, polls));
+        let apart = self.tried_at.is_none_or(|tried| now.duration_since(tried) >= Self::APART);
+        let due = polls >= Self::SETTLED_POLLS && apart;
+        if due {
+            self.tried_at = Some(now);
+        }
+        due
+    }
+
+    /// The interfaces could not be told on this poll.
+    pub(crate) fn unknown(&mut self) {
+        self.differing = None;
+    }
+
+    /// The master is being replaced for the interfaces last found due.
+    pub(crate) fn moving(&mut self) {
+        self.moved_for = self.differing.take().map(|(pair, _)| pair);
     }
 }
 
@@ -202,15 +261,79 @@ mod tests {
     #[cfg(target_os = "macos")]
     use std::net::Ipv6Addr;
     use std::net::{Ipv4Addr, TcpListener};
-    #[cfg(target_os = "macos")]
-    use std::time::Duration;
+    use std::sync::OnceLock;
+    use std::time::{Duration, Instant};
 
-    use super::{Routes, SystemRoutes};
+    use super::{Rerouting, Routes, SystemRoutes};
 
     #[cfg(target_os = "macos")]
     const LOOPBACK: &str = "lo0";
     #[cfg(not(target_os = "macos"))]
     const LOOPBACK: &str = "lo";
+
+    /// What each poll answers, a second apart, for the interfaces held and preferred.
+    fn polled(
+        rerouting: &mut Rerouting,
+        from: u64,
+        held: &str,
+        preferred: &str,
+        n: u64,
+    ) -> Vec<u64> {
+        let start = *START.get_or_init(Instant::now);
+        (from..from + n)
+            .filter(|at| rerouting.due(held, preferred, start + Duration::from_secs(*at)))
+            .collect()
+    }
+
+    static START: OnceLock<Instant> = OnceLock::new();
+
+    #[test]
+    fn a_master_on_the_preferred_interface_is_left_there() {
+        assert!(polled(&mut Rerouting::default(), 0, "en0", "en0", 200).is_empty());
+    }
+
+    #[test]
+    fn a_new_interface_is_followed_once_it_has_held_for_five_polls() {
+        let mut rerouting = Rerouting::default();
+        assert!(polled(&mut rerouting, 0, "en0", "en8", 4).is_empty());
+        assert!(polled(&mut rerouting, 4, "en0", "en0", 1).is_empty(), "it went away again");
+        assert_eq!(polled(&mut rerouting, 5, "en0", "en8", 5), [9]);
+    }
+
+    #[test]
+    fn polls_count_only_for_one_interface_and_only_in_a_row() {
+        let mut rerouting = Rerouting::default();
+        assert!(polled(&mut rerouting, 0, "en0", "en8", 4).is_empty());
+        assert!(polled(&mut rerouting, 4, "en0", "en9", 4).is_empty());
+        rerouting.unknown();
+        assert_eq!(polled(&mut rerouting, 8, "en0", "en9", 5), [12]);
+    }
+
+    #[test]
+    fn an_interface_that_does_not_reach_the_host_is_tried_again_each_minute() {
+        assert_eq!(polled(&mut Rerouting::default(), 0, "en0", "en8", 130), [4, 64, 124]);
+    }
+
+    #[test]
+    fn a_link_that_flaps_is_followed_at_most_once_a_minute() {
+        let mut rerouting = Rerouting::default();
+        assert_eq!(polled(&mut rerouting, 0, "en0", "en8", 5), [4]);
+        rerouting.moving();
+        assert!(polled(&mut rerouting, 5, "en8", "en8", 5).is_empty());
+        assert_eq!(polled(&mut rerouting, 10, "en8", "en0", 60), [64]);
+    }
+
+    #[test]
+    fn a_master_pinned_to_its_interface_is_replaced_once_until_the_interfaces_change() {
+        let mut rerouting = Rerouting::default();
+        assert_eq!(polled(&mut rerouting, 0, "en0", "en8", 5), [4]);
+        rerouting.moving();
+        assert!(polled(&mut rerouting, 5, "en0", "en8", 500).is_empty());
+        rerouting.unknown();
+        assert!(polled(&mut rerouting, 505, "en0", "en8", 500).is_empty());
+        assert!(polled(&mut rerouting, 1005, "en0", "en0", 1).is_empty());
+        assert_eq!(polled(&mut rerouting, 1006, "en0", "en8", 5), [1010]);
+    }
 
     /// Another process holding a connection, since this one's own sockets are every test's.
     #[cfg(target_os = "macos")]

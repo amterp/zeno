@@ -15,7 +15,7 @@ use muster_core::fields;
 use muster_core::reconnect::Attempts;
 
 use crate::remote::{Remote, master_client_arguments, quoted};
-use crate::route::{Routes, SystemRoutes};
+use crate::route::{Rerouting, Routes, SystemRoutes};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailureKind {
@@ -281,7 +281,7 @@ impl Tunnel {
         forward: Forward,
         report: Report,
         cancel: &AtomicBool,
-        _routes: Arc<dyn Routes>,
+        routes: Arc<dyn Routes>,
     ) -> Result<Tunnel, Failure> {
         if forward.local_socket.len() > SUN_PATH_LIMIT
             || forward.control_path.len() > SUN_PATH_LIMIT
@@ -312,7 +312,7 @@ impl Tunnel {
         };
         tunnel.wait_until_ready(cancel)?;
         forward_back(&tunnel.forward);
-        tunnel.supervisor = Some(tunnel.supervise(report));
+        tunnel.supervisor = Some(tunnel.supervise(report, routes));
         Ok(tunnel)
     }
 
@@ -405,7 +405,10 @@ impl Tunnel {
     ///
     /// The control path can answer after our child exits. The local forward then tells
     /// a backgrounded master apart from a replacement that carries no panes.
-    fn supervise(&self, report: Report) -> JoinHandle<()> {
+    ///
+    /// A master that works is replaced too, when its host is now reached by another interface
+    /// than the one it was opened on ([`reroute`]).
+    fn supervise(&self, report: Report, routes: Arc<dyn Routes>) -> JoinHandle<()> {
         let forward = self.forward.clone();
         let child = Arc::clone(&self.child);
         let stopping = Arc::clone(&self.stopping);
@@ -413,6 +416,7 @@ impl Tunnel {
             let mut attempts = Attempts::new();
             // Whether the last check went unanswered, which is what one more is allowed.
             let mut silent = false;
+            let mut rerouting = Rerouting::default();
             while !stopping.load(Ordering::Relaxed) {
                 if !sleep_unless_stopping(HEALTH_POLL, &stopping) {
                     return;
@@ -423,6 +427,11 @@ impl Tunnel {
                         if attempts.holding(clock::monotonic_now()) {
                             log::info("tunnel.settled", fields! { "host" => forward.host.clone() });
                             report(State::Reachable);
+                        }
+                        if reroute(&forward, &child, routes.as_ref(), &mut rerouting)
+                            && !reopen(&forward, &child, &stopping)
+                        {
+                            return;
                         }
                         continue;
                     }
@@ -498,7 +507,55 @@ impl Tunnel {
     }
 }
 
-/// Ends the master that stopped answering and starts another, saying whether it is worth going
+/// Whether to replace a working master with one on the interface its host is now reached by. The
+/// host is dialed there first, since a new interface can be up and lead nowhere.
+fn reroute(
+    forward: &Forward,
+    child: &Mutex<Master>,
+    routes: &dyn Routes,
+    rerouting: &mut Rerouting,
+) -> bool {
+    let Some(held) = running(child).and_then(|master| routes.held_by(master)) else {
+        rerouting.unknown();
+        return false;
+    };
+    let Some(preferred) = routes.preferred(held.remote) else {
+        rerouting.unknown();
+        return false;
+    };
+    if !rerouting.due(&held.interface, &preferred, Instant::now()) {
+        return false;
+    }
+    let reached = routes.reaches(held.remote);
+    log::info(
+        if reached { "tunnel.rerouted" } else { "tunnel.route_unreachable" },
+        fields! {
+            "host" => forward.host.clone(),
+            "from" => held.interface,
+            "to" => preferred,
+            "impact" => if reached {
+                "the connection is reopened on the new interface, and this machine's panes \
+                 pause while it is"
+            } else {
+                "the connection stays where it is, and the new interface is tried again in a \
+                 minute"
+            },
+        },
+    );
+    if reached {
+        rerouting.moving();
+    }
+    reached
+}
+
+/// The spawned master's process id while it runs. An ssh that went to the background has left it,
+/// and the id may since be another process's.
+fn running(child: &Mutex<Master>) -> Option<u32> {
+    let mut child = poison::lock(child, "ssh-child");
+    matches!(child.process.try_wait(), Ok(None)).then(|| child.process.id())
+}
+
+/// Ends the master and starts another, saying whether it is worth going
 /// on: `false` when the tunnel was dropped while this was under way.
 fn reopen(forward: &Forward, child: &Arc<Mutex<Master>>, stopping: &Arc<AtomicBool>) -> bool {
     // Ended rather than abandoned, and this is where the leak started: the loop

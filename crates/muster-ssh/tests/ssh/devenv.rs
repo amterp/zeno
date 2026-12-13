@@ -17,6 +17,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use muster_ssh::{Forward, Reverse, Tunnel, WindowForward};
+#[cfg(target_os = "macos")]
+use muster_ssh::{Routes, SystemRoutes};
 
 /// Where the container is, and how to reach it.
 ///
@@ -350,6 +352,28 @@ fn gone(pid: &str) -> bool {
         std::thread::sleep(Duration::from_millis(50));
     }
     false
+}
+
+/// A `LocalForward` in a person's own config gives the master a second connection, whose far end
+/// says nothing about how the host is reached.
+#[cfg(target_os = "macos")]
+#[test]
+#[ignore = "needs the devenv container; run through ./dev --ssh"]
+fn a_master_s_own_connection_is_told_from_one_it_forwards() {
+    let (host, mut options) = devenv();
+    let free = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap().local_addr().unwrap();
+    options.extend(["-L".to_string(), format!("127.0.0.1:{}:127.0.0.1:22", free.port())]);
+    let forward = forward("route", &host, &options);
+    let tunnel = Tunnel::open(forward, Arc::new(|_| {})).expect("the tunnel should open");
+    let master = master_pid(&tunnel).parse().expect("a pid is a number");
+    let own = SystemRoutes.held_by(master).expect("the master's connection is read");
+    assert_eq!(SystemRoutes.preferred(own.remote), Some(own.interface.clone()));
+
+    let mut through = std::net::TcpStream::connect(free).expect("the forward accepts");
+    let mut greeting = [0; 4];
+    std::io::Read::read_exact(&mut through, &mut greeting).expect("the far sshd greets");
+    assert_eq!(&greeting, b"SSH-");
+    assert_eq!(SystemRoutes.held_by(master), Some(own));
 }
 
 #[test]

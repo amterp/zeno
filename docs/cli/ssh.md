@@ -29,8 +29,9 @@ there are forwards to show. Each entry gives `id`, `daemon`, `direction`, `liste
 `state`, and `detail`. `state` is `active` or `reconnecting`. The `detail` field says why a
 forward needs to reconnect.
 
-The coordinator keeps forwards when the app quits. If SSH disconnects or Muster hands over
-to a new daemon during an upgrade, existing connections may break. The forward reconnects
+The coordinator keeps forwards when the app quits. If SSH disconnects, Muster hands over to a
+new daemon during an upgrade, or Muster reopens SSH on another network interface, such as
+ethernet after wifi, existing connections may break. The forward reconnects
 at the same address. If another process took that address on the listening machine, `list`
 shows the bind error while Muster retries it. A normal daemon restart clears the table.
 Removing an SSH machine or changing its connection settings clears that machine's forwards.
@@ -55,7 +56,8 @@ must support OpenSSH's atomic SFTP rename. If a disconnect prevents Muster from 
 the final rename, check the destination before retrying. Muster reports a staging directory
 that it could not remove.
 
-File copy uses the existing master and the SSH machine's SFTP subsystem. Run it on the
+File copy uses the existing master and the SSH machine's SFTP subsystem, so a copy in flight
+fails if that connection is reopened. Run it on the
 coordinating machine.
 
 ## Open a pane's port
