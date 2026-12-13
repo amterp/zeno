@@ -248,6 +248,32 @@ fn an_unknown_pane_is_listed_without_a_terminal() {
 }
 
 #[test]
+fn a_canvas_roster_label_uses_its_name_or_title() {
+    for (name, title, beside, label) in [
+        (None, "Build log", "Build log", "otter · Build log"),
+        (Some("Release"), "Build log", "Release", "Release"),
+        (Some(""), "Build log", "Build log", "otter · Build log"),
+        (None, "", "", "otter"),
+    ] {
+        let roster = built(&json!({
+            "daemons": [{"id": "local", "world": "laptop"}],
+            "worlds": {"laptop": {
+                "panes": [{
+                    "id": "p1", "name": name, "callsign": "otter", "cwd": "/src/muster",
+                    "canvas": {"revision": 1, "kind": "markdown", "title": title},
+                }],
+                "tabs": [{"id": "t1", "root": "p1"}],
+            }},
+        }))
+        .unwrap();
+        let row = &roster.tabs().next().unwrap().panes[0];
+        assert_eq!(row.callsign.as_deref(), Some("otter"));
+        assert_eq!(row.beside_callsign, beside, "{name:?}, {title:?}");
+        assert_eq!(row.label, label, "{name:?}, {title:?}");
+    }
+}
+
+#[test]
 fn a_chord_is_the_same_whatever_has_already_been_pressed() {
     // The whole of kan a_2LSUoy7dd, quantified over every tab a press could have named rather
     // than pinned in one window. The corpus cases show the values; this shows that no value

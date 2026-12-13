@@ -126,6 +126,25 @@ func focusedHeaderTintFollowsTheRaisedColor() throws {
   #expect(chrome.header.tintColor != ordinary)
 }
 
+@Test("canvas headers keep the callsign and display the pane name and document title once")
+@MainActor func canvasHeaderIdentity() {
+  for (givenName, title, color, text) in [
+    ("", "Build log", "", "otter  Build log"),
+    ("Release", "Build log", "", "otter  Release · Build log"),
+    ("Release", "Build log", "cyan", "Release · Build log"),
+    ("Build log", "Build log", "", "otter  Build log"),
+    ("Release", "", "", "otter  Release"),
+    ("", "", "", "otter"),
+    ("", "", "cyan", ""),
+  ] {
+    let header = PaneHeaderView(frame: CGRect(x: 0, y: 0, width: 240, height: 24))
+    header.showCanvas(title: title)
+    header.show(testHeaderRow("p1", givenName: givenName, color: color))
+    #expect((header.shownChip != nil) == !color.isEmpty)
+    #expect(header.shownName == text)
+  }
+}
+
 @MainActor
 private func header(
   width: CGFloat = 480, row: SidebarModel.Row
