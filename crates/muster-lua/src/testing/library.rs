@@ -173,11 +173,17 @@ fn outcome_table(lua: &Lua, outcome: &Outcome) -> mlua::Result<Table> {
     Ok(table)
 }
 
-/// An outcome, or `{ prompt = ... }` for a handler that waits on the person.
+/// An outcome, `{ prompt = ... }` for a handler that waits on the person, or
+/// `{ waits = true }` for one that waits on an intent.
 fn ran_table(lua: &Lua, ran: &Ran) -> mlua::Result<Table> {
     let prompt = match ran {
         Ran::Done(outcome) => return outcome_table(lua, outcome),
         Ran::Asks(prompt) => prompt,
+        Ran::Waits(_) => {
+            let table = lua.create_table()?;
+            table.set("waits", true)?;
+            return Ok(table);
+        }
     };
     let asked = lua.create_table()?;
     asked.set("id", prompt.id)?;
@@ -796,9 +802,17 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
                     with(lua, &this, |harness| harness.start_action(&name, args, pane.as_deref()))?;
                 return ran_table(lua, &ran);
             }
-            let outcome =
-                with(lua, &this, |harness| harness.run_action(&name, args, pane.as_deref()))?;
-            outcome_table(lua, &outcome)
+            let ran = with(lua, &this, |harness| harness.run_action(&name, args, pane.as_deref()))?;
+            ran_table(lua, &ran)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "resumed",
+        lua.create_function(move |lua, ()| {
+            let resumed = with(lua, &this, |harness| Ok(harness.resumed()))?;
+            resumed.map(|ran| ran_table(lua, &ran)).transpose()
         })?,
     )?;
 
@@ -841,8 +855,8 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
             let opts = fields(lua, "t.run_command", &opts)?;
             let pane = opts.get("pane").and_then(Json::as_str).map(str::to_string);
             let cwd = opts.get("cwd").and_then(Json::as_str).map(str::to_string);
-            let outcome = with(lua, &this, |harness| harness.run_command(&argv, pane.as_deref(), cwd))?;
-            outcome_table(lua, &outcome)
+            let ran = with(lua, &this, |harness| harness.run_command(&argv, pane.as_deref(), cwd))?;
+            ran_table(lua, &ran)
         })?,
     )?;
 

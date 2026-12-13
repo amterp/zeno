@@ -2292,3 +2292,76 @@ fn a_handler_that_asks_until_answered_ends_with_its_window() {
         || "the second never ended".to_string(),
     );
 }
+
+const WAITER_MANIFEST: &str = "name = \"waiter\"\nversion = \"1.0.0\"\napi = \"0.5\"\n";
+
+/// An action and a command that each type a line into a pane and answer with how the try ended.
+const WAITER_INIT: &str = r#"
+local function typed(ctx, text)
+  local ended = ctx.pane:type(text, { await = true })
+  return ended.outcome .. " " .. ended.step
+end
+muster.action("say", { title = "Say", pane = "required" }, function(ctx)
+  return typed(ctx, "from the action")
+end)
+muster.command("say", {
+  flags = { pane = { type = "pane", required = true } },
+  run = function(ctx) return typed(ctx, "from the command") end,
+})
+"#;
+
+/// A verb called with `await` holds its caller's answer until the try ends: neither request is
+/// answered while the agent is at work and the line waits, and each is answered with the ending
+/// once the line is typed.
+#[test]
+fn an_action_and_a_command_that_await_a_verb_answer_once_it_ends() {
+    let files: &[(&str, &str)] = &[("plugin.toml", WAITER_MANIFEST), ("init.lua", WAITER_INIT)];
+    let daemon = Daemon::start_detecting_with_plugins(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("waiter", files)],
+    );
+    let mut control = daemon.connect();
+    // A pane takes one queued line, so each caller types into a pane of its own.
+    for (pane, tab) in [("p1", "t1"), ("p2", "t2")] {
+        make(&mut control, create(pane, in_new_tab(tab)));
+        daemon.run_agent(pane);
+        daemon.set_agent_state(pane, proto::AgentState::Working);
+    }
+
+    let asking = |request: api::plugin_request::Request| {
+        let mut program = daemon.api();
+        let request = api::request::Request::Plugin(api::PluginRequest { request: Some(request) });
+        std::thread::spawn(move || program.ask(request))
+    };
+    let action = asking(api::plugin_request::Request::RunAction(api::RunPluginAction {
+        action: "waiter.say".to_string(),
+        args_json: String::new(),
+        pane: Some("p1".to_string()),
+        caller_pane: None,
+    }));
+    let command = asking(api::plugin_request::Request::RunCommand(api::RunPluginCommand {
+        argv: vec!["say".into(), "--pane=p2".into()],
+        ..Default::default()
+    }));
+    until_some("both lines to be queued", || {
+        let queued = |pane: &proto::Pane| pane.pending.contains(&(proto::PanePending::Line as i32));
+        snapshot(&mut control).panes.iter().all(queued).then_some(())
+    });
+    // Proving a negative: a handler that did not wait would have answered by now.
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    assert!(!action.is_finished(), "the action answered before its line was typed");
+    assert!(!command.is_finished(), "the command answered before its line was typed");
+
+    daemon.set_agent_state("p1", proto::AgentState::Idle);
+    daemon.set_agent_state("p2", proto::AgentState::Idle);
+    let action = action.join().expect("the action's asker");
+    let Some(api::answer::Detail::PluginActionOutcome(outcome)) = &action.answer.detail else {
+        panic!("no action outcome: {:?}", action.answer);
+    };
+    assert_eq!((outcome.exit, outcome.stdout.as_str()), (0, "done line"), "{outcome:?}");
+    let command = command.join().expect("the command's asker");
+    let Some(api::answer::Detail::PluginCommandOutcome(outcome)) = &command.answer.detail else {
+        panic!("no command outcome: {:?}", command.answer);
+    };
+    assert_eq!((outcome.exit, outcome.stdout.as_str()), (0, "done line"), "{outcome:?}");
+}

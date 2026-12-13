@@ -1055,6 +1055,23 @@ again, which a watch does (5.5). Outside a watch nothing repeats: an action or a
 wants another try hears `intent.ended` and calls again at the ending's `retry_at_ms`, with
 `muster.at`.
 
+**`await = true`** on any verb makes the call wait for the try to end. It returns the intent as it
+ended, with the fields `intent.ended` carries. It works in the handler of an action or a command,
+and raises a Lua error anywhere else: in a listener, a watch, a timer or at load, and in a
+coroutine the handler made. A listener hears `intent.ended` instead.
+
+- The handler is suspended while the try is in flight. Other handlers of the plugin run meanwhile,
+  the plugin's `intent.ended` listeners among them, which hear the ending before the handler goes
+  on.
+- A call that ends at the call, refused or remembered, returns at once.
+- Handlers suspended on an intent and on the person (5.9) count together, 8 for each plugin. The
+  call that would be the ninth raises and submits nothing.
+- A reload, a disable or a stop of the plugin ends the handler, and its caller is answered that
+  the action failed. A handoff answers the caller exit 75, to try again. Either way the intent
+  is untouched: it ends as any other, and `pane:intent` reads it.
+- The caller of an action or a command stops waiting for its answer after 30 seconds and reports
+  that it does not know how the run ended. The handler still goes on when the try ends.
+
 `pane:intent(operation)` and `muster.intent(operation)` read an intent back without submitting
 anything, or nil when nothing is known under that name. A try that ended `unknown` with `no_answer`
 may have acted since. When this daemon is also the daemon that acts, the read gives the ending its
@@ -1266,7 +1283,8 @@ A group keeps the policy it was made with, as today.
 `muster.action(name, spec, fn)` and `muster.command(name, spec)` register, from `init.lua` only,
 as today. A command's spec holds its typed arguments and flags, its `run` handler and its
 `subcommands`, each with a `run` of its own. A spec with `interactive = true` says the handler
-asks the person with `ui.pick` or `ui.input`.
+asks the person with `ui.pick` or `ui.input`. Either kind of handler may call a verb with
+`await = true` and be suspended until it ends (5.4).
 
 A handler's `ctx` has `args`, `pane` (the record of the pane acted on), `caller_pane` (the record
 of the pane the caller sits in, when it has one), `interactive`, and `caller`: `omni`, `key`, `cli`,
@@ -1303,7 +1321,8 @@ converts by these rules:
 Two limits are defaults a person can change under `[lua]` in `config.toml`: 16 MiB of memory for
 each plugin (`memory_mib`) and 10 million instructions for each handler (`handler_instructions`).
 The rest are fixed and are part of the contract: 250 ms of CPU time for each handler and 2 s for
-a load, 256 listeners and
+a load, 1 s of CPU time for one call of an action or a command across its start and every resume
+after a question or an awaited intent, 256 listeners and
 watches together, 1024 timers, 64 actions and 32 commands; a record of 16 KiB, 256 records and
 256 KiB of them for each plugin; 4 decorations on a pane from one plugin and 12 in all; a store of
 256 KiB; and the remembered operations of 4.4.

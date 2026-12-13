@@ -619,6 +619,7 @@ Lua bytecode is never loaded: `mlua` is set to accept text chunks only.
 | Instructions per handler | 10 million | The handler is interrupted with an error. The state is intact and the plugin keeps running. |
 | Instructions for `init.lua` | 50 million | The load fails. |
 | CPU time per handler | 250 ms | The CPU time of the worker thread, so time spent waiting on the machine is not charged. Measured, not enforced. The same hook reads the thread's CPU clock, and a handler found past the limit is interrupted like one past the instruction limit. A handler that returns past it is counted as a failure after the fact. |
+| CPU time for one call of an action or a command | 1 s | Summed over the handler's start and each resume after `ui.pick`, `ui.input` or a verb called with `await`. Each of those steps also has the handler's 250 ms. A handler past the sum when it next suspends is ended as failed. |
 | CPU time for `init.lua` | 2 s | Measured the same way. The load fails. |
 | Registrations per plugin | 256 listeners, 1024 in-memory timers, 64 actions, 32 commands | The call that would pass the limit raises. |
 
@@ -653,7 +654,8 @@ writes stay written. Lua has no transaction to roll back, and a plugin whose han
 nothing submits its intent last.
 
 When a plugin stops, for memory, a failed reload or `disable`, the host drops everything it held
-for it: listeners, timers, decorations, records that are not persisted, and an open prompt.
+for it: listeners, timers, decorations, records that are not persisted, an open prompt, and a
+handler waiting on an intent it called with `await`, whose caller is answered that it failed.
 Operations in flight finish; their completions are not currently filtered by load generation, so an
 old load's completion can still arrive after a reload.
 

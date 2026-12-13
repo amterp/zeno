@@ -437,6 +437,20 @@ error. Only an action run from the omni bar or a key can ask; in any other, both
 A test runs one with `t.run_action(name, args, { interactive = true })`, and answers it with
 `t.answer_prompt` or `t.dismiss_prompt`.
 
+A verb called with `await = true` suspends an action's or a command's handler until the try ends,
+and returns the intent as it ended. Anywhere else the call raises: a listener hears
+`intent.ended` instead. The caller of the action or command waits up to 30 seconds for its answer;
+the handler goes on whenever the try ends.
+
+    muster.action("retire", { title = "Close when idle", pane = "required" }, function(ctx)
+      local ended = ctx.pane:close{ expect = { state = "idle" }, await = true }
+      if ended.outcome ~= "done" then return { exit = 1, stderr = "not closed: " .. ended.reason } end
+      return "closed"
+    end)
+
+In a test, `t.run_action` returns `{ waits = true }` for a handler that waits, and `t.resumed()`
+returns how it went on once `t.finish` has ended the try.
+
 A post about a pane on another machine that names no group, or carries a guard, is carried to the
 daemon that runs the pane, which checks the guard and posts.
 

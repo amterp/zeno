@@ -2,7 +2,7 @@
 //! memory and a recording host, with a method for each fixture `muster.test` offers. Every
 //! fixture changes the host's world and delivers what a daemon would send for that change.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -19,7 +19,7 @@ use crate::host::{
 };
 use crate::loader::PluginSource;
 use crate::plugin::{Captured, Limits, Logged};
-use crate::runtime::{Call, Caller, Health, LoadOutcome, Outcome, Ran, Runtime};
+use crate::runtime::{Call, Caller, Health, LoadOutcome, Ran, Runtime};
 use crate::store::MemoryStore;
 
 /// Which try `t.finish` ends.
@@ -82,6 +82,8 @@ pub struct Harness {
     /// What a mirrored pane showed before its link went down.
     before_down: HashMap<String, (PaneState, StateSource)>,
     numbers: Numbers,
+    /// How handlers that waited on an intent went on, oldest first.
+    resumed: VecDeque<Ran>,
 }
 
 /// Numbers a test pane's episodes as a daemon does: an episode that begins takes a number no
@@ -207,6 +209,7 @@ impl Harness {
             last_seq: HashMap::new(),
             before_down: HashMap::new(),
             numbers: Numbers::default(),
+            resumed: VecDeque::new(),
         };
         harness.start("fresh")?;
         Ok(harness)
@@ -301,9 +304,15 @@ impl Harness {
             };
             match next {
                 Some(done) => self.runtime.deliver(done),
-                None => return,
+                None => break,
             }
         }
+        self.resumed.extend(self.runtime.take_finished().into_iter().map(|(_, ran)| ran));
+    }
+
+    /// How the handler that has waited on an intent longest went on, once it has.
+    pub fn resumed(&mut self) -> Option<Ran> {
+        self.resumed.pop_front()
     }
 
     fn pane_id(&self, reference: &str) -> Result<String, String> {
@@ -1191,7 +1200,7 @@ impl Harness {
         name: &str,
         args: JsonMap,
         pane: Option<&str>,
-    ) -> Result<Outcome, String> {
+    ) -> Result<Ran, String> {
         let id = if name.contains('.') {
             name.to_string()
         } else {
@@ -1203,9 +1212,9 @@ impl Harness {
             }
             None => None,
         };
-        let outcome = self.runtime.run_action(&id, &Call { args, pane, ..Call::from(Caller::Api) });
+        let ran = self.runtime.start_action(&id, &Call { args, pane, ..Call::from(Caller::Api) });
         self.settle();
-        Ok(outcome)
+        Ok(ran)
     }
 
     /// Runs an action as a person at a window does, so its handler may ask them.
@@ -1252,18 +1261,18 @@ impl Harness {
         argv: &[String],
         pane: Option<&str>,
         cwd: Option<String>,
-    ) -> Result<Outcome, String> {
+    ) -> Result<Ran, String> {
         let pane = match pane {
             Some(reference) => {
                 Some(self.pane_id(reference).map_err(|error| format!("t.run_command: {error}"))?)
             }
             None => None,
         };
-        let outcome = self
+        let ran = self
             .runtime
-            .run_command(argv, &Call { pane, cwd, interactive: true, ..Call::from(Caller::Cli) });
+            .start_command(argv, &Call { pane, cwd, interactive: true, ..Call::from(Caller::Cli) });
         self.settle();
-        Ok(outcome)
+        Ok(ran)
     }
 
     /// The plugin's stored state as the bytes a daemon would write.

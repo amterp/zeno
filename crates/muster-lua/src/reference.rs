@@ -12,6 +12,7 @@ const V01: &str = "0.1";
 const V02: &str = "0.2";
 const V03: &str = "0.3";
 const V04: &str = "0.4";
+const V05: &str = "0.5";
 
 struct Item {
     name: &'static str,
@@ -123,10 +124,11 @@ const TEST_FUNCTIONS: &[Item] = items![
     V02 "t.reload" "()" "Reload the plugin in the same runtime, keeping its store and the daemon's in-flight work.";
     V01 "t.handoff" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
     V01 "t.handoff_refused" "()" "Hand the plugin's state to a newer daemon, or have that refused.";
-    V01 "t.run_action" "(name, [args], [{ pane, interactive }])" "Run an action. Returns `stdout`, `stderr`, `exit` and `json`. With `interactive = true` it runs as a person at a window ran it, and returns `{ prompt = { id, kind, title, options | placeholder } }` when the handler asks them.";
+    V01 "t.run_action" "(name, [args], [{ pane, interactive }])" "Run an action. Returns `stdout`, `stderr`, `exit` and `json`. With `interactive = true` it runs as a person at a window ran it, and returns `{ prompt = { id, kind, title, options | placeholder } }` when the handler asks them. Returns `{ waits = true }` when the handler waits on an intent it called with `await`.";
     V02 "t.answer_prompt" "(answer, [asked])" "The person answers a prompt with the option they picked or the text they typed, which resumes the handler. Returns what `t.run_action` does. `asked` is the table that returned the prompt; the default is the newest prompt.";
     V02 "t.dismiss_prompt" "([asked])" "The person dismisses a prompt, and the handler gets nil. Returns what `t.run_action` does.";
-    V01 "t.run_command" "(argv, [{ pane, cwd }])" "Run a command as typed after `muster`: a string, or a list of words.";
+    V05 "t.resumed" "()" "How the handler that has waited longest on an intent went on after `t.finish` ended it: what `t.run_action` returns, or nil while every waiting handler still waits.";
+    V01 "t.run_command" "(argv, [{ pane, cwd }])" "Run a command as typed after `muster`: a string, or a list of words. Returns `{ waits = true }` when the handler waits on an intent.";
     V01 "t.fail_saves" "(failing)" "Make saving the store fail, as a full disk does.";
     V01 "t.now_ms" "()" "The fake clock's time.";
     V02 "t.cancels" "()" "Read each cancellation since the last assertion.";
@@ -163,6 +165,7 @@ const GUARDS: &[Item] = items![
     V02 "give_up_at_ms" "integer" "An absolute deadline, instead of give_up_after.";
     V02 "retry_after" "duration or false" "Wait before trying again. False prevents a retry for an ending that did nothing.";
     V02 "data" "value" "Up to 4 KiB to keep with the operation and return with its ending.";
+    V05 "await" "boolean" "Wait for the ending: the call returns the intent as it ended. Only in an action's or a command's handler, and not in a coroutine it made. Up to 8 of a plugin's handlers wait at once, on intents and on the person together.";
 ];
 
 const VERBS: &[Verb] = &[

@@ -1,6 +1,7 @@
 //! The plugin runtime through its public surface: a `Runtime` over a recording host, a fake
 //! clock and a store in memory.
 
+mod awaits;
 mod banners;
 mod bench;
 mod delivery;

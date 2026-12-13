@@ -49,6 +49,9 @@ pub struct Limits {
     pub init_instructions: u64,
     /// CPU time, measured, and a handler found past it is interrupted at the next hook.
     pub handler_cpu: Duration,
+    /// CPU time for one call of an action or a command across every step of it: its start, and
+    /// each resume after a question or an awaited intent.
+    pub call_cpu: Duration,
     /// CPU time for `init.lua`, measured the same way.
     pub load_cpu: Duration,
     /// Listeners and watches together.
@@ -65,6 +68,7 @@ impl Default for Limits {
             handler_instructions: 10_000_000,
             init_instructions: 50_000_000,
             handler_cpu: Duration::from_millis(250),
+            call_cpu: Duration::from_secs(1),
             load_cpu: Duration::from_secs(2),
             listeners: 256,
             timers: 1024,
@@ -445,7 +449,7 @@ pub(crate) struct State {
     /// until then this keeps each from being told again to the listeners that heard it.
     pub(crate) told_but_for_stopped: Vec<(String, u64)>,
     /// Set while a handler that may ask the person runs.
-    pub(crate) asking: Option<Asking>,
+    pub(crate) suspending: Option<Suspending>,
     /// What `muster.emit` queued for the other plugins.
     pub(crate) emitted: Vec<Observation>,
 }
@@ -494,7 +498,7 @@ impl Shared {
             },
             out_of_memory: false,
             told_but_for_stopped: Vec::new(),
-            asking: None,
+            suspending: None,
             emitted: Vec::new(),
         };
         let identity = source.identity();
@@ -556,14 +560,42 @@ impl Shared {
     }
 }
 
-/// The handler running now may ask the person with `ui.pick` or `ui.input`.
-pub(crate) struct Asking {
-    /// The Lua thread the handler runs in, by its address: a prompt suspends that thread, so
-    /// one asked from a coroutine the plugin made would suspend the wrong one.
+/// Whether a verb waits for its ending when the call does not say, in a handler that can wait.
+const AWAIT_BY_DEFAULT: bool = false;
+
+/// The handler running now is in a thread the runtime can suspend: an action's or a command's.
+/// `ui.pick` and `ui.input` suspend it on the person, and a verb called with `await` on its
+/// ending.
+pub(crate) struct Suspending {
+    /// The Lua thread the handler runs in, by its address: suspending is a yield of that
+    /// thread, so one asked for from a coroutine the plugin made would suspend the wrong one.
     pub(crate) thread: usize,
-    /// Whether the plugin is under its limit of handlers waiting on the person.
+    /// Whether the plugin is under its limit of waiting handlers.
     pub(crate) room: bool,
+    /// Whether a window is there to show the person a question.
+    pub(crate) may_ask: bool,
     pub(crate) asked: Option<Asks>,
+    /// The operation and the submission whose ending the handler waits for.
+    pub(crate) awaited: Option<(String, u64)>,
+}
+
+impl Suspending {
+    /// Why a verb cannot wait for its ending here, if it cannot.
+    fn refuses_await(suspending: Option<&Suspending>, lua: &Lua) -> Option<String> {
+        let Some(suspending) = suspending else {
+            return Some(
+                "`await` works in an action's or a command's handler; anywhere else, listen \
+                 for `intent.ended`"
+                    .to_string(),
+            );
+        };
+        if suspending.thread != lua.current_thread().to_pointer().addr() {
+            return Some("`await` works in the handler itself, not in a coroutine".to_string());
+        }
+        (!suspending.room).then(|| {
+            format!("`await`: {MOST_WAITING} of this plugin's handlers are already waiting")
+        })
+    }
 }
 
 fn wrong(message: impl std::fmt::Display) -> mlua::Error {
@@ -582,7 +614,7 @@ fn done(value: Value) -> MultiValue {
 /// The intent a call of a verb returns, and a read by name: how that piece of work stands
 /// (`docs/contracts.md`, section 5.4). `repeat` says nothing was submitted for it now, which is
 /// what marks a remembered `done` as `already`.
-fn intent_table(
+pub(crate) fn intent_table(
     lua: &Lua,
     operation: &str,
     known: &Operation,
@@ -926,12 +958,17 @@ impl Opts {
     }
 
     fn flag(&mut self, key: &str) -> mlua::Result<bool> {
+        Ok(self.said(key)?.unwrap_or(false))
+    }
+
+    /// A flag, or none when the call does not say.
+    fn said(&mut self, key: &str) -> mlua::Result<Option<bool>> {
         match self.take(key) {
-            Some(Json::Bool(flag)) => Ok(flag),
+            Some(Json::Bool(flag)) => Ok(Some(flag)),
             Some(other) => {
                 Err(wrong(format!("{}: `{key}` must be true or false, and is {other}", self.what)))
             }
-            None => Ok(false),
+            None => Ok(None),
         }
     }
 
@@ -1426,7 +1463,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 .map_err(|error| wrong(format!("{what}: the table holds {error}")))?;
             let asks = Asks::read(what, pick, &opts).map_err(wrong)?;
             let mut state = this.state();
-            let Some(asking) = &mut state.asking else {
+            let Some(asking) = state.suspending.as_mut().filter(|handler| handler.may_ask) else {
                 return Err(wrong(format!(
                     "{what}: only an action run from a window, by the person at it, can ask them"
                 )));
@@ -2013,6 +2050,15 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             };
             let mut opts = Opts::new(&what, &opts)?;
             let operation = opts.string("operation")?;
+            let awaits = {
+                let said = opts.said("await")?;
+                let state = this.state();
+                let refusal = Suspending::refuses_await(state.suspending.as_ref(), lua);
+                match (said, refusal) {
+                    (Some(true), Some(refusal)) => return Err(wrong(format!("{what}: {refusal}"))),
+                    (said, refusal) => said.unwrap_or(AWAIT_BY_DEFAULT) && refusal.is_none(),
+                }
+            };
             let retry = opts.retry()?;
             let data = opts.data()?;
             let now_ms = this.env.clock.now_ms();
@@ -2087,7 +2133,13 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             {
                 watch.retry_at(run.pane.clone(), at_ms);
             }
-            intent_table(lua, &operation, &left, repeat)
+            let awaited = left.submission.filter(|_| awaits && left.ending.is_none());
+            if let Some(submission) = awaited
+                && let Some(suspending) = &mut this.state().suspending
+            {
+                suspending.awaited = Some((operation.clone(), submission));
+            }
+            Ok((intent_table(lua, &operation, &left, repeat)?, awaited.is_some()))
         })?,
     )?;
 

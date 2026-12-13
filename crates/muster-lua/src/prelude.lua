@@ -129,19 +129,27 @@ local function pane_from(data)
   })
 end
 
-function pane_methods:compact(opts) return raw.call("compact", self.pane, copied(opts, "pane:compact")) end
-function pane_methods:clear(opts) return raw.call("clear", self.pane, copied(opts, "pane:clear")) end
+-- Calls a verb. One called with `await` in flight suspends the handler here, and the runtime
+-- resumes it with the intent as it ended.
+local function call(name, pane, opts)
+  local intent, waits = raw.call(name, pane, opts)
+  if waits then return yield_() end
+  return intent
+end
+
+function pane_methods:compact(opts) return call("compact", self.pane, copied(opts, "pane:compact")) end
+function pane_methods:clear(opts) return call("clear", self.pane, copied(opts, "pane:clear")) end
 function pane_methods:type(text, opts)
   opts = copied(opts, "pane:type")
   opts.text = text
-  return raw.call("type", self.pane, opts)
+  return call("type", self.pane, opts)
 end
 -- An operation's name is the plugin's and not the pane's, so this is `muster.cancel` said where
 -- the pane is at hand.
 function pane_methods:cancel(operation) raw.cancel_operation("pane:cancel", operation) end
 function pane_methods:forget(operation) raw.forget_operation("pane:forget", operation) end
 function pane_methods:intent(operation) return raw.intent("pane:intent", operation) end
-function pane_methods:close(opts) return raw.call("close", self.pane, copied(opts, "pane:close")) end
+function pane_methods:close(opts) return call("close", self.pane, copied(opts, "pane:close")) end
 function pane_methods:expect(...) return raw.expect(self.pane, ...) end
 function pane_methods:store() return store_for(self.pane) end
 function pane_methods:config() return readonly(raw.config(self.pane), "a plugin's settings") end
@@ -315,9 +323,9 @@ muster = setmetatable_({
 
   post = function(opts)
     opts = copied(opts, "muster.post")
-    return raw.call("post", posted_about(opts), opts)
+    return call("post", posted_about(opts), opts)
   end,
-  ring = function(opts) return raw.call("ring", nil, copied(opts, "muster.ring")) end,
+  ring = function(opts) return call("ring", nil, copied(opts, "muster.ring")) end,
   cancel = function(operation) raw.cancel_operation("muster.cancel", operation) end,
   forget = function(operation) raw.forget_operation("muster.forget", operation) end,
   intent = function(operation) return raw.intent("muster.intent", operation) end,
@@ -360,7 +368,7 @@ ui = {
     opts = copied(opts, "ui.banner")
     if opts.to ~= nil then error_("ui.banner: a banner is for the person and takes no `to`", 2) end
     opts.to = raw.person_name
-    return raw.call("banner", posted_about(opts), opts)
+    return call("banner", posted_about(opts), opts)
   end,
   -- Each suspends the handler until the person answers, and returns nil when they dismissed
   -- it. The handler's thread is resumed by the runtime, so the yield is the unwrapped one.

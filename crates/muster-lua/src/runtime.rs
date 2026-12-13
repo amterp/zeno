@@ -10,8 +10,8 @@ use mlua::chunk::ChunkMode;
 use mlua::thread::ThreadStatus;
 use mlua::{Function, IntoLuaMulti, Lua, MultiValue, Table, Thread, Value};
 
-use crate::plugin::Asking;
-use crate::prompt::{Asks, MOST_WAITING, Prompt};
+use crate::plugin::Suspending;
+use crate::prompt::{MOST_WAITING, Prompt};
 use muster_core::diagnostics::LogLevel;
 use muster_msg::GroupDefaults;
 
@@ -23,7 +23,7 @@ use crate::host::{
     PluginIdentity, PluginStore, Publication, Settings, Subject, Wanted, World, ending_of,
 };
 use crate::loader::{Layer, PluginSource};
-use crate::operations::{HeldEnding, WatchRun};
+use crate::operations::{HeldEnding, Operation, WatchRun};
 use crate::plugin::{
     self, Captured, Env, HandlerWorld, Interrupts, Limits, Phase, Settled, Shared,
 };
@@ -212,12 +212,15 @@ impl Caller {
     }
 }
 
-/// How a run of an action stands: finished, or suspended on a question for the person.
+/// How a run of an action or a command stands: finished, or suspended.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Ran {
     Done(Outcome),
     /// The handler waits for [`Runtime::answer_prompt`] with this prompt's id.
     Asks(Prompt),
+    /// The handler waits for the ending of a verb it called with `await`. How the run with
+    /// this id goes on is in [`Runtime::take_finished`] once that ending is delivered.
+    Waits(u64),
 }
 
 impl Ran {
@@ -335,7 +338,7 @@ struct Loaded {
     /// Durable timers that are due and cannot be delivered yet: their pane is closed, or the
     /// plugin is turned off for it. Each with the `schedule` call it came from.
     waiting: HashMap<String, Option<u64>>,
-    /// Action handlers suspended on a prompt, oldest first.
+    /// Handlers suspended on a prompt or on an intent's ending, oldest first.
     parked: Vec<Parked>,
 }
 
@@ -348,12 +351,35 @@ struct Running {
     name: String,
     call: Call,
     started: Duration,
+    /// What tells this run from every other, for a caller waiting on it.
+    run: u64,
+    /// Whether a window is there to show the person a question the handler asks.
+    may_ask: bool,
+    /// The CPU time every step so far took together.
+    cpu: Duration,
+}
+
+/// What a suspended handler is resumed by.
+enum Waits {
+    Prompt(Prompt),
+    Intent { operation: String, submission: u64 },
 }
 
 struct Parked {
-    prompt: Prompt,
+    waits: Waits,
     running: Running,
 }
+
+impl Parked {
+    fn prompt(&self) -> Option<&Prompt> {
+        match &self.waits {
+            Waits::Prompt(prompt) => Some(prompt),
+            Waits::Intent { .. } => None,
+        }
+    }
+}
+
+const HANDING_OVER: &str = "Muster is handing its panes to a newer version. Try again in a moment.";
 
 struct Slot {
     source: PluginSource,
@@ -483,6 +509,13 @@ pub struct Runtime {
     action_revision: u64,
     /// The id the last prompt was given.
     last_prompt: u64,
+    /// The id the last run of an action or a command was given.
+    last_run: u64,
+    /// Runs a caller was told wait on an intent, until [`Runtime::take_finished`] says how each
+    /// went on.
+    awaited: BTreeSet<u64>,
+    /// How runs that waited on an intent went on, for [`Runtime::take_finished`].
+    finished: Vec<(u64, Ran)>,
     group_defaults_revision: u64,
     /// Set while a `config.changed` listener runs.
     reconfiguring: bool,
@@ -600,6 +633,9 @@ impl Runtime {
             slots: Vec::new(),
             action_revision: 0,
             last_prompt,
+            last_run: 0,
+            awaited: BTreeSet::new(),
+            finished: Vec::new(),
             group_defaults_revision: 0,
             reconfiguring: false,
             shadowed: Vec::new(),
@@ -1567,8 +1603,9 @@ impl Runtime {
         }
         let mut resynced = false;
         for mut observation in observations {
-            self.take_in(&mut observation);
+            let ended = self.take_in(&mut observation);
             self.deliver_now(&observation);
+            self.resume_awaiting(&observation, ended);
             resynced |= observation.kind == Kind::Resync;
         }
         // What a feed dropped may have held an answer, which nothing else would tell again
@@ -1647,14 +1684,15 @@ impl Runtime {
     }
 
     /// Records the ending an `intent.ended` tells of in its plugin's memory, and adds to the
-    /// event what the memory holds.
-    fn take_in(&mut self, observation: &mut Observation) {
+    /// event what the memory holds. Answers the operation as it ended, which the memory may not
+    /// keep: one that was given no name is forgotten as it ends.
+    fn take_in(&mut self, observation: &mut Observation) -> Option<Operation> {
         if observation.kind != Kind::IntentEnded {
-            return;
+            return None;
         }
-        let Some(to) = &observation.to else { return };
-        let Some(slot) = self.slots.iter().find(|slot| slot.hears(to)) else { return };
-        let Some(loaded) = &slot.loaded else { return };
+        let to = observation.to.as_ref()?;
+        let slot = self.slots.iter().find(|slot| slot.hears(to))?;
+        let loaded = slot.loaded.as_ref()?;
         let operation = observation.body.get("operation").and_then(Json::as_str);
         let submission = observation.body.get("submission").and_then(Json::as_u64);
         let ending = ending_of(&observation.body);
@@ -1680,12 +1718,14 @@ impl Runtime {
             if !ended.data.is_null() {
                 observation.body.insert("data".to_string(), ended.data.clone());
             }
-            if let Some(run) = ended.watch
+            if let Some(run) = &ended.watch
                 && let Some(watch) = state.watches.get_mut(run.watch)
             {
-                watch.intent_ended(run.pane, ended.retry_at_ms);
+                watch.intent_ended(run.pane.clone(), ended.retry_at_ms);
             }
+            return Some(ended);
         }
+        None
     }
 
     /// The world as it stands in this delivery, read from the host once.
@@ -2248,27 +2288,26 @@ impl Runtime {
 
     /// One step of a handler that may ask the person: its start, or its resume once they
     /// answered, each under a budget of its own. Also says what the step asked.
-    fn run_asking(
+    fn run_suspending(
         &mut self,
         index: usize,
         handler: &Handler,
-        asking: Option<Asking>,
+        suspending: Suspending,
         step: impl FnOnce() -> mlua::Result<MultiValue>,
-    ) -> (Result<MultiValue, String>, Option<Asks>) {
-        let result = self.run_budgeted(index, handler, asking, step);
-        let asked = self.slots[index]
+    ) -> (Result<MultiValue, String>, Option<Suspending>) {
+        let result = self.run_budgeted(index, handler, Some(suspending), step);
+        let left = self.slots[index]
             .loaded
             .as_ref()
-            .and_then(|loaded| loaded.shared.state().asking.take())
-            .and_then(|asking| asking.asked);
-        (result, asked)
+            .and_then(|loaded| loaded.shared.state().suspending.take());
+        (result, left)
     }
 
     fn run_budgeted(
         &mut self,
         index: usize,
         handler: &Handler,
-        asking: Option<Asking>,
+        suspending: Option<Suspending>,
         step: impl FnOnce() -> mlua::Result<MultiValue>,
     ) -> Result<MultiValue, String> {
         let others_bytes = self.others_bytes(index);
@@ -2303,7 +2342,7 @@ impl Runtime {
             world,
             linked_settings,
         );
-        shared.state().asking = asking;
+        shared.state().suspending = suspending;
         let started_cpu = self.env.clock.thread_cpu();
         interrupts.set_running(Some(shared.id()));
         let result = step();
@@ -2715,7 +2754,92 @@ impl Runtime {
     /// timers that come due fire at `resume`.
     pub fn quiesce(&mut self) {
         self.quiesced = true;
+        // A handler waiting on an intent would be resumed by the successor's runtime, which does
+        // not have it. The intent itself is untouched and ends as any other.
+        for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
+            loaded.parked.retain(|parked| parked.prompt().is_some());
+        }
+        for run in std::mem::take(&mut self.awaited) {
+            self.finished.push((run, Ran::failed(75, HANDING_OVER)));
+        }
         self.flush();
+    }
+
+    /// How each run that answered [`Ran::Waits`] went on since the last call: finished, or
+    /// asking the person. A run whose plugin was reloaded or stopped while it waited is
+    /// finished as failed.
+    pub fn take_finished(&mut self) -> Vec<(u64, Ran)> {
+        let waiting: BTreeSet<u64> = self
+            .slots
+            .iter()
+            .filter_map(|slot| slot.loaded.as_ref())
+            .filter(|loaded| loaded.stopped.is_none())
+            .flat_map(|loaded| &loaded.parked)
+            .filter(|parked| parked.prompt().is_none())
+            .map(|parked| parked.running.run)
+            .collect();
+        let mut finished = std::mem::take(&mut self.finished);
+        let gone: Vec<u64> = self.awaited.difference(&waiting).copied().collect();
+        for run in gone {
+            self.awaited.remove(&run);
+            finished.push((
+                run,
+                Ran::failed(1, "The plugin was reloaded or stopped while its handler waited."),
+            ));
+        }
+        finished
+    }
+
+    /// Resumes the handler waiting on the ending an `intent.ended` tells of, with the intent as
+    /// it ended.
+    fn resume_awaiting(&mut self, observation: &Observation, ended: Option<Operation>) {
+        if observation.kind != Kind::IntentEnded {
+            return;
+        }
+        let Some(to) = &observation.to else { return };
+        let named = observation
+            .body
+            .get("operation")
+            .and_then(Json::as_str)
+            .zip(observation.body.get("submission").and_then(Json::as_u64));
+        let Some((ended_operation, ended_submission)) = named else { return };
+        let Some(index) = self.slots.iter().position(|slot| slot.hears(to)) else { return };
+        let Some(loaded) = self.slots[index].loaded.as_mut().filter(|l| l.stopped.is_none()) else {
+            return;
+        };
+        let Some(at) = loaded.parked.iter().position(|parked| {
+            matches!(&parked.waits, Waits::Intent { operation, submission }
+                if operation == ended_operation && *submission == ended_submission)
+        }) else {
+            return;
+        };
+        let running = loaded.parked.remove(at).running;
+        let run = running.run;
+        let intent = ended
+            .filter(|ended| ended.submission == Some(ended_submission))
+            .map(|ended| plugin::intent_table(&loaded.lua, ended_operation, &ended, false));
+        let ran = match intent {
+            Some(Ok(intent)) => {
+                let may_ask = running.may_ask;
+                self.step(index, running, intent, may_ask)
+            }
+            Some(Err(error)) => self.ended(index, &running, Outcome::failed(1, describe(&error))),
+            None => self.ended(
+                index,
+                &running,
+                Outcome::failed(
+                    1,
+                    format!(
+                        "The operation `{ended_operation}` was forgotten while its handler \
+                         waited for it to end. Forget an operation once nothing waits on it."
+                    ),
+                ),
+            ),
+        };
+        if ran != Ran::Waits(run) {
+            self.awaited.remove(&run);
+            self.finished.push((run, ran));
+        }
     }
 
     pub fn resume(&mut self) {
@@ -2892,7 +3016,17 @@ impl Runtime {
                 self.take_prompt(prompt.id);
                 Outcome::failed(1, "The action asked a caller that cannot be asked.")
             }
+            Ran::Waits(run) => self.drop_waiting(run),
         }
+    }
+
+    /// Ends a run that waits on an intent, for a caller that cannot wait for it.
+    fn drop_waiting(&mut self, run: u64) -> Outcome {
+        self.awaited.remove(&run);
+        for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
+            loaded.parked.retain(|parked| parked.running.run != run);
+        }
+        Outcome::failed(1, "The handler waited on an intent for a caller that cannot wait.")
     }
 
     /// Runs an action until it finishes or asks the person, for a caller that shows the
@@ -2902,12 +3036,15 @@ impl Runtime {
         self.begin_action(action, call, call.interactive)
     }
 
+    /// Runs an action until it finishes or waits on an intent, for a caller with no window to
+    /// show a question at: `ui.pick` and `ui.input` raise in its handler.
+    pub fn start_action_without_window(&mut self, action: &str, call: &Call) -> Ran {
+        self.begin_action(action, call, false)
+    }
+
     fn begin_action(&mut self, action: &str, call: &Call, may_ask: bool) -> Ran {
         if self.quiesced {
-            return Ran::failed(
-                75,
-                "Muster is handing its panes to a newer version. Try again in a moment.",
-            );
+            return Ran::failed(75, HANDING_OVER);
         }
         let found = self.slots.iter().enumerate().find_map(|(index, slot)| {
             let loaded = slot.loaded.as_ref().filter(|loaded| loaded.stopped.is_none())?;
@@ -2992,12 +3129,16 @@ impl Runtime {
         });
         match begun {
             Ok((context, thread)) => {
+                self.last_run += 1;
                 let running = Running {
                     thread,
                     handler,
                     name: name.to_string(),
                     call: call.clone(),
                     started,
+                    run: self.last_run,
+                    may_ask,
+                    cpu: Duration::ZERO,
                 };
                 self.step(index, running, context, may_ask)
             }
@@ -3016,7 +3157,7 @@ impl Runtime {
             .slots
             .iter()
             .filter_map(|slot| slot.loaded.as_ref())
-            .flat_map(|loaded| loaded.parked.iter().map(|parked| parked.prompt.clone()))
+            .flat_map(|loaded| loaded.parked.iter().filter_map(Parked::prompt).cloned())
             .collect();
         prompts.sort_by_key(|prompt| prompt.id);
         prompts
@@ -3040,17 +3181,15 @@ impl Runtime {
                 self.take_prompt(prompt.id);
                 Outcome::failed(1, "The action asked with nobody left to answer.")
             }
+            Ran::Waits(run) => self.drop_waiting(run),
         }
     }
 
     fn resume_prompt(&mut self, id: u64, answer: Option<String>, may_ask: bool) -> Ran {
         if self.quiesced {
-            return Ran::failed(
-                75,
-                "Muster is handing its panes to a newer version. Try again in a moment.",
-            );
+            return Ran::failed(75, HANDING_OVER);
         }
-        let Some((index, parked)) = self.take_prompt(id) else {
+        let Some((index, prompt, running)) = self.take_prompt(id) else {
             return Ran::failed(
                 1,
                 "That question is no longer open: its plugin was reloaded or stopped after asking.",
@@ -3059,25 +3198,32 @@ impl Runtime {
         if self.slots[index].loaded.as_ref().is_none_or(|loaded| loaded.stopped.is_some()) {
             return Ran::failed(1, "The plugin that asked has stopped.");
         }
-        let answer = parked.prompt.asks.accepts(answer);
-        let ran = self.step(index, parked.running, answer, may_ask);
+        let answer = prompt.asks.accepts(answer);
+        let ran = self.step(index, running, answer, may_ask);
         self.settle();
         ran
     }
 
-    fn take_prompt(&mut self, id: u64) -> Option<(usize, Parked)> {
+    fn take_prompt(&mut self, id: u64) -> Option<(usize, Prompt, Running)> {
         self.slots.iter_mut().enumerate().find_map(|(index, slot)| {
             let loaded = slot.loaded.as_mut()?;
-            let at = loaded.parked.iter().position(|parked| parked.prompt.id == id)?;
-            Some((index, loaded.parked.remove(at)))
+            let at = loaded
+                .parked
+                .iter()
+                .position(|parked| parked.prompt().is_some_and(|prompt| prompt.id == id))?;
+            match loaded.parked.remove(at) {
+                Parked { waits: Waits::Prompt(prompt), running } => Some((index, prompt, running)),
+                Parked { waits: Waits::Intent { .. }, .. } => None,
+            }
         })
     }
 
-    /// Starts or resumes a handler's thread, and parks it if it asked.
+    /// Starts or resumes a handler's thread, and parks it if it asked the person or waits on
+    /// an intent.
     fn step(
         &mut self,
         index: usize,
-        running: Running,
+        mut running: Running,
         args: impl IntoLuaMulti,
         may_ask: bool,
     ) -> Ran {
@@ -3085,36 +3231,70 @@ impl Runtime {
             .loaded
             .as_ref()
             .is_some_and(|loaded| loaded.parked.len() < MOST_WAITING);
-        let asking = may_ask.then(|| Asking {
+        let suspending = Suspending {
             thread: running.thread.to_pointer().addr(),
             room,
+            may_ask,
             asked: None,
-        });
+            awaited: None,
+        };
+        running.may_ask = may_ask;
         let thread = running.thread.clone();
-        let (result, asked) =
-            self.run_asking(index, &running.handler, asking, || thread.resume::<MultiValue>(args));
+        let before = self.env.clock.thread_cpu();
+        let (result, left) = self.run_suspending(index, &running.handler, suspending, || {
+            thread.resume::<MultiValue>(args)
+        });
+        running.cpu += self.env.clock.thread_cpu().saturating_sub(before);
         let suspended = matches!(thread.status(), ThreadStatus::Resumable);
-        let outcome = match (result, asked) {
-            (Err(error), _) => Outcome::failed(1, error),
-            (Ok(_), Some(asks)) if suspended => {
+        let (asked, awaited) = left.map_or((None, None), |left| (left.asked, left.awaited));
+        let call_cpu = self.env.limits().call_cpu;
+        let waits = match (&result, asked, awaited) {
+            (Ok(_), Some(asks), _) if suspended => {
                 self.last_prompt += 1;
-                let prompt = Prompt {
+                Some(Waits::Prompt(Prompt {
                     id: self.last_prompt,
                     plugin: self.slots[index].source.id().clone(),
                     asks,
+                }))
+            }
+            (Ok(_), None, Some((operation, submission))) if suspended => {
+                Some(Waits::Intent { operation, submission })
+            }
+            _ => None,
+        };
+        let outcome = match (result, waits) {
+            (Err(error), _) => Outcome::failed(1, error),
+            (Ok(_), Some(_)) if running.cpu > call_cpu => Outcome::failed(
+                1,
+                format!(
+                    "The handler used more than {} ms of CPU across its waits.",
+                    call_cpu.as_millis()
+                ),
+            ),
+            (Ok(_), Some(waits)) => {
+                let ran = match &waits {
+                    Waits::Prompt(prompt) => Ran::Asks(prompt.clone()),
+                    Waits::Intent { .. } => {
+                        self.awaited.insert(running.run);
+                        Ran::Waits(running.run)
+                    }
                 };
                 if let Some(loaded) = &mut self.slots[index].loaded {
-                    loaded.parked.push(Parked { prompt: prompt.clone(), running });
+                    loaded.parked.push(Parked { waits, running });
                 }
-                return Ran::Asks(prompt);
+                return ran;
             }
-            (Ok(_), _) if suspended => {
+            (Ok(_), None) if suspended => {
                 Outcome::failed(1, "The handler yielded outside a coroutine of its own.")
             }
-            (Ok(values), _) => Outcome::from_lua(&values).unwrap_or_else(|wrong| {
+            (Ok(values), None) => Outcome::from_lua(&values).unwrap_or_else(|wrong| {
                 Outcome::failed(1, format!("The handler returned {wrong}."))
             }),
         };
+        self.ended(index, &running, outcome)
+    }
+
+    fn ended(&self, index: usize, running: &Running, outcome: Outcome) -> Ran {
         let (event, what) = running.handler.logged_as();
         self.log_invocation(
             event,
@@ -3128,18 +3308,34 @@ impl Runtime {
         Ran::Done(outcome)
     }
 
+    /// Runs a command for a caller that cannot wait on an intent with it.
     pub fn run_command(&mut self, argv: &[String], call: &Call) -> Outcome {
+        match self.start_command(argv, call) {
+            Ran::Done(outcome) => outcome,
+            // Unreachable while a command's step is never let ask; the prompt is not left parked.
+            Ran::Asks(prompt) => {
+                self.take_prompt(prompt.id);
+                Outcome::failed(1, "The command asked a caller that cannot be asked.")
+            }
+            Ran::Waits(run) => self.drop_waiting(run),
+        }
+    }
+
+    /// Runs a command until it finishes or waits on an intent, for a caller that reads how it
+    /// went on from [`Runtime::take_finished`].
+    pub fn start_command(&mut self, argv: &[String], call: &Call) -> Ran {
+        self.begin_command(argv, call).unwrap_or_else(Ran::Done)
+    }
+
+    fn begin_command(&mut self, argv: &[String], call: &Call) -> Result<Ran, Outcome> {
         if self.quiesced {
-            return Outcome::failed(
-                75,
-                "Muster is handing its panes to a newer version. Try again in a moment.",
-            );
+            return Err(Outcome::failed(75, HANDING_OVER));
         }
         let Some((name, words)) = argv.split_first() else {
-            return Outcome::failed(2, "No command was named.");
+            return Err(Outcome::failed(2, "No command was named."));
         };
         if crate::command::CORE_CLI_COMMANDS.contains(&name.as_str()) {
-            return Outcome::failed(2, format!("`muster {name}` is a core command."));
+            return Err(Outcome::failed(2, format!("`muster {name}` is a core command.")));
         }
         let found = self.command_owner(name).and_then(|(index, at)| {
             let loaded = self.slots[index].loaded.as_ref()?;
@@ -3154,16 +3350,16 @@ impl Runtime {
             ))
         });
         let Some((index, at, spec, runs, disabled)) = found else {
-            return Outcome::failed(
+            return Err(Outcome::failed(
                 2,
                 format!("muster has no command `{name}`. Try `muster --help`."),
-            );
+            ));
         };
         if disabled {
-            return Outcome::failed(
+            return Err(Outcome::failed(
                 1,
                 format!("`muster {name}` kept failing and is off until its plugin is reloaded."),
-            );
+            ));
         }
         let (path, mut flags, positional, json) = match spec.read(
             words,
@@ -3173,21 +3369,21 @@ impl Runtime {
             Ok(Parsed::Run { path, flags, args: positional, json }) => {
                 (path, flags, positional, json)
             }
-            Ok(Parsed::Help(help)) => return Outcome { stdout: help, ..Outcome::default() },
-            Err(error) => return Outcome::failed(2, error),
+            Ok(Parsed::Help(help)) => return Err(Outcome { stdout: help, ..Outcome::default() }),
+            Err(error) => return Err(Outcome::failed(2, error)),
         };
         if let Some(pane) = &call.command_pane {
             if !spec.accepts_pane(words) {
-                return Outcome::failed(2, "the command does not take a target pane");
+                return Err(Outcome::failed(2, "the command does not take a target pane"));
             }
             flags.insert("pane".to_string(), Json::String(pane.clone()));
         }
         let Some(func) = runs.get(&path) else {
             let called = if path.is_empty() { name.clone() } else { format!("{name} {path}") };
-            return Outcome::failed(
+            return Err(Outcome::failed(
                 2,
                 format!("`muster {called}` does nothing by itself. Try `muster {called} --help`."),
-            );
+            ));
         };
         let command = (flags, json || call.json);
         let ran = self.start(
@@ -3201,14 +3397,7 @@ impl Runtime {
             false,
         );
         self.settle();
-        match ran {
-            Ran::Done(outcome) => outcome,
-            // Unreachable while a command's step is never let ask; the prompt is not left parked.
-            Ran::Asks(prompt) => {
-                self.take_prompt(prompt.id);
-                Outcome::failed(1, "The command asked a caller that cannot be asked.")
-            }
-        }
+        Ok(ran)
     }
 
     /// The `ctx` an action's or a command's handler is given.

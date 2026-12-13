@@ -132,6 +132,15 @@ impl Unreadable {
     }
 }
 
+/// Who asked for a run of an action or a command.
+struct Asker {
+    reply: Sender<Reply>,
+    /// The control connection that shows the person a question, if one asked.
+    connection: Option<u64>,
+    /// Whether a command was run, which answers under its own detail.
+    command: bool,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Phase {
     Serving,
@@ -168,6 +177,8 @@ struct Worker {
     prompts: HashMap<u64, u64>,
     /// The questions to end once handlers may run again.
     abandoned_while_quiesced: Vec<u64>,
+    /// Who asked for each run whose handler waits on an intent, answered once the run goes on.
+    waiting: HashMap<u64, Asker>,
     /// The `resync` put off while restoring, with how many observations were dropped: it forgets
     /// every pane it does not know, which a pane not back yet would be.
     owed_resync: Option<u64>,
@@ -307,6 +318,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         restored: false,
         prompts: HashMap::new(),
         abandoned_while_quiesced: Vec::new(),
+        waiting: HashMap::new(),
         owed_resync: None,
         enabled_during_restore: BTreeSet::new(),
         store,
@@ -613,7 +625,9 @@ impl Worker {
             self.retry_unwritten();
             self.rewrite_at = clock::machine_now() + REWRITE;
         }
-        self.runtime.run_timers()
+        let next = self.runtime.run_timers();
+        self.answer_waiting();
+        next
     }
 
     fn retry_unwritten(&self) {
@@ -724,15 +738,40 @@ impl Worker {
     }
 
     fn handle(&mut self, message: ToWorker) {
+        self.take(message);
+        self.answer_waiting();
+    }
+
+    /// Answers each caller whose handler waited on an intent and has gone on since.
+    fn answer_waiting(&mut self) {
+        for (run, ran) in self.runtime.take_finished() {
+            let Some(asker) = self.waiting.remove(&run) else { continue };
+            let question = match &ran {
+                muster_lua::runtime::Ran::Asks(prompt) => Some(prompt.id),
+                _ => None,
+            };
+            let reply = asker.reply.clone();
+            // The caller stops waiting for its answer long before an intent has to end, and a
+            // question it never hears of would hold its handler for good.
+            if let Some(answer) = self.ran(ran, asker)
+                && reply.send(answer).is_err()
+                && let Some(prompt) = question
+            {
+                self.abandon_prompt(prompt);
+            }
+        }
+    }
+
+    fn take(&mut self, message: ToWorker) {
         match message {
             ToWorker::Wake => {}
             ToWorker::Ask { asked, reply, interrupting } => {
                 let loads = matches!(asked, Asked::Enable(_) | Asked::Disable { .. });
-                let answer = |worker: &mut Worker| worker.answer(asked);
+                let answer = |worker: &mut Worker| worker.answer(asked, &reply);
                 self.carry_out(&reply, &interrupting, loads, answer);
             }
             ToWorker::Load { push, rejected, reply, interrupting } => {
-                let load = |worker: &mut Worker| worker.load_push(push, rejected);
+                let load = |worker: &mut Worker| Some(worker.load_push(push, rejected));
                 self.carry_out(&reply, &interrupting, true, load);
             }
             ToWorker::CommandTarget { argv, caller_pane, reply } => {
@@ -796,6 +835,12 @@ impl Worker {
                 for prompt in shown {
                     self.abandon_prompt(prompt);
                 }
+                // Nobody is left to show a question from a handler this connection waits on.
+                for asker in self.waiting.values_mut() {
+                    if asker.connection == Some(connection) {
+                        asker.connection = None;
+                    }
+                }
             }
             ToWorker::Stop { save } => {
                 if save {
@@ -807,29 +852,37 @@ impl Worker {
     }
 
     /// Answers a request, and releases the plugins its asker stopped. `loads` says whether it
-    /// loads plugins.
+    /// loads plugins. A request with no answer yet is answered once its handler has gone on.
     fn carry_out(
         &mut self,
         reply: &Sender<Reply>,
         interrupting: &super::Interrupting,
         loads: bool,
-        answer: impl FnOnce(&mut Worker) -> Reply,
+        answer: impl FnOnce(&mut Worker) -> Option<Reply>,
     ) {
         self.interrupts.hold(loads);
         let answer = answer(self);
         self.interrupts.hold(false);
         interrupting.release(&self.interrupts);
         self.publish();
-        let _ = reply.send(answer);
+        if let Some(answer) = answer {
+            let _ = reply.send(answer);
+        }
     }
 
     /// How a run stands, as its answer: the outcome, or the question the connection that asked
-    /// is to show, which is remembered as shown to it.
-    fn ran(&mut self, ran: muster_lua::runtime::Ran, connection: Option<u64>) -> Reply {
+    /// is to show, which is remembered as shown to it. None for a run that waits on an intent,
+    /// whose asker is kept to answer later.
+    fn ran(&mut self, ran: muster_lua::runtime::Ran, asker: Asker) -> Option<Reply> {
         use muster_lua::runtime::Ran;
-        let detail = match (ran, connection) {
+        let detail = match (ran, asker.connection) {
             (Ran::Done(outcome), _) => {
-                proto::answer::Detail::PluginActionOutcome(super::actions::outcome(outcome))
+                let outcome = super::actions::outcome(outcome);
+                if asker.command {
+                    proto::answer::Detail::PluginCommandOutcome(outcome)
+                } else {
+                    proto::answer::Detail::PluginActionOutcome(outcome)
+                }
             }
             (Ran::Asks(prompt), Some(connection)) => {
                 self.prompts.insert(prompt.id, connection);
@@ -837,10 +890,14 @@ impl Worker {
             }
             (Ran::Asks(prompt), None) => {
                 let _ = self.runtime.abandon_prompt(prompt.id);
-                return Reply::refused("the action asked a caller that cannot be asked");
+                return Some(Reply::refused("the action asked a caller that cannot be asked"));
+            }
+            (Ran::Waits(run), _) => {
+                self.waiting.insert(run, asker);
+                return None;
             }
         };
-        Reply { detail: Some(Box::new(detail)), ..Reply::done() }
+        Some(Reply { detail: Some(Box::new(detail)), ..Reply::done() })
     }
 
     /// Ends a question that no window shows any more, once handlers may run.
@@ -860,20 +917,21 @@ impl Worker {
         answer: Option<String>,
         window_closed: bool,
         connection: u64,
-    ) -> Reply {
+        reply: &Sender<Reply>,
+    ) -> Option<Reply> {
         if self.prompts.get(&id) != Some(&connection) {
-            return Reply::refused(
+            return Some(Reply::refused(
                 "that question is not open on this connection: it was answered, or its plugin \
                  was reloaded",
-            );
+            ));
         }
         if self.phase != Phase::Serving {
             // The window took the question down to answer it.
             self.abandon_prompt(id);
-            return Reply::refused(
+            return Some(Reply::refused(
                 "Muster is handing its panes to a newer version, so the plugin did not get your \
                  answer. Run its action again in a moment.",
-            );
+            ));
         }
         self.prompts.remove(&id);
         let ran = if window_closed {
@@ -881,10 +939,43 @@ impl Worker {
         } else {
             self.runtime.answer_prompt(id, answer)
         };
-        self.ran(ran, Some(connection))
+        self.ran(ran, Asker { reply: reply.clone(), connection: Some(connection), command: false })
     }
 
-    fn answer(&mut self, asked: Asked) -> Reply {
+    /// The answer to a request, or none for one whose handler waits on an intent: its asker is
+    /// kept, and answered once the handler has gone on.
+    fn answer(&mut self, asked: Asked, reply: &Sender<Reply>) -> Option<Reply> {
+        match asked {
+            Asked::RunAction(asked) => {
+                let call = match asked.call() {
+                    Ok(call) => call,
+                    Err(reply) => return Some(reply),
+                };
+                *poison::lock(&self.cause, "daemon.plugin.action_cause") = asked.cause;
+                let ran = match asked.connection {
+                    Some(_) => self.runtime.start_action(&asked.action, &call),
+                    None => self.runtime.start_action_without_window(&asked.action, &call),
+                };
+                *poison::lock(&self.cause, "daemon.plugin.action_cause") = None;
+                let connection = asked.connection;
+                self.ran(ran, Asker { reply: reply.clone(), connection, command: false })
+            }
+            Asked::AnswerPrompt { id, answer, window_closed, connection } => {
+                self.answer_prompt(id, answer, window_closed, connection, reply)
+            }
+            Asked::RunCommand(asked) => {
+                let call = asked.call();
+                *poison::lock(&self.cause, "daemon.plugin.command_cause") = asked.cause;
+                let ran = self.runtime.start_command(&asked.argv, &call);
+                *poison::lock(&self.cause, "daemon.plugin.command_cause") = None;
+                self.ran(ran, Asker { reply: reply.clone(), connection: None, command: true })
+            }
+            other => Some(self.answer_now(other)),
+        }
+    }
+
+    /// Answers a request that runs no action and no command.
+    fn answer_now(&mut self, asked: Asked) -> Reply {
         let named = |name: &str| PluginId::new(name).map_err(Reply::refused);
         match asked {
             Asked::List => self.plugins(),
@@ -893,23 +984,8 @@ impl Worker {
                 detail: Some(Box::new(proto::answer::Detail::PluginActions(self.actions()))),
                 ..Reply::done()
             },
-            Asked::RunAction(asked) => {
-                let call = match asked.call() {
-                    Ok(call) => call,
-                    Err(reply) => return reply,
-                };
-                *poison::lock(&self.cause, "daemon.plugin.action_cause") = asked.cause;
-                let ran = match asked.connection {
-                    Some(_) => self.runtime.start_action(&asked.action, &call),
-                    None => muster_lua::runtime::Ran::Done(
-                        self.runtime.run_action(&asked.action, &call),
-                    ),
-                };
-                *poison::lock(&self.cause, "daemon.plugin.action_cause") = None;
-                self.ran(ran, asked.connection)
-            }
-            Asked::AnswerPrompt { id, answer, window_closed, connection } => {
-                self.answer_prompt(id, answer, window_closed, connection)
+            Asked::RunAction(_) | Asked::AnswerPrompt { .. } | Asked::RunCommand(_) => {
+                Reply::refused("a request that runs a handler was answered as one that runs none")
             }
 
             Asked::ListCommands => Reply {
@@ -925,7 +1001,6 @@ impl Worker {
                 ))),
                 ..Reply::done()
             },
-            Asked::RunCommand(asked) => self.run_command(asked),
 
             Asked::Status(name) => {
                 // Everything queued before the question is handled before it is answered, so a
@@ -1012,19 +1087,6 @@ impl Worker {
             }
         }
         self.plugins()
-    }
-
-    fn run_command(&mut self, asked: super::commands::Invocation) -> Reply {
-        let call = asked.call();
-        *poison::lock(&self.cause, "daemon.plugin.command_cause") = asked.cause;
-        let outcome = self.runtime.run_command(&asked.argv, &call);
-        *poison::lock(&self.cause, "daemon.plugin.command_cause") = None;
-        Reply {
-            detail: Some(Box::new(proto::answer::Detail::PluginCommandOutcome(
-                super::actions::outcome(outcome),
-            ))),
-            ..Reply::done()
-        }
     }
 
     fn actions(&self) -> proto::PluginActions {
@@ -1351,6 +1413,7 @@ end)
             restored: false,
             prompts: HashMap::new(),
             abandoned_while_quiesced: Vec::new(),
+            waiting: HashMap::new(),
             owed_resync: None,
             enabled_during_restore: BTreeSet::new(),
             store: store.clone(),
@@ -1429,6 +1492,7 @@ muster.watch_panes({ "pane.facts", "pane.session" }, {}, function() record("watc
             restored: false,
             prompts: HashMap::new(),
             abandoned_while_quiesced: Vec::new(),
+            waiting: HashMap::new(),
             owed_resync: None,
             enabled_during_restore: BTreeSet::new(),
             store: store.clone(),

@@ -32,14 +32,14 @@ fn at_window() -> Call {
 fn asked(ran: Ran) -> Prompt {
     match ran {
         Ran::Asks(prompt) => prompt,
-        Ran::Done(outcome) => panic!("the handler finished instead of asking: {outcome:?}"),
+        other => panic!("the handler did not ask: {other:?}"),
     }
 }
 
 fn done(ran: Ran) -> Outcome {
     match ran {
         Ran::Done(outcome) => outcome,
-        Ran::Asks(prompt) => panic!("the handler asked instead of finishing: {prompt:?}"),
+        other => panic!("the handler did not finish: {other:?}"),
     }
 }
 
