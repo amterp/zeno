@@ -9,7 +9,7 @@
 
 use std::fs;
 use std::io;
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -35,16 +35,7 @@ impl Drops {
         let spawned = std::thread::Builder::new().name("drops".to_string()).spawn(move || {
             loop {
                 if let Err(error) = self.sweep_at(clock::machine_wall()) {
-                    log::warn(
-                        "daemon.drops.sweep_failed",
-                        fields! {
-                            "path" => self.path.display().to_string(),
-                            "why" => error.to_string(),
-                            "impact" => "files dropped on panes from another machine are kept \
-                                         past a week",
-                            "check" => "that the directory is a private one this user owns",
-                        },
-                    );
+                    sweep_failed(&self.path, &error);
                 }
                 std::thread::sleep(SWEEP_EVERY);
             }
@@ -75,43 +66,70 @@ impl Drops {
         }
         for entry in fs::read_dir(&self.path)? {
             let entry = entry?;
-            let named = entry.file_name().to_str().is_some_and(is_drop_name);
-            // DirEntry::file_type does not follow a symlink.
-            if !named || !entry.file_type()?.is_dir() {
-                continue;
-            }
-            let drop = entry.path();
-            let metadata = fs::symlink_metadata(&drop)?;
-            if !private_directory(&metadata)
-                || now.duration_since(metadata.modified()?).unwrap_or_default() <= RETENTION
+            if entry.file_name().to_str().is_some_and(is_drop_name)
+                && let Err(error) = sweep_drop(&entry.path(), now)
             {
-                continue;
-            }
-            if drop_can_be_removed(&drop, metadata.uid())? {
-                fs::remove_dir_all(&drop)?;
+                sweep_failed(&entry.path(), &error);
             }
         }
         Ok(())
     }
 }
 
-fn drop_can_be_removed(drop: &Path, uid: u32) -> io::Result<bool> {
+fn sweep_failed(path: &Path, error: &io::Error) {
+    log::warn(
+        "daemon.drops.sweep_failed",
+        fields! {
+            "path" => path.display().to_string(),
+            "why" => error.to_string(),
+            "impact" => "files dropped on panes from another machine are kept past a week",
+            "check" => "that the directory is a private one this user owns",
+        },
+    );
+}
+
+fn sweep_drop(drop: &Path, now: SystemTime) -> io::Result<()> {
+    let metadata = fs::symlink_metadata(drop)?;
+    if !private_directory(&metadata)
+        || now.duration_since(metadata.modified()?).unwrap_or_default() <= RETENTION
+    {
+        return Ok(());
+    }
+    let uid = metadata.uid();
     let mut directories = vec![drop.to_owned()];
+    let mut read_only = Vec::new();
     while let Some(directory) = directories.pop() {
         for entry in fs::read_dir(directory)? {
             let entry = entry?;
             let metadata = entry.metadata()?;
             if metadata.uid() != uid {
-                return Ok(false);
+                return Ok(());
             }
             if metadata.is_dir() {
+                if metadata.permissions().mode() & 0o700 != 0o700 {
+                    read_only.push((entry.path(), metadata));
+                }
                 directories.push(entry.path());
             } else if !(metadata.is_file() || metadata.is_symlink()) {
-                return Ok(false);
+                return Ok(());
             }
         }
     }
-    Ok(true)
+    // An interrupted upload can leave a directory with SFTP's copied mode.
+    for (directory, checked) in read_only {
+        let handle = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(directory)?;
+        let actual = handle.metadata()?;
+        if (actual.dev(), actual.ino(), actual.uid()) != (checked.dev(), checked.ino(), uid) {
+            return Err(io::Error::other("a drop directory changed during the sweep"));
+        }
+        let mut permissions = actual.permissions();
+        permissions.set_mode(permissions.mode() | 0o700);
+        handle.set_permissions(permissions)?;
+    }
+    fs::remove_dir_all(drop)
 }
 
 fn private_directory(metadata: &fs::Metadata) -> bool {
@@ -193,6 +211,7 @@ mod tests {
         private(&nested.join("inner"));
         fs::write(nested.join("inner/notes"), b"contents").unwrap();
         symlink(&scratch.0, nested.join("inner/outside")).unwrap();
+        fs::set_permissions(nested.join("inner"), fs::Permissions::from_mode(0o555)).unwrap();
         aged(&nested, past);
 
         let special = drops.path.join("drop-special1");
