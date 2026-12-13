@@ -5,17 +5,26 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3Gmc8X9p0",
+      "body": "All 13 child cards completed; closing epic after release triage.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797189662172
+    }
+  ],
   "created_at_millis": 1796349481974,
   "creator": "Alexander Terp",
   "description": "All architectural rulings are recorded in Fencil (harness-catalog@r2, harness-inbox-and-hook-formats@r2, package-fetching-and-pinning).\n\n## The aim\n\nA **harness** is the agent program (Claude Code, Codex, Antigravity, OpenCode). A **harness adapter** is a directory of files: manifest.toml (screen detection rules, prompt region, resume/compact commands), optional adapter.toml (display name, contract version, install/refresh steps, inbox discovery/encoding), harness-side hook/plugin scripts, and optional bounded install/refresh/stale-check helpers.\n\nLoading a harness adapter directory is strictly passive data (zero code runs on load or per terminal redraw), and harness adapters stay separate from daemon Lua plugins. A directory in ~/.muster/harnesses/ (or from an installed package via [packages]) gets every capability a bundled harness adapter has, and Muster's own four bundled adapters load through the exact same loader with no specific harness implemented in Rust.\n\n## What stays in Rust\n\nWhatever Muster guarantees regardless of harness: process attribution, session liveness, routing, delivery guarantees, and the generic screen/inbox/helper runners.\n\n## Order\n\n1. Tools to see and debug what was loaded: muster harness list/check (a_3B65DTn2d) and screen capture/replay/detect (a_3B65DtbNG).\n2. An unknown-id fake harness in the suite held to every capability (a_3B65EIiVi).\n3. Delegated attachment token for detached workers (a_3B65EiQj3).\n4. Harness adapter directories and shared loader, OpenCode first (a_3B65FEz8P).\n5. SSH sync for user harness directories (a_3B65Fe4vO), manifest extends (a_3B65I9c46), shared package manager (a_3B7OUC94F), and author docs (a_3B65G4kWC).\n6. Remove remaining compiled-in vendor code: adapter hook payload translation (a_3B65GUDh2), bounded install/refresh/stale-copy helpers (a_3B65GuKH8), generic Unix inbox contract for Claude Code (a_3B65HJJUz).\n7. Gate test proving no Rust crate names a harness (a_3B65Hjz5U).",
   "id": "a_3B65D4TzV",
-  "position": "Zf",
+  "position": "YmB",
   "provenance": "approved",
   "title": "Harness adapters from files alone: no specific harness in Rust, and a user's adapter gets full parity",
   "type": "feature",
-  "updated_at_millis": 1796358199769,
+  "updated_at_millis": 1797189662535,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796349481974}
+    {"field":"column","value":"backlog-hi","at":1796349481974},
+    {"field":"column","value":"done","at":1797189662535}
   ]
 }

@@ -23,7 +23,7 @@
     "blocked"
   ],
   "position": "b0Z",
-  "provenance": "ai-proposed",
+  "provenance": "endorsed",
   "related": [
     "a_3B65IZ4md",
     "a_3E2PDvhhF",
@@ -31,7 +31,7 @@
   ],
   "title": "Expose context menus and daemon-owned workspace primitives to Lua plugins",
   "type": "feature",
-  "updated_at_millis": 1797171468008,
+  "updated_at_millis": 1797189668338,
   "history": [
     {"field":"column","value":"ideas","at":1797171466886}
   ]

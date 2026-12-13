@@ -7,14 +7,26 @@
     "backend"
   ],
   "column": "ideas",
+  "comments": [
+    {
+      "id": "c_3GmcMOswG",
+      "body": "2026-12-13 triage: owner leans toward dropping canvas network/machine sandboxing for lower barrier and ease of use (plain renderer without getting in the agent/user's way). Needs design pass to settle scope and revise Fencil canvas-scripts-off.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797189670761
+    }
+  ],
   "created_at_millis": 1796822951491,
   "creator": "Alexander Terp",
   "description": "Design two follow-on capabilities for HTML canvases after default-on inline JS (a_3B9icfZxm): (1) opt-in networking for canvases that need remote resources or a local dev server (scope: localhost-only vs full network/CDN, per-canvas flag vs config policy, and visual indicator in the canvas header); (2) scripting in canvases that acts on the machine or talks back to Muster/the agent (e.g. a narrow window.muster JS bridge calling actions/posting back to the opener pane, and/or allowing localhost fetch/WebSocket to an agent-run server). Raised from owner discussion on 2026-12-09 (@human+vole-2 #26-#28); needs design before building.",
   "id": "a_3EIkJWG9a",
+  "labels": [
+    "blocked"
+  ],
   "position": "b0T",
+  "provenance": "endorsed",
   "title": "Opt-in canvas networking and canvas-to-machine scripting",
   "type": "feature",
-  "updated_at_millis": 1796822951491,
+  "updated_at_millis": 1797189670762,
   "history": [
     {"field":"column","value":"ideas","at":1796822951491}
   ]

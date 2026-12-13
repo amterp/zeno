@@ -23,13 +23,13 @@
     "blocked"
   ],
   "position": "b0a",
-  "provenance": "ai-proposed",
+  "provenance": "endorsed",
   "related": [
     "a_3Geyn6iew"
   ],
   "title": "Explore moving workspace and window state into the local daemon and exposing it to Lua",
   "type": "feature",
-  "updated_at_millis": 1797171469640,
+  "updated_at_millis": 1797189668489,
   "history": [
     {"field":"column","value":"ideas","at":1797171469172}
   ]

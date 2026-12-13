@@ -22,10 +22,10 @@
     "blocked"
   ],
   "position": "b0e",
-  "provenance": "human-raised",
+  "provenance": "endorsed",
   "title": "Zoom/fullscreen 2 or more panes together, or group panes within a tab",
   "type": "feature",
-  "updated_at_millis": 1797171933511,
+  "updated_at_millis": 1797189668942,
   "history": [
     {"field":"column","value":"ideas","at":1797171933301}
   ]

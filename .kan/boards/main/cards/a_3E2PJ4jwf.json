@@ -6,21 +6,30 @@
     "shell",
     "backend"
   ],
-  "column": "ideas",
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3GmcHWMUk",
+      "body": "Approved as research/exploration spike in 2026-12-13 triage: explore remaining local-vs-remote parity gaps and output concrete follow-up cards.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797189667748
+    }
+  ],
   "created_at_millis": 1796784011507,
   "creator": "Alexander Terp",
   "description": "Owner note (WGBqjrXH9Ex): umbrella idea for identifying and closing UX gaps between local panes and remote SSH panes (alongside Cmd-click localhost auto-forwarding and Finder drag-and-drop file copy).",
   "id": "a_3E2PJ4jwf",
-  "position": "b0R",
-  "provenance": "human-raised",
+  "position": "Yzk",
+  "provenance": "approved",
   "related": [
     "a_3E2PG5GH3",
     "a_3E2PHs3TT"
   ],
   "title": "Explore remaining local-vs-remote pane parity gaps so remote panes feel local",
   "type": "enhancement",
-  "updated_at_millis": 1796784011778,
+  "updated_at_millis": 1797189667748,
   "history": [
-    {"field":"column","value":"uncommitted","at":1796784011507}
+    {"field":"column","value":"uncommitted","at":1796784011507},
+    {"field":"column","value":"backlog-hi","at":1797189667578}
   ]
 }

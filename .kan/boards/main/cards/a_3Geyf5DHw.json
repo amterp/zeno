@@ -22,14 +22,14 @@
     "blocked"
   ],
   "position": "b0Y",
-  "provenance": "ai-proposed",
+  "provenance": "endorsed",
   "related": [
     "a_3E1tLe9Hg",
     "a_3E2PDvhhF"
   ],
   "title": "Revisit the 512-byte compaction focus/then_prompt cap and canonical-mode 1024-byte PTY write limits",
   "type": "chore",
-  "updated_at_millis": 1797171462680,
+  "updated_at_millis": 1797189669245,
   "history": [
     {"field":"column","value":"ideas","at":1797171461916}
   ]

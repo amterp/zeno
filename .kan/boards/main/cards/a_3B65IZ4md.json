@@ -5,17 +5,26 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3Gmc9P3PO",
+      "body": "All 7 child cards completed; closing epic after release triage.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797189662713
+    }
+  ],
   "created_at_millis": 1796349485384,
   "creator": "Alexander Terp",
   "description": "The owner's framing: Muster should offer the primitives, not one hardcoded built-in rule per case. All architectural rulings are now recorded in Fencil (lua-agent-plugins, lua-runtime-placement-and-scope, lua-ui-and-cli-surfaces, config-toml-and-init-lua, package-fetching-and-pinning).\n\n## Terminology\n\nLua units are called **plugins** (built-in plugins shipped with Muster, plus user plugins and init.lua). Inside a plugin: **listeners** (muster.on), **actions** (muster.action), **CLI commands** (muster.command), **timers** (muster.after / muster.every), **records**, and **events**. Avoid calling them 'rules' (collides with detection manifest rules) or 'policies' (collides with group messaging policies).\n\n## Direction (all settled in Fencil)\n\n- Standard Lua 5.4 via mlua (sandboxed, memory cap, instruction budget), running inside each pane's owning daemon so plugins survive app quits and network drops.\n- Listeners default to local-owned subjects (scope = 'local') with opt-in scope = 'all' on linked daemons.\n- Built-in plugins ship in the daemon data archive; user init.lua and local plugins push from the laptop over the daemon protocol and cache on disk.\n- Durable state uses a namespaced PluginStore trait backed by atomic JSON files (carried across handoffs); timers run on the daemon clock for deterministic offline tests.\n- Three bounded native UI slots (omni bar ui.pick/ui.input, existing ui.banner, keyed pane badges/subtitles/status) plus JS-enabled canvases; no native UI layout language.\n- In v1: plugins can publish namespaced custom records and events on the daemon API, register named actions, and declare typed CLI subcommands (e.g. muster wake) while core Rust CLI verbs always take precedence.\n- Settings remain in config.toml (including [plugins.\u003cname\u003e] tables), read-only from Lua; optional init.lua beside it holds code.\n- Rust keeps per-byte work, readiness-gated typing (doorbell), delivery guarantees, attribution, and durability. Lua decides what to do and when.\n- Tests are never weakened when porting a feature to Lua; they may adapt where behavior changes and should grow.\n\n## Order\n\n1. Pane facts carry raw context tokens, idle time, and last input (a_3B65J1t32).\n2. muster events --json (a_3B65JRAhI).\n3. Design the Lua runtime and its primitives (a_3B7OS774L).\n4. Compaction plugin + custom API records/events/actions + CLI commands (a_3B7OSXCYB, a_3B7OTP69P).\n5. Built-in wake timer plugin (a_3B65QbqKN) and remaining agent plugins (helpers, stall notices, messaging - a_3B7OSzarP).",
   "id": "a_3B65IZ4md",
-  "position": "Zk",
+  "position": "YmA",
   "provenance": "approved",
   "title": "Lua plugins: users can write pane automations, actions, CLI commands, and replace built-in agent plugins",
   "type": "feature",
-  "updated_at_millis": 1796358177133,
+  "updated_at_millis": 1797189663034,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796349485384}
+    {"field":"column","value":"backlog-hi","at":1796349485384},
+    {"field":"column","value":"done","at":1797189663034}
   ]
 }

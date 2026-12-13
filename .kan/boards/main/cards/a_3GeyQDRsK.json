@@ -28,13 +28,13 @@
     "blocked"
   ],
   "position": "b0X",
-  "provenance": "human-raised",
+  "provenance": "endorsed",
   "related": [
     "a_3B65IZ4md"
   ],
   "title": "Fast, low-barrier ad-hoc Lua self-mods, throwaway scripts, and hot reload",
   "type": "feature",
-  "updated_at_millis": 1797171934014,
+  "updated_at_millis": 1797189668642,
   "history": [
     {"field":"column","value":"ideas","at":1797171452692}
   ]

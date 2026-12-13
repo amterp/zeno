@@ -23,10 +23,10 @@
     "blocked"
   ],
   "position": "b0c",
-  "provenance": "ai-proposed",
+  "provenance": "endorsed",
   "title": "Custom cmd-click link rules (e.g. issue keys to tracker URLs)",
   "type": "feature",
-  "updated_at_millis": 1797171484152,
+  "updated_at_millis": 1797189668790,
   "history": [
     {"field":"column","value":"ideas","at":1797171483929}
   ]
