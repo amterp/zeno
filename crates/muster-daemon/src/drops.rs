@@ -4,8 +4,8 @@
 //! Nothing here writes them. This removes each one a week after it came, as the image cache
 //! does with pasted images.
 //!
-//! Only what a window put there is touched: a directory named as a drop is named, owned by this
-//! user, holding files and nothing else. A symlink is removed as a link, never followed.
+//! Each drop has a private directory owned by the daemon's user. The sweep checks its contents
+//! before removing it. A symlink is removed as a link, never followed.
 
 use std::fs;
 use std::io;
@@ -82,33 +82,36 @@ impl Drops {
             }
             let drop = entry.path();
             let metadata = fs::symlink_metadata(&drop)?;
-            if metadata.uid() != owner()
+            if !private_directory(&metadata)
                 || now.duration_since(metadata.modified()?).unwrap_or_default() <= RETENTION
             {
                 continue;
             }
-            remove_drop(&drop)?;
+            if drop_can_be_removed(&drop, metadata.uid())? {
+                fs::remove_dir_all(&drop)?;
+            }
         }
         Ok(())
     }
 }
 
-/// Removes one drop's files and then its directory, or leaves it whole when it holds anything
-/// that is not a file or a link: a directory there was not put there by a window.
-fn remove_drop(drop: &Path) -> io::Result<()> {
-    let mut files = Vec::new();
-    for entry in fs::read_dir(drop)? {
-        let entry = entry?;
-        let kind = entry.file_type()?;
-        if !(kind.is_file() || kind.is_symlink()) {
-            return Ok(());
+fn drop_can_be_removed(drop: &Path, uid: u32) -> io::Result<bool> {
+    let mut directories = vec![drop.to_owned()];
+    while let Some(directory) = directories.pop() {
+        for entry in fs::read_dir(directory)? {
+            let entry = entry?;
+            let metadata = entry.metadata()?;
+            if metadata.uid() != uid {
+                return Ok(false);
+            }
+            if metadata.is_dir() {
+                directories.push(entry.path());
+            } else if !(metadata.is_file() || metadata.is_symlink()) {
+                return Ok(false);
+            }
         }
-        files.push(entry.path());
     }
-    for file in files {
-        fs::remove_file(file)?;
-    }
-    fs::remove_dir(drop)
+    Ok(true)
 }
 
 fn private_directory(metadata: &fs::Metadata) -> bool {
@@ -188,7 +191,16 @@ mod tests {
 
         let nested = drops.path.join("drop-nested1");
         private(&nested.join("inner"));
+        fs::write(nested.join("inner/notes"), b"contents").unwrap();
+        symlink(&scratch.0, nested.join("inner/outside")).unwrap();
         aged(&nested, past);
+
+        let special = drops.path.join("drop-special1");
+        private(&special.join("inner"));
+        fs::write(special.join("notes"), b"keep the whole drop").unwrap();
+        let pipe = special.join("inner/pipe");
+        assert!(std::process::Command::new("mkfifo").arg(&pipe).status().unwrap().success());
+        aged(&special, past);
 
         let linked = drops.path.join("drop-linked1");
         symlink(&scratch.0, &linked).unwrap();
@@ -198,7 +210,9 @@ mod tests {
         assert_eq!(fs::read(&outside).unwrap(), b"keep");
         assert!(young.join("a.png").exists());
         assert!(foreign.exists());
-        assert!(nested.join("inner").exists());
+        assert!(!nested.exists());
+        assert!(special.join("notes").is_file());
+        assert!(pipe.exists());
         assert!(fs::symlink_metadata(&linked).unwrap().file_type().is_symlink());
     }
 

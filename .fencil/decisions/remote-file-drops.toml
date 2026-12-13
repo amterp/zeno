@@ -45,3 +45,33 @@ why = '''
 Muster had no Finder drop at all, local or remote; Ghostty's escaping makes a drop read the same as in Ghostty and is what agents already parse. Keeping the file's name keeps its extension for the program reading the path, and a fresh private directory per file means equal names never collide and nothing of the person's is overwritten. The image-paste cache's sibling keeps Muster's remote files in one place, with the same seven-day retention. sftp streams large files and needs nothing installed remotely (ssh-file-copy). Folders are left for a follow-up, matching `muster cp`. The 1 GiB cap matches the image cache's.
 '''
 change = "Also require that no other user can write the drops root's parent, so the checked root cannot be replaced before the copy uses it."
+
+[[revisions]]
+id = "ty8xismy"
+base = "eq4m336v"
+date = 2026-12-13
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A Finder drop pastes escaped paths into the terminal pane where it landed, as in Ghostty.
+An SSH pane gets the paths of its copies after the transfer succeeds. SFTP copies each file or
+folder over the existing master into daemon.drops/drop-<drawn id>/<original name> beside the
+daemon socket. Each item has a fresh 0700 wrapper. The 0700 drops root must be a real directory
+owned by the user, and the parent cannot be writable by other users outside the user's group.
+Remote drops share a 1 GiB cap on regular-file contents across all items. A folder can contain
+ordinary files and directories. A symlink or special entry inside it refuses the drop. The staged
+directories give their owner enough access to remove the copy later.
+
+Typing waits behind the copy. Escape or Ctrl+C cancels it. Only the window can initiate a
+Finder drop. The daemon sweeps private, owned drop directories older than seven days at startup
+and hourly. The sweep accepts regular files, directories, and symlinks owned by the daemon's user,
+and removes symlinks as links. A tree containing other entries is left in place.
+'''
+why = '''
+A private wrapper preserves names without a collision and keeps partial transfers away from
+the pane. SFTP streams over the existing link. The aggregate cap bounds the file contents in
+both single-file and recursive drops. The seven-day retention matches the image paste cache.
+'''
+change = "Allow Finder folder drops over SSH under the existing transfer cap and retention policy."

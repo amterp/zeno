@@ -1,17 +1,16 @@
-//! Files dropped from the Finder onto a terminal pane: their escaped paths typed into it, as
-//! Ghostty types them, after copying each file to the pane's machine when that is an SSH machine.
+//! Finder drops paste escaped paths into the terminal. On an SSH pane, files and folders are
+//! copied to its machine first.
 //!
 //! A copy goes to `daemon.drops/drop-<random>/<file name>` over there, `daemon.sock` being the
 //! daemon's socket (`install::drops_directory`), beside the cache image paste keeps
-//! (`daemon.images`): the name is the file's own, so a program reading the path sees its
-//! extension, and each file gets a fresh private directory, so two drops of
+//! (`daemon.images`): each item keeps its name in a fresh private directory, so two drops of
 //! `report.pdf` never meet and nothing of the person's is written over. The daemon over there
 //! removes what is older than a week (`muster-daemon`'s `drops` module). The copy is `sftp` over
 //! the link's master, the way `muster cp` copies, and typing meanwhile waits behind it as it does
 //! behind a pasted image.
 
 use std::fmt::Write as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use muster_core::PaneKey;
@@ -23,7 +22,7 @@ use muster_core::input::{ImageCancellation, ImagePasteError, InputEvent, InputSi
 use muster_core::mirror::backend::PaneId;
 use muster_core::names::{Mint, Minter};
 use muster_daemon_proto::install::drops_directory;
-use muster_ssh::transfer::{sftp, sftp_stoppable, sftp_word};
+use muster_ssh::transfer::{sftp_stoppable, sftp_word};
 use muster_ssh::{Remote, quoted};
 
 use crate::ffi;
@@ -33,6 +32,7 @@ use crate::session::{self, WindowId};
 /// The most one drop copies to an SSH machine, all of its files together: the size of the cache
 /// a pasted image goes to.
 const MAX_DROP_BYTES: u64 = 1 << 30;
+const CANCELED: &str = "the copy was canceled";
 
 pub(crate) fn drop_files(window: WindowId, dropped: &proto::DropFiles) -> Response {
     let named = PaneKey::new(&DaemonId::new(&dropped.daemon_id), &PaneId::new(&dropped.pane_id));
@@ -88,7 +88,7 @@ pub(crate) fn drop_files(window: WindowId, dropped: &proto::DropFiles) -> Respon
     let link_socket = destination.socket.clone();
     // The files are read on the worker too: a stalled network volume must not hold the window.
     let spawned = std::thread::Builder::new().name("file drop".into()).spawn(move || {
-        let result = copyable(&paths).and_then(|files| {
+        let result = copyable(&paths, &upload.cancellation).and_then(|files| {
             copy_to(&worker_key.daemon, &link_socket, &files, &upload.cancellation)
         });
         log::info(
@@ -125,43 +125,88 @@ pub(crate) fn drop_files(window: WindowId, dropped: &proto::DropFiles) -> Respon
     Response::ok()
 }
 
-/// A dropped file, and the name its copy keeps.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Copyable {
     path: String,
     name: String,
+    directory: bool,
 }
 
-/// The dropped paths as files to copy, or why the drop copies none of them.
-fn copyable(paths: &[String]) -> Result<Vec<Copyable>, String> {
+fn copyable(paths: &[String], cancellation: &ImageCancellation) -> Result<Vec<Copyable>, String> {
     if paths.is_empty() {
         return Err("nothing was dropped".into());
     }
     let mut total_bytes = 0u64;
     let mut files = Vec::with_capacity(paths.len());
     for path in paths {
-        let metadata = std::fs::metadata(path)
+        if cancellation.is_canceled() {
+            return Err(CANCELED.into());
+        }
+        let name = copy_name(path)?;
+        if path.chars().any(|ch| ch.is_control() && ch != '\t') {
+            return Err(format!("{} contains a control character", shown(path)));
+        }
+        let metadata = std::fs::symlink_metadata(path)
             .map_err(|error| format!("{} cannot be read: {error}", shown(path)))?;
-        if metadata.is_dir() {
-            return Err(format!(
-                "{} is a folder; only files are copied to an SSH machine",
-                shown(path)
-            ));
+        let directory = metadata.is_dir();
+        if directory {
+            count_folder_bytes(Path::new(path), &mut total_bytes, cancellation)?;
+        } else {
+            // A standalone Finder drop has always accepted a link to a regular file.
+            let metadata = if metadata.is_symlink() {
+                std::fs::metadata(path)
+                    .map_err(|error| format!("{} cannot be read: {error}", shown(path)))?
+            } else {
+                metadata
+            };
+            if !metadata.is_file() {
+                return Err(format!("{} is not a regular file or folder", shown(path)));
+            }
+            count_bytes(&mut total_bytes, metadata.len())?;
         }
-        if !metadata.is_file() {
-            return Err(format!("{} is not a regular file", shown(path)));
-        }
-        total_bytes = total_bytes.saturating_add(metadata.len());
-        files.push(Copyable { path: path.clone(), name: copy_name(path)? });
+        files.push(Copyable { path: path.clone(), name, directory });
     }
-    if total_bytes > MAX_DROP_BYTES {
+    Ok(files)
+}
+
+fn count_folder_bytes(
+    root: &Path,
+    total_bytes: &mut u64,
+    cancellation: &ImageCancellation,
+) -> Result<(), String> {
+    let read_error = |path: &Path, error| format!("{path:?} cannot be read: {error}");
+    let mut folders: Vec<PathBuf> = vec![root.to_owned()];
+    while let Some(folder) = folders.pop() {
+        if cancellation.is_canceled() {
+            return Err(CANCELED.into());
+        }
+        for entry in std::fs::read_dir(&folder).map_err(|err| read_error(&folder, err))? {
+            if cancellation.is_canceled() {
+                return Err(CANCELED.into());
+            }
+            let entry = entry.map_err(|err| read_error(&folder, err))?;
+            let metadata = entry.metadata().map_err(|err| read_error(&entry.path(), err))?;
+            if metadata.is_dir() {
+                folders.push(entry.path());
+            } else if metadata.is_file() {
+                count_bytes(total_bytes, metadata.len())?;
+            } else {
+                return Err(format!("{:?} is not a regular file or folder", entry.path()));
+            }
+        }
+    }
+    Ok(())
+}
+
+fn count_bytes(total_bytes: &mut u64, file_bytes: u64) -> Result<(), String> {
+    *total_bytes = total_bytes.saturating_add(file_bytes);
+    if *total_bytes > MAX_DROP_BYTES {
         return Err(format!(
-            "the dropped files come to {} MiB; at most {} MiB is copied to an SSH machine at once",
-            total_bytes >> 20,
+            "at most {} MiB is copied to an SSH machine in one drop",
             MAX_DROP_BYTES >> 20
         ));
     }
-    Ok(files)
+    Ok(())
 }
 
 /// The name a dropped file's copy keeps: its own, provided that is one plain name.
@@ -197,7 +242,6 @@ fn copy_to(
     files: &[Copyable],
     cancellation: &Arc<ImageCancellation>,
 ) -> Result<Vec<String>, String> {
-    const CANCELED: &str = "the copy was canceled";
     if cancellation.is_canceled() {
         return Err(CANCELED.into());
     }
@@ -216,6 +260,9 @@ fn copy_to(
         .to_str()
         .ok_or("the daemon's socket on that machine is not UTF-8")?
         .to_string();
+    if drops.chars().any(|ch| ch.is_control() && ch != '\t') {
+        return Err("the drops directory on that machine contains a control character".into());
+    }
     let mut minter = Minter::new(Mint::Drawn);
     let directories: Vec<String> =
         files.iter().map(|_| format!("{drops}/{}", fresh(&mut minter))).collect();
@@ -227,15 +274,12 @@ fn copy_to(
         .zip(&directories)
         .map(|(file, directory)| format!("{directory}/{}", file.name))
         .collect();
+    let wrappers = shell_paths(&directories);
+    // Recursive SFTP keeps directory modes. The copies need owner access so the sweep can
+    // delete a tree copied from a read-only folder.
+    let writable = format!("find {wrappers} -type d ! -perm -0700 -exec chmod u+rwx {{}} +");
     let clean_up = || {
-        let mut cleanup = String::new();
-        for copy in &copies {
-            let _ = writeln!(cleanup, "-rm {}", sftp_word(copy));
-        }
-        for directory in &directories {
-            let _ = writeln!(cleanup, "-rmdir {}", sftp_word(directory));
-        }
-        let _ = sftp(&connection, &cleanup);
+        let _ = connection.shell(&format!("{writable}\nfind {wrappers} -depth -delete"));
     };
     if cancellation.is_canceled() {
         clean_up();
@@ -243,16 +287,25 @@ fn copy_to(
     }
     let mut batch = String::new();
     for (file, copy) in files.iter().zip(&copies) {
-        let _ = writeln!(batch, "put {} {}", sftp_word(&file.path), sftp_word(copy));
+        let put = if file.directory { "put -R" } else { "put" };
+        let _ = writeln!(batch, "{put} {} {}", sftp_word(&file.path), sftp_word(copy));
     }
-    let transferred = sftp_stoppable(&connection, &batch, |stop| cancellation.on_cancel(stop));
+    let transferred = sftp_stoppable(&connection, &batch, |stop| cancellation.on_cancel(stop))
+        .and_then(|()| {
+            if files.iter().any(|file| file.directory) && !cancellation.is_canceled() {
+                connection
+                    .shell(&writable)
+                    .map_err(|why| format!("could not make the copied folders writable: {why}"))?;
+            }
+            Ok(())
+        });
+    if cancellation.is_canceled() {
+        clean_up();
+        return Err(CANCELED.into());
+    }
     if let Err(why) = transferred {
         clean_up();
-        return Err(if cancellation.is_canceled() {
-            CANCELED.into()
-        } else {
-            format!("could not copy the files: {why}")
-        });
+        return Err(format!("could not copy the files: {why}"));
     }
     Ok(copies)
 }
@@ -265,7 +318,7 @@ fn copy_to(
 fn place_for(drops: &str, directories: &[String]) -> String {
     let root = quoted(drops);
     let parent = quoted(Path::new(drops).parent().and_then(Path::to_str).unwrap_or("/"));
-    let made = directories.iter().map(|directory| quoted(directory)).collect::<Vec<_>>().join(" ");
+    let made = shell_paths(directories);
     format!(
         "umask 077\n\
          me=\"$(id -u)\"\n\
@@ -277,6 +330,10 @@ fn place_for(drops: &str, directories: &[String]) -> String {
          then echo 'the drops directory is not a directory this user owns' >&2; exit 1; fi\n\
          chmod 700 {root} && mkdir -- {made}\n"
     )
+}
+
+fn shell_paths(paths: &[String]) -> String {
+    paths.iter().map(|path| quoted(path)).collect::<Vec<_>>().join(" ")
 }
 
 /// A directory name no other drop has used. `mkdir` without `-p` makes it, so a name that was
@@ -349,19 +406,34 @@ mod tests {
     }
 
     #[test]
-    fn folders_and_missing_files_are_not_copied() {
+    fn folders_and_files_share_the_drop_byte_limit() {
         let directory = std::env::temp_dir().join(format!("muster-drop-{}", std::process::id()));
-        std::fs::create_dir_all(&directory).unwrap();
+        let folder = directory.join("a folder");
+        std::fs::create_dir_all(folder.join("inner/empty")).unwrap();
+        let large = std::fs::File::create(folder.join("inner/large")).unwrap();
+        large.set_len(MAX_DROP_BYTES - 5).unwrap();
         let file = directory.join("notes.txt");
         std::fs::write(&file, b"hello").unwrap();
-        let folder = directory.to_string_lossy().into_owned();
-        let file = file.to_string_lossy().into_owned();
+        let paths = [&file, &folder].map(|path| path.to_str().unwrap().to_owned());
+        let cancellation = ImageCancellation::default();
 
-        let files = copyable(std::slice::from_ref(&file)).unwrap();
-        assert_eq!(files, [Copyable { path: file.clone(), name: "notes.txt".into() }]);
-        assert!(copyable(&[file.clone(), folder.clone()]).unwrap_err().contains("is a folder"));
-        assert!(copyable(&[format!("{folder}/missing")]).unwrap_err().contains("cannot be read"));
-        assert!(copyable(&[]).is_err());
+        let files = copyable(&paths, &cancellation).unwrap();
+        assert_eq!(files[0].name, "notes.txt");
+        assert!(!files[0].directory);
+        assert_eq!(files[1].name, "a folder");
+        assert!(files[1].directory);
+        large.set_len(MAX_DROP_BYTES - 4).unwrap();
+        assert!(copyable(&paths, &cancellation).unwrap_err().contains("1024 MiB"));
+        assert!(
+            copyable(&[format!("{}/missing", paths[1])], &cancellation)
+                .unwrap_err()
+                .contains("cannot be read")
+        );
+        assert!(copyable(&[], &cancellation).is_err());
+
+        large.set_len(10).unwrap();
+        std::os::unix::fs::symlink(&file, folder.join("inner/link")).unwrap();
+        assert!(copyable(&paths, &cancellation).unwrap_err().contains("inner/link"));
         std::fs::remove_dir_all(directory).unwrap();
     }
 

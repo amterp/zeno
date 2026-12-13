@@ -94,15 +94,16 @@ Running `muster open <url>` or using `BROWSER=muster-open` from an SSH pane uses
 forward for these loopback links. Program requests still follow `open_urls` and the browser
 open rate limits.
 
-## Drop files on a pane
+## Drop files or folders on a pane
 
-Dropping files from the Finder on a pane types their paths into it, separated by spaces and
-escaped with backslashes as Ghostty escapes them. On an SSH pane, each file is first copied to
-that machine, keeping its name, into a new private directory beside the daemon's socket: under
-`daemon.drops/` for `daemon.sock`.
-What you type during the copy is held and arrives after the paths, and Escape or Ctrl+C
-cancels the copy. The daemon on that machine deletes drops older than seven days. A drop to an
-SSH pane copies regular files only, at most 1 GiB in total; a folder refuses the whole drop.
+Dropping files or folders from the Finder on a pane types their paths into it, separated by
+spaces and escaped as Ghostty escapes them. An SSH pane gets the copied paths. Each dropped item
+keeps its name inside a new private directory under `daemon.drops/`, beside `daemon.sock`.
+
+An SSH drop copies at most 1 GiB of file contents across all items. Folders may contain regular
+files and subfolders, including empty ones. A symlink or special file inside a folder refuses
+the whole drop. What you type during the copy arrives after the paths. Escape or Ctrl+C cancels
+the copy. The remote daemon deletes drops older than seven days.
 
 ## Trust boundary
 

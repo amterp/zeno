@@ -628,7 +628,9 @@ fn a_devenv_shell(
 
 #[test]
 #[ignore = "needs the devenv container; run through ./dev --ssh"]
-fn dropped_files_are_copied_to_the_devenv_and_their_paths_typed_before_held_input() {
+fn dropped_files_and_folders_are_copied_before_held_input_is_typed() {
+    use std::os::unix::fs::PermissionsExt;
+
     let _turn = muster::testing::fresh_session();
     let home = scratch_home();
     let (host, options) = devenv();
@@ -646,6 +648,14 @@ fn dropped_files_are_copied_to_the_devenv_and_their_paths_typed_before_held_inpu
     std::fs::create_dir_all(&local).unwrap();
     let shot = local.join("it's a shot.png");
     let notes = local.join("notes.txt");
+    let folder = local.join("source [review]");
+    let nested = folder.join("nested");
+    std::fs::create_dir_all(nested.join("empty")).unwrap();
+    std::fs::write(nested.join(".hidden"), b"nested content").unwrap();
+    std::fs::set_permissions(&nested, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let _writable_again = Finally(Box::new(|| {
+        let _ = std::fs::set_permissions(&nested, std::fs::Permissions::from_mode(0o755));
+    }));
     let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
     png.resize(3 << 20, 0x42);
     std::fs::write(&shot, &png).unwrap();
@@ -653,7 +663,7 @@ fn dropped_files_are_copied_to_the_devenv_and_their_paths_typed_before_held_inpu
     assert_ok(&answer(request::Payload::DropFiles(muster::proto::DropFiles {
         daemon_id: "devenv".into(),
         pane_id: pane.clone(),
-        paths: [&shot, &notes].iter().map(|path| path.to_string_lossy().into_owned()).collect(),
+        paths: [&shot, &folder, &notes].map(|path| path.to_str().unwrap().to_owned()).into(),
     })));
     assert_ok(&dialed(
         &socket,
@@ -670,10 +680,14 @@ fn dropped_files_are_copied_to_the_devenv_and_their_paths_typed_before_held_inpu
         text.ends_with("AFTER\r").then_some(text)
     });
     let typed = received.strip_suffix("AFTER\r").unwrap();
-    let (first, second) = typed.split_once(".png ").expect("two paths, one space apart");
+    let (first, rest) = typed.split_once(".png ").expect("the image path first");
     let first = format!("{first}.png");
+    let folder_name = r"/source\ \[review\]";
+    let (folder_path, last) =
+        rest.split_once(&format!("{folder_name} ")).expect("the escaped folder path second");
+    let folder_path = format!("{folder_path}{folder_name}").replace('\\', "");
     assert!(first.ends_with(r"/it\'s\ a\ shot.png"), "{typed}");
-    assert!(second.ends_with("/notes.txt"), "{typed}");
+    assert!(last.ends_with("/notes.txt"), "{typed}");
     let unescaped = first.replace('\\', "");
     let (dropped_in, _) = unescaped.rsplit_once('/').unwrap();
     let (root, _) = dropped_in.rsplit_once("/drop-").expect("a drop's own directory");
@@ -700,7 +714,7 @@ fn dropped_files_are_copied_to_the_devenv_and_their_paths_typed_before_held_inpu
             "stat -c %a {dir}; cmp -s {copy} /dev/stdin && echo SAME; cat {notes}",
             dir = muster_ssh::quoted(unescaped.rsplit_once('/').unwrap().0),
             copy = muster_ssh::quoted(&unescaped),
-            notes = muster_ssh::quoted(second),
+            notes = muster_ssh::quoted(last),
         ),
     );
     assert!(remote.starts_with("700\n"), "{remote}");
@@ -713,6 +727,15 @@ fn dropped_files_are_copied_to_the_devenv_and_their_paths_typed_before_held_inpu
         .output()
         .unwrap();
     assert_eq!(output.stdout, png);
+    let remote_folder = over_ssh(
+        &host,
+        &options,
+        &format!(
+            "cd {} && test -d nested/empty && test -w nested && cat nested/.hidden",
+            muster_ssh::quoted(&folder_path),
+        ),
+    );
+    assert_eq!(remote_folder, "nested content");
 }
 
 #[test]
@@ -745,7 +768,7 @@ fn clicking_a_loopback_link_and_muster_open_in_a_devenv_pane_share_a_forward() {
         || read_pane(&socket, &pane),
     );
     let url = format!("http://localhost:{port}/app?q=1#top");
-    type_into(&socket, &pane, &format!("~/.muster/bin/muster open '{}'", url));
+    type_into(&socket, &pane, &format!("~/.muster/bin/muster open '{url}'"));
     let program =
         until_some("the program's forwarded URL", || PROGRAM_OPENED.lock().unwrap().clone());
     assert_eq!(program.daemon_id, "devenv");
