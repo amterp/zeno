@@ -1,0 +1,26 @@
+id = "composable-hot-reload-config"
+question = "How does Muster compose configuration across multiple files and declare recurring schedules in config?"
+tags = ["config", "schedule", "shell", "daemon"]
+paths = ["crates/muster-core/src/config.rs", "crates/muster-core/src/config/file.rs", "Sources/MusterMac/ConfigWatcher.swift", "docs/configuration.md"]
+
+[[revisions]]
+id = "z1tecftu"
+date = 2026-12-13
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Keep one unified `config.toml` schema and add general `include = [...]` composability rather than introducing separate hardcoded top-level config files for each feature. Declarative recurring schedules live as `[[schedule]]` blocks inside `config.toml` (or any file it includes, such as `include = ["?schedules.toml"]`), targeted via `daemon` / `daemons` and pushed and cached per daemon like `[plugins]`. `resume.toml` remains the sole local-only security exception read directly by each daemon.
+
+Includes resolve relative to the including file (with `~/` expanded on the reader machine), support `?optional` entries and single-segment `*` globs, enforce cycle detection and depth/file caps (8 / 64), and merge base-first: included files apply in listed order (later include overrides earlier), then the including file's own keys override its includes. Tables deep-merge by key; `[[schedule]]` (by `id`), `[[daemon]]` (by `name`), and `[[directory]]` (by canonical `path`) replace earlier entries with the same key. Each file is validated standalone for syntax and unknown keys before merged cross-file checks; failed reloads are atomic and keep the prior valid config. Core passes `watched_config_paths` (including ancestor directories for missing optional includes, even on failed reloads) across the seam to `ConfigWatcher` so all config, schedule, plugin, and theme changes hot-reload without app or daemon restarts.
+'''
+why = '''
+Composable `include = [...]` lets users split schedules, machine-local overrides, and shared dotfiles however they like without multiplying top-level config formats, validators, or file-watcher edge cases. Base-first order matches TOML's top-to-bottom reading order (`include` sits at the top before table headers). Hot-reloadability without restarting the app or daemons is a core Muster design pillar.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-13
+  quote = "And yeah, I think that approach, that design approach number three makes sense. And yeah, ideally all the config and everything, like this should be kind of a design pillar that we try and make muster as cloud reloadable as possible without needing restarts, especially of the demon itself ... Yep, this sounds good. Proceed."
+  note = "Owner approved unified config.toml with include composability and [[schedule]] blocks, hot-reloadability without restarts as a design pillar, and the reviewed Track 2 spec."

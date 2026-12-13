@@ -22,3 +22,27 @@ Giving users and agents an instant way to query the live mirror or attach short-
   date = 2026-12-13
   quote = "4 This all sounds relatively good. ... Yeah, this all sounds great. ... Absolutely, this is approved"
   note = "Agreeing to the proposed muster lua one-shot and ephemeral watcher design, headless reload push, and approval of the reviewed three-milestone spec."
+
+[[revisions]]
+id = "54pzj03r"
+base = "uj3p1mpl"
+date = 2026-12-13
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+`muster lua` supports two modes against a live daemon (defaulting to the workstation local daemon for cross-machine visibility, with `--here` or `--daemon <name>` overrides): (1) one-shot evaluation (`muster lua [-e code | file | -]`) in a single-use Lua state that supports coroutine yielding up to `--timeout`, prints logs and JSON/text results, and tears down cleanly on completion or disconnect; and (2) ephemeral watchers (`muster lua --watch`) loaded into a dedicated `Layer::Ephemeral` (capped at 16 plugins, unable to shadow persistent plugins, untouched by `SetPlugins` pushes, never persisted across restarts or handoffs).
+
+Ephemeral watchers created inside a pane (without `--detached`) tie to that pane with no silent default TTL and unload when the pane closes for good (`--ttl <dur>` is opt-in). Watchers created with `--detached` or outside any pane require an explicit `--ttl <dur>` or `--no-ttl`. They appear in `muster plugin list`/`status` marked `ephemeral` and stop via `muster plugin stop <id>`. Headless reload (`muster plugin reload --from-disk`) pushes local plugins without an open window, and app-side reload failures surface a throttled error banner.
+'''
+why = '''
+A silent 4-hour default TTL surprises users and agents when a long-running watcher quietly disappears. Matching `muster watch`'s least-surprise rule - pane-tied by default inside a pane, explicit lifetime when detached - keeps both watcher surfaces consistent and leak-free without magic timeouts.
+'''
+change = "Align `muster lua --watch` lifetime with `muster watch`: pane-tied with no silent 4h TTL when created inside a pane, and explicit `--ttl` or `--no-ttl` required when detached or outside a pane."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-13
+  quote = "For number two, yeah, I think I like this kind of semantics. Maybe also apply that to the mustard Lua command."
+  note = "Owner asked to apply the same pane-tied / explicit-detached lifetime semantics to muster lua --watch."

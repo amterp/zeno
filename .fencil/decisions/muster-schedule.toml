@@ -44,3 +44,34 @@ every morning. The 30 seconds exists because the daemon always reaches a due tim
 and the default of no catch-up must not make every run a miss.
 '''
 review = "The card set the surface (argv after `--`, --in/--at/--cron, --catch-up 0s, --id/--replace, --pane, on disk, a banner on failure, wake removed); the rest of this answer was chosen while building and no owner has read it."
+
+[[revisions]]
+id = "y1mvvjdy"
+base = "ie4wr6ty"
+date = 2026-12-13
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+`muster schedule` replaces the `wake` plugin and `muster wake`. Each daemon keeps its own schedules in `<socket stem>.schedules.json` beside its state file and runs them itself, with no window. A schedule is an argv run with no shell, due once (`--in`, `--at`) or at each time a five-field cron expression names, read in the daemon's time zone.
+
+- A run is a separate runner process (`muster-daemon run-schedule`) that holds a file lock while the command runs and writes the exit code and the end of stderr to a result file. The daemon reads that file, so a run that spans a daemon restart or replacement is still recorded.
+- A due time runs at most once. The daemon writes the run as started, with the due time consumed, before it starts the runner. A daemon that dies between the two records the run as failed.
+- A due time reached within 30 seconds is on time. Later than that it runs only inside `--catch-up`, whose default is `0s`. A late cron schedule is judged by the newest time it passed and runs once; a miss is counted and logged. A missed one-time schedule ends as `missed` with a banner.
+- A due time that arrives while the previous run is still going is skipped and counted.
+- A one-time schedule stays listed for 24 hours after it ends and does not hold its id.
+- A failed run raises a banner; a cron schedule raises one for the first failure of a streak.
+- A schedule bound to a pane shows a badge, waits while the pane is closed and can be reopened, and is cancelled when the pane is forgotten. Cancelling never kills a run in flight.
+- Schedules are not on the public API. Alongside runtime CLI schedules (`source = "runtime"`), recurring cron schedules may be declared in `config.toml` (or files it includes) as `[[schedule]]` blocks and pushed via `SetConfigSchedules` (on app connect, config hot-reload, or headless `muster reload`). Config records carry `source = "config"` and `source_install`; reconciliation updates only that install's config records while preserving run history and leaving runtime CLI schedules and other installs' schedules untouched. Dev checkouts (`tools/run-checkout`) set `MUSTER_DISABLE_CONFIG_SCHEDULES=1` by default so linked configs do not double-run production schedules. `muster schedule cancel` refuses config-declared schedules and points the user to `config.toml`.
+'''
+why = '''
+Declarative `[[schedule]]` entries in `config.toml` let users keep recurring cron jobs version-controlled and hot-reloaded across daemons while preserving `muster-schedule`'s crash-safe runner, history, and at-most-once guarantees. Scoping reconciliation by `source_install` and disabling config schedule pushes in dev checkouts prevents multiple installs or machines sharing a remote daemon from clobbering or double-running each other's schedules.
+'''
+change = "Add config-declared `[[schedule]]` reconciliation (`source = \"config\"` + `source_install`), dev-checkout opt-out (`MUSTER_DISABLE_CONFIG_SCHEDULES`), and headless `muster reload` push alongside runtime CLI schedules."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-13
+  quote = "Yep, this sounds good. Proceed."
+  note = "Owner approved the reviewed Track 2 spec covering declarative [[schedule]] reconciliation and multi-install safety."

@@ -1,0 +1,26 @@
+id = "condition-monitoring-watch-plugin"
+question = "How does Muster support condition-based monitoring and live agent event subscriptions alongside muster schedule?"
+tags = ["lua", "plugins", "cli", "schedule"]
+paths = ["crates/muster-lua", "crates/muster-daemon/src/plugins", "docs/lua-plugins.md"]
+
+[[revisions]]
+id = "58its2vj"
+date = 2026-12-13
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Keep two sibling verbs: `muster schedule` remains the wall-clock, cron, catch-up, reboot-durable daemon scheduler in Rust, while `muster watch` is a built-in Lua plugin (`plugins/watch/`) dogfooding Muster's own primitives: streaming `muster.spawn` (daemon reader thread with Rust regex pre-filter, burst coalescing, and `killpg` teardown), `muster.proc.watch_pid` (with OS process start-time identity against PID reuse), `muster.on("pane.changed", { scope = "all" })`, `muster.fs.stat` on one shared timer, `PluginStore`, and repeatable/variadic `muster.command` flags.
+
+Watches created inside a pane (without `--detached`) tie to that pane with no silent default timeout (auto-cancelling when the pane closes for good, showing a `Watch` badge, and waking on unsatisfiable conditions such as a permanently forgotten watched pane or lost remote link). Watches created detached or outside a pane require both an explicit lifetime (`--timeout <dur>` or `--forever`) and an explicit delivery target (`--wake <pane>`, `--notify`, or `-- <argv...>`). Continuous `--cmd --on-line` watches throttle and coalesce unread wakes via `muster.holding` rather than flooding an agent.
+'''
+why = '''
+Keeping wall-clock/cron durability in Rust preserves `muster-schedule`'s crash-safe runner and catch-up guarantees, while building `muster watch` as a Lua plugin gives every user and agent the same streaming subprocess and PID-watch primitives directly and keeps the built-in watch UX replaceable. Tying pane-created watches to the pane with no silent timeout avoids surprising agents that intentionally wait longer than a fixed window while still preventing forgotten detached watches from leaking.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-13
+  quote = "Okay, it makes sense regarding number one. For number two, yeah, I think I like this kind of semantics. ... Yep, this sounds good. Proceed."
+  note = "Owner agreed to keep muster schedule and muster watch as two sibling verbs, adopted pane-tied default lifetime with no silent timeout and explicit detached lifetime, and approved the reviewed Track 2 design."

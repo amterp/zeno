@@ -25,3 +25,27 @@ runs. Explicit commands return the wake's resolved date and UTC offset, since th
 can use a different time zone than the caller.
 '''
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "w6wtlqfb"
+base = "sn1eblbt"
+date = 2026-12-13
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A plugin command declaring a single non-repeatable `--pane` with type `pane` targets the daemon that owns that pane by default (`target = "pane"`). The daemon receiving the command resolves the pane and sends the original arguments and canonical pane ID to its owner, which interprets typed values including clock times in its own time zone.
+
+A plugin command declaring `target = "caller"` - or declaring `--pane` with `repeat = true` - runs on the caller pane's daemon (or the receiving daemon when called outside a pane) instead of forwarding to a single watched pane's daemon, and observes panes on other machines through `scope = "all"`. A command with no target runs on the receiving daemon. Core CLI names are reserved, and the later plugin layer wins when two plugins use the same remaining name.
+'''
+why = '''
+Commands such as `muster watch add --pane otter --pane heron --cmd ...` can observe multiple panes across machines while running local `--cmd`, `--file`, or `--pid` conditions and binding lifecycle to the caller's pane. Routing those commands to a watched pane's daemon would execute them on the wrong machine or fail when multiple machines are named.
+'''
+change = "Allow plugin commands to declare `target = \"caller\"` (and automatically target the caller's daemon whenever `--pane` is repeatable) so commands that observe multiple or remote panes still run locally."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-13
+  quote = "Yep, this sounds good. Proceed."
+  note = "Owner approved the reviewed Track 2 spec including caller-daemon targeting for repeatable --pane / muster watch."
