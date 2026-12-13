@@ -3,6 +3,7 @@
 //! Both are answered once the daemon holds them, and typed as a plugin's ready line is.
 
 use serde_json::Value;
+use std::time::Duration;
 
 use crate::support::*;
 
@@ -129,6 +130,36 @@ fn a_first_prompt_waits_out_a_startup_dialog() {
     assert_eq!(heard(&daemon, "read brief.md and start"), 0, "typed into a dialog");
 
     daemon.set_agent_state("p1", proto::AgentState::Idle);
+    until_heard(&daemon, "read brief.md and start");
+    assert_eq!(heard(&daemon, "read brief.md and start"), 1);
+}
+
+#[test]
+fn a_first_prompt_waits_for_a_rename_to_reach_the_agent() {
+    let daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    let create = proto::pane_request::Create {
+        command: Some(format!("{} dialog unechoed", daemon.agent_path().display())),
+        prompt: Some("read brief.md and start".to_string()),
+        name: Some("builder".to_string()),
+        ..create("p1", in_new_tab("t1"))
+    };
+    make(&mut control, create);
+    daemon.until_agent_started("p1", proto::AgentState::Blocked);
+    daemon.set_agent_state("p1", proto::AgentState::Idle);
+    daemon.type_into("p1", "deaf 600");
+    until_text(&mut control, "p1", "tick 2");
+
+    daemon.advance(Duration::from_secs(3));
+    assert_eq!(logged(&daemon, "session.name.typed").len(), 1);
+    daemon.advance(Duration::from_secs(1));
+    daemon.advance(Duration::from_secs(2));
+    assert_eq!(logged(&daemon, "plugin.line.typed").len(), 0, "queued behind an unobserved rename");
+
+    daemon.hear_again_unasked();
+    until_heard(&daemon, "/rename builder");
+    until_text(&mut control, "p1", "tick 3");
+    daemon.advance(Duration::from_secs(1));
     until_heard(&daemon, "read brief.md and start");
     assert_eq!(heard(&daemon, "read brief.md and start"), 1);
 }
