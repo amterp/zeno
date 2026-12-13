@@ -148,6 +148,26 @@ impl Daemon {
         self.run_agent_with(pane, " starting unechoed", proto::AgentState::Idle);
     }
 
+    /// [`Daemon::run_starting_agent_unechoed`], with the first line the agent reads left out of
+    /// its screen too, until [`Daemon::paint_agent`]: a prompt that reads empty while a line sits
+    /// in it unsent.
+    pub fn run_starting_agent_unpainted(&self, pane: &str) {
+        self.run_agent_with(pane, " starting unechoed unpainted", proto::AgentState::Idle);
+    }
+
+    /// Waits until the agent [`Daemon::run_starting_agent_unpainted`] started has read its first
+    /// line, which it has not painted.
+    pub fn until_agent_drafted(&self) {
+        let drafted = self.root().join("home/fake-agent-drafted");
+        until("the fake agent to read its first line", || drafted.exists(), ());
+    }
+
+    /// Has the agent [`Daemon::run_starting_agent_unpainted`] started paint the line it read.
+    pub fn paint_agent(&self) {
+        std::fs::write(self.root().join("home/fake-agent-paint"), "")
+            .expect("the harness can write into the daemon's home");
+    }
+
     /// [`Daemon::run_starting_agent`], with a line of its screen redrawn five times a second from
     /// its first frame, as an animated statusline is: a screen that is never still.
     pub fn run_starting_agent_animated(&self, pane: &str) {

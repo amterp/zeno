@@ -237,6 +237,10 @@ pub(crate) struct Messages {
     /// by pane: sent while the prompt holds exactly that, unless a ring's messages have been read
     /// since, when it is taken back.
     left: HashMap<String, doorbell::Left>,
+    /// The last ring typed into each pane, as a line left there, whatever became of it: a ring
+    /// let go as sent whose text a later wake finds in the prompt is left again
+    /// (`doorbell::rearm_left`).
+    last_rung: HashMap<String, doorbell::Left>,
     /// The last wake typed in each pane that carried a message's text, by pane, until its
     /// agent's harness says it accepted that wake, which marks the message read.
     carried: HashMap<String, doorbell::Carried>,
@@ -324,6 +328,7 @@ impl Messages {
             in_hand: HashSet::new(),
             ringing: HashSet::new(),
             left: HashMap::new(),
+            last_rung: HashMap::new(),
             carried: HashMap::new(),
             held: HashMap::new(),
             ringable: HashMap::new(),

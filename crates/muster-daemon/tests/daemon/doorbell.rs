@@ -797,6 +797,34 @@ fn a_ring_whose_agent_went_to_work_at_a_screen_with_no_prompt_was_taken() {
     assert!(rung[1].contains("still unread"), "{rung:?}");
 }
 
+/// A screen can lag what was typed: a ring's prompt read as empty five seconds on is taken for
+/// the ring sent, and the ring is let go. If its text then shows in the prompt, unsent, a later
+/// wake finds it there, and it is the doorbell's own line again rather than somebody's draft:
+/// Return is pressed for it, and the later wake rings once it has gone.
+#[test]
+fn a_ring_let_go_as_sent_and_then_found_unsent_is_sent_for_a_later_wake() {
+    let mut agent = Agent::to_come();
+    agent.daemon.run_starting_agent_unpainted("p1");
+    agent.post("p1", "a brief");
+    agent.daemon.until_agent_drafted();
+    let let_go = agent.daemon.advance(ANSWER);
+    assert_eq!(agent.logged(let_go, &[r#""event":"msg.ring.pressed_again""#]), 0);
+
+    agent.daemon.paint_agent();
+    agent.until_ring_shows();
+    let posted = agent.posting_as("critic", "p1", "a review", false);
+    assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Deferred);
+    let found = agent.pass(LOOK_AGAIN, 2);
+    assert_eq!(agent.logged(found, &[r#""event":"msg.ring.left_found""#]), 1);
+    let rung = agent.until_rung(1);
+    assert!(rung[0].contains("integrator"), "{rung:?}");
+    agent.until_painted();
+
+    agent.daemon.advance(ANSWER);
+    let rung = agent.until_rung(2);
+    assert!(rung[1].contains("critic"), "{rung:?}");
+}
+
 /// `muster pane new --run claude` and then a post to the pane it printed: the post comes before
 /// detection has found the agent, and is rung once it has and the agent is idle (MIP-4, section
 /// 14).

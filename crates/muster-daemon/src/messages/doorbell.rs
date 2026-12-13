@@ -36,6 +36,8 @@
 //! take it, is left: once its agent is idle, Return is pressed for it while the prompt holds
 //! exactly its text, up to the same few presses in all, and those again each time a later wake
 //! finds it there, so a prompt the doorbell filled never reads as somebody's draft for good. A
+//! ring let go as sent, at a prompt that read empty before its screen showed the text, is left
+//! the same way once a later wake finds its text there. A
 //! ring typed at work and left is meant for the turn it went into, so its Return is pressed
 //! while that turn runs too, ever further apart, its prompt read before each press as before its
 //! first. A session's name the doorbell's thread typed and gave up is left the same way. A ring
@@ -525,11 +527,7 @@ fn ring_one(shared: &Shared, wake: Wake, seen: &Seen) -> Tried {
                 return Tried::Refused;
             }
             let at = clock::now();
-            let mut messages = shared.messages();
-            messages.left.remove(pane_of(&wake));
-            messages.held.remove(pane_of(&wake));
-            drop(messages);
-            Tried::Rang(Rung {
+            let rung = Rung {
                 wake,
                 text: line,
                 wait: Some(wait),
@@ -541,10 +539,17 @@ fn ring_one(shared: &Shared, wake: Wake, seen: &Seen) -> Tried {
                 covered: false,
                 blank: 0,
                 unread: 0,
-            })
+            };
+            let pane = pane_of(&rung.wake);
+            let mut messages = shared.messages();
+            messages.left.remove(pane);
+            messages.held.remove(pane);
+            messages.last_rung.insert(pane.to_string(), Left::ring(&rung, false));
+            drop(messages);
+            Tried::Rang(rung)
         }
         AtPrompt::Holds(draft) => {
-            rearm_left(shared, &wake, &draft);
+            rearm_left(shared, &wake, seen, &draft);
             waits(&wake, "its prompt is not empty");
             Tried::Waits(wake, Held::Draft)
         }
@@ -753,10 +758,18 @@ fn looked_at_work(
 /// the last one that did finds the prompt holding it and nothing else: whatever swallowed them may
 /// have gone since, and a prompt the doorbell filled must not hold every later wake for good. A
 /// wake held behind it is looked at again every few seconds, and only a new post re-arms it.
-fn rearm_left(shared: &Shared, wake: &Wake, held: &str) {
+///
+/// A pane with no line left gets its last ring back as one when the prompt holds that ring and
+/// nothing else ([`find_left`]).
+fn rearm_left(shared: &Shared, wake: &Wake, seen: &Seen, held: &str) {
     let by = (wake.notice.group.clone(), wake.notice.last);
+    let pane = pane_of(wake);
     let mut messages = shared.messages();
-    let Some(left) = messages.left.get_mut(pane_of(wake)) else { return };
+    if !messages.left.contains_key(pane) {
+        find_left(&mut messages, pane, seen, held, &by);
+        return;
+    }
+    let Some(left) = messages.left.get_mut(pane) else { return };
     if left.presses > PRESSES
         && left.rearmed_by.as_ref() != Some(&by)
         && prompt::is_only(held, &left.text)
@@ -764,8 +777,31 @@ fn rearm_left(shared: &Shared, wake: &Wake, held: &str) {
         left.presses = 0;
         left.pressed = None;
         left.rearmed_by = Some(by);
-        log::info("msg.ring.left_rearmed", fields! { "pane" => pane_of(wake) });
+        log::info("msg.ring.left_rearmed", fields! { "pane" => pane });
     }
+}
+
+/// Leaves the last ring typed into `pane` there again, with its Returns to be pressed, when the
+/// doorbell has let it go and a wake, `by`, finds the prompt holding it and nothing else.
+///
+/// A ring is let go as sent when its prompt reads empty, and a screen can lag what was typed:
+/// the text can show up afterwards, unsent. Nothing would press Return for it then, and every
+/// later wake would wait behind it as behind somebody's draft. Not while the ring is still
+/// looked after, nor once anybody has typed into the pane since it was typed, when the prompt
+/// may hold more than the screen shows; and once for each wake, as a line is re-armed.
+fn find_left(messages: &mut Messages, pane: &str, seen: &Seen, held: &str, by: &(String, u64)) {
+    if messages.rung.iter().any(|rung| pane_of(&rung.wake) == pane) {
+        return;
+    }
+    let Some(last) = messages.last_rung.get_mut(pane) else { return };
+    let typed_since = seen.io.someone_typed_at().is_some_and(|at| at > last.typed);
+    if typed_since || last.rearmed_by.as_ref() == Some(by) || !prompt::is_only(held, &last.text) {
+        return;
+    }
+    last.rearmed_by = Some(by.clone());
+    let left = Left { presses: 0, pressed: None, known_unsent: true, ..last.clone() };
+    messages.left.insert(pane.to_string(), left);
+    log::info("msg.ring.left_found", fields! { "pane" => pane });
 }
 
 /// Takes back a ring left in a prompt whose messages were read, at a prompt holding it and nothing
@@ -1262,7 +1298,7 @@ fn rearm_behind_a_compaction(shared: &Shared, behind: Vec<(Wake, Seen)>) {
         if let AtPrompt::Holds(draft) =
             prompt::look(&seen.io, &seen.agent, &shared.detecting, false)
         {
-            rearm_left(shared, &wake, &draft);
+            rearm_left(shared, &wake, &seen, &draft);
         }
     }
 }
@@ -1330,6 +1366,7 @@ fn take_in_hand(messages: &mut Messages, ringing: &Reaching) {
 /// no wake waits there.
 fn forget_gone(messages: &mut Messages, panes: &Panes) {
     messages.left.retain(|pane, _| panes.exists(pane));
+    messages.last_rung.retain(|pane, _| panes.exists(pane));
     messages.carried.retain(|pane, _| panes.exists(pane));
     let Messages { held, pending, .. } = messages;
     held.retain(|pane, _| pending.iter().any(|wake| pane_of(wake) == pane));
