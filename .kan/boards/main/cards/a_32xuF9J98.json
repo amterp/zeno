@@ -5,7 +5,11 @@
   "area": [
     "backend"
   ],
-  "column": "ideas",
+  "blocked_by": [
+    "a_3GoaTzZMT",
+    "a_3GoaVuR3f"
+  ],
+  "column": "backlog-hi",
   "comments": [
     {
       "id": "c_3GmcL2Wf1",
@@ -18,15 +22,13 @@
   "creator": "Alexander Terp",
   "description": "From the owner's note (2026-11-19), read back to him and confirmed: Claude Code has a Monitor tool that wakes the agent when a command's output matches; Codex has no such concept. Muster could offer a verb that subscribes an agent to something - a build's exit, a file, another pane's state - and wakes it through the daemon when it happens, for any harness. Related: `report --waiting --until-exits` and `pane wait` cover parts of this. Filed as an idea: the note did not say to build it.",
   "id": "a_32xuF9J98",
-  "labels": [
-    "blocked"
-  ],
-  "position": "at",
-  "provenance": "endorsed",
+  "position": "Yzc",
+  "provenance": "approved",
   "title": "A harness-neutral way for an agent to subscribe to something and be woken when it happens",
   "type": "feature",
-  "updated_at_millis": 1797189669924,
+  "updated_at_millis": 1797194370425,
   "history": [
-    {"field":"column","value":"uncommitted","at":1795147887307}
+    {"field":"column","value":"uncommitted","at":1795147887307},
+    {"field":"column","value":"backlog-hi","at":1797194369927}
   ]
 }

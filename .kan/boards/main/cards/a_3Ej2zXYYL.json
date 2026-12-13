@@ -5,20 +5,21 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "blocked_by": [
+    "a_3GoaZ2JUv"
+  ],
+  "column": "backlog-hi",
   "created_at_millis": 1796885634750,
   "creator": "Alexander Terp",
   "description": "Deferred from a_2vh0QcvL9 (owner 2026-12-09): optional declarative schedule definitions in config alongside runtime daemon-state schedules.",
   "id": "a_3Ej2zXYYL",
-  "labels": [
-    "blocked"
-  ],
-  "position": "b5l",
-  "provenance": "endorsed",
+  "position": "Yzb",
+  "provenance": "approved",
   "title": "Support declarative schedules.toml alongside daemon-state schedules",
   "type": "feature",
-  "updated_at_millis": 1797189670066,
+  "updated_at_millis": 1797194371406,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796885634750}
+    {"field":"column","value":"backlog-lo","at":1796885634750},
+    {"field":"column","value":"backlog-hi","at":1797194370957}
   ]
 }
