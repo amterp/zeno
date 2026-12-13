@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "three-devenv-window",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1797199068481,
+  "creator": "Alexander Terp",
+  "description": "2026-12-13: at a load average of about 40 on 10 cores, three of the four devenv_window tests timed out after 60 s waiting for the far daemon to make its first pane or tab, which stopped the tier before its Linux suites. All four passed alone at a load of about 14.",
+  "id": "a_3GqYpnnM9",
+  "position": "b47",
+  "provenance": "agent-approved",
+  "title": "🎲 Three devenv_window tests time out on a loaded machine and fail the --ssh tier",
+  "type": "bug",
+  "updated_at_millis": 1797199068481,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797199068481}
+  ]
+}

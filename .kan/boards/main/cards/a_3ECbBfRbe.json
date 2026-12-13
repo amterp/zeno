@@ -5,26 +5,33 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3GmcDnok6",
       "body": "Approved in 2026-12-13 triage.",
       "author": "Alexander Terp",
       "created_at_millis": 1797189665433
+    },
+    {
+      "id": "c_3GqYmkecf",
+      "body": "Landed on main: muster open of a loopback URL from an SSH pane forwards the port and opens it, as cmd-click does (Fencil pane-link-forwarding). Validation, open_urls and rate limits run before forwarding. Checked over real SSH.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797199066468
     }
   ],
   "created_at_millis": 1796808300986,
   "creator": "Alexander Terp",
   "description": "Cmd-clicking a localhost:\u003cport\u003e link in an SSH pane now auto-forwards and opens it locally (a_3E2PG5GH3), while running 'muster open http://localhost:\u003cport\u003e' inside a remote pane still opens the Mac's own port. Decide whether muster open should share the same loopback auto-forwarding path.",
   "id": "a_3ECbBfRbe",
-  "position": "Yzq",
+  "position": "Ze",
   "provenance": "approved",
   "title": "Auto-forward localhost URLs passed to muster open from a remote SSH pane",
   "type": "enhancement",
-  "updated_at_millis": 1797189665433,
+  "updated_at_millis": 1797199066468,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796808300986},
-    {"field":"column","value":"backlog-hi","at":1797189665267}
+    {"field":"column","value":"backlog-hi","at":1797189665267},
+    {"field":"column","value":"review","at":1797199066166}
   ]
 }

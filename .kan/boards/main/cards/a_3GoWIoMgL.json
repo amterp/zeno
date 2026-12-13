@@ -9,6 +9,12 @@
       "body": "Also 2026-12-13, same conditions: verbs::a_persons_request_is_answered_while_a_journal_is_written failed once and passed alone; clear_screen_away_from_a_prompt failed a second time in another run.",
       "author": "Alexander Terp",
       "created_at_millis": 1797194760331
+    },
+    {
+      "id": "c_3GqYqKcit",
+      "body": "Also 2026-12-13: Swift MusterMacTests.ContextMenuTests/aTabsMenu() (ContextMenuTests.swift:842) failed once and passed twice alone. And one ./dev --changed run on main failed 96 daemon and seam tests at a load average of 135.9 (several worktrees' gates and two --ssh runs at once); the same tree passed when rerun alone.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797199068681
     }
   ],
   "created_at_millis": 1797194204754,
@@ -19,7 +25,7 @@
   "provenance": "agent-approved",
   "title": "🎲 Four daemon tests failed once under four workers' load and passed alone",
   "type": "bug",
-  "updated_at_millis": 1797194760331,
+  "updated_at_millis": 1797199068681,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797194204754}
   ]

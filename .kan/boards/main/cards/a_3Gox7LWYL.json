@@ -15,6 +15,12 @@
       "body": "Also at that width, Codex: its placeholder is clipped to 'Ask Codex to do anyth' and the pane read 'its prompt holds something typed and not sent', holding a wake until text was typed with pane send. Same shape as a_3GeyXIFyF's clipped Antigravity hints. And Codex's /new asks 'Where should the new conversation run?' (current or new Git worktree), which pane clear and a typed /new both leave waiting at that dialog.",
       "author": "Alexander Terp",
       "created_at_millis": 1797196307373
+    },
+    {
+      "id": "c_3GppwlPVc",
+      "body": "A reviewer's reading of the cause, unchecked: at about 25 columns Claude Code's status line draws a rule of its own, and detection takes a status-line row for the prompt. The screen and the detection output from pane pecan at 2026-12-13 14:52 are saved under docs-free scratch and summarized here: prompt box drawn and empty, rule matched on the status line's row. Ask for the capture if needed before it is cleaned up.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797197342874
     }
   ],
   "created_at_millis": 1797195235357,
@@ -25,7 +31,7 @@
   "provenance": "ai-proposed",
   "title": "A wake is held as 'its prompt is not on its screen' for a Claude Code pane about 24 columns wide, though its empty prompt is drawn",
   "type": "bug",
-  "updated_at_millis": 1797196307373,
+  "updated_at_millis": 1797197342875,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797195235357}
   ]

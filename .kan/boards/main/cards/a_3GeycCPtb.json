@@ -5,7 +5,7 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3GeycvDBu",
@@ -18,22 +18,29 @@
       "body": "Approved in 2026-12-13 triage. Keep omni bar uncluttered; list per-daemon split actions cleanly when multiple daemons are attached.",
       "author": "Alexander Terp",
       "created_at_millis": 1797189663465
+    },
+    {
+      "id": "c_3GqYleNhG",
+      "body": "Landed on main: with a pane selected and more than one daemon attached, the omni bar offers Split Right and Split Down on each machine, sending the pane menu's split request. Two directions per machine to keep the list short.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797199065787
     }
   ],
   "created_at_millis": 1797171460239,
   "creator": "Alexander Terp",
   "description": "The ⌘P omni bar only offers splitting on the current pane's daemon; unlike the pane right-click menu (a_3E1uc1nf2) and CLI (`--daemon`), there is no omni bar action to split onto another attached daemon (e.g. splitting a remote pane onto local/laptop).\n\nExpose per-daemon split actions (e.g. 'Split Right on local', or a split action prompting for daemon) in the omni bar when multiple daemons are attached. From tooling feedback a_3Ff6pkOWw.",
   "id": "a_3GeycCPtb",
-  "position": "Yzu",
+  "position": "Zf",
   "provenance": "approved",
   "related": [
     "a_3E1uc1nf2"
   ],
   "title": "Add 'Split on \u003cdaemon\u003e' actions to the ⌘P omni bar",
   "type": "enhancement",
-  "updated_at_millis": 1797189663465,
+  "updated_at_millis": 1797199065787,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797171460239},
-    {"field":"column","value":"backlog-hi","at":1797189663293}
+    {"field":"column","value":"backlog-hi","at":1797189663293},
+    {"field":"column","value":"review","at":1797199065582}
   ]
 }

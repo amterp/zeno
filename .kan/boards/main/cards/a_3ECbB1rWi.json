@@ -5,26 +5,33 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3GmcEWf2L",
       "body": "Approved in 2026-12-13 triage.",
       "author": "Alexander Terp",
       "created_at_millis": 1797189665883
+    },
+    {
+      "id": "c_3GqYncuQe",
+      "body": "Landed on main: a folder dropped from the Finder onto an SSH pane is copied with recursive SFTP under the same private staging and 1 GiB total cap; a folder holding a symlink or special entry is refused; the seven-day sweep removes directories (Fencil remote-file-drops). Checked over real SSH.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797199067004
     }
   ],
   "created_at_millis": 1796808300589,
   "creator": "Alexander Terp",
   "description": "Remote Finder drops (a_3E2PHs3TT) currently refuse directories (matching muster cp). Follow up to support recursive folder uploads (put -r) while preserving the size cap and safe staging checks.",
   "id": "a_3ECbB1rWi",
-  "position": "Yzp",
+  "position": "Zd",
   "provenance": "approved",
   "title": "Support dropping folders from Finder into remote SSH panes (sftp put -r)",
   "type": "enhancement",
-  "updated_at_millis": 1797189665883,
+  "updated_at_millis": 1797199067004,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796808300589},
-    {"field":"column","value":"backlog-hi","at":1797189665702}
+    {"field":"column","value":"backlog-hi","at":1797189665702},
+    {"field":"column","value":"review","at":1797199066800}
   ]
 }
