@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "ideas",
+  "column": "backlog-hi",
   "comments": [
     {
       "id": "c_3Geyfbzqr",
@@ -16,21 +16,19 @@
   ],
   "created_at_millis": 1797171461916,
   "creator": "Alexander Terp",
-  "description": "Two small byte caps exist when sending text into a pane and feel surprising or unclear:\n1. Compaction `focus` / `then_prompt` is capped at 512 bytes and single-line (`docs/cli/plugins.md`).\n2. `docs/cli/limits.md` warns that canonical-mode terminals drop lines over 1024 bytes (macOS `MAX_CANON`), while `pane send` itself supports 8 MiB into raw-mode harnesses.\n\nRevisit whether the 512-byte single-line cap on `focus`/`then_prompt` is still needed or can be raised / support multi-line text, and clarify or improve handling for long writes into panes. From tooling feedback a_3Ff6q1bjR.",
+  "description": "Drop the arbitrary 512-byte cap on compaction `focus`/`then_prompt` and add a canonical-mode (`ICANON`) guard to `muster pane send` so long lines never silently vanish into the kernel line buffer.\n\n## Scope\n1. **Compaction `focus` and `then_prompt` limits (daemon, Lua runtime, `muster plugin test`, CLI, docs):**\n   - Raise the arbitrary 512-byte cap on both `focus` and `then_prompt` to **64 KiB** (matching `muster schedule` argv / message payloads) across live daemon validation AND `muster plugin test` (keeping both in lockstep, cf. `a_3E1tLe9Hg`).\n   - Send `then_prompt` via bracketed paste (`\u001b[200~...\u001b[201~`) so **multi-line** follow-up prompts work cleanly (allowing `\n` in `then_prompt`, still rejecting other control characters like NUL/ESC).\n   - Keep `focus` single-line (since `/compact \u003cfocus\u003e` is typed as a slash-command argument where a literal newline submits before the rest is typed), still rejecting control chars.\n2. **Canonical-mode (`ICANON`) PTY guard in `muster pane send`:**\n   - Before writing text to a terminal PTY, inspect the PTY's `termios` `ICANON` flag (`tcgetattr`).\n   - If the pane is in canonical (\"cooked\") mode and any single unbroken line in the payload exceeds `MAX_CANON` (1024 bytes on macOS, 4096 bytes on Linux), **refuse loudly** with an actionable message (`\"pane \u003cname\u003e is in canonical mode and would silently drop a line over \u003cMAX_CANON\u003e bytes; pass --force to send anyway or pass input via a file\"`) instead of letting the OS kernel silently drop the bytes and hang the pane.\n   - Add `--force` to `muster pane send` to bypass the `ICANON` guard when explicitly desired.\n   - Raw-mode panes (Claude Code, Codex, Antigravity, zsh, bash, vim, etc.) are completely unaffected and keep accepting up to 8 MiB.\n\n## Verification \u0026 Docs\n- Unit \u0026 integration tests (macOS + `./dev --linux`) for:\n  - 64 KiB single-line `focus` accepted and \u003e64 KiB rejected consistently in daemon and `muster plugin test`.\n  - Multi-line 64 KiB `then_prompt` delivered via bracketed paste after compaction.\n  - `muster pane send` refusing a \u003e1024 B unbroken line to a canonical-mode PTY (`cat`), accepting multi-line payloads where every line is \u003c1024 B, allowing `--force`, and accepting \u003e1024 B single lines to a raw-mode PTY.\n- Update `docs/cli/limits.md` and `docs/cli/plugins.md` to document the 64 KiB compaction limits, multi-line `then_prompt`, and the `ICANON` refusal + `--force` flag.\nFrom tooling feedback `a_3Ff6q1bjR`.",
   "id": "a_3Geyf5DHw",
-  "labels": [
-    "blocked"
-  ],
-  "position": "b0Y",
-  "provenance": "endorsed",
+  "position": "YzX",
+  "provenance": "approved",
   "related": [
     "a_3E1tLe9Hg",
     "a_3E2PDvhhF"
   ],
   "title": "Revisit the 512-byte compaction focus/then_prompt cap and canonical-mode 1024-byte PTY write limits",
   "type": "chore",
-  "updated_at_millis": 1797189669245,
+  "updated_at_millis": 1797197105392,
   "history": [
-    {"field":"column","value":"ideas","at":1797171461916}
+    {"field":"column","value":"ideas","at":1797171461916},
+    {"field":"column","value":"backlog-hi","at":1797197105391}
   ]
 }
