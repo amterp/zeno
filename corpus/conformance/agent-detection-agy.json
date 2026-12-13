@@ -36,6 +36,66 @@
     },
     {
       "expect": {
+        "state": "idle",
+        "prompt": ""
+      },
+      "given": {
+        "agent": "agy",
+        "screen": "──────────────────────────────────────────────────────────────────────\n> Accept-edits mode: file edits auto-approved (shift+tab to cycle)\n──────────────────────────────────────────────────────────────────────\n? for shortcuts\n"
+      },
+      "name": "agy 1.5.29: empty Accept-edits composer",
+      "why": "The mode hint remains readable in the typed view even though the composer is empty."
+    },
+    {
+      "expect": {
+        "state": "idle",
+        "prompt": ""
+      },
+      "given": {
+        "agent": "agy",
+        "screen": "────────────────────────────────────────────────────────────\n> Accept-edits mode: file edits auto-approved (shift+tab...\n────────────────────────────────────────────────────────────\n"
+      },
+      "name": "agy 1.5.30: Accept-edits hint clipped at 60 columns",
+      "why": "The hint can end midway through its key binding."
+    },
+    {
+      "expect": {
+        "state": "idle",
+        "prompt": ""
+      },
+      "given": {
+        "agent": "agy",
+        "screen": "────────────────────────────────────────\n> Accept-edits mode: file edits auto...\n────────────────────────────────────────\n"
+      },
+      "name": "agy 1.5.30: Accept-edits hint clipped at 40 columns",
+      "why": "A narrower pane clips the hint before the key binding."
+    },
+    {
+      "expect": {
+        "state": "idle",
+        "prompt": ""
+      },
+      "given": {
+        "agent": "agy",
+        "screen": "────────────────────────────────────────────────────────────\n> Plan mode: research & plan only (shift+tab to cycle)\n────────────────────────────────────────────────────────────\n? for shortcuts\n"
+      },
+      "name": "agy: empty Plan composer",
+      "why": "Plan mode has its own hint when the composer is empty."
+    },
+    {
+      "expect": {
+        "state": "idle",
+        "prompt": "Plan mode: research & plan only (shift+tab to cycle) is what I see"
+      },
+      "given": {
+        "agent": "agy",
+        "screen": "────────────────────────────────────────────────────────────────────────────\n> Plan mode: research & plan only (shift+tab to cycle) is what I see\n────────────────────────────────────────────────────────────────────────────\n? for shortcuts\n"
+      },
+      "name": "agy: draft sharing a prefix with the Plan mode hint",
+      "why": "A draft that starts with the hint still holds the composer."
+    },
+    {
+      "expect": {
         "skipStateUpdate": true,
         "state": "unknown",
         "prompt": null

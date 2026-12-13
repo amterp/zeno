@@ -1,7 +1,7 @@
 id = "agy"
-version = "2026.12.09.3"
+version = "2026.12.13.1"
 min_engine_version = 21
-updated_at = "2026-12-09T00:00:00Z"
+updated_at = "2026-12-13T00:00:00Z"
 aliases = ["antigravity", "antigravity-cli"]
 
 defer_idle_while_working = true
@@ -161,7 +161,14 @@ priority = 50
 region = "composer"
 line_regex = ['^>(?:\s|$)']
 prompt = '^> ?'
-prompt_placeholder = '^Auto mode: edits & safe commands auto-approved \(shift\+(?:tab to cycle\)|\.\.\.)$'
+prompt_placeholder = '''(?x) ^(?:
+  (?:Auto\ mode:\ edits\ &\ safe\ commands\ auto-approved
+  |Accept-edits\ mode:\ file\ edits\ auto-approved
+  |Plan\ mode:\ research\ &\ plan\ only)\ \(shift\+tab\ to\ cycle\)
+  |(?:Auto\ mode:\ edits\ &\ safe\ commands\ a[a-z-]*
+  |Accept-edits\ mode:\ file\ edits\ auto[a-z-]*
+  |Plan\ mode:\ research\ &\ plan\ only)(?:\ \([a-z+\ ]*)?\.\.\.
+)$'''
 
 # A status line of the person's own takes the place of the count, so the rows of the panel above
 # it count too.
