@@ -14,12 +14,57 @@
 use std::sync::Mutex;
 
 use muster::proto::{
-    CloseTab, CreateTab, Event, OpenWindow, ReadWindow, Request, Response, RosterChanged,
-    SplitPane, Startup, ViewChanged, Window, event, request, response, view_tree,
+    CloseTab, CreateTab, Event, OpenWindow, ReadWindow, RenamePane, Request, Response,
+    RosterChanged, SplitPane, Startup, ViewChanged, Window, event, request, response, view_tree,
 };
 use muster::testing::assert_ok;
+use muster_harness::requests::{create, in_new_tab, make};
 use muster_harness::{Daemon, until};
 use prost::Message;
+
+#[test]
+fn a_burst_of_titles_publishes_the_latest_subtitle_in_fewer_rosters() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_detecting();
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    daemon.set_agent_state("p1", muster_daemon_proto::AgentState::Working);
+
+    BURST_SUBTITLES.lock().unwrap().clear();
+    muster::ffi::muster_set_event_callback(Some(note));
+    assert_ok(&answer(request::Payload::Startup(Startup {
+        config_path: daemon.muster_config().to_string_lossy().into_owned(),
+        ..Startup::default()
+    })));
+    assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
+
+    let titles = (0..32).map(|index| format!("title burst-{index}")).collect::<Vec<_>>().join("\n");
+    daemon.type_into("p1", &titles);
+    until(
+        "the last title to become the roster subtitle",
+        || BURST_SUBTITLES.lock().unwrap().last().is_some_and(|title| title == "burst-31"),
+        || format!("subtitles sent to the shell: {:?}", BURST_SUBTITLES.lock().unwrap()),
+    );
+    let count = BURST_SUBTITLES.lock().unwrap().len();
+    assert!(count < 8, "{count} rosters were sent during one burst of 32 titles");
+
+    assert_ok(&answer(request::Payload::RenamePane(RenamePane {
+        pane_id: "p1".to_string(),
+        name: "build".to_string(),
+        ..RenamePane::default()
+    })));
+    until(
+        "the renamed pane and its latest subtitle to reach the roster",
+        || {
+            latest_roster().is_some_and(|roster| {
+                roster.tabs.iter().flat_map(|tab| &tab.panes).any(|row| {
+                    row.pane_id == "p1" && row.given_name == "build" && row.subtitle == "burst-31"
+                })
+            })
+        },
+        || format!("the latest roster: {:?}", latest_roster()),
+    );
+}
 
 /// A pane in a tab behind the one on screen can be split by name, and the keyboard stays in
 /// the tab somebody is looking at.
@@ -372,6 +417,7 @@ fn keyboard() -> Option<String> {
 }
 
 static ROSTER: Mutex<Option<RosterChanged>> = Mutex::new(None);
+static BURST_SUBTITLES: Mutex<Vec<String>> = Mutex::new(Vec::new());
 static VIEW: Mutex<Option<ViewChanged>> = Mutex::new(None);
 
 extern "C" fn note(bytes: *const u8, len: usize) {
@@ -381,6 +427,14 @@ extern "C" fn note(bytes: *const u8, len: usize) {
     let event = Event::decode(bytes).expect("the core emits events this build can decode");
     match event.payload {
         Some(event::Payload::RosterChanged(roster)) => {
+            BURST_SUBTITLES.lock().unwrap().extend(
+                roster
+                    .tabs
+                    .iter()
+                    .flat_map(|tab| &tab.panes)
+                    .filter(|pane| pane.subtitle.starts_with("burst-"))
+                    .map(|pane| pane.subtitle.clone()),
+            );
             *ROSTER.lock().expect("a panicking test poisoned the roster") = Some(roster);
         }
         Some(event::Payload::ViewChanged(view)) => {
