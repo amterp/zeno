@@ -139,6 +139,30 @@ fn a_caller_outside_this_process_can_ask_what_the_window_is_showing() {
     until_file(&echoed, "text sent to the pane by name to have been run there");
 }
 
+#[cfg(target_vendor = "apple")]
+#[test]
+fn a_caller_that_probes_the_socket_and_leaves_needs_no_warning() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let socket = daemon.root().join("command.sock");
+    let log = daemon.root().join("run.jsonl");
+    assert_ok(&answer(request::Payload::Startup(Startup {
+        config_path: daemon.muster_config().to_string_lossy().into_owned(),
+        command_socket_path: socket.to_string_lossy().into_owned(),
+        log_path: log.to_string_lossy().into_owned(),
+        ..Startup::default()
+    })));
+    assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
+
+    // The CLI's liveness probe connects and closes without sending a request.
+    for _ in 0..64 {
+        drop(UnixStream::connect(&socket).unwrap());
+    }
+    read_window(&socket);
+    let records = std::fs::read_to_string(log).unwrap();
+    assert!(!records.contains("\"event\":\"command.unprotected\""), "{records}");
+}
+
 /// What a caller has to be able to learn, in the order it stops being useful without it: which
 /// panes exist, whether the picture can be trusted, and what is drawn where.
 ///
