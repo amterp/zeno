@@ -217,11 +217,14 @@ only a second timeout ends it. Ending on the first cost seven panes their bridge
 the interface it was opened on, so a laptop docked after the master opened left it on wifi, and every remote pane froze
 whenever the wifi channel was busy (kan a_2qVkK9qfJ). Each second the supervisor compares the interface the master's
 connection is on with the one a new connection to the same address would use. When the same other interface has been
-preferred for five polls and the host answers there, it ends the master and opens another, logged as `tunnel.rerouted`.
-Panes on that machine pause while it does, and a copy in flight fails, so it tries at most once a minute, and a master
-still on the old interface afterwards, as a `BindAddress` keeps it, is left there until the interfaces change. It reads
-the master's connection from the kernel by process id, which is written for macOS alone, and does nothing for a master
-that goes through a `ProxyJump` or `ProxyCommand` and so has no connection of its own (`crates/muster-ssh/src/route.rs`).
+preferred for five polls, it logs in to the host beside the master, since the credential the master was opened with may
+have expired, and only then ends the master and opens another, logged as `tunnel.rerouted`. Panes on that machine pause
+while it does, and a copy in flight fails, so it moves at most once a minute, and a master still on the old interface
+afterwards, as a `BindAddress` keeps it, is left there until the interfaces change. A login that fails is logged as
+`tunnel.not_rerouted` and tried again at doubling waits. It reads the master's connection from the kernel by process id,
+which is written for macOS alone, and leaves alone a master that goes through a `ProxyJump` or `ProxyCommand`, whose
+only connections are ones it forwards, and one that reached its host at a link-local IPv6 address
+(`crates/muster-ssh/src/route.rs`).
 
 **User forwards belong to the SSH coordinator.** The listening daemon binds an IPv4 loopback
 port or a Unix socket in a private directory. The master carries traffic over a separate Unix

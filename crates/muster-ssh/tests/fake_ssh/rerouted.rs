@@ -33,10 +33,6 @@ impl Routes for Laptop {
     fn preferred(&self, _remote: SocketAddr) -> Option<String> {
         Some(self.route())
     }
-
-    fn reaches(&self, _remote: SocketAddr) -> bool {
-        true
-    }
 }
 
 fn open(laptop: &Arc<Laptop>, scratch: &fake::Scratch) -> (Tunnel, String) {

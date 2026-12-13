@@ -4,7 +4,7 @@
 //! on wifi stays there after a cable is plugged in, for as long as wifi stays up.
 
 use std::ffi::CStr;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::time::{Duration, Instant};
 
 /// The connection an ssh master holds to its host.
@@ -17,22 +17,18 @@ pub struct Connection {
 
 /// What this machine says about its routes. A trait, so a test can plug in a cable.
 pub trait Routes: Send + Sync {
-    /// The connection the ssh process `master` holds to its host. None when it cannot be told,
-    /// as for a master that goes through a `ProxyJump` and holds no connection of its own.
+    /// The connection the ssh process `master` holds to its host, or None when it cannot be told.
+    /// A master that goes through a `ProxyJump` or `ProxyCommand` holds none, and one it forwards
+    /// is then taken for it.
     fn held_by(&self, master: u32) -> Option<Connection>;
 
     /// The interface a new connection to `remote` would leave by.
     fn preferred(&self, remote: SocketAddr) -> Option<String>;
-
-    /// Whether a new connection to `remote` is accepted.
-    fn reaches(&self, remote: SocketAddr) -> bool;
 }
 
 /// The routes of the machine this runs on.
 #[derive(Debug, Clone, Copy)]
 pub struct SystemRoutes;
-
-const REACHED_WITHIN: Duration = Duration::from_secs(2);
 
 impl Routes for SystemRoutes {
     fn held_by(&self, master: u32) -> Option<Connection> {
@@ -50,10 +46,6 @@ impl Routes for SystemRoutes {
         asking.connect(remote).ok()?;
         interface_of(asking.local_addr().ok()?.ip())
     }
-
-    fn reaches(&self, remote: SocketAddr) -> bool {
-        TcpStream::connect_timeout(&remote, REACHED_WITHIN).is_ok()
-    }
 }
 
 /// When a master should be replaced by one on the interface its host is now reached by.
@@ -61,6 +53,8 @@ impl Routes for SystemRoutes {
 pub(crate) struct Rerouting {
     differing: Option<(Pair, u32)>,
     tried_at: Option<Instant>,
+    /// Tries in a row that did not end in a move, for the interfaces as they are.
+    failed: u32,
     /// Moved for already. A master still on the old interface was pinned there, as by a
     /// `BindAddress`, so it is left alone until the interfaces change.
     moved_for: Option<Pair>,
@@ -80,11 +74,16 @@ impl Rerouting {
     /// A move blanks every pane on the machine for a moment, so a link that flaps is not followed.
     const APART: Duration = Duration::from_mins(1);
 
+    /// A try that fails can be a refused login, and a far machine may ban an address for a few of
+    /// those, so each wait is twice the last, up to this many doublings: about an hour.
+    const DOUBLINGS: u32 = 6;
+
     /// Takes one poll's interfaces, and says whether to try moving the master now.
     pub(crate) fn due(&mut self, held: &str, preferred: &str, now: Instant) -> bool {
         if held == preferred {
             self.differing = None;
             self.moved_for = None;
+            self.failed = 0;
             return false;
         }
         let pair = Pair { held: held.to_string(), preferred: preferred.to_string() };
@@ -93,25 +92,33 @@ impl Rerouting {
         }
         let polls = match self.differing.take() {
             Some((before, polls)) if before == pair => polls.saturating_add(1),
-            _ => 1,
+            _ => {
+                self.failed = 0;
+                1
+            }
         };
         self.differing = Some((pair, polls));
-        let apart = self.tried_at.is_none_or(|tried| now.duration_since(tried) >= Self::APART);
+        let wait = Self::APART * 2_u32.pow(self.failed.saturating_sub(1).min(Self::DOUBLINGS));
+        let apart = self.tried_at.is_none_or(|tried| now.duration_since(tried) >= wait);
         let due = polls >= Self::SETTLED_POLLS && apart;
         if due {
             self.tried_at = Some(now);
+            self.failed += 1;
         }
         due
     }
 
     /// The interfaces could not be told on this poll.
     pub(crate) fn unknown(&mut self) {
-        self.differing = None;
+        if let Some((_, polls)) = &mut self.differing {
+            *polls = 0;
+        }
     }
 
     /// The master is being replaced for the interfaces last found due.
     pub(crate) fn moving(&mut self) {
         self.moved_for = self.differing.take().map(|(pair, _)| pair);
+        self.failed = 0;
     }
 }
 
@@ -310,8 +317,19 @@ mod tests {
     }
 
     #[test]
-    fn an_interface_that_does_not_reach_the_host_is_tried_again_each_minute() {
-        assert_eq!(polled(&mut Rerouting::default(), 0, "en0", "en8", 130), [4, 64, 124]);
+    fn a_try_that_fails_is_made_again_at_doubling_waits_up_to_about_an_hour() {
+        let tries = polled(&mut Rerouting::default(), 0, "en0", "en8", 12_000);
+        let waits: Vec<u64> = tries.windows(2).map(|pair| (pair[1] - pair[0]) / 60).collect();
+        assert_eq!(waits, [1, 2, 4, 8, 16, 32, 64, 64]);
+    }
+
+    #[test]
+    fn another_interface_does_not_wait_out_the_tries_the_last_one_failed() {
+        let mut rerouting = Rerouting::default();
+        assert_eq!(polled(&mut rerouting, 0, "en0", "en8", 500), [4, 64, 184, 424]);
+        rerouting.unknown();
+        assert!(polled(&mut rerouting, 500, "en0", "en8", 100).is_empty());
+        assert_eq!(polled(&mut rerouting, 600, "en0", "en9", 10), [604]);
     }
 
     #[test]
@@ -380,6 +398,5 @@ mod tests {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
         let remote = listener.local_addr().unwrap();
         assert_eq!(SystemRoutes.preferred(remote).as_deref(), Some(LOOPBACK));
-        assert!(SystemRoutes.reaches(remote));
     }
 }

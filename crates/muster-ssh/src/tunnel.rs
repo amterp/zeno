@@ -14,7 +14,7 @@ use muster_core::diagnostics::{clock, log, poison};
 use muster_core::fields;
 use muster_core::reconnect::Attempts;
 
-use crate::remote::{Remote, master_client_arguments, quoted};
+use crate::remote::{Remote, client_arguments, master_client_arguments, quoted};
 use crate::route::{Rerouting, Routes, SystemRoutes};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -428,7 +428,7 @@ impl Tunnel {
                             log::info("tunnel.settled", fields! { "host" => forward.host.clone() });
                             report(State::Reachable);
                         }
-                        if reroute(&forward, &child, routes.as_ref(), &mut rerouting)
+                        if reroute(&forward, &child, &stopping, routes.as_ref(), &mut rerouting)
                             && !reopen(&forward, &child, &stopping)
                         {
                             return;
@@ -507,11 +507,13 @@ impl Tunnel {
     }
 }
 
-/// Whether to replace a working master with one on the interface its host is now reached by. The
-/// host is dialed there first, since a new interface can be up and lead nowhere.
+/// Whether to replace a working master with one on the interface its host is now reached by. A
+/// login is made there first, beside the master: the new interface can lead nowhere, and what the
+/// master was let in with may have expired since.
 fn reroute(
     forward: &Forward,
     child: &Mutex<Master>,
+    stopping: &AtomicBool,
     routes: &dyn Routes,
     rerouting: &mut Rerouting,
 ) -> bool {
@@ -523,29 +525,95 @@ fn reroute(
         rerouting.unknown();
         return false;
     };
-    if !rerouting.due(&held.interface, &preferred, Instant::now()) {
+    if !rerouting.due(&held.interface, &preferred, Instant::now())
+        || !dials_its_host(forward, stopping)
+    {
         return false;
     }
-    let reached = routes.reaches(held.remote);
-    log::info(
-        if reached { "tunnel.rerouted" } else { "tunnel.route_unreachable" },
-        fields! {
-            "host" => forward.host.clone(),
-            "from" => held.interface,
-            "to" => preferred,
-            "impact" => if reached {
-                "the connection is reopened on the new interface, and this machine's panes \
-                 pause while it is"
-            } else {
-                "the connection stays where it is, and the new interface is tried again in a \
-                 minute"
+    let (host, from, to) = (forward.host.clone(), held.interface, preferred);
+    if let Err(detail) = logs_in(forward, stopping) {
+        log::info(
+            "tunnel.not_rerouted",
+            fields! {
+                "host" => host,
+                "from" => from,
+                "to" => to,
+                "detail" => detail,
+                "impact" => "the connection stays on the interface it has, and a login over the \
+                             new one is tried again later",
+                "check" => "whether `ssh` to the host works from a terminal on this machine",
             },
+        );
+        return false;
+    }
+    log::info(
+        "tunnel.rerouted",
+        fields! {
+            "host" => host,
+            "from" => from,
+            "to" => to,
+            "impact" => "the connection is reopened on the new interface, and this machine's \
+                         panes pause while it is",
         },
     );
-    if reached {
-        rerouting.moving();
+    rerouting.moving();
+    true
+}
+
+/// How long ssh gets to log in over a new interface before the working master is kept.
+const LOGIN_WITHIN: Duration = Duration::from_secs(15);
+
+/// Whether a new connection to the host logs in, leaving the master out of it.
+fn logs_in(forward: &Forward, stopping: &AtomicBool) -> Result<(), String> {
+    let mut arguments = vec!["-o".to_string(), "ClearAllForwardings=yes".to_string()];
+    arguments.extend(client_arguments(&forward.host, &forward.options, "none"));
+    arguments.push("true".to_string());
+    asked(&arguments, LOGIN_WITHIN, stopping).map(drop)
+}
+
+/// Whether ssh connects to the host itself, rather than through a `ProxyJump` or `ProxyCommand`.
+fn dials_its_host(forward: &Forward, stopping: &AtomicBool) -> bool {
+    let mut arguments = vec!["-G".to_string()];
+    arguments.extend(forward.options.iter().cloned());
+    arguments.push(forward.host.clone());
+    asked(&arguments, CONTROL_WITHIN, stopping).is_ok_and(|config| {
+        !config
+            .lines()
+            .any(|line| line.starts_with("proxyjump ") || line.starts_with("proxycommand "))
+    })
+}
+
+/// What ssh prints for `arguments`, or why it failed.
+fn asked(arguments: &[String], within: Duration, stopping: &AtomicBool) -> Result<String, String> {
+    let mut ssh = crate::sealed_command("ssh")
+        .args(arguments)
+        .env("LC_ALL", "C")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .map_err(|error| format!("could not run ssh ({error})"))?;
+    let deadline = Instant::now() + within;
+    loop {
+        match ssh.try_wait() {
+            Ok(Some(status)) if status.success() => {
+                let mut text = String::new();
+                if let Some(mut stdout) = ssh.stdout.take() {
+                    let _ = io::Read::read_to_string(&mut stdout, &mut text);
+                }
+                return Ok(text);
+            }
+            Ok(Some(status)) => return Err(format!("ssh exited ({status}): {}", stderr_of(ssh))),
+            Err(error) => return Err(format!("ssh would not finish ({error})")),
+            Ok(None) => {}
+        }
+        if Instant::now() >= deadline || stopping.load(Ordering::Relaxed) {
+            let _ = ssh.kill();
+            let _ = ssh.wait();
+            return Err(format!("ssh did not finish within {}s", within.as_secs()));
+        }
+        std::thread::sleep(Duration::from_millis(25));
     }
-    reached
 }
 
 /// The spawned master's process id while it runs. An ssh that went to the background has left it,
