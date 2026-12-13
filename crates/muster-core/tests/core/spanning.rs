@@ -191,6 +191,38 @@ fn a_tiny_first_share_keeps_a_valid_return_ratio_when_floated() {
     );
 }
 
+/// A pane floats above its tab's tree, so nothing can go beside it and it has no place to trade.
+/// One machine refuses both in the same words.
+#[test]
+fn a_floating_pane_is_refused_as_floating_rather_than_missing() {
+    let pane = PaneId::new("a");
+    let parts = [
+        part(&json!({"daemon": "laptop", "generation": 1,
+            "copy": "[a|~x@devenv 0.5]", "holds": ["a"]})),
+        part(&json!({"daemon": "devenv", "generation": 1,
+            "copy": "[~a@laptop|x 0.5]", "holds": ["x"]})),
+    ];
+    let settled = BTreeMap::new();
+    let float = Change::Floating {
+        pane,
+        change: muster_core::floating::Change::Float(muster_core::floating::Bounds::CENTERED),
+    };
+    let floated = spanning::rearrange(&parts, &settled, &float).unwrap();
+    let parts = parts
+        .into_iter()
+        .zip(floated.writes)
+        .map(|(part, write)| Part { copy: write.layout, generation: write.generation, ..part })
+        .collect::<Vec<_>>();
+    let refused =
+        |change: &str| spanning::rearrange(&parts, &settled, &read_change(change)).unwrap_err();
+
+    assert_eq!(
+        refused("place n@devenv beside a right"),
+        "a is floating; split beside a tiled pane"
+    );
+    assert_eq!(refused("swap x a"), "a is floating; only tiled panes can swap split positions");
+}
+
 #[test]
 fn a_tiled_copy_on_an_older_daemon_needs_no_floating_edit_record() {
     let pane = PaneId::new("a");

@@ -993,6 +993,33 @@ fn a_pane_made_on_another_machine_goes_below_the_pane_it_was_made_from() {
     assert_eq!(tabs(&devenv), 2, "the devenv holds its own tab and its part of the laptop's");
 }
 
+/// A floating pane has no place in the split tree for anything to go beside, whichever machine the
+/// new pane is for, so the refusal says it floats rather than that the tab does not hold it.
+#[test]
+fn a_split_of_a_floating_pane_onto_another_machine_is_refused_as_floating() {
+    let _turn = muster::testing::fresh_session();
+    let machines =
+        a_tab_spanning_two_machines(&["A"], ("[A|~X@devenv 0.50]", 1), ("[~A@laptop|X 0.50]", 1));
+    assert_ok(&answer(request::Payload::SetFloatingPane(SetFloatingPane {
+        pane_id: SPAN_A.to_string(),
+        tab_id: SPANNING_TAB.to_string(),
+        change: Some(set_floating_pane::Change::Float(muster::proto::CenteredFloat {})),
+        ..SetFloatingPane::default()
+    })));
+    let before = panes(&machines.devenv).len();
+
+    for onto in ["laptop", "devenv"] {
+        let reason = refusal(request::Payload::SplitPane(SplitPane {
+            pane_id: SPAN_A.to_string(),
+            new_pane_daemon_id: onto.to_string(),
+            side: "right".to_string(),
+            ..SplitPane::default()
+        }));
+        assert!(reason.contains("split beside a tiled pane"), "onto the {onto}: {reason}");
+    }
+    assert_eq!(panes(&machines.devenv).len(), before, "a refused split made a pane");
+}
+
 /// A pane dropped on a row on another machine in another tab joins that tab beside the row's
 /// pane, and one moved into a tab by name goes in as a column at the right of the tab's whole
 /// tree, where a second machine's region used to go.

@@ -1299,12 +1299,28 @@ fn place(
 mod tests {
     use super::*;
 
+    fn open_window(config: &std::path::Path) {
+        use crate::proto::{OpenWindow, Request, Response, Startup, request, response};
+        use prost::Message;
+
+        for payload in [
+            request::Payload::Startup(Startup {
+                config_path: config.to_string_lossy().into_owned(),
+                ..Startup::default()
+            }),
+            request::Payload::OpenWindow(OpenWindow::default()),
+        ] {
+            let reply = crate::dispatch(&Request::new(payload).encode_to_vec());
+            let reply = Response::decode(reply.as_slice()).expect("the seam answers");
+            assert!(!matches!(reply.payload, Some(response::Payload::Failure(_))), "{reply:?}");
+        }
+    }
+
     #[test]
     fn a_pending_tree_write_cannot_reach_a_later_sessions_daemon_with_the_same_name() {
         use muster_core::mirror::backend::CopyNode;
         use muster_harness::Daemon as TestDaemon;
         use muster_harness::requests::{create, in_new_tab, make, snapshot};
-        use prost::Message;
 
         let turn = crate::testing::fresh_session();
         let original = TestDaemon::start_built();
@@ -1312,22 +1328,7 @@ mod tests {
         for daemon in [&original, &replacement] {
             make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
         }
-        let open = |daemon: &TestDaemon| {
-            use crate::proto::{OpenWindow, Request, Response, Startup, request, response};
-
-            for payload in [
-                request::Payload::Startup(Startup {
-                    config_path: daemon.muster_config().to_string_lossy().into_owned(),
-                    ..Startup::default()
-                }),
-                request::Payload::OpenWindow(OpenWindow::default()),
-            ] {
-                let reply = crate::dispatch(&Request::new(payload).encode_to_vec());
-                let reply = Response::decode(reply.as_slice()).expect("the seam answers");
-                assert!(!matches!(reply.payload, Some(response::Payload::Failure(_))), "{reply:?}");
-            }
-        };
-        open(&original);
+        open_window(&original.muster_config());
         let local = DaemonId::new("local");
         // Read the way every write reads its channel: under the lock, with the tree.
         let channel = poison::lock(&SESSION, "session")
@@ -1344,13 +1345,64 @@ mod tests {
             based_on_local_float_revision: 0,
         };
         turn.relaunch();
-        open(&replacement);
+        open_window(&replacement.muster_config());
         let _ = tree_writes::send(&local, &TabId::new("t1"), channel.as_ref(), write);
 
         let actual = snapshot(&mut replacement.connect());
         let tab = actual.tabs.iter().find(|tab| tab.tab == "t1").expect("the replacement's tab");
         assert_eq!(tab.layout_generation, 0, "an earlier session wrote to the replacement daemon");
         assert_eq!(tab.zoomed, None, "an earlier session zoomed the replacement's pane");
+    }
+
+    /// A mirror takes a machine's news in before the window gives that machine a region in the
+    /// tab, so a pane can be found by name while the tab's parts still leave its machine out.
+    #[test]
+    fn a_pane_goes_beside_one_whose_machine_has_only_just_joined_the_tab() {
+        use muster_core::mirror::BackendEvent;
+        use muster_core::mirror::backend::{CopyLayout, CopyNode};
+        use muster_harness::Daemon as TestDaemon;
+        use muster_harness::requests::{create, in_new_tab, make, snapshot};
+
+        let _turn = crate::testing::fresh_session();
+        let laptop = TestDaemon::start_built();
+        let devenv = TestDaemon::start_built();
+        make(&mut laptop.connect(), create("p1", in_new_tab("t1")));
+        make(&mut devenv.connect(), create("p2", in_new_tab("t2")));
+        open_window(&laptop.muster_config_naming("laptop", &[("devenv", &devenv)]));
+        let (laptop_id, devenv_id) = (DaemonId::new("laptop"), DaemonId::new("devenv"));
+        let (tab, joined) = (TabId::new("t2"), PaneId::new("p9"));
+        muster_harness::until(
+            "the window to show both machines' tabs",
+            || {
+                let session = poison::lock(&SESSION, "session");
+                let composition = &session.windows[WindowId::default()].composition;
+                composition.region_of(&laptop_id, &TabId::new("t1")).is_some()
+                    && composition.region_of(&devenv_id, &tab).is_some()
+            },
+            || "it does not".to_string(),
+        );
+        {
+            let session = poison::lock(&SESSION, "session");
+            let mut mirror = poison::lock(&session.backends[&laptop_id].mirror, "mirror");
+            let mut pane = mirror.pane(&PaneId::new("p1")).expect("the laptop's pane").clone();
+            pane.id = joined.clone();
+            let mut part = mirror.tab(&TabId::new("t1")).expect("the laptop's tab").clone();
+            part.id = tab.clone();
+            part.root = Some(LayoutNode::Pane(joined.clone()));
+            part.copy = CopyLayout::tiled(CopyNode::Own(joined.clone()));
+            mirror.apply(BackendEvent::PaneOpened(pane));
+            mirror.apply(BackendEvent::TabOpened(part));
+        }
+
+        let spot = spanning::Spot::Beside { pane: joined, side: Side::Right, ratio: None };
+        let arriving =
+            Arriving::Made { new: NewPane::default(), keyboard: Keyboard::StaysPut, split: None };
+        let placed = arrive(WindowId::default(), &devenv_id, &tab, spot, &arriving);
+
+        assert!(placed.is_ok(), "{placed:?}");
+        let held = snapshot(&mut devenv.connect());
+        let part = held.tabs.iter().find(|held| held.tab == "t2").expect("the devenv's tab");
+        assert!(format!("{:?}", part.root).contains("p9"), "{:?}", part.root);
     }
 
     #[test]
