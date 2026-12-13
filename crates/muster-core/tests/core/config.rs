@@ -95,6 +95,7 @@ mod includes {
     fn glob_order_and_the_keyed_arrays_keep_the_first_position() {
         let files = Files::new("glob");
         files.write("config.toml", "include = [\"layers/*.toml\"]\n");
+        files.write("layers/._10-shared.toml", "not TOML");
         files.write(
             "layers/20-local.toml",
             "[[daemon]]\nid = \"second\"\nhost = \"new\"\n\
@@ -125,6 +126,26 @@ mod includes {
             serde_json::json!({"enabled": false})
         );
         assert_eq!(settings["directory"][1]["path"], "~/other");
+        files.write("config.toml", "include = [\"layers/.*.toml\"]\n");
+        assert!(refusal(files.read()).contains("._10-shared.toml"));
+    }
+
+    #[test]
+    fn a_binding_override_can_use_a_different_spelling() {
+        let files = Files::new("binding-spellings");
+        files.write(
+            "base.toml",
+            "[keymap]\n\"core.zoom\" = \"cmd+shift+z\"\n[text]\n\"shift+enter\" = \"base\"\n",
+        );
+        files.write(
+            "config.toml",
+            "include = [\"base.toml\"]\n[keymap]\ncore.zoom = \"cmd+shift+x\"\n\
+             [text]\n\"SHIFT+ENTER\" = \"local\"\n",
+        );
+        let config = files.read().config.unwrap();
+        assert_eq!(config.input.text.into_values().collect::<Vec<_>>(), [b"local".to_vec()]);
+        let zoom = config.bindings.chord(muster_core::input::Action::Zoom);
+        assert_eq!(zoom, Some(muster_core::input::Chord::parse("cmd+shift+x").unwrap()));
     }
 
     #[test]

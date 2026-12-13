@@ -26,7 +26,8 @@ size = 15
 
 Relative paths start beside the file that lists them. `~/` starts at the home directory of the
 person running Muster. A `*` matches within one path component, and Muster reads the matches
-in lexicographic order. A leading `?` skips an absent file or a glob with no matches. An
+in lexicographic order. To match names beginning with a dot, start the pattern component with
+a dot. A leading `?` skips an absent file or a glob with no matches. An
 unreadable or invalid file still causes a refusal. Includes can nest eight levels deep and read
 up to 64 included files. Muster refuses cycles and shows the chain of paths.
 
@@ -36,6 +37,10 @@ family still applies. Ordinary arrays replace earlier arrays. A `[[daemon]]` wit
 `id`, or a `[[directory]]` with the same `path` after trimming trailing slashes, replaces the
 whole earlier block in place. `init.lua` and the local `plugins/` directory still live beside the
 main file.
+
+Package commands find pins in included files too. To change a package declared in an include,
+edit that file. Bulk updates skip included declarations. `muster pkg add` puts new declarations
+in the main file.
 
 Saving an included file or creating a previously missing optional file triggers a reload.
 If any file is invalid or the merged settings conflict, Muster keeps the last valid config

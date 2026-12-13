@@ -4214,7 +4214,7 @@ impl Reading {
                  on this machine"
             }
             Reading::Reload => {
-                "nothing changed; the window is still running the settings it started with, so \
+                "nothing changed; the window is still running its last valid settings, so \
                  this is a file to fix rather than a window to restart"
             }
         }
@@ -4254,9 +4254,8 @@ fn read_config(path: &str, reading: Reading) -> Option<config::Config> {
     match read.config {
         Err(config::ReadError::Root(error)) => {
             let detail = format!(
-                "Muster could not read its config file at {path}: {error}. {} \
-                 Check that the path exists and is readable.",
-                reading.impact()
+                "Muster could not read its config file at {path}: {error}. \
+                 Check that the path exists and is readable."
             );
             log::warn(
                 &reading.event("unreadable"),

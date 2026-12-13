@@ -165,7 +165,7 @@ fn a_refused_include_keeps_the_running_config_until_the_next_valid_reload() {
     static WATCHED: Mutex<Vec<String>> = Mutex::new(Vec::new());
 
     extern "C" fn record_paths(bytes: *const u8, len: usize) {
-        // The event buffer is valid for the duration of this callback.
+        // SAFETY: The event buffer is valid for the duration of this callback.
         let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
         if let Ok(Event { payload: Some(event::Payload::ConfigRead(read)), .. }) =
             Event::decode(bytes)
@@ -192,7 +192,8 @@ fn a_refused_include_keeps_the_running_config_until_the_next_valid_reload() {
     muster::ffi::muster_set_event_callback(Some(record_paths));
     let assert_watching_include = || {
         let watched = std::mem::take(&mut *WATCHED.lock().unwrap());
-        assert!(watched.iter().any(|path| path == &*included.to_string_lossy()), "{watched:?}");
+        let included = included.to_string_lossy();
+        assert!(watched.iter().any(|path| path == included.as_ref()), "{watched:?}");
     };
     assert!(is_ok(&answer(&Request::new(request::Payload::Startup(Startup {
         config_path: config.to_string_lossy().into_owned(),

@@ -4,7 +4,7 @@
 //! The window and `muster config check` both read the file through [`read`], so the check
 //! refuses exactly what the window would.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::fs;
 use std::io::{self, ErrorKind};
@@ -12,9 +12,12 @@ use std::path::{Path, PathBuf};
 
 use toml::{Table, Value};
 
+use crate::input::Chord;
+use crate::packages::{self, PackageSpec};
+
 use super::{
     Config, ThemeFile, built_in_theme, check_plugin_settings, config_from_table, directory_path,
-    parse_table, theme,
+    flatten_keymap_entries, parse_table, theme,
 };
 
 const MAX_INCLUDE_DEPTH: usize = 8;
@@ -46,15 +49,36 @@ pub enum ReadError {
 
 /// Reads the config and records which files and directories can change the next read.
 pub fn read(path: &Path, around: &Surroundings<'_>) -> Read {
-    let mut loader = Loader {
-        around: *around,
-        watched_paths: BTreeSet::new(),
-        stack: Vec::new(),
-        layers: Vec::new(),
-        included_files: 0,
-    };
+    let mut loader = Loader::new(*around);
     let config = loader.read(path);
     Read { config, watched_paths: loader.watched_paths }
+}
+
+#[derive(Debug)]
+pub struct PackageConfig {
+    pub specs: Vec<PackageSpec>,
+    pub included_in: BTreeMap<String, PathBuf>,
+}
+
+/// Reads package settings from the root document the package command is editing and its includes.
+pub fn read_packages(
+    text: &str,
+    path: &Path,
+    home: Option<&Path>,
+) -> Result<PackageConfig, String> {
+    let path = std::path::absolute(path).map_err(|error| error.to_string())?;
+    let mut loader = Loader::new(Surroundings { home, ..Surroundings::default() });
+    let root = parse_table(text)?;
+    let (table, layers) = loader.compose(&path, root)?;
+    let mut included_in = BTreeMap::new();
+    for layer in layers.iter().filter(|layer| layer.path != path) {
+        if let Some(packages) = layer.table.get("packages").and_then(Value::as_table) {
+            for name in packages.keys() {
+                included_in.insert(name.clone(), layer.path.clone());
+            }
+        }
+    }
+    Ok(PackageConfig { specs: packages::read(&table)?, included_in })
 }
 
 struct Layer {
@@ -71,33 +95,38 @@ struct Loader<'a> {
     included_files: usize,
 }
 
-impl Loader<'_> {
+impl<'a> Loader<'a> {
+    fn new(around: Surroundings<'a>) -> Self {
+        Self {
+            around,
+            watched_paths: BTreeSet::new(),
+            stack: Vec::new(),
+            layers: Vec::new(),
+            included_files: 0,
+        }
+    }
+
     fn read(&mut self, path: &Path) -> Result<Config, ReadError> {
         let path = std::path::absolute(path).map_err(ReadError::Root)?;
         self.watch_file(&path);
         let text = fs::read_to_string(&path).map_err(ReadError::Root)?;
-        let mut table = parse_table(&text).map_err(|detail| in_file(&path, detail))?;
-        let includes = take_includes(&mut table).map_err(|detail| in_file(&path, detail))?;
-        if includes.is_empty() {
-            return self.finish(&table, &path, &path, &[]).map_err(|detail| in_file(&path, detail));
-        }
-
-        self.stack.push(fs::canonicalize(&path).unwrap_or_else(|_| path.clone()));
-        self.load_layer(&path, table, includes).map_err(ReadError::Refused)?;
-
-        let mut merged = Table::new();
-        let mut theme_source = &path;
-        let layers = std::mem::take(&mut self.layers);
-        for layer in &layers {
-            if layer.table.contains_key("theme") {
-                theme_source = &layer.path;
+        let table = parse_table(&text).map_err(|detail| in_file(&path, detail))?;
+        let (merged, layers) = self.compose(&path, table).map_err(ReadError::Refused)?;
+        let theme_source = layers
+            .iter()
+            .rev()
+            .find(|layer| layer.table.contains_key("theme"))
+            .map_or(path.as_path(), |layer| layer.path.as_path());
+        let config = self.finish(&merged, &path, theme_source, &layers).map_err(|detail| {
+            if layers.is_empty() {
+                in_file(&path, detail)
+            } else {
+                ReadError::Refused(in_layers(detail, &layers, &[]))
             }
-            merge_table(&mut merged, &layer.table, true);
-        }
-        let config = self
-            .finish(&merged, &path, theme_source, &layers)
-            .map_err(|detail| ReadError::Refused(in_layers(detail, &layers, &[])))?;
-        if let Some(section) = config.refused_sections.first() {
+        })?;
+        if !layers.is_empty()
+            && let Some(section) = config.refused_sections.first()
+        {
             let keys = if section.section == "text" { &["text"][..] } else { &["keymap", "text"] };
             return Err(ReadError::Refused(in_layers(
                 format!("[{}]: {}", section.section, section.detail),
@@ -106,6 +135,23 @@ impl Loader<'_> {
             )));
         }
         Ok(config)
+    }
+
+    fn compose(&mut self, path: &Path, mut table: Table) -> Result<(Table, Vec<Layer>), String> {
+        let includes =
+            take_includes(&mut table).map_err(|detail| format!("{}: {detail}", path.display()))?;
+        if includes.is_empty() {
+            return Ok((table, Vec::new()));
+        }
+
+        self.stack.push(fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf()));
+        self.load_layer(path, table, includes)?;
+        let layers = std::mem::take(&mut self.layers);
+        let mut merged = Table::new();
+        for layer in &layers {
+            merge_table(&mut merged, &layer.table, true);
+        }
+        Ok((merged, layers))
     }
 
     fn finish(
@@ -124,7 +170,7 @@ impl Loader<'_> {
                     read_theme(path)
                 })
             },
-            crate::packages::read,
+            packages::read,
         )?;
         if let Some(built_in) = self.around.built_in_plugins.filter(|plugins| plugins.is_dir()) {
             let installed =
@@ -141,19 +187,25 @@ impl Loader<'_> {
     fn load_layer(
         &mut self,
         path: &Path,
-        table: Table,
+        mut table: Table,
         includes: Vec<String>,
     ) -> Result<(), String> {
         let checked = config_from_table(
             &table,
             |_| Ok(built_in_theme(theme::DEFAULT_THEME).expect("the default theme is built in")),
-            |table| crate::packages::check_layer(table).map(|()| Vec::new()),
+            |table| packages::check_layer(table).map(|()| Vec::new()),
         )
         .and_then(|config| match config.refused_sections.first() {
             Some(section) => Err(format!("[{}]: {}", section.section, section.detail)),
             None => Ok(config.panes.plugin_settings),
         });
         let plugin_settings = checked.map_err(|detail| format!("{}: {detail}", path.display()))?;
+        if let Some(Value::Table(keymap)) = table.get_mut("keymap") {
+            *keymap = flatten_keymap_entries(keymap)
+                .into_iter()
+                .map(|(action, value)| (action, value.clone()))
+                .collect();
+        }
         for entry in includes {
             let (name, optional) =
                 entry.strip_prefix('?').map_or((entry.as_str(), false), |name| (name, true));
@@ -352,11 +404,15 @@ fn take_includes(table: &mut Table) -> Result<Vec<String>, String> {
 }
 
 fn star_matches(pattern: &OsStr, name: &OsStr) -> bool {
-    let mut parts = pattern.as_encoded_bytes().split(|byte| *byte == b'*');
+    let pattern = pattern.as_encoded_bytes();
+    let name = name.as_encoded_bytes();
+    if name.starts_with(b".") && !pattern.starts_with(b".") {
+        return false;
+    }
+    let mut parts = pattern.split(|byte| *byte == b'*');
     let prefix = parts.next().unwrap_or_default();
     let suffix = parts.next_back().unwrap_or_default();
-    let Some(mut rest) =
-        name.as_encoded_bytes().strip_prefix(prefix).and_then(|name| name.strip_suffix(suffix))
+    let Some(mut rest) = name.strip_prefix(prefix).and_then(|name| name.strip_suffix(suffix))
     else {
         return false;
     };
@@ -372,6 +428,12 @@ fn star_matches(pattern: &OsStr, name: &OsStr) -> bool {
 fn merge_table(base: &mut Table, layer: &Table, root: bool) {
     for (key, value) in layer {
         match (base.get_mut(key), value) {
+            (Some(Value::Table(base)), Value::Table(layer)) if root && key == "text" => {
+                let chords: BTreeSet<_> =
+                    layer.keys().filter_map(|key| Chord::parse(key).ok()).collect();
+                base.retain(|key, _| !Chord::parse(key).is_ok_and(|chord| chords.contains(&chord)));
+                base.extend(layer.clone());
+            }
             (Some(Value::Table(base)), Value::Table(layer)) => merge_table(base, layer, false),
             (Some(Value::Array(base)), Value::Array(layer))
                 if root && matches!(key.as_str(), "daemon" | "directory") =>
@@ -458,16 +520,14 @@ fn installed_plugins(
     muster_home: Option<&Path>,
 ) -> crate::plugin_code::Installed {
     let local: Option<PathBuf> = path.parent().map(|directory| directory.join("plugins"));
-    let packages = muster_home
-        .map(|home| crate::packages::installed(&crate::packages::root(home)))
-        .unwrap_or_default();
+    let packages =
+        muster_home.map(|home| packages::installed(&packages::root(home))).unwrap_or_default();
     let mut installed = crate::plugin_code::installed(&[built_in]);
     let shipped_names: Vec<String> = installed.keys().cloned().collect();
     // The first package's plugin of a name is the one pushed, as `PluginCode::read` keeps it.
     let mut pushed: Vec<String> = Vec::new();
     for package in &packages {
-        let offered =
-            crate::plugin_code::installed(&[package.kind(crate::packages::PLUGINS).as_path()]);
+        let offered = crate::plugin_code::installed(&[package.kind(packages::PLUGINS).as_path()]);
         for (name, settings) in offered {
             if pushed.contains(&name) {
                 continue;

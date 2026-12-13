@@ -459,6 +459,55 @@ fn fetch_installs_what_the_config_pins_without_moving_it() {
 }
 
 #[test]
+fn package_commands_read_included_pins_and_keep_edits_in_the_main_file() {
+    let scratch = Scratch::new();
+    let repo = widgets(&scratch);
+    let pinned = repo.head();
+    let shared = scratch.home().join("shared.toml");
+    let pin =
+        format!("[packages.widgets]\nsource = \"{}\"\ncommit = \"{pinned}\"\n", repo.source());
+    std::fs::write(&shared, &pin).unwrap();
+    let config = "include = [\"~/shared.toml\"]\n[packages.widgets]\nauto_update = true\n";
+    std::fs::write(scratch.config(), config).unwrap();
+
+    let (code, out, errors) = scratch.muster(&["list"]);
+    assert_eq!(code, 0, "{out}{errors}");
+    assert!(out.contains("`muster pkg fetch widgets` installs it."), "{out}");
+    let (code, out, errors) = scratch.muster(&["fetch", "widgets"]);
+    assert_eq!(code, 0, "{out}{errors}");
+    assert_eq!(scratch.installed_at("widgets"), pinned);
+
+    for verb in ["update", "remove"] {
+        let (code, out, errors) = scratch.muster(&[verb, "widgets"]);
+        assert_eq!(code, 1, "{out}{errors}");
+        assert!(format!("{out}{errors}").contains("shared.toml"), "{out}{errors}");
+        assert_eq!(scratch.installed_at("widgets"), pinned);
+        assert_eq!(scratch.config_text(), config);
+        assert_eq!(std::fs::read_to_string(&shared).unwrap(), pin);
+    }
+
+    let other = scratch.repo(
+        "other",
+        &[("muster-package.toml", "name = \"other\"\n"), ("themes/other.toml", THEME)],
+    );
+    let (code, out, errors) = scratch.muster(&["add", &other.source()]);
+    assert_eq!(code, 0, "{out}{errors}");
+    assert!(scratch.config_text().contains("[packages.other]"));
+
+    other.commit("Update", &[("themes/other.toml", "[colors]\nbackground = \"#654321\"\n")]);
+    let (code, out, errors) = scratch.muster(&["update"]);
+    assert_eq!(code, 0, "{out}{errors}");
+    assert!(out.contains("skipped") && out.contains("shared.toml"), "{out}");
+    assert_eq!(scratch.installed_at("other"), other.head());
+    assert_eq!(scratch.installed_at("widgets"), pinned);
+
+    let (code, out, errors) = scratch.muster(&["update", "--auto"]);
+    assert_eq!(code, 0, "{out}{errors}");
+    assert!(out.contains("skipped") && out.contains("shared.toml"), "{out}");
+    assert_eq!(std::fs::read_to_string(&shared).unwrap(), pin);
+}
+
+#[test]
 fn update_with_auto_moves_only_the_packages_that_opted_in() {
     let scratch = Scratch::new();
     let manual = widgets(&scratch);

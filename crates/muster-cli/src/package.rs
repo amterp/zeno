@@ -104,9 +104,8 @@ struct Context<'a> {
 
 impl Context<'_> {
     fn open_config(&self) -> Result<ConfigFile, String> {
-        let file = ConfigFile::open(&self.config)?;
-        file.specs()?;
-        Ok(file)
+        let home = self.environment.get("HOME").filter(|home| !home.is_empty()).map(Path::new);
+        ConfigFile::open(&self.config, home)
     }
 
     /// [`Context::prepare`]s the package `record` names and puts it in use.
@@ -173,7 +172,8 @@ impl Context<'_> {
             let manifest = self.store.inspect(&scratch, &commit, path).map_err(refused)?.manifest;
             let name = name.map_or(manifest.name, str::to_string);
             packages::check_name(&name)?;
-            if config.spec(&name)?.is_some() {
+            config.require_root(&name)?;
+            if config.spec(&name).is_some() {
                 return Err(format!(
                     "config.toml already names a package {name}. Use `muster pkg update \
                      {name}` to move its pin, or --name to add this one under another name"
@@ -201,7 +201,8 @@ impl Context<'_> {
         let (published, validated) = self.install(&repo, pinned_record(&spec))?;
         // Read again, so a save made while git fetched is kept.
         let pinned = self.open_config().and_then(|mut config| {
-            if config.spec(&name)?.is_some() {
+            config.require_root(&name)?;
+            if config.spec(&name).is_some() {
                 return Err(format!(
                     "config.toml came to name a package {name} while it was fetched"
                 ));
@@ -240,6 +241,18 @@ impl Context<'_> {
         let mut refused = false;
         let mut moved = Vec::new();
         for spec in &specs {
+            if let Err(problem) = config.require_root(&spec.name) {
+                if name.is_some() {
+                    let _ = writeln!(text, "{}  not updated: {problem}", spec.name);
+                    listed.push(
+                        json!({ "name": spec.name, "outcome": "refused", "problem": problem }),
+                    );
+                    refused = true;
+                } else {
+                    let _ = writeln!(text, "{}  skipped: {problem}", spec.name);
+                }
+                continue;
+            }
             let (said, document, outcome) = self.update_one(spec);
             text += &said;
             match outcome {
@@ -276,16 +289,17 @@ impl Context<'_> {
         let mut published = Vec::new();
         let mut left = false;
         for (spec, prepared, at) in moved {
-            let unchanged = config.spec(&spec.name)?.is_some_and(|now| now == *spec);
-            let put = if unchanged {
-                self.store.publish(prepared)
-            } else {
-                Err(format!(
-                    "config.toml changed {}'s block while it was being updated, so it was left as \
-                     written",
-                    spec.name
-                ))
-            };
+            let put = config.require_root(&spec.name).and_then(|()| {
+                if config.spec(&spec.name) == Some(spec) {
+                    self.store.publish(prepared)
+                } else {
+                    Err(format!(
+                        "config.toml changed {}'s block while it was being updated, so it was left as \
+                         written",
+                        spec.name
+                    ))
+                }
+            });
             match put {
                 Ok(done) => {
                     config.set_commit(&spec.name, done.commit());
@@ -479,6 +493,7 @@ impl Context<'_> {
     fn remove(&self, name: &str) -> Result<Done, String> {
         packages::check_name(name)?;
         let mut config = self.open_config()?;
+        config.require_root(name)?;
         let named = config.remove(name);
         if named {
             config.save()?;
@@ -487,9 +502,9 @@ impl Context<'_> {
         if !named && !installed {
             let known: Vec<String> = self
                 .open_config()?
-                .specs()?
-                .into_iter()
-                .map(|spec| spec.name)
+                .specs()
+                .iter()
+                .map(|spec| spec.name.clone())
                 .chain(self.store.all_installed().into_iter().map(|found| found.record.name))
                 .collect();
             let known: Vec<&str> = known.iter().map(String::as_str).collect();
@@ -511,7 +526,7 @@ impl Context<'_> {
 
     fn list(&self) -> Result<Done, String> {
         let config = self.open_config()?;
-        let specs = config.specs()?;
+        let specs = config.specs();
         let installed = self.store.all_installed();
         let mut names: Vec<&str> = specs.iter().map(|spec| spec.name.as_str()).collect();
         names.extend(installed.iter().map(|found| found.record.name.as_str()));
@@ -624,9 +639,9 @@ impl Context<'_> {
 
     /// The packages a command names: the one asked for, or every one `config.toml` names.
     fn chosen(config: &ConfigFile, name: Option<&str>) -> Result<Vec<PackageSpec>, String> {
-        let specs = config.specs()?;
-        let Some(name) = name else { return Ok(specs) };
-        if let Some(spec) = specs.iter().find(|spec| spec.name == name) {
+        let specs = config.specs();
+        let Some(name) = name else { return Ok(specs.to_vec()) };
+        if let Some(spec) = config.spec(name) {
             return Ok(vec![spec.clone()]);
         }
         let named: Vec<&str> = specs.iter().map(|spec| spec.name.as_str()).collect();

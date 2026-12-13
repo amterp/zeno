@@ -36,7 +36,7 @@ use crate::composition::{Daemon, DaemonId, Endpoint};
 mod file;
 mod resume;
 mod theme;
-pub use file::{Read, ReadError, Surroundings, read, resolve_theme};
+pub use file::{PackageConfig, Read, ReadError, Surroundings, read, read_packages, resolve_theme};
 pub use resume::{ResumeAction, ResumeFlag, ResumeRule, parse_resume_rules};
 pub use theme::{
     BUILT_IN_THEMES, ChromeColors, ChromeSurface, ThemeFile, ThemeOffer, ThemeSource,
@@ -766,9 +766,7 @@ fn parse_table(text: &str) -> Result<toml::Table, String> {
     // and the column and nothing here could reconstruct either.
     toml::from_str(text).map_err(|error| {
         format!(
-            "the config file is not valid TOML, so none of it was applied and Muster is \
-             attached to whatever it can find for itself rather than to what this file \
-             names. The parser says: {error}"
+            "the config file is not valid TOML, so none of it was applied. The parser says: {error}"
         )
     })
 }

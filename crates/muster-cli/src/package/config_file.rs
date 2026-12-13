@@ -5,13 +5,16 @@ use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 
-use muster_core::packages::{self, PackageSpec};
+use muster_core::config::{self, PackageConfig};
+use muster_core::packages::PackageSpec;
 use toml_edit::{DocumentMut, Item, Table, value};
 
 pub(crate) struct ConfigFile {
     /// The file as named: `$MUSTER_CONFIG`, else `config.toml` in Muster's home.
     path: PathBuf,
+    home: Option<PathBuf>,
     document: DocumentMut,
+    packages: PackageConfig,
 }
 
 /// Where this machine's config file is, whether or not one is there: the rule the app applies
@@ -25,16 +28,26 @@ pub(crate) fn location(environment: &BTreeMap<String, String>) -> Option<PathBuf
 
 impl ConfigFile {
     /// The file at `path`, or an empty one when there is none yet.
-    pub(crate) fn open(path: &Path) -> Result<ConfigFile, String> {
+    pub(crate) fn open(path: &Path, home: Option<&Path>) -> Result<ConfigFile, String> {
         let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(error) => return Err(format!("could not read {}: {error}", path.display())),
         };
+        Self::from_text(path, home, &text)
+    }
+
+    fn from_text(path: &Path, home: Option<&Path>, text: &str) -> Result<ConfigFile, String> {
         let document = text.parse::<DocumentMut>().map_err(|error| {
             format!("{} is not valid TOML, so nothing was changed: {error}", path.display())
         })?;
-        Ok(ConfigFile { path: path.to_path_buf(), document })
+        let packages = config::read_packages(text, path, home)?;
+        Ok(ConfigFile {
+            path: path.to_path_buf(),
+            home: home.map(Path::to_path_buf),
+            document,
+            packages,
+        })
     }
 
     pub(crate) fn path(&self) -> &Path {
@@ -42,16 +55,22 @@ impl ConfigFile {
     }
 
     /// The packages the file names, read as the app reads them.
-    pub(crate) fn specs(&self) -> Result<Vec<PackageSpec>, String> {
-        let table: toml::Table =
-            self.document.to_string().parse().map_err(|error: toml::de::Error| {
-                format!("{}: {}", self.path.display(), error.message())
-            })?;
-        packages::read(&table)
+    pub(crate) fn specs(&self) -> &[PackageSpec] {
+        &self.packages.specs
     }
 
-    pub(crate) fn spec(&self, name: &str) -> Result<Option<PackageSpec>, String> {
-        Ok(self.specs()?.into_iter().find(|spec| spec.name == name))
+    pub(crate) fn spec(&self, name: &str) -> Option<&PackageSpec> {
+        self.specs().iter().find(|spec| spec.name == name)
+    }
+
+    pub(crate) fn require_root(&self, name: &str) -> Result<(), String> {
+        match self.packages.included_in.get(name) {
+            None => Ok(()),
+            Some(path) => Err(format!(
+                "{name} is set in the included config file {}. Edit its declaration there.",
+                path.display()
+            )),
+        }
     }
 
     /// Writes `spec` as its own `[packages.<name>]` block, in place of any there.
@@ -109,7 +128,7 @@ impl ConfigFile {
     /// link is written through to what it leads to, so a config kept in a dotfiles repository
     /// stays there: the new text goes to a file beside the target, which is renamed over it.
     pub(crate) fn save(&self) -> Result<(), String> {
-        self.specs()?;
+        config::read_packages(&self.document.to_string(), &self.path, self.home.as_deref())?;
         let target = std::fs::canonicalize(&self.path).unwrap_or_else(|_| self.path.clone());
         let directory = target.parent().unwrap_or(Path::new("/"));
         std::fs::create_dir_all(directory)
@@ -143,8 +162,7 @@ mod tests {
     const OTHER: &str = "fedcba9876543210fedcba9876543210fedcba98";
 
     fn edited(text: &str, edit: impl FnOnce(&mut ConfigFile)) -> String {
-        let mut file =
-            ConfigFile { path: PathBuf::from("config.toml"), document: text.parse().unwrap() };
+        let mut file = ConfigFile::from_text(Path::new("config.toml"), None, text).unwrap();
         edit(&mut file);
         file.document.to_string()
     }
@@ -195,9 +213,8 @@ mod tests {
             assert!(file.remove("paint"));
             file.set_commit("widgets", OTHER);
         });
-        let file =
-            ConfigFile { path: PathBuf::from("config.toml"), document: after.parse().unwrap() };
-        let specs = file.specs().unwrap();
+        let file = ConfigFile::from_text(Path::new("config.toml"), None, &after).unwrap();
+        let specs = file.specs();
         assert_eq!(specs.len(), 1, "{after}");
         assert_eq!((specs[0].name.as_str(), specs[0].commit.as_str()), ("widgets", OTHER));
     }
