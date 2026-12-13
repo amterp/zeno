@@ -135,6 +135,54 @@ fn conversation(payload: &Value) -> &str {
 }
 
 #[test]
+fn antigravity_helper_gets_its_first_prompt_after_trust_and_rename() {
+    let daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    let work = directory(&daemon, "trust startup");
+    std::fs::write(work.join("plugin"), PLUGIN).unwrap();
+    let agy = daemon.root().join("home/.muster/bin/agy");
+    std::os::unix::fs::symlink(AGY_PEER, &agy).unwrap();
+    make(&mut control, create("p2", in_new_tab("t2")));
+    make(
+        &mut control,
+        proto::pane_request::Create {
+            command: Some(format!("'{}' startup-prompt-test", agy.display())),
+            directory: Some(work.display().to_string()),
+            name: Some("builder".to_string()),
+            prompt: Some("brief about the parser".to_string()),
+            ..helper("p1", "p2", among_helpers("t1", "helpers"))
+        },
+    );
+    until_text(&mut control, "p1", "Yes, I trust this folder");
+    until(
+        "Antigravity to be found",
+        || record(&snapshot(&mut control), "p1").harness.as_deref() == Some("agy"),
+        (),
+    );
+    daemon.advance(Duration::from_secs(3));
+    daemon.advance(Duration::from_secs(1));
+    let mut agent = AntigravityPane { daemon, control, work, sequence: 0 };
+    agent.until_state(Blocked);
+    assert!(!agent.work.join("briefs").exists());
+    agent.daemon.type_into("p1", "");
+    until_text(&mut agent.control, "p1", "AGY-READY");
+    agent.daemon.advance(Duration::from_secs(1));
+    agent.until_state(Idle);
+
+    agent.daemon.advance(Duration::from_secs(3));
+    until("Antigravity to read the rename", || agent.work.join("rename-started").exists(), ());
+    agent.daemon.advance(Duration::from_secs(1));
+    agent.daemon.advance(Duration::from_secs(2));
+    std::fs::write(agent.work.join("rename-release"), "").unwrap();
+
+    until_text(&mut agent.control, "p1", "AGY-RENAMED");
+    agent.daemon.advance(Duration::from_secs(1));
+    let briefs = agent.work.join("briefs");
+    until("Antigravity to read the first prompt", || briefs.exists(), ());
+    assert_eq!(written(&briefs), "brief about the parser\n");
+}
+
+#[test]
 fn recorded_antigravity_hooks_and_status_reach_the_panes_daemon() {
     let mut agent = AntigravityPane::start();
     agent.status(&payload("authenticating"));

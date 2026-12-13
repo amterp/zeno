@@ -47,6 +47,11 @@ draw() {
     printf '? for shortcuts\n'
 }
 
+if [ "${1-}" = startup-prompt-test ]; then
+    stty -echo
+    printf '\033[2J\033[HAccessing workspace:\n\nDo you trust the contents of this project?\n\n> Yes, I trust this folder\n  No, exit\n\n  ↑/↓ Navigate · enter Confirm\n  auto · Gemini 3.8 Flash · low\n'
+    IFS= read -r trust
+fi
 draw
 printf 'AGY-READY\n'
 
@@ -66,6 +71,19 @@ while read -r action sequence conversation command; do
             ;;
         status-sample)
             python3 "$plugin/report.py" status < "$work/input"
+            ;;
+        /rename)
+            if [ "${1-}" = startup-prompt-test ]; then
+                : > "$work/rename-started"
+                while [ ! -f "$work/rename-release" ]; do sleep 0.02; done
+                python3 -c 'import termios; termios.tcflush(0, termios.TCIFLUSH)'
+                draw
+                printf 'AGY-RENAMED\n'
+                continue
+            fi
+            ;;
+        brief)
+            printf '%s %s %s %s\n' "$action" "$sequence" "$conversation" "$command" >> "$work/briefs"
             ;;
         frame) frame=$conversation ;;
         '[muster]')
