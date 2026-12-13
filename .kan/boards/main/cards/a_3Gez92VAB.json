@@ -6,25 +6,33 @@
     "backend",
     "shell"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3Gez9aaTT",
       "body": "2026-12-13 re-triage: agent-approved - fixes a defect where split_pane fails on a cross-machine tab due to tab-tree desync; overturns no decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1797171480709
+    },
+    {
+      "id": "c_3GoW6SGMt",
+      "body": "Landed on main in 'fix: Place a split beside a pane the window can see': splitting a floating pane onto another machine is refused as floating, and a pane whose machine just joined the tab now splits. Which of the two the report hit is not known.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797194196803
     }
   ],
   "created_at_millis": 1797171480503,
   "creator": "Alexander Terp",
   "description": "Splitting a pane in a tab spanning the laptop and a remote Linux daemon (v0.33.0) logged `core.refused` at `error` on `request: \"split_pane\"`: `\"the daemon did not make that change: the tab's tree holds no pane p2twzbt9fj, so p2twzdwqk3 was not placed in the tab t2t5en7ka5. Where a pane goes in a tab spanning machines is worked out on the tab's whole tree\"`.\n\nInvestigate and fix the layout-tree desync where a cross-machine tab's tree does not yet include the target pane at split time. From tooling feedback a_3Fhc0Y0yf.",
   "id": "a_3Gez92VAB",
-  "position": "b3e",
+  "position": "Zr",
   "provenance": "agent-approved",
   "title": "split_pane on a cross-machine tab fails with 'the tab's tree holds no pane'",
   "type": "bug",
-  "updated_at_millis": 1797171480709,
+  "updated_at_millis": 1797194196804,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797171480503}
+    {"field":"column","value":"backlog-hi","at":1797171480503},
+    {"field":"column","value":"in-progress","at":1797192654577},
+    {"field":"column","value":"review","at":1797194196537}
   ]
 }

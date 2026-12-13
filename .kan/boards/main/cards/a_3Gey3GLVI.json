@@ -5,29 +5,37 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3Gey3lhXf",
       "body": "2026-12-13 re-triage: agent-approved - fixes a defect where an --until-message-from @human wait outlives a direct human reply in the pane; overturns no decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1797171438653
+    },
+    {
+      "id": "c_3GoW5IO8U",
+      "body": "Landed on main (fix: end a wait on the human when they reply in the pane): a keyboard submission that starts a turn ends a wait naming @human; a programmatic pane send does not.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797194196089
     }
   ],
   "created_at_millis": 1797171438460,
   "creator": "Alexander Terp",
   "description": "An agent asked for approval via `muster msg post --to @human` and declared `$MUSTER_DAEMON report --waiting \"...\" --until-message-from @human`. The user answered directly in the terminal pane instead of in the Muster chat group. Even after the agent ran several turns and went idle, the declared wait never cleared (still shown in the sidebar) and 120 minutes later Muster posted a stale wait reminder.\n\nFix: clear an `--until-message-from @human` wait when direct user input starts a new turn in that pane (a non-Muster-wake prompt submission or turn completion after direct user input). From tooling feedback a_3F8SvUs4K.",
   "id": "a_3Gey3GLVI",
-  "position": "Zyzt",
+  "position": "Zs",
   "provenance": "agent-approved",
   "related": [
     "a_32xp6hrfC"
   ],
   "title": "An --until-message-from @human wait stays stuck when the human replies directly in the pane",
   "type": "bug",
-  "updated_at_millis": 1797171513287,
+  "updated_at_millis": 1797194196090,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797171438460},
-    {"field":"column","value":"next","at":1797171513287}
+    {"field":"column","value":"next","at":1797171513287},
+    {"field":"column","value":"in-progress","at":1797192654081},
+    {"field":"column","value":"review","at":1797194195814}
   ]
 }

@@ -5,26 +5,34 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3GeyVi2PK",
       "body": "2026-12-13 re-triage: agent-approved - fixes a defect where Restart Agent fails on stray CPR bytes left in the shell's line buffer; overturns no decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1797171455983
+    },
+    {
+      "id": "c_3GoW47ZyM",
+      "body": "Landed on main (fix: clear the shell's editable line before typing a resume). Reproduced with bash holding ;30R from a terminal reply.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797194195352
     }
   ],
   "created_at_millis": 1797171455805,
   "creator": "Alexander Terp",
   "description": "Clicking Restart Agent on a remote Linux `agy` pane (bash) in Muster 0.33.0 terminated `agy` (SIGTERM), waited for bash's prompt, called `flush_input()`, and typed the resume command - which failed with `bash: syntax error near unexpected token ';'` and left the pane at a bare shell (30s later logging `session.resume.dropped`). The prompt held `;30R` (the tail of a Cursor Position Report `ESC[\u003crow\u003e;30R`) already read into bash's in-process readline buffer, which kernel `flush_input()` cannot clear. The daemon log also showed ~25 `daemon.input.restarting` events during the ~600ms restart window.\n\nFix: clear the shell's line editor buffer before typing the resume command (e.g. Ctrl+U / Ctrl+C / reset line state before `type_line`), and investigate how terminal replies leaked into bash during `restart_refusing` despite `refuse_input(true)` and `flush_input()`. Where: crates/muster-daemon/src/restart.rs (`restart_refusing`). From tooling feedback a_3FYo2ybdK.",
   "id": "a_3GeyVF7ot",
-  "position": "Zyzl",
+  "position": "Zt",
   "provenance": "agent-approved",
   "title": "Restart Agent appends the resume command onto stray shell bytes (e.g. ;30R) in readline",
   "type": "bug",
-  "updated_at_millis": 1797171513001,
+  "updated_at_millis": 1797194195353,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797171455805},
-    {"field":"column","value":"next","at":1797171513001}
+    {"field":"column","value":"next","at":1797171513001},
+    {"field":"column","value":"in-progress","at":1797192653714},
+    {"field":"column","value":"review","at":1797194195010}
   ]
 }

@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "a-plugin-s-message",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797194203499,
+  "creator": "Alexander Terp",
+  "description": "Found building a_3GeyyVY5s. Seen once in a test that posted within milliseconds of a link coming up: the post ended at once instead of being retried. Likely acting_daemon in verbs/carry.rs not knowing the link yet; unconfirmed.",
+  "id": "a_3GoWH2ZVk",
+  "position": "b6D",
+  "provenance": "ai-proposed",
+  "title": "A plugin's message to the person ends gave_up if sent as the link comes up",
+  "type": "bug",
+  "updated_at_millis": 1797194203499,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797194203499}
+  ]
+}

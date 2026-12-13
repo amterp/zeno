@@ -5,26 +5,34 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3GmcIDzBf",
       "body": "Promoted to agent-approved under the four tests: defect fix (test 1) for Claude Code Bypass Permissions dialog detection; overturns no owner decision, adds no public interface/persisted format/dependency, and changes nothing outside the repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1797189668173
+    },
+    {
+      "id": "c_3GoVyGPQh",
+      "body": "Landed on main in 7bd14424d and 1bd38c528: the Bypass Permissions warning reads blocked.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797194191722
     }
   ],
   "created_at_millis": 1797185835805,
   "creator": "Alexander Terp",
   "description": "**Doing:** launching a helper Claude Code pane with `--setting-sources local --dangerously-skip-permissions` (which omits user settings where `skipDangerousModePermissionPrompt` lives).\n**Happened:** Claude Code stopped at the `WARNING: Claude Code running in Bypass Permissions mode` dialog (`No, exit` / `Yes, I accept`, `enter to confirm · n to cancel`), and `muster window --json` reported the pane's state as `unknown` with empty detail and empty harness instead of `blocked`. `muster pane wait --until working,blocked` timed out after 30s with exit 5. Sending Down + Return manually dismissed it, after which detection worked normally.\n**Fix:** recognize Claude Code's Bypass Permissions confirmation dialog in the Claude Code harness manifest so it reports `blocked` (and sets harness = claude) before the main prompt appears.\n**Where:** Mac, ~/src/muster",
   "id": "a_3Gl0andmL",
-  "position": "Yzj",
+  "position": "Zy",
   "provenance": "agent-approved",
   "title": "Claude Code's Bypass Permissions warning dialog reads as unknown, not blocked",
   "type": "bug",
-  "updated_at_millis": 1797189668173,
+  "updated_at_millis": 1797194191722,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797185835805},
-    {"field":"column","value":"backlog-hi","at":1797189668000}
+    {"field":"column","value":"backlog-hi","at":1797189668000},
+    {"field":"column","value":"in-progress","at":1797192659164},
+    {"field":"column","value":"review","at":1797194191402}
   ]
 }

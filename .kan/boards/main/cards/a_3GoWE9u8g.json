@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "let-a-harness-report",
+  "alias_explicit": false,
+  "column": "ideas",
+  "created_at_millis": 1797194201738,
+  "creator": "Alexander Terp",
+  "description": "Follow-up to a_33UlB0ewk and a_3B5suBRUw. After a key is pressed in a pane (declining a dialog), the doorbell cannot prove from the screen that the composer holds only its own ring, so it never presses Return and every later wake is held. A hook or report carrying the prompt's contents would let it. New interface: needs the owner.",
+  "id": "a_3GoWE9u8g",
+  "position": "b0f",
+  "provenance": "ai-proposed",
+  "title": "Let a harness report what its composer holds, so an unsent wake can be sent after a key was pressed",
+  "type": "enhancement",
+  "updated_at_millis": 1797194201738,
+  "history": [
+    {"field":"column","value":"ideas","at":1797194201738}
+  ]
+}

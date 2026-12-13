@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "a-post-s-own-thread",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797194202320,
+  "creator": "Alexander Terp",
+  "description": "Found building a_3Gewfh4Ep. messages/typist.rs assumes one thread types into prompts, but every post's request thread calls ring_all, so a ring can race a rename or a compaction being typed. Not reproduced.",
+  "id": "a_3GoWF7KHE",
+  "position": "b6B",
+  "provenance": "ai-proposed",
+  "title": "A post's own thread types rings, so a ring can land beside a line the typist is typing",
+  "type": "bug",
+  "updated_at_millis": 1797194202320,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797194202320}
+  ]
+}

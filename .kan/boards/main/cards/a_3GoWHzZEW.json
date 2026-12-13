@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "a-group-made-while-a",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797194204092,
+  "creator": "Alexander Terp",
+  "description": "Found by reading while building a_3GeyyVY5s, not reproduced. Until something else is posted to the group with the link up, the other machine's members do not know it. Fixed only for groups of the person alone; kept_for_the_person_at in crates/muster-msg/src/across.rs is the place to widen, at the cost of one call per group at every link.",
+  "id": "a_3GoWHzZEW",
+  "position": "b6E",
+  "provenance": "ai-proposed",
+  "title": "A group made while a link is down stays unknown to its members on the other machine",
+  "type": "bug",
+  "updated_at_millis": 1797194204092,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797194204092}
+  ]
+}

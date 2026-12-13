@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_32xpomnLI",
@@ -36,14 +36,15 @@
   "creator": "Alexander Terp",
   "description": "`muster upgrade` from 0.25.0 to 0.26.0 in a window holding local panes and panes on a linked Linux devenv: after the relaunch and the devenv daemon's handoff, every local pane was in tab 1 and each devenv pane alone in its own tab (\"Tab 3\" ... \"Tab 7\"), with one `[[region]]` per devenv pane in `window-\u003cn\u003e.toml`. That matches 0.26.0's \"a removed or unreachable pane comes back in a tab of its own\" path, so the devenv probably read as unreachable during the handoff.\n\nA daemon handoff during an upgrade should not count as a machine leaving, and a pane that comes back should return to its saved place. From tooling feedback a_2xx6GmX3f.",
   "id": "a_32xp8JJJS",
-  "position": "Yzw",
+  "position": "Zq",
   "provenance": "agent-approved",
   "title": "An upgrade's daemon handoff puts each devenv pane in a tab of its own",
   "type": "bug",
-  "updated_at_millis": 1796807004514,
+  "updated_at_millis": 1797192655461,
   "history": [
     {"field":"column","value":"backlog-hi","at":1795147690854},
     {"field":"column","value":"in-progress","at":1796800420508},
-    {"field":"column","value":"backlog-hi","at":1796807004514}
+    {"field":"column","value":"backlog-hi","at":1796807004514},
+    {"field":"column","value":"in-progress","at":1797192655461}
   ]
 }

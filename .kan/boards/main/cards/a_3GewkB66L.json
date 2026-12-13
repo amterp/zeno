@@ -5,29 +5,37 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3GewkgP30",
       "body": "2026-12-13 re-triage: agent-approved - fixes a defect where failed helper startup strands its waiting parent; overturns no decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1797171388383
+    },
+    {
+      "id": "c_3GoW0XNu9",
+      "body": "Landed on main (fix: tell parents when a helper fails to start its agent): the parent gets a notice with the exit status, its wait on that helper ends, and the helper stays open.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797194193134
     }
   ],
   "created_at_millis": 1797171388176,
   "creator": "Alexander Terp",
   "description": "When `muster pane new --helper --run '\u003clauncher\u003e'` runs a command that exits (e.g. syntax error) back to the shell prompt before any agent ever starts, `muster msg post --to \u003chelper\u003e` still succeeds with `rung once an agent is found`, and a parent waiting with `report --waiting ... --until-message-from \u003chelper\u003e` stays stranded indefinitely (observed 13 hours on 0.32.0). Crash detection in 0.33.0 only fires when detection sees a running agent go away, so a launcher that fails before an agent is detected still reads unknown/gone with no notice to the parent.\n\nFix: when a --helper pane's --run command finishes and drops to a shell without any agent ever starting (or a `rung once an agent is found` post sits unread after the run command ends), notify the helper's parent immediately and clear or surface the stalled `--until-message-from` wait. From tooling feedback a_3Eu1WH9iT.",
   "id": "a_3GewkB66L",
-  "position": "Zyzx",
+  "position": "Zw",
   "provenance": "agent-approved",
   "related": [
     "a_3EhnwUCek"
   ],
   "title": "A helper whose --run exits before an agent starts never notifies its waiting parent",
   "type": "bug",
-  "updated_at_millis": 1797171513602,
+  "updated_at_millis": 1797194193134,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797171388176},
-    {"field":"column","value":"next","at":1797171513602}
+    {"field":"column","value":"next","at":1797171513602},
+    {"field":"column","value":"in-progress","at":1797192652536},
+    {"field":"column","value":"review","at":1797194192829}
   ]
 }
