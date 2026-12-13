@@ -165,6 +165,20 @@ fn a_first_prompt_waits_for_a_rename_to_reach_the_agent() {
 }
 
 #[test]
+fn a_first_prompt_is_dropped_when_someone_starts_the_first_turn() {
+    let daemon = Daemon::start_held();
+    made_with_prompt(&daemon, " dialog", "read brief.md and start");
+    daemon.until_agent_started("p1", proto::AgentState::Blocked);
+    daemon.set_agent_state("p1", proto::AgentState::Idle);
+
+    daemon.set_agent_state("p1", proto::AgentState::Working);
+    daemon.set_agent_state("p1", proto::AgentState::Idle);
+    daemon.advance(Duration::from_secs(4));
+    assert_eq!(logged(&daemon, "pane.prompt.dropped").len(), 1);
+    assert_eq!(logged(&daemon, "plugin.line.typed").len(), 0);
+}
+
+#[test]
 fn a_first_prompt_is_dropped_and_said_when_its_pane_closes_first() {
     let daemon = Daemon::start_detecting();
     let mut control = daemon.connect();
