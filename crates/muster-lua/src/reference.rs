@@ -58,6 +58,7 @@ const FUNCTIONS: &[Item] = items![
     V05 "muster.pane.mark_seen" "(pane, [opts])" "Mark a pane's finish seen.";
     V05 "muster.pane.hide" "(pane, [opts])" "Hide a pane from every window, in a tab of its own, with its agent running.";
     V05 "muster.pane.show" "(pane, [opts])" "Show the hidden tab that holds a pane.";
+    V05 "muster.pane.restart" "(pane, [opts])" "End a pane's agent and start it again in its session, as `muster pane restart` does. `env` in opts is a table of variables to set for it. The intent that ended `done` has `program`, `killed` and `typed`.";
     V02 "muster.groups" "()" "Read groups this daemon knows.";
     V02 "muster.group" "(name)" "Read one group. Returns nil when absent.";
     V02 "muster.holding" "([filter])" "Read unread holdings. Filters are group, member and pane.";
@@ -322,6 +323,9 @@ const RECORDS: &[Record] = &[
             V02 "attempt" "integer" "Number of tries remembered for the operation.";
             V02 "retry_at_ms" "integer" "When a repeat may next submit a try, if known.";
             V02 "data" "value" "The data recorded when this try was submitted.";
+            V05 "program" "string" "The program a restart that ended `done` ended.";
+            V05 "killed" "boolean" "A restart's program did not end when asked, and was killed.";
+            V05 "typed" "string" "The line a restart typed at the pane's shell to resume the session.";
         ],
     },
     Record {

@@ -651,6 +651,13 @@ pub(crate) fn intent_table(
         if ending.already || (repeat && ending.outcome == muster_verbs::Outcome::Done) {
             table.set("already", true)?;
         }
+        for (name, value) in ending.detail.iter().flat_map(muster_verbs::Detail::fields) {
+            match value {
+                Scalar::Text(text) => table.set(name, text)?,
+                Scalar::Bool(flag) => table.set(name, flag)?,
+                Scalar::Int(number) => table.set(name, number)?,
+            }
+        }
     }
     table.set("attempt", known.attempt)?;
     table.set("retry_at_ms", known.retry_at_ms)?;
@@ -1015,6 +1022,24 @@ impl Opts {
         }
     }
 
+    /// A table of strings by name, such as the variables of an environment.
+    fn strings_by_name(&mut self, key: &str) -> mlua::Result<BTreeMap<String, String>> {
+        let not_a_table =
+            |what: &str| wrong(format!("{what}: `{key}` must be a table of strings by name"));
+        match self.take(key) {
+            Some(Json::Object(fields)) => fields
+                .into_iter()
+                .map(|(name, value)| match value {
+                    Json::String(text) => Ok((name, text)),
+                    _ => Err(not_a_table(&self.what)),
+                })
+                .collect(),
+            Some(Json::Array(empty)) if empty.is_empty() => Ok(BTreeMap::new()),
+            Some(_) => Err(not_a_table(&self.what)),
+            None => Ok(BTreeMap::new()),
+        }
+    }
+
     fn duration(&mut self, key: &str) -> mlua::Result<Option<Duration>> {
         match self.take(key) {
             Some(Json::String(text)) => duration::parse(&text)
@@ -1278,6 +1303,11 @@ fn intent_from(
         "hide" | "show" => Intent::Hidden {
             pane: needs_pane(pane)?,
             hidden: name == "hide",
+            guards: opts.guards(now_ms)?,
+        },
+        "restart" => Intent::Restart {
+            pane: needs_pane(pane)?,
+            env: opts.strings_by_name("env")?,
             guards: opts.guards(now_ms)?,
         },
         other => return Err(wrong(format!("`{other}` is not an intent"))),

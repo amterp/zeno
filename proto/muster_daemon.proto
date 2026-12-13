@@ -4653,6 +4653,11 @@ message VerbTry {
     string pane = 1;
     bool hidden = 2;
   }
+  message Restart {
+    string pane = 1;
+    // Set for the agent the restart starts.
+    map<string, string> env = 2;
+  }
 
   oneof verb {
     Compact compact = 9;
@@ -4671,6 +4676,8 @@ message VerbTry {
     Seen seen = 18;
     // Since 1.23.
     Hidden hidden = 19;
+    // Since 1.23.
+    Restart restart = 20;
   }
 }
 
@@ -4731,6 +4738,22 @@ message VerbEnded {
   string step = 6;
   // The use had ended `done` before this try, which did nothing more.
   bool already = 7;
+
+  // What a restart that ended `done` did.
+  message Restarted {
+    string program = 1;
+    // The program did not end when asked, and was killed.
+    bool killed = 2;
+    // The line typed at the pane's shell to resume the session.
+    string typed = 3;
+  }
+
+  // What a `done` verb made or found, for a verb with something to say. An older daemon reads
+  // the ending without it.
+  oneof detail {
+    // Since 1.23.
+    Restarted restarted = 8;
+  }
 }
 
 // What a member here holds unread in a group the receiving machine keeps, as this daemon works

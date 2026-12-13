@@ -283,6 +283,8 @@ enum Underway {
     /// A post asked of the home of its group, on another machine, whose answer has not come.
     /// `lost` is how to ask again, once its answer is known never to come.
     AtHome { first_sent_at_ms: u64, lost: Option<Lost> },
+    /// Being carried out on a thread of its own, which ends it.
+    Working,
 }
 
 impl Underway {
@@ -1915,6 +1917,7 @@ impl Verbs {
                 let first_sent_at_ms = self.first_sent_at_ms(&arrival.use_id);
                 Underway::AtHome { first_sent_at_ms, lost: None }
             }
+            carry::Carried::Working => Underway::Working,
             carry::Carried::Ended(ending) => {
                 self.work_ended(shared, &arrival.use_id, ending);
                 return;

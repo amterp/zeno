@@ -394,3 +394,62 @@ fn a_restart_that_could_not_type_its_resume_stops_showing_the_ended_agents_sessi
     let saved = written(&crate::persistence::state_file(&daemon));
     assert!(saved.contains("s-untyped"), "the state file lost the resume: {saved}");
 }
+
+const RESTARTER_MANIFEST: &str = "name = \"restarter\"\nversion = \"1.0.0\"\napi = \"0.5\"\n";
+
+/// An action that restarts its pane's agent and answers with how the verb ended.
+const RESTARTER_INIT: &str = r#"
+muster.action("again", {
+  title = "Again", pane = "required", args = { name = { type = "string" } }
+}, function(ctx)
+  local env = ctx.args.name and { [ctx.args.name] = "1" } or nil
+  local ended = muster.pane.restart(ctx.pane, { env = env, await = true })
+  return table.concat({ ended.outcome, ended.reason or "", ended.program or "",
+    tostring(ended.killed), ended.typed or "" }, "|")
+end)
+"#;
+
+/// A plugin's restart is the one `muster pane restart` asks for: the agent comes back in its
+/// session, and the ending the plugin waited for says what was ended and what was typed. One
+/// that cannot be carried out is refused with a reason and leaves the agent running.
+#[test]
+fn a_plugin_restarts_an_agent_and_hears_what_was_typed() {
+    let files: &[(&str, &str)] =
+        &[("plugin.toml", RESTARTER_MANIFEST), ("init.lua", RESTARTER_INIT)];
+    let daemon = Daemon::start_detecting_with_plugins(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("restarter", files)],
+    );
+    let (daemon, mut control) = reported_on(daemon, "--model opus", "s-9");
+    make(&mut control, create("p2", in_new_tab("t2")));
+    let pid = std::fs::read_to_string(home(&daemon, "fake-agent-pid")).expect("a pid");
+    let again = |pane: &str, args_json: &str| {
+        let run = api::RunPluginAction {
+            action: "restarter.again".to_string(),
+            args_json: args_json.to_string(),
+            pane: Some(pane.to_string()),
+            caller_pane: None,
+        };
+        let request = api::plugin_request::Request::RunAction(run);
+        let asked = daemon
+            .api()
+            .ask(api::request::Request::Plugin(api::PluginRequest { request: Some(request) }));
+        match asked.answer.detail {
+            Some(api::answer::Detail::PluginActionOutcome(outcome)) => outcome.stdout,
+            other => panic!("no action outcome: {other:?}"),
+        }
+    };
+
+    // A shell runs no agent, and a variable Muster sets is not a restart's to change.
+    assert_eq!(again("p2", ""), "refused|cannot||nil|");
+    assert_eq!(again("p1", r#"{"name":"MUSTER_PANE"}"#), "refused|invalid||nil|");
+    assert_eq!(std::fs::read_to_string(home(&daemon, "fake-agent-pid")).expect("a pid"), pid);
+
+    let said = again("p1", "");
+    let fields: Vec<&str> = said.split('|').collect();
+    assert_eq!(fields[..2], ["done", ""], "{said}");
+    assert_eq!(fields[3], "false", "{said}");
+    assert!(fields[4].ends_with("--model' 'opus' '--resume' 's-9'"), "{said}");
+    assert_ne!(written_again(&daemon, "fake-agent-pid", &pid), pid);
+    daemon.until_agent("p1", proto::AgentState::Idle);
+}

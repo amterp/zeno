@@ -59,7 +59,7 @@ pub(super) fn ending(
     let reason = word("a reason", reason, Reason::parse, Reason::ALL, Reason::as_str)?
         .or(guard.map(|_| Reason::Guard));
     let step = word("a step", step, Step::parse, Step::ALL, Step::as_str)?.unwrap_or(Step::Line);
-    Ok(Ending { outcome, reason, guard, step, already: false })
+    Ok(Ending { outcome, reason, guard, step, already: false, detail: None })
 }
 
 #[derive(Debug)]

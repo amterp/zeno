@@ -15,13 +15,13 @@ use muster_daemon_proto::peer_call::{Call as Called, CheckGuards, VerbRecordRead
 use muster_daemon_proto::peer_frame::Frame;
 use muster_daemon_proto::peer_reply::Reply as Replied;
 use muster_daemon_proto::verb_record::{Live, Standing as Said};
-use muster_daemon_proto::{self as proto, expect, verb_try};
+use muster_daemon_proto::{self as proto, expect, verb_ended, verb_try};
 use muster_lua::host::{Delivery, Guards, Intent, Raise, TurnBy};
 use muster_msg::Peer;
 use muster_verbs::acting::{Arrival, Standing, Told};
 use muster_verbs::{
-    Ending, Episode, EpisodeWant, Expect, GuardWord, Holding, Outcome, Reason, Scalar, Step,
-    Unless, UseId, Want,
+    Detail, Ending, Episode, EpisodeWant, Expect, GuardWord, Holding, Outcome, Reason, Scalar,
+    Step, Unless, UseId, Want,
 };
 use prost::Message;
 
@@ -401,6 +401,15 @@ fn ending_out(speaks: u32, use_id: &UseId, try_number: u32, ending: &Ending) -> 
         guard: ending.guard.map(|guard| guard_word(speaks, guard)).unwrap_or_default().to_string(),
         step: ending.step.as_str().to_string(),
         already: ending.already,
+        detail: ending.detail.as_ref().map(|detail| match detail {
+            Detail::Restarted { program, killed, typed } => {
+                verb_ended::Detail::Restarted(verb_ended::Restarted {
+                    program: program.clone(),
+                    killed: *killed,
+                    typed: typed.clone(),
+                })
+            }
+        }),
     }
 }
 
@@ -622,6 +631,13 @@ fn ending_in(ended: &proto::VerbEnded) -> Option<Ending> {
         },
         step: Step::parse(&ended.step)?,
         already: ended.already,
+        detail: ended.detail.clone().map(|detail| match detail {
+            verb_ended::Detail::Restarted(restarted) => Detail::Restarted {
+                program: restarted.program,
+                killed: restarted.killed,
+                typed: restarted.typed,
+            },
+        }),
     })
 }
 
@@ -713,6 +729,10 @@ fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb
         Intent::Hidden { pane, hidden, .. } => {
             verb_try::Verb::Hidden(verb_try::Hidden { pane: pane.clone(), hidden: *hidden })
         }
+        Intent::Restart { pane, env, .. } => verb_try::Verb::Restart(verb_try::Restart {
+            pane: pane.clone(),
+            env: env.clone().into_iter().collect(),
+        }),
     }
 }
 
@@ -751,6 +771,9 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
         verb_try::Verb::Seen(seen) => Intent::Seen { pane: seen.pane, seen: seen.seen, guards },
         verb_try::Verb::Hidden(hidden) => {
             Intent::Hidden { pane: hidden.pane, hidden: hidden.hidden, guards }
+        }
+        verb_try::Verb::Restart(restart) => {
+            Intent::Restart { pane: restart.pane, env: restart.env.into_iter().collect(), guards }
         }
         verb_try::Verb::Post(post) => Intent::Post {
             about: post.about,
@@ -1039,6 +1062,13 @@ mod tests {
         };
         assert_eq!(crossed(&compact), Some(compact));
 
+        let restart = Intent::Restart {
+            pane: "p1".into(),
+            env: BTreeMap::from([("DEBUG".to_string(), "1".to_string())]),
+            guards: Guards::default(),
+        };
+        assert_eq!(crossed(&restart), Some(restart));
+
         let post = |about: &str, to: &str, group: &str| Intent::Post {
             about: Some(about.into()),
             to: vec![to.into()],
@@ -1286,6 +1316,11 @@ mod tests {
             Ending::done().again(),
             Ending::guard(GuardWord::Session),
             Ending::unknown(Reason::Interrupted).at(Step::Then),
+            Ending::done().with(Detail::Restarted {
+                program: "claude".into(),
+                killed: true,
+                typed: "claude --resume s-1".into(),
+            }),
         ];
         for ending in endings {
             assert_eq!(ending_in(&told(&ending)), Some(ending));

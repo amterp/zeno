@@ -2,6 +2,8 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
+use crate::guard::Scalar;
+
 /// The id of one use of an operation's name, which no other use has. The daemon that acts hears
 /// this and never the name.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -70,6 +72,7 @@ words! {
         MarkSeen => "mark_seen",
         Hide => "hide",
         Show => "show",
+        Restart => "restart",
     }
 }
 
@@ -161,11 +164,54 @@ pub struct Ending {
     /// The work was `done` before, under this use, and nothing was done now.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub already: bool,
+    /// What a `done` verb made or found, for the verbs that have something to say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<Detail>,
+}
+
+/// What a verb that ended `done` has to say beyond that it happened. It is kept with the ending,
+/// so a repeat of the use is answered with the same one.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Detail {
+    /// A restart ended `program` and typed the line `typed` at the pane's shell to resume its
+    /// session. `killed` says the program did not end when asked.
+    Restarted { program: String, killed: bool, typed: String },
+}
+
+impl Detail {
+    /// The detail as the fields an intent and an `intent.ended` carry beside the ending's own.
+    pub fn fields(&self) -> Vec<(&'static str, Scalar)> {
+        match self {
+            Detail::Restarted { program, killed, typed } => vec![
+                ("program", Scalar::Text(program.clone())),
+                ("killed", Scalar::Bool(*killed)),
+                ("typed", Scalar::Text(typed.clone())),
+            ],
+        }
+    }
+
+    /// Reads the detail of a `verb` back from the fields [`Detail::fields`] gave.
+    pub fn of_fields(verb: Verb, field: impl Fn(&str) -> Option<Scalar>) -> Option<Detail> {
+        let text = |name: &str| match field(name) {
+            Some(Scalar::Text(text)) => Some(text),
+            _ => None,
+        };
+        let flag = |name: &str| matches!(field(name), Some(Scalar::Bool(true)));
+        match verb {
+            Verb::Restart => Some(Detail::Restarted {
+                program: text("program")?,
+                killed: flag("killed"),
+                typed: text("typed")?,
+            }),
+            _ => None,
+        }
+    }
 }
 
 impl Ending {
     fn of(outcome: Outcome, reason: Option<Reason>) -> Ending {
-        Ending { outcome, reason, guard: None, step: Step::Line, already: false }
+        Ending { outcome, reason, guard: None, step: Step::Line, already: false, detail: None }
     }
 
     pub fn done() -> Ending {
@@ -195,6 +241,12 @@ impl Ending {
 
     pub fn unknown(reason: Reason) -> Ending {
         Ending::of(Outcome::Unknown, Some(reason))
+    }
+
+    #[must_use]
+    pub fn with(mut self, detail: Detail) -> Ending {
+        self.detail = Some(detail);
+        self
     }
 
     #[must_use]

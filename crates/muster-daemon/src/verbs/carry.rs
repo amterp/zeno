@@ -1,6 +1,7 @@
 //! Carrying a verb out on this daemon, as the daemon that acts: its guards are checked against
 //! the pane and the group as they are now, and its work is queued or done.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -9,7 +10,9 @@ use muster_core::fields;
 use muster_daemon_proto::{self as proto, pane_request};
 use muster_lua::host::{Delivery, Intent, TurnBy};
 use muster_msg::Away;
-use muster_verbs::{Ending, Episode, EpisodeWant, GuardWord, Reason, Scalar, Unless, UseId, Want};
+use muster_verbs::{
+    Detail, Ending, Episode, EpisodeWant, GuardWord, Reason, Scalar, Unless, UseId, Want,
+};
 
 use super::{By, Job, Lost, Verbs, ending_for, pane_is};
 use crate::clock;
@@ -28,6 +31,9 @@ pub(super) enum Carried {
     },
     /// A post asked of the home of its group on another machine, which ends it when it answers.
     AtHome,
+    /// Work that takes seconds, begun on a thread of its own so the verbs behind it are not
+    /// held up. That thread ends it.
+    Working,
     Ended(Ending),
 }
 
@@ -205,6 +211,7 @@ fn act(
         | Intent::Quiet { .. }
         | Intent::Seen { .. }
         | Intent::Hidden { .. } => Carried::Ended(set(shared, intent)),
+        Intent::Restart { pane, env, .. } => restart(verbs, shared, use_id, pane, env),
         // Each of these waits in its pane's queue, which `carry` asks.
         Intent::Compact { .. } | Intent::Clear { .. } | Intent::Type { .. } => {
             Carried::Ended(Ending::refused(Reason::Invalid))
@@ -258,6 +265,76 @@ fn set(shared: &Shared, intent: &Intent) -> Ending {
             );
             Ending::refused(refusal)
         }
+    }
+}
+
+/// Restarts a pane's agent as `muster pane restart` does. Ending the agent waits seconds, so
+/// once the restart is checked it runs on a thread of its own.
+fn restart(
+    verbs: &Arc<Verbs>,
+    shared: &Arc<Shared>,
+    use_id: &UseId,
+    pane: &str,
+    env: &BTreeMap<String, String>,
+) -> Carried {
+    let refused = |reason: Reason, why: &str| {
+        log::info(
+            "verb.refused",
+            fields! { "verb" => "restart", "pane" => pane, "reason" => reason.as_str(), "why" => why },
+        );
+        Carried::Ended(Ending::refused(reason))
+    };
+    if let Some(fault) =
+        env.iter().find_map(|(name, value)| crate::restart::variable_fault(name, value))
+    {
+        return refused(Reason::Invalid, &fault);
+    }
+    let asked =
+        pane_request::Restart { pane: pane.to_string(), env: env.clone().into_iter().collect() };
+    let restarting = match shared.lock().restarting(&asked) {
+        Ok(restarting) => restarting,
+        Err(reply) if reply.outcome == proto::Outcome::NotThere => {
+            return refused(Reason::NoPane, &reply.reason);
+        }
+        Err(reply) => return refused(Reason::Cannot, &reply.reason),
+    };
+    let work = {
+        let (verbs, shared, use_id) = (Arc::clone(verbs), Arc::clone(shared), use_id.clone());
+        move || {
+            let (reply, changed) = restarting.carried_out_for(&shared);
+            verbs.ended(use_id, restarted(reply, changed));
+        }
+    };
+    match std::thread::Builder::new().name("verb restart".to_string()).spawn(work) {
+        Ok(_) => Carried::Working,
+        // The restart was checked and not begun, and a crashed pane's resume is with it.
+        Err(error) => {
+            log::warn(
+                "verb.restart.unstarted",
+                fields! {
+                    "pane" => pane,
+                    "error" => error.to_string(),
+                    "impact" => "the restart did not run, and a crashed agent's pane no longer reads crashed",
+                    "solution" => "the daemon could not start a thread; check its thread and memory limits, then restart the agent from the pane",
+                },
+            );
+            Carried::Ended(Ending::unknown(Reason::Interrupted))
+        }
+    }
+}
+
+/// How a restart that ran ended: `changed` says it ended or signalled the agent without
+/// bringing it back, which is not something a repeat may do again.
+fn restarted(reply: crate::session::Reply, changed: bool) -> Ending {
+    match (reply.outcome, reply.detail.map(|detail| *detail)) {
+        (proto::Outcome::Done, Some(proto::answer::Detail::Restarted(restarted))) => Ending::done()
+            .with(Detail::Restarted {
+                program: restarted.program,
+                killed: restarted.killed,
+                typed: restarted.typed,
+            }),
+        _ if changed => Ending::unknown(Reason::Interrupted),
+        _ => Ending::refused(Reason::Cannot),
     }
 }
 

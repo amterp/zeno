@@ -474,7 +474,7 @@ impl Session {
     /// reading crashed now, before the typing can be taken for somebody's, and the resume is
     /// kept as one a restart is bringing back ([`crate::pane::ResumeLeft::restarted`]): the
     /// agent that starts takes it as its own, and one that never does loses it.
-    pub(super) fn crash_restarting(&mut self, pane: &str) {
+    fn crash_restarting(&mut self, pane: &str) {
         let Some(index) = self.pane_index(pane) else { return };
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return };
@@ -576,8 +576,21 @@ impl Session {
         true
     }
 
+    /// Checks a restart of a pane's agent and readies its pane, and hands back what runs it with
+    /// the session unlocked.
+    pub(crate) fn restarting(
+        &mut self,
+        restart: &pane_request::Restart,
+    ) -> Result<Restarting, Reply> {
+        let restarting = self.restart(restart)?;
+        if restarting.target.group.is_none() {
+            self.crash_restarting(&restarting.pane);
+        }
+        Ok(restarting)
+    }
+
     /// Checks a restart of a pane's agent, and hands back what runs it.
-    pub(super) fn restart(&self, restart: &pane_request::Restart) -> Result<Restarting, Reply> {
+    fn restart(&self, restart: &pane_request::Restart) -> Result<Restarting, Reply> {
         let pane = self.find_pane(&restart.pane)?;
         let terminal = Self::need_terminal(pane)?;
         let name = &restart.pane;

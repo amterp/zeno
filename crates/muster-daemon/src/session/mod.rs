@@ -931,13 +931,8 @@ impl Session {
             P::Quiet(quiet) => self.quiet(&quiet),
             P::Adopt(adopt) => self.adopt_helper(adopt),
             P::SetPluginSettings(set) => self.set_plugin_settings(&set),
-            P::Restart(restart) => match self.restart(&restart) {
-                Ok(restarting) => {
-                    if restarting.target.group.is_none() {
-                        self.crash_restarting(&restarting.pane);
-                    }
-                    return Handled::Restart(Box::new(restarting));
-                }
+            P::Restart(restart) => match self.restarting(&restart) {
+                Ok(restarting) => return Handled::Restart(Box::new(restarting)),
                 Err(refused) => refused,
             },
             P::Read(read) => match self.reading(&read) {

@@ -3,7 +3,7 @@
 
 use muster_lua::host::{Guards, Intent};
 use muster_lua::runtime::{Call, Caller};
-use muster_verbs::{Ending, Expect, Reason, Unless, Want};
+use muster_verbs::{Detail, Ending, Expect, Reason, Unless, Want};
 
 use crate::bench::Bench;
 
@@ -132,4 +132,61 @@ fn a_wrong_argument_or_guard_raises_and_submits_nothing() {
     assert!(said[4].contains("muster.pane is read-only"), "{said:?}");
     assert_eq!(said[5], "otter");
     assert!(asked(&bench).is_empty());
+}
+
+const RESTARTS: &str = "
+muster.on('intent.ended', function(ev)
+  print('ended', ev.outcome, ev.program, ev.killed, ev.typed)
+end)
+muster.on('pane.facts', function(ev)
+  local restart = muster.pane.restart(ev.pane, { operation = 'again', env = { DEBUG = '1' } })
+  print(restart.outcome, restart.program, restart.killed, restart.typed, restart.already)
+end)
+";
+
+#[test]
+fn a_restart_carries_its_variables_and_its_ending_says_what_it_did() {
+    let mut bench = Bench::running(RESTARTS);
+    let otter = bench.pane("otter");
+    bench.facts(&otter, serde_json::json!({}));
+    assert_eq!(
+        asked(&bench),
+        [Intent::Restart {
+            pane: "id-otter".into(),
+            env: [("DEBUG".to_string(), "1".to_string())].into(),
+            guards: Guards::default(),
+        }],
+        "{:?}",
+        errors(&bench)
+    );
+    bench.finish(
+        1,
+        Ending::done().with(Detail::Restarted {
+            program: "claude".into(),
+            killed: false,
+            typed: "claude --resume s-1".into(),
+        }),
+    );
+    bench.facts(&otter, serde_json::json!({}));
+    assert_eq!(
+        bench.printed(),
+        [
+            "nil\tnil\tnil\tnil\tnil",
+            "ended\tdone\tclaude\tfalse\tclaude --resume s-1",
+            "done\tclaude\tfalse\tclaude --resume s-1\ttrue",
+        ]
+    );
+}
+
+#[test]
+fn a_restart_whose_variables_are_not_strings_by_name_raises() {
+    let mut bench = Bench::running(
+        "muster.on('pane.opened', function(ev) \
+           muster.pane.restart(ev.pane, { env = { 'DEBUG=1' } }) \
+         end)",
+    );
+    bench.pane("otter");
+    assert!(asked(&bench).is_empty());
+    let errors = errors(&bench);
+    assert!(errors[0].contains("`env` must be a table of strings by name"), "{errors:?}");
 }

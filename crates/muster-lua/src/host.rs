@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use muster_verbs::{Ending, EpisodeFacts, Expect, PaneFacts, Reason, Scalar, Unless, Verb, asked};
+use muster_verbs::{
+    Detail, Ending, EpisodeFacts, Expect, PaneFacts, Reason, Scalar, Unless, Verb, asked,
+};
 use serde::{Deserialize, Serialize};
 
 use crate::store::{StoreError, Stored};
@@ -645,7 +647,7 @@ kinds!(
     PersonReach => "person.reach" ["in_reach"] "The person came into or went out of reach.",
     MachineChanged => "machine.changed" ["daemon", "state"] "Link state changed. A first too_old contact can have no daemon ID.",
     BannerAnswered => "banner.answered" ["operation", "data", "answer", "reply", "question", "entry"] "The person answered a banner this plugin raised. Answer is the option picked and reply the text typed. Group is the conversation, and question and entry the numbers of the banner and of its answer there.",
-    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data"] "An intent this plugin submitted ended.",
+    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data", "program", "killed", "typed"] "An intent this plugin submitted ended.",
     Timer => "timer" ["key", "data", "late_ms", "attempt"] "A durable timer came due.",
     Resync => "resync" ["dropped"] "Events were dropped or a plugin was enabled.",
     ConfigChanged => "config.changed" [] "This plugin's settings changed.",
@@ -905,6 +907,14 @@ pub enum Intent {
         #[serde(flatten)]
         guards: Guards,
     },
+    /// Ends the pane's agent and starts it again in its session, with `env` set for it.
+    Restart {
+        pane: String,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        env: BTreeMap<String, String>,
+        #[serde(flatten)]
+        guards: Guards,
+    },
 }
 
 /// What a program's post says that a plugin's cannot.
@@ -992,6 +1002,7 @@ impl Intent {
             Intent::Seen { seen: false, .. } => Verb::MarkUnread,
             Intent::Hidden { hidden: true, .. } => Verb::Hide,
             Intent::Hidden { hidden: false, .. } => Verb::Show,
+            Intent::Restart { .. } => Verb::Restart,
         }
     }
 
@@ -1010,7 +1021,8 @@ impl Intent {
             | Intent::Color { pane, .. }
             | Intent::Quiet { pane, .. }
             | Intent::Seen { pane, .. }
-            | Intent::Hidden { pane, .. } => Some(pane),
+            | Intent::Hidden { pane, .. }
+            | Intent::Restart { pane, .. } => Some(pane),
             Intent::Post { about, .. } => about.as_deref(),
             Intent::Ring { .. } => None,
         }
@@ -1028,7 +1040,8 @@ impl Intent {
             | Intent::Color { guards, .. }
             | Intent::Quiet { guards, .. }
             | Intent::Seen { guards, .. }
-            | Intent::Hidden { guards, .. } => guards,
+            | Intent::Hidden { guards, .. }
+            | Intent::Restart { guards, .. } => guards,
         }
     }
 
@@ -1062,7 +1075,8 @@ impl Intent {
             | Intent::Color { pane, .. }
             | Intent::Quiet { pane, .. }
             | Intent::Seen { pane, .. }
-            | Intent::Hidden { pane, .. } => pane.clone(),
+            | Intent::Hidden { pane, .. }
+            | Intent::Restart { pane, .. } => pane.clone(),
             Intent::Post { to, group, between, .. } => {
                 let sorted = |names: &[String]| {
                     let mut names = names.to_vec();
@@ -1151,6 +1165,14 @@ pub fn ending_of(body: &JsonMap) -> Option<Ending> {
         guard: word("guard").and_then(muster_verbs::GuardWord::parse),
         step: word("step").and_then(muster_verbs::Step::parse).unwrap_or(muster_verbs::Step::Line),
         already: body.get("already").and_then(Json::as_bool).unwrap_or(false),
+        detail: word("intent").and_then(Verb::parse).and_then(|verb| {
+            Detail::of_fields(verb, |name| match body.get(name)? {
+                Json::String(text) => Some(Scalar::Text(text.clone())),
+                Json::Bool(flag) => Some(Scalar::Bool(*flag)),
+                Json::Number(number) => number.as_i64().map(Scalar::Int),
+                _ => None,
+            })
+        }),
     })
 }
 
@@ -1186,6 +1208,13 @@ pub fn intent_ended(
     }
     if ending.already {
         ended = ended.with("already", true);
+    }
+    for (name, value) in ending.detail.iter().flat_map(Detail::fields) {
+        ended = match value {
+            Scalar::Text(text) => ended.with(name, text),
+            Scalar::Bool(flag) => ended.with(name, flag),
+            Scalar::Int(number) => ended.with(name, number),
+        };
     }
     ended
 }

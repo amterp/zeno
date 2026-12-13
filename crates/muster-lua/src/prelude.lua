@@ -224,6 +224,7 @@ local pane_verbs = setmetatable_({
   mark_seen = function(reference, opts) return on_pane("mark_seen", reference, opts) end,
   hide = function(reference, opts) return on_pane("hide", reference, opts) end,
   show = function(reference, opts) return on_pane("show", reference, opts) end,
+  restart = function(reference, opts) return on_pane("restart", reference, opts) end,
 }, {
   __call = function(_, reference) return pane(reference) end,
   __newindex = function() error_("muster.pane is read-only", 2) end,

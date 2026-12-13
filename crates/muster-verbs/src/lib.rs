@@ -19,6 +19,6 @@ pub use guard::{
     Unless, Want, admits,
 };
 pub use rules::Rules;
-pub use words::{Ending, GuardWord, Outcome, Reason, Step, UseId, Verb};
+pub use words::{Detail, Ending, GuardWord, Outcome, Reason, Step, UseId, Verb};
 
 const HOUR_MS: u64 = 60 * 60 * 1000;
