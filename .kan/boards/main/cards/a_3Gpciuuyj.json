@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "a-closed-pane",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797196834667,
+  "creator": "Alexander Terp",
+  "description": "Left over from a_3GeyHTWgv, which refuses a post to a closed pane's id at the daemon that hosted it and stops advertising it through peer lookup. A qualified remote id already cached as a participant in a shared group on the other daemon is still accepted there.",
+  "id": "a_3Gpciuuyj",
+  "position": "b6G",
+  "provenance": "ai-proposed",
+  "title": "A closed pane another machine knows as a group member can still be addressed by its qualified id",
+  "type": "bug",
+  "updated_at_millis": 1797196834667,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797196834667}
+  ]
+}

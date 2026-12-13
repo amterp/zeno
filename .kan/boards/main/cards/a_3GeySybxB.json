@@ -5,29 +5,36 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3GeyTUMGA",
       "body": "2026-12-13 re-triage: agent-approved - fixes a defect where plain shell @command Done state does not clear on focus like agent Done state does; overturns no decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1797171454602
+    },
+    {
+      "id": "c_3Gpchhvdx",
+      "body": "Landed on main (fix(daemon): clear a completed shell command when seen, and carry unseen finishes across a handoff). A pane carried over from an older daemon can keep an already-seen Done until its next command.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797196833819
     }
   ],
   "created_at_millis": 1797171454409,
   "creator": "Alexander Terp",
   "description": "After a long-running (\u003e5s) command in a plain shell pane exits 0, the pane keeps showing Done in both the sidebar and pane header (`display_state: \"done\"`, `display_state_source: \"osc133\"`, `display_program_status_id: \"@command\"`) even while focused. In `crates/muster-daemon/src/command_status.rs`, `Phase::Finished` only clears in `Command::typed` (`input_ms \u003e record.since_ms`) or when the next command starts; `session/reports.rs::seen` only clears `pane.record.finished_unseen`, leaving `@command` untouched.\n\nFix: clear a finished `@command` record when the window reports the pane seen on focus, matching how agent `finished_unseen` clears on focus. From tooling feedback a_3FYnl5pVu.",
   "id": "a_3GeySybxB",
-  "position": "Zk",
+  "position": "Zi",
   "provenance": "agent-approved",
   "related": [
     "a_3EcuPp1y1"
   ],
   "title": "Plain shell @command Done status does not clear when the pane is focused",
   "type": "bug",
-  "updated_at_millis": 1797192657839,
+  "updated_at_millis": 1797196833819,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797171454409},
-    {"field":"column","value":"in-progress","at":1797192657839}
+    {"field":"column","value":"in-progress","at":1797192657839},
+    {"field":"column","value":"review","at":1797196833638}
   ]
 }

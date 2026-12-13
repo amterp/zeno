@@ -9,6 +9,12 @@
       "body": "Same pane, same hour: muster pane compact answered exit 0 and then sat at 'compaction queued, waiting for an empty prompt' for 5 minutes with the empty prompt drawn. /compact typed with pane send ran at once. The queued one stayed pending afterwards ('waiting for its turn to end') and pane compact has no way to cancel it, so it can fire mid-assignment the next time the agent idles at an empty prompt.",
       "author": "Alexander Terp",
       "created_at_millis": 1797195960747
+    },
+    {
+      "id": "c_3GpP0bIbp",
+      "body": "Also at that width, Codex: its placeholder is clipped to 'Ask Codex to do anyth' and the pane read 'its prompt holds something typed and not sent', holding a wake until text was typed with pane send. Same shape as a_3GeyXIFyF's clipped Antigravity hints. And Codex's /new asks 'Where should the new conversation run?' (current or new Git worktree), which pane clear and a typed /new both leave waiting at that dialog.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797196307373
     }
   ],
   "created_at_millis": 1797195235357,
@@ -19,7 +25,7 @@
   "provenance": "ai-proposed",
   "title": "A wake is held as 'its prompt is not on its screen' for a Claude Code pane about 24 columns wide, though its empty prompt is drawn",
   "type": "bug",
-  "updated_at_millis": 1797195960747,
+  "updated_at_millis": 1797196307373,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797195235357}
   ]
