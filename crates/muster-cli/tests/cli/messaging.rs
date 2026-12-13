@@ -635,11 +635,9 @@ fn a_followed_log_prints_each_entry_as_it_lands_across_a_handover() {
     let _ = following.wait();
 }
 
-/// An agent whose pane has closed can be woken by nothing, so a post to it alone is unheard. It is
-/// shown by the name its pane had, which is free for another pane by now, beside the pane's id,
-/// which still reaches it.
+/// Closing a pane invalidates its address. The pair's group still keeps its conversation.
 #[test]
-fn a_post_to_an_agent_whose_pane_closed_is_unheard() {
+fn a_closed_pane_id_is_refused_and_a_post_to_its_group_is_unheard() {
     let daemon = Daemon::start_detecting();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
@@ -649,8 +647,13 @@ fn a_post_to_an_agent_whose_pane_closed_is_unheard() {
     let pair = if word.as_str() < "lead" { format!("{word}+lead") } else { format!("lead+{word}") };
     ok(&muster(&daemon, &["msg", "--as", "lead", "post", "--to", &word, "a", "brief"]));
     expect(&mut control, close_request("p1"), proto::Outcome::Done);
+
+    let refused = muster(&daemon, &["msg", "--as", "lead", "post", "--to", "p1", "too late"]);
+    assert_eq!(refused.status.code(), Some(1), "{}", complained(&refused));
+    assert!(complained(&refused).contains("called p1"), "{}", complained(&refused));
+
     assert_eq!(
-        unheard(&muster(&daemon, &["msg", "--as", "lead", "post", "--to", "p1", "more"])),
+        unheard(&muster(&daemon, &["msg", "--as", "lead", "post", "--group", &pair, "more"])),
         format!("posted #5 to {pair}\nnot woken: {word} (p1, no agent in its pane)")
     );
 }
