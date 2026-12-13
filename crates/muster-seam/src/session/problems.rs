@@ -18,8 +18,8 @@ use muster_core::problems::{Problem, Problems, Remedy, Severity};
 use super::{SESSION, WindowId, set_sidebar};
 use crate::ffi;
 use crate::proto::{
-    Event, Problem as ProblemMessage, ProblemsChanged, ReattachPane, Request, RestartAgent, event,
-    problem, request,
+    Event, Problem as ProblemMessage, ProblemsChanged, ReattachPane, ReconnectSsh, Request,
+    RestartAgent, event, problem, request,
 };
 
 /// What is wrong, which every window's roster lists.
@@ -207,8 +207,8 @@ fn announce_problems() {
     })));
 }
 
-/// A remedy as the shell sends it back: the request whole, with its pane named. No window is
-/// named, because the core finds the window from the pane (`mip/0006-one-process.md`).
+/// A remedy as the shell sends it back: the request whole, with its pane or machine named. No window
+/// is named, because the core finds the window from a pane (`mip/0006-one-process.md`).
 fn remedy_message(remedy: &Remedy) -> problem::Remedy {
     let payload = match remedy {
         Remedy::Reattach(pane) => request::Payload::ReattachPane(ReattachPane {
@@ -220,6 +220,9 @@ fn remedy_message(remedy: &Remedy) -> problem::Remedy {
             pane_id: pane.pane.to_string(),
             env: std::collections::HashMap::new(),
         }),
+        Remedy::ReconnectSsh(daemon) => {
+            request::Payload::ReconnectSsh(ReconnectSsh { daemon_id: daemon.to_string() })
+        }
     };
     problem::Remedy { title: remedy.title().to_string(), request: Some(Request::new(payload)) }
 }

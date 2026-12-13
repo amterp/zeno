@@ -20,6 +20,7 @@
 //! typed deserves a sentence naming it, not a daemon that never appears.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use toml::Value;
 
@@ -32,6 +33,7 @@ use crate::attention::Notifications;
 use crate::canvas::CanvasScripts;
 use crate::compaction::is_directory_path;
 use crate::composition::{Daemon, DaemonId, Endpoint};
+use crate::link_latency::SshLatency;
 
 mod file;
 mod resume;
@@ -65,6 +67,8 @@ pub struct Config {
     pub panes: Panes,
     /// Which agent states are worth interrupting somebody for.
     pub notifications: Notifications,
+    /// When the connection to an SSH machine is slow enough to say so.
+    pub ssh_latency: SshLatency,
     /// Whether `muster open` (including from attached SSH machines) may open URLs in the
     /// desktop browser (`open_urls`). Allowed unless the file says `deny`.
     pub open_urls: OpenUrls,
@@ -659,7 +663,7 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 32] = [
+const ROOT_KEYS: [&str; 33] = [
     "theme",
     "chrome",
     "daemon",
@@ -691,6 +695,7 @@ const ROOT_KEYS: [&str; 32] = [
     "cursor",
     "shell",
     "notifications",
+    "ssh_latency",
     "packages",
 ];
 
@@ -742,6 +747,9 @@ const SHELL_KEYS: [&str; 7] = [
 
 /// The keys `[notifications]` may carry.
 const NOTIFICATION_KEYS: [&str; 6] = ["blocked", "stuck", "programs", "messages", "done", "muted"];
+
+/// The keys `[ssh_latency]` may carry.
+const SSH_LATENCY_KEYS: [&str; 3] = ["warn_above_ms", "clear_below_ms", "measure_every_seconds"];
 
 /// Reads a config file's text.
 ///
@@ -834,6 +842,7 @@ fn config_from_table(
         appearance: Appearance { machine_colors, ..read_appearance(root, load_theme)? },
         panes: read_panes(root)?,
         notifications: read_notifications(block(root, "notifications", &NOTIFICATION_KEYS)?)?,
+        ssh_latency: read_ssh_latency(block(root, "ssh_latency", &SSH_LATENCY_KEYS)?.as_ref())?,
         open_urls: read_open_urls(root)?,
         canvas_scripts: read_canvas_scripts(root)?,
         human_name: read_human_name(root)?,
@@ -949,6 +958,44 @@ fn read_notifications(block: Option<toml::Table>) -> Result<Notifications, Strin
         }
     }
     Ok(notifications)
+}
+
+/// `[ssh_latency]`.
+fn read_ssh_latency(block: Option<&toml::Table>) -> Result<SshLatency, String> {
+    let mut limits = SshLatency::default();
+    let Some(block) = block else { return Ok(limits) };
+    let whole = |key: &str, unit: &str| {
+        let Some(value) = block.get(key) else { return Ok(None) };
+        let number = value.as_integer().and_then(|number| u32::try_from(number).ok());
+        number.map(|number| Some(u64::from(number))).ok_or_else(|| {
+            format!(
+                "`{key}` in the config file's [ssh_latency] is {}, and it has to be a whole number \
+                 of {unit}, zero or more. None of the file was applied.",
+                written(value)
+            )
+        })
+    };
+    if let Some(ms) = whole("warn_above_ms", "milliseconds")? {
+        limits.warn_above = Duration::from_millis(ms);
+        // A file that only lowers the first limit should not have to name the second.
+        limits.clear_below = limits.clear_below.min(limits.warn_above);
+    }
+    if let Some(ms) = whole("clear_below_ms", "milliseconds")? {
+        limits.clear_below = Duration::from_millis(ms);
+    }
+    if let Some(seconds) = whole("measure_every_seconds", "seconds")? {
+        limits.measure_every = (seconds > 0).then(|| Duration::from_secs(seconds));
+    }
+    if limits.clear_below > limits.warn_above {
+        return Err(format!(
+            "[ssh_latency] in the config file clears its warning below {} ms and raises it above {} \
+             ms, so a connection between the two would be slow and quick at once. None of the file \
+             was applied. `clear_below_ms` has to be no more than `warn_above_ms`.",
+            limits.clear_below.as_millis(),
+            limits.warn_above.as_millis()
+        ));
+    }
+    Ok(limits)
 }
 
 /// `scrollback_bytes`, `clipboard_write`, `name_sessions`, the compaction thresholds,

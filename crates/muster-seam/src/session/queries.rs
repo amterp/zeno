@@ -230,6 +230,8 @@ pub(crate) struct Machine {
     /// A count says how much would be lost; a directory says what.
     pub directories: Vec<String>,
     pub panes: usize,
+    /// How long its daemon last took to answer, for one on an SSH machine.
+    pub round_trip: Option<std::time::Duration>,
 }
 
 /// What a machine's line in `muster window` says beside its health: why it is not connected, or
@@ -347,6 +349,7 @@ pub(crate) fn window(window: WindowId, layout: bool) -> WindowNow {
             ),
             directories,
             panes,
+            round_trip: backend.latency.last(),
         });
     }
 

@@ -16,8 +16,8 @@ use super::{
     SESSION, Saved, Session, Severity, TabId, WindowId, announce_asking, clear_problem,
     daemon_binary, event, ffi, fields, following_anything, hand_over_before_following,
     hand_over_later, health, is_following, log, machine_links, patience, poison, publish,
-    raise_problem, reach, reconnect, requiet_every_helper, settle_what_every_window_shows, startup,
-    tell_closed_parents_later, unconfirmed_panes,
+    raise_problem, reach, reconnect, requiet_every_helper, settle_what_every_window_shows,
+    ssh_latency, startup, tell_closed_parents_later, unconfirmed_panes,
 };
 
 /// Starts following every daemon a config file named, each on a thread of its own, and waits
@@ -91,6 +91,7 @@ pub(crate) fn follow_changed(config: &Config) -> Vec<Daemon> {
         drop(backend);
         unconfirmed_panes::let_go(daemon);
         clear_problem(&reconnect::key(daemon.as_str()), "removed from configuration");
+        ssh_latency::disconnected(daemon);
     }
     // Preserve configuration order when deciding which local daemon owns the SSH links.
     applied.sort_by_key(|held| config.daemons.iter().position(|daemon| daemon.id == held.id));

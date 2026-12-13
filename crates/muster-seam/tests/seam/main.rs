@@ -51,6 +51,7 @@ mod reopen;
 mod republish;
 mod respawn;
 mod restarted;
+mod ssh_latency;
 mod stalled;
 mod surface_input;
 mod text_size;

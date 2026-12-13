@@ -27,6 +27,7 @@
 use std::collections::BTreeMap;
 
 use crate::PaneKey;
+use crate::composition::DaemonId;
 
 /// How much a problem asks of the person reading it.
 ///
@@ -82,6 +83,9 @@ pub enum Remedy {
     /// Restarts the pane's agent in its session, as `muster pane restart` does, once the window
     /// has asked.
     Restart(PaneKey),
+    /// Opens a new SSH connection to the machine, as `muster daemons reconnect` does. Its panes
+    /// pause until it is up, and the agents in them are untouched.
+    ReconnectSsh(DaemonId),
 }
 
 impl Remedy {
@@ -90,6 +94,7 @@ impl Remedy {
         match self {
             Remedy::Reattach(_) => "Reattach",
             Remedy::Restart(_) => "Restart…",
+            Remedy::ReconnectSsh(_) => "Reconnect SSH",
         }
     }
 }

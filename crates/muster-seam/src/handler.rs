@@ -309,6 +309,12 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::ReattachPane(reattach) => {
             reattach_pane(window, &reattach.daemon_id, &reattach.pane_id)
         }
+        request::Payload::ReconnectSsh(reconnect) => {
+            match session::ssh_latency::reconnect(window, &DaemonId::new(&reconnect.daemon_id)) {
+                Ok(()) => Response::ok(),
+                Err(refusal) => Response::failure(refusal),
+            }
+        }
         request::Payload::ClosePane(close) => {
             let by = (!from_pane.is_empty()).then(|| PaneId::new(from_pane));
             act(window, &close.daemon_id, &close.pane_id, Keyboard::Follows, |pane| {
@@ -3107,6 +3113,9 @@ fn read_window(window: WindowId, layout: bool) -> Response {
                     state: machine.health.as_str().to_string(),
                     detail: machine.detail.clone(),
                     color: muster_core::roster::machine_color(&machine.daemon, &colors).to_string(),
+                    round_trip_ms: machine
+                        .round_trip
+                        .map(|took| u32::try_from(took.as_millis()).unwrap_or(u32::MAX)),
                 })
                 .collect(),
             places: places(&now.view),
@@ -4119,6 +4128,7 @@ fn apply_config(path: &str) {
     session::startup::set_feel(config.feel);
     session::startup::set_appearance(config.appearance.clone());
     session::set_notifications(config.notifications);
+    session::ssh_latency::set(config.ssh_latency);
     session::set_open_urls(config.open_urls);
     session::set_canvas_scripts(config.canvas_scripts);
     // Before following, so each daemon is told these the moment it is reached. Set after, a
@@ -4444,6 +4454,7 @@ fn reload_config() -> Response {
     session::startup::set_feel(config.feel);
     session::startup::set_appearance(config.appearance.clone());
     session::set_notifications(config.notifications);
+    session::ssh_latency::set(config.ssh_latency);
     session::set_open_urls(config.open_urls);
     if session::set_canvas_scripts(config.canvas_scripts) {
         session::refetch_html_canvases();

@@ -14,6 +14,7 @@ pub(crate) fn spell(remedy: Option<&Remedy>) -> Value {
     match remedy {
         Some(Remedy::Reattach(pane)) => json!(format!("reattach {pane}")),
         Some(Remedy::Restart(pane)) => json!(format!("restart {pane}")),
+        Some(Remedy::ReconnectSsh(daemon)) => json!(format!("reconnect {daemon}")),
         None => Value::Null,
     }
 }

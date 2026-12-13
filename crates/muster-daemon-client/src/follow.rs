@@ -13,7 +13,7 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, PoisonError};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use muster_core::daemon_settings::DaemonSettings;
 use muster_core::diagnostics::{log, monotonic_now};
@@ -64,6 +64,9 @@ pub enum Notice {
     },
     /// Connected again after a connection had ended.
     Reconnected,
+    /// How long the daemon took to answer a request that changes nothing, or none when it had not
+    /// within [`Measuring::within`]. Only from a daemon on another machine.
+    RoundTrip(Option<Duration>),
     /// A program asked the daemon for a `core.` action, for a window to run. Delivered only to
     /// a follower that [`Following::runs_core_actions`], on the daemon's reader thread.
     RunCoreAction(CoreActionAsked),
@@ -85,6 +88,13 @@ impl std::fmt::Debug for PresenceSource {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         formatter.write_str("PresenceSource")
     }
+}
+
+/// How often to time a daemon on another machine, and how long it has to answer.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Measuring {
+    pub every: Duration,
+    pub within: Duration,
 }
 
 /// What to follow, and how to say who is following it.
@@ -130,6 +140,8 @@ pub struct Connection {
     settings_sent: Mutex<Vec<Pending>>,
     /// What to report of the person at the desk, for a daemon this window attends.
     presence: Mutex<Option<PresenceSource>>,
+    /// How to time the daemon, if at all.
+    measuring: Mutex<Option<Measuring>>,
     stopping: AtomicBool,
     /// Which connection is current. A reader ending after its connection was replaced says
     /// nothing about the one that replaced it.
@@ -368,6 +380,13 @@ impl Follower {
         }
     }
 
+    /// Times the daemon from now on as `measuring` says, or stops, for a daemon on another machine.
+    pub fn measure(&self, measuring: Option<Measuring>) {
+        *lock(&self.connection.measuring) = measuring;
+        let _ended = lock(&self.connection.ended);
+        self.connection.wake.notify_all();
+    }
+
     /// Tells the daemon the app showed the human something, if connected and the daemon keeps
     /// what waits on the human. Not held for a later connection: it is information, and late
     /// it would be wrong.
@@ -483,7 +502,7 @@ fn follow(
             Ok(()) => {
                 connected_before = true;
                 attempts.holding(monotonic_now());
-                let why = hold(following, connection);
+                let why = hold(following, connection, notify);
                 attempts.holding(monotonic_now());
                 lock(&connection.control).take();
                 lock(&connection.input).take();
@@ -712,15 +731,29 @@ fn delivery(
 }
 
 /// Keeps a followed daemon's input open until the connection ends, and returns why it did.
-fn hold(following: &Following, connection: &Arc<Connection>) -> String {
+fn hold(following: &Following, connection: &Arc<Connection>, notify: &Notify) -> String {
+    let mut reported = Instant::now();
+    let mut measured = reported;
     loop {
-        match wait_for_end(connection) {
-            Woke::Ended(why) => return why,
-            Woke::Heartbeat => {
-                if let Some(control) = connection.control() {
-                    send_presence(connection, &control);
-                }
+        let now = Instant::now();
+        if now >= reported + presence::HEARTBEAT {
+            reported = now;
+            if let Some(control) = connection.control() {
+                send_presence(connection, &control);
             }
+        }
+        let measuring = lock(&connection.measuring).filter(|_| following.remote);
+        if let Some(measuring) = measuring.filter(|measuring| now >= measured + measuring.every) {
+            measured = now;
+            measure_once(connection, measuring.within, notify);
+        }
+        let mut next = reported + presence::HEARTBEAT;
+        if let Some(measuring) = measuring {
+            next = next.min(measured + measuring.every);
+        }
+        match wait_for_end(connection, next.saturating_duration_since(now)) {
+            Woke::Ended(why) => return why,
+            Woke::Elapsed => {}
             Woke::InputClosed => match reopen_input(following, connection) {
                 Ok(input) => {
                     *lock(&connection.input) = Some(input);
@@ -740,28 +773,52 @@ fn hold(following: &Following, connection: &Arc<Connection>) -> String {
 enum Woke {
     Ended(String),
     InputClosed,
-    /// A heartbeat has gone by with nothing else to wake for.
-    Heartbeat,
+    /// The wait is over, or something changed what to wait for.
+    Elapsed,
 }
 
-fn wait_for_end(connection: &Connection) -> Woke {
-    let mut ended = lock(&connection.ended);
-    loop {
-        if let Some(why) = ended.take() {
-            return Woke::Ended(why);
-        }
-        if connection.input_closed.swap(false, Ordering::Relaxed) {
-            return Woke::InputClosed;
-        }
-        let (guard, waited) = connection
-            .wake
-            .wait_timeout(ended, presence::HEARTBEAT)
-            .unwrap_or_else(PoisonError::into_inner);
-        ended = guard;
-        if waited.timed_out() {
-            return Woke::Heartbeat;
-        }
+/// Times one request, on a thread of its own so that a slow answer holds up neither the daemon's
+/// input nor noticing that the connection ended.
+fn measure_once(connection: &Arc<Connection>, within: Duration, notify: &Notify) {
+    let Some(control) = connection.control() else { return };
+    let notify = Arc::clone(notify);
+    let sent = Instant::now();
+    let answer = control.seen(Vec::new());
+    let waiting =
+        std::thread::Builder::new().name("muster-round-trip".to_string()).spawn(move || {
+            match answer.poll(within) {
+                Some(Ok(_)) => notify(Notice::RoundTrip(Some(sent.elapsed()))),
+                None => notify(Notice::RoundTrip(None)),
+                // The connection ended, which is told as that.
+                Some(Err(_)) => {}
+            }
+        });
+    if let Err(error) = waiting {
+        log::warn(
+            "daemon.round_trip.unmeasured",
+            fields! {
+                "error" => error.to_string(),
+                "impact" => "a slow connection to this daemon's machine is noticed later",
+                "check" => "whether this process has run out of threads",
+            },
+        );
     }
+}
+
+fn wait_for_end(connection: &Connection, wait: Duration) -> Woke {
+    let woke = |ended: &mut Option<String>| {
+        if let Some(why) = ended.take() {
+            return Some(Woke::Ended(why));
+        }
+        connection.input_closed.swap(false, Ordering::Relaxed).then_some(Woke::InputClosed)
+    };
+    let mut ended = lock(&connection.ended);
+    if let Some(woke) = woke(&mut ended) {
+        return woke;
+    }
+    let (mut ended, _) =
+        connection.wake.wait_timeout(ended, wait).unwrap_or_else(PoisonError::into_inner);
+    woke(&mut ended).unwrap_or(Woke::Elapsed)
 }
 
 /// Reports the person at the desk on `control`, for a daemon this window attends that keeps

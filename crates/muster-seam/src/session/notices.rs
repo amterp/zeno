@@ -25,7 +25,8 @@ use super::{
     catch_up_tab_color, catch_up_tab_colors, catch_up_tab_names, catch_up_tab_trees, clear_problem,
     clipboard_writes_allowed, conversation, health, human_noticed, now_ms, partners, publish,
     raise_problem, reconcile, release_closed_forwards, report_again, requiet_every_helper,
-    requiet_helpers_of, restore_late, settle_what_every_window_shows, submit, unconfirmed_panes,
+    requiet_helpers_of, restore_late, settle_what_every_window_shows, ssh_latency, submit,
+    unconfirmed_panes,
 };
 
 /// Notes which window showed a pane its daemon has just said it remembers closing. Asked before
@@ -113,6 +114,7 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
             }
             return;
         }
+        Notice::RoundTrip(took) => return ssh_latency::measured(daemon, took),
         Notice::ProcessesReplaced { .. } => cancel_all_images(daemon),
         Notice::Bootstrapped { changes, unreadable } => {
             announce_bootstrap(daemon, changes, unreadable);
@@ -170,34 +172,7 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
             }
             report(daemon, &change);
         }
-        Notice::Stale { detail } => {
-            // Deliberately not a detach. A stale daemon is one Muster expects back, and its
-            // regions are the last true thing anyone knows about it - closing them would
-            // empty the window every time a laptop's lid shut (`architecture.md`,
-            // degradation).
-            log::warn(
-                "backend.stale",
-                fields! {
-                    "daemon" => daemon.to_string(),
-                    "detail" => detail.clone(),
-                    "impact" => "panes keep rendering and the agent states shown are now a \
-                                 guess about the present",
-                    "check" => "whether the daemon is still running, and for a remote one \
-                                whether the tunnel is up",
-                },
-            );
-            // What the mirror says rather than `stale` outright, so the shell and `muster window`
-            // read one word: a daemon this window never held a session with is `disconnected`.
-            let said = {
-                let session = poison::lock(&SESSION, "session");
-                session.backends.get(daemon).map(|backend| {
-                    let mirror = poison::lock(&backend.mirror, "mirror");
-                    (mirror.health(), mirror.health_detail().to_string())
-                })
-            };
-            let (now, detail) = said.unwrap_or((Health::Stale, detail));
-            health(daemon, now, &detail);
-        }
+        Notice::Stale { detail } => announce_stale(daemon, detail),
         Notice::Reconnected => {
             log::info("backend.reconnected", fields! { "daemon" => daemon.to_string() });
             health(daemon, Health::Connected, "");
@@ -206,6 +181,36 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
         }
     }
     announce_asking();
+}
+
+fn announce_stale(daemon: &DaemonId, detail: String) {
+    // Deliberately not a detach. A stale daemon is one Muster expects back, and its
+    // regions are the last true thing anyone knows about it - closing them would
+    // empty the window every time a laptop's lid shut (`architecture.md`,
+    // degradation).
+    log::warn(
+        "backend.stale",
+        fields! {
+            "daemon" => daemon.to_string(),
+            "detail" => detail.clone(),
+            "impact" => "panes keep rendering and the agent states shown are now a \
+                         guess about the present",
+            "check" => "whether the daemon is still running, and for a remote one \
+                        whether the tunnel is up",
+        },
+    );
+    // What the mirror says rather than `stale` outright, so the shell and `muster window`
+    // read one word: a daemon this window never held a session with is `disconnected`.
+    let said = {
+        let session = poison::lock(&SESSION, "session");
+        session.backends.get(daemon).map(|backend| {
+            let mirror = poison::lock(&backend.mirror, "mirror");
+            (mirror.health(), mirror.health_detail().to_string())
+        })
+    };
+    let (now, detail) = said.unwrap_or((Health::Stale, detail));
+    health(daemon, now, &detail);
+    ssh_latency::disconnected(daemon);
 }
 
 fn announce_bootstrap(daemon: &DaemonId, changes: Vec<Change>, unreadable: usize) {

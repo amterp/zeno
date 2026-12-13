@@ -25,6 +25,7 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_core::input::{ImageInput, InputSink, PaneInput};
 use muster_core::intent::{BackendChannel, BackendIntent, NewPane, PanePlacement, Refusal};
+use muster_core::link_latency::LinkLatency;
 use muster_core::message_groups::MessageGroup;
 use muster_core::mirror::backend::{LayoutNode, PaneId, TabId};
 use muster_core::mirror::{Health, Mirror};
@@ -150,6 +151,7 @@ use attaching::{
 use lifecycle::{
     open_a_tab_if_the_window_is_empty, say_this_window_is_open, take_what_nobody_holds,
 };
+pub(crate) mod ssh_latency;
 pub(crate) mod startup;
 mod window;
 
@@ -271,6 +273,8 @@ struct Backend {
     follower: Follower,
     /// Whether to start this machine's daemon again if it stops answering.
     start_again: bool,
+    /// How long it has been taking to answer, for one on an SSH machine.
+    latency: LinkLatency,
 }
 
 /// Everything this process holds open, and the windows it holds it for.
@@ -462,6 +466,7 @@ pub(crate) fn reset() {
     *poison::lock(&SET_GRACE, "grace") = None;
     *poison::lock(&SETTINGS, "daemon-settings") = None;
     problems::forget();
+    ssh_latency::forget();
     starting_again::forget();
     poison::lock(&DARK, "dark-panes").clear();
 
@@ -537,6 +542,7 @@ impl Session {
         if reached.remote_host.is_none() {
             follower.report_presence_from(crate::presence::source());
         }
+        follower.measure(ssh_latency::measuring());
         let connection = follower.connection();
         let description = match &reached.remote_host {
             Some(host) => format!("the daemon {id} on {host}"),
@@ -575,6 +581,7 @@ impl Session {
                 images,
                 follower,
                 start_again: reached.start_again,
+                latency: LinkLatency::default(),
             },
         );
         Ok(Some(connection))

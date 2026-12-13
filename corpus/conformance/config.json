@@ -1187,7 +1187,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file has a key called \"divider_color\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, keymap, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, open_urls, canvas_scripts, name_sessions, harness, directory, plugins, lua, resume_agents, reopen_closed_minutes, persist_scrollback, human_name, sync_harnesses, refresh_adapters_at_launch, font, colors, cursor, shell, notifications, packages."
+        "refused": "the config file has a key called \"divider_color\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, keymap, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, open_urls, canvas_scripts, name_sessions, harness, directory, plugins, lua, resume_agents, reopen_closed_minutes, persist_scrollback, human_name, sync_harnesses, refresh_adapters_at_launch, font, colors, cursor, shell, notifications, ssh_latency, packages."
       }
     },
     {
@@ -2185,6 +2185,98 @@
       },
       "expect": {
         "refused": "the config file's [notifications] has a key called \"mute\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: blocked, stuck, programs, messages, done, muted."
+      }
+    },
+    {
+      "name": "the limits on a slow SSH connection are read in the units their names carry",
+      "why": "Muster warns once an SSH machine's daemon keeps taking longer than `warn_above_ms` to answer, and stops once it answers within `clear_below_ms`. A connection across an ocean is slower than the defaults allow for all day, and its owner has to be able to say what slow means.",
+      "given": {
+        "file": [
+          "[ssh_latency]",
+          "warn_above_ms = 900",
+          "clear_below_ms = 700",
+          "measure_every_seconds = 30"
+        ]
+      },
+      "expect": {
+        "daemons": [],
+        "keymap": [],
+        "option_as_alt": "never",
+        "text": [],
+        "ssh_latency": [
+          "warn_above=900ms",
+          "clear_below=700ms",
+          "measure_every=Some(30s)"
+        ]
+      }
+    },
+    {
+      "name": "measuring every 0 seconds measures nothing",
+      "why": "0 turns a thing off elsewhere in this file (`reopen_closed_minutes`), and somebody who wants no warning about their connection should not have to write a limit nothing can reach.",
+      "given": {
+        "file": [
+          "[ssh_latency]",
+          "measure_every_seconds = 0"
+        ]
+      },
+      "expect": {
+        "daemons": [],
+        "keymap": [],
+        "option_as_alt": "never",
+        "text": [],
+        "ssh_latency": [
+          "warn_above=500ms",
+          "clear_below=300ms",
+          "measure_every=None"
+        ]
+      }
+    },
+    {
+      "name": "a lower warning limit alone takes the clearing limit down with it",
+      "why": "`warn_above_ms = 200` is a whole answer. Refusing it because the other limit's default is 300 would blame the file for a number it never mentioned.",
+      "given": {
+        "file": [
+          "[ssh_latency]",
+          "warn_above_ms = 200"
+        ]
+      },
+      "expect": {
+        "daemons": [],
+        "keymap": [],
+        "option_as_alt": "never",
+        "text": [],
+        "ssh_latency": [
+          "warn_above=200ms",
+          "clear_below=200ms",
+          "measure_every=Some(15s)"
+        ]
+      }
+    },
+    {
+      "name": "a warning that would clear above the limit it is raised at is refused",
+      "why": "A connection between the two would raise the warning and clear it over and over.",
+      "given": {
+        "file": [
+          "[ssh_latency]",
+          "warn_above_ms = 400",
+          "clear_below_ms = 600"
+        ]
+      },
+      "expect": {
+        "refused": "[ssh_latency] in the config file clears its warning below 600 ms and raises it above 400 ms, so a connection between the two would be slow and quick at once. None of the file was applied. `clear_below_ms` has to be no more than `warn_above_ms`."
+      }
+    },
+    {
+      "name": "a limit that is not a whole number is refused",
+      "why": "`\"500ms\"` is how a duration is written in other files, and the sentence says which unit the number is in.",
+      "given": {
+        "file": [
+          "[ssh_latency]",
+          "warn_above_ms = \"500ms\""
+        ]
+      },
+      "expect": {
+        "refused": "`warn_above_ms` in the config file's [ssh_latency] is a string, and it has to be a whole number of milliseconds, zero or more. None of the file was applied."
       }
     },
     {

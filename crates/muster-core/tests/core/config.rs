@@ -10,6 +10,7 @@ use muster_core::attention::Notifications;
 use muster_core::canvas::CanvasScripts;
 use muster_core::config::{self, GivenUp, TakenBy};
 use muster_core::input::{Action, Bindings, Chord, Modifiers};
+use muster_core::link_latency::SshLatency;
 use serde_json::{Value, json};
 
 mod includes {
@@ -341,6 +342,17 @@ fn notifications(notifications: Notifications) -> Vec<String> {
     set
 }
 
+fn ssh_latency(limits: SshLatency) -> Vec<String> {
+    if limits == SshLatency::default() {
+        return Vec::new();
+    }
+    vec![
+        format!("warn_above={:?}", limits.warn_above),
+        format!("clear_below={:?}", limits.clear_below),
+        format!("measure_every={:?}", limits.measure_every),
+    ]
+}
+
 /// What a file said a pane should be, on the same terms as [`appearance`].
 ///
 /// Written back out rather than echoed, so a case pins what Muster understood: `non_login`
@@ -460,6 +472,10 @@ fn config_conformance() {
                     "notifications",
                     Some(json!(notifications(parsed.notifications)))
                         .filter(|set| set != &json!([])),
+                ),
+                (
+                    "ssh_latency",
+                    Some(json!(ssh_latency(parsed.ssh_latency))).filter(|set| set != &json!([])),
                 ),
                 (
                     "packages",

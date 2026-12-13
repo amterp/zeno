@@ -1444,7 +1444,12 @@ fn daemon_lines(machine: &muster_proto::Machine, local: &Local) -> Vec<String> {
     // sixteen, and a hex triple is not one of them.
     let color =
         if machine.color.is_empty() { String::new() } else { format!(" · {}", machine.color) };
-    lines.push(styled(&format!("  {where_it_runs} · {whose} · {holding}{color}"), QUIET));
+    let round_trip =
+        machine.round_trip_ms.map(|ms| format!(" · answered in {ms} ms")).unwrap_or_default();
+    lines.push(styled(
+        &format!("  {where_it_runs} · {whose} · {holding}{color}{round_trip}"),
+        QUIET,
+    ));
     lines.push(styled(&format!("  {}", machine.socket), QUIET));
     for stale in local.stale_copies_on(machine) {
         lines.push(styled(&format!("  {}", stale.warning), QUIET));
@@ -2112,6 +2117,7 @@ fn machines_json(window: &Window, local: &Local) -> Vec<Value> {
                 "panes": daemon.panes,
                 "directories": daemon.directories,
                 "color": (!daemon.color.is_empty()).then_some(&daemon.color),
+                "round_trip_ms": daemon.round_trip_ms,
                 "adapter_copies": copies,
             })
         })
@@ -2927,6 +2933,29 @@ mod tests {
         assert!(json["daemons"][1]["adapter_copies"].is_null(), "{json}");
         let quiet = window_json(&window, Others::All, &Local::default());
         assert!(quiet["daemons"][0]["adapter_copies"].is_null(), "{quiet}");
+    }
+
+    #[test]
+    fn a_timed_machine_says_how_long_it_took_to_answer_and_no_other_does() {
+        use muster_proto::{Machine, Window};
+        let machine = |daemon: &str, round_trip_ms| Machine {
+            daemon_id: daemon.to_string(),
+            state: "connected".to_string(),
+            round_trip_ms,
+            ..Machine::default()
+        };
+        let window = Window {
+            daemons: vec![machine("local", None), machine("devenv", Some(24))],
+            ..Window::default()
+        };
+        let text = window_text(&window, 0, Others::All, false, &Local::default());
+        let blocks: Vec<&str> = text.split("\n\n").collect();
+        assert!(!blocks[0].contains("answered in"), "{blocks:?}");
+        assert!(blocks[1].contains("no panes · answered in 24 ms"), "{blocks:?}");
+
+        let json = window_json(&window, Others::All, &Local::default());
+        assert!(json["daemons"][0]["round_trip_ms"].is_null(), "{json}");
+        assert_eq!(json["daemons"][1]["round_trip_ms"], 24, "{json}");
     }
 
     /// A plugin a daemon reports failed, stopped or degraded is a line under that daemon, naming

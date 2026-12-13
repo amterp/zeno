@@ -2546,6 +2546,7 @@ public enum Core {
     case .setFloatingPane: return "set_floating_pane"
     case .closePane: return "close_pane"
     case .reattachPane: return "reattach_pane"
+    case .reconnectSsh: return "reconnect_ssh"
     case .focusPane: return "focus_pane"
     case .focusAsking: return "focus_asking"
     case .readAsking: return "read_asking"

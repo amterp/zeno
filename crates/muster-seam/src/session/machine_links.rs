@@ -350,6 +350,35 @@ pub(super) fn link_of(daemon: &DaemonId) -> Result<proto::MachineLinkInfo, Strin
     }
 }
 
+/// The SSH machines the coordinator was last given, by name.
+pub(super) fn machines() -> Vec<String> {
+    let current = poison::lock(&CURRENT, "machine link configuration");
+    let plan = current.plan.as_ref();
+    plan.map(|plan| plan.set.machines.iter().map(|machine| machine.name.clone()).collect())
+        .unwrap_or_default()
+}
+
+/// Has the coordinator open a new SSH connection to `daemon`'s machine. Returns once it has begun.
+pub(super) fn reconnect(daemon: &DaemonId) -> Result<(), String> {
+    let (mut stream, welcome) = connect(&coordinator()?)?;
+    if let Some(problem) = proto::version::too_old(
+        "the SSH coordinator",
+        welcome.protocol.as_ref(),
+        proto::version::LINK_HEALTH,
+        "reconnect an SSH machine",
+        "reconnected",
+    ) {
+        return Err(problem);
+    }
+    let name = daemon.to_string();
+    let answer =
+        ask(&mut stream, Asked::ReconnectMachineLink(proto::ReconnectMachineLink { name }))?;
+    match answer.outcome() {
+        proto::Outcome::Done => Ok(()),
+        _ => Err(answer.reason),
+    }
+}
+
 fn connect(path: &Path) -> Result<(UnixStream, proto::Welcome), String> {
     const PATIENCE: Duration = Duration::from_secs(8);
     let (stream, welcome) = muster_daemon_client::dial(
@@ -516,7 +545,7 @@ fn coordinator() -> Result<PathBuf, String> {
         .plan
         .as_ref()
         .map(|plan| plan.socket.clone())
-        .ok_or_else(|| "there is no SSH coordinator to forward this pane's port".to_string())
+        .ok_or_else(|| "this Muster holds no SSH connections".to_string())
 }
 
 fn ask(stream: &mut UnixStream, request: Asked) -> Result<proto::Answer, String> {

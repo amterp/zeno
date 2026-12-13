@@ -28,6 +28,7 @@ pub mod helpers;
 pub mod host;
 pub mod input;
 pub mod intent;
+pub mod link_latency;
 pub mod making;
 pub mod markdown;
 pub mod message_groups;

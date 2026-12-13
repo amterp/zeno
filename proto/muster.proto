@@ -142,6 +142,7 @@ message Request {
     AdoptHelpers adopt_helpers = 181;
     FocusRosterRelative focus_roster_relative = 182;
     SetHelpersOpen set_helpers_open = 183;
+    ReconnectSsh reconnect_ssh = 184;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -1843,6 +1844,17 @@ message ReattachPane {
   string pane_id = 2;
 }
 
+// Opens a new SSH connection to a machine in place of the one this machine's daemon holds, or of
+// its next attempt at one.
+//
+// The panes over there pause until it is up, and nothing in them is touched. Port forwards keep
+// their ports.
+message ReconnectSsh {
+  // Empty means the machine of the pane the keyboard is on. Where that is not an SSH machine, it
+  // means the only one there is, and is refused when there are several.
+  string daemon_id = 1;
+}
+
 // Points this window's keyboard at a pane.
 //
 // Muster routes input by its own view-local cursor, and the daemon keeps no focus of its own,
@@ -2748,6 +2760,10 @@ message Machine {
   // `color`, or the one drawn from its name. Empty from a daemon answering with no window, which
   // paints no swatch.
   string color = 9;
+
+  // How long its daemon last took to answer this window, for a daemon on an SSH machine. Absent
+  // until it has been timed, and while it has not answered.
+  optional uint32 round_trip_ms = 10;
 }
 
 // Every action Muster has, and the chord asking for it.
