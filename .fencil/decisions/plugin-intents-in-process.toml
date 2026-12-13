@@ -26,3 +26,25 @@ answer = "Not as request arms, and no longer over the API either. On its own mac
 why = "docs/contracts.md sections 4.6 and 6.5 put what one daemon asks of another under the daemon protocol's version rule, which every daemon the app starts already shares, and take daemon-only fields out of the schema programs are promised. Frames of their own, not the API request a program would send: `close_orphan` and `tell_person` have no API request, `tell_maker` never had one, and `expect.holding` is Lua's alone. The local path is unchanged for the first answer's reason: nothing outside the daemon asks a local daemon for these."
 change = "An intent for another machine's pane is no longer carried over the API. It crosses the link as daemon-protocol frames of its own, and the API requests that existed only for that carry are gone."
 review = "Section 6.5 says a verb crosses as the same request a program would send; this departs from that wording for the verbs that have no program request."
+
+[[revisions]]
+id = "3gl5e73q"
+base = "axvjmf49"
+date = 2026-12-13
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Not as request arms, and no longer over the API either. On its own machine the `verbs` thread calls the session, workspace, and messaging code in-process, so the daemon protocol has no separate `PaneRequest` arm solely for a plugin's intent. Any plugin verb targeting a pane or workspace owned by another machine - including the workspace and canvas verbs added to `shared-verbs` - crosses the link as `PeerFrame.verb_try`, `verb_cancel`, and `verb_ended` (`crates/muster-daemon/src/verbs/far.rs`), each carrying the use's id, try number, deadline, remaining time, and guards. The asked daemon checks the newest minor required by the try's fields and refuses `peer_too_old` before binding when the peer is older.
+'''
+why = '''
+Routing all plugin verbs - orchestration and workspace alike - through one `PeerFrame.verb_try` path preserves uniform version gating, non-blocking plugin execution, and idempotent retry semantics across linked daemons.
+'''
+change = "Extend PeerFrame.verb_try carrying to the new shared workspace, pane, canvas, tab, and window verbs introduced in M1 and M2."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-13
+  quote = "Absolutely, this is approved, and Pepper can pick this up in the queue."
+  note = "Approving the reviewed three-milestone Lua and workspace spec which routes new workspace and canvas verbs through PeerFrame.verb_try."

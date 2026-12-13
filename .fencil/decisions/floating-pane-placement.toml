@@ -24,3 +24,25 @@ along with the programs. A float can change size without moving a split. A daemo
 restore floats can identify a newer state file before reading it.
 '''
 review = "Overnight design decision for morning review"
+
+[[revisions]]
+id = "au4tojmq"
+base = "zah6dmhj"
+date = 2026-12-13
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A pane's owning daemon stores one of four placements: tiled in a tab's split tree, floating in a tab's back-to-front float list (`scope = "tab"`), floating in a workstation window (`WindowFloat { workstation_daemon, window_id, rev }`, `scope = "window"`), or hidden (remembering the placement it left). A pane appears once among these. Both tab floats and window floats keep fractional bounds and z-order while minimized, and a `WindowFloat` pane is not `hidden` (so it does not appear as a hidden pane or confuse helper/attention logic). On the workstation daemon, `WindowRecord.floating` mirrors window-scoped floats (`pane_id`, `daemon`, `bounds`, `minimized`, `z_order`, `rev`) and renders them above whichever tab is active in that window. Per-pane monotonic `rev` resolves races across links; if the pane closes on its owner the workstation drops the entry on reconnect, and if its window closes or workspace state is lost the owning daemon transitions the pane to `Hidden` so the live process is preserved.
+'''
+why = '''
+Storing window-scoped float placement only on the workstation daemon would leave the pane's owning daemon treating it as hidden, causing state drift across restarts and links. Explicit owner-side `WindowFloat` placement preserves single-source clarity while enabling cross-tab floating panes such as user-built Lua scratchpads or overlays.
+'''
+change = "Add owner-side WindowFloat placement (scope = 'window') distinct from Tiled, TabFloat, and Hidden so window-scoped floating panes render across tab switches without two-daemon ambiguity."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-13
+  quote = "2 sgtm"
+  note = "Approving adding window-scoped floating panes (scope = 'window') as a core primitive alongside pane.move."

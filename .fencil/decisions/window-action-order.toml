@@ -31,3 +31,25 @@ act on either the new pane or the clicked one, and a wrong guess ends a process.
 navigation too was weighed and rejected because input never queues, so a keystroke would pass
 the navigation it followed. A proto change to carry the press-time target was not needed.'''
 review = "A request the person made can now be dropped with a sheet instead of carried out; the owner may prefer another behavior there."
+
+[[revisions]]
+id = "ti2inhz6"
+base = "14k1essq"
+date = 2026-12-13
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Each window sends its daemon-waiting pane and tab requests one at a time, in the order they were made, from a lane whose state lives on the main actor. A request for "the keyboard's" pane or tab is given explicit ids on the main actor before it is sent: at the press when nothing ahead of it can move the keyboard, otherwise when it reaches the head of the lane. A request waiting to be named is dropped, with the refusal sheet saying why, when the person moved the keyboard by hand meanwhile. Show Pane, Show Helpers, Reopen and going to a hidden pane are sent without taking focus, and focus afterwards only if the keyboard was not moved meanwhile. Chord navigation, numbered presses, terminal clicks, tab switches and focusing a pane the window shows stay synchronous against `muster-core`'s optimistic local composition (0 ms daemon wait, enforced in `./dev --latency`), sending the corresponding workspace intent to the local workstation daemon in the background and reconciling daemon-side mutations via monotonic `workspace_rev` with echo suppression. While the local daemon restarts or is unreachable, the shell holds its last workspace snapshot and keeps routing local navigation without blanking.
+'''
+why = '''
+Moving durable workspace ownership to the local daemon must not put a daemon socket round trip in the path of local tab switching or focus chords, or keystrokes typed immediately after a chord would land in the previous pane. Optimistic synchronous application in `muster-core` plus `workspace_rev` reconciliation gives both 0 ms navigation latency and daemon-owned programmability.
+'''
+change = "Keep local keyboard and mouse navigation synchronous in muster-core as an optimistic copy while the local workstation daemon becomes the durable workspace owner reconciling via workspace_rev."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-13
+  quote = "Absolutely, this is approved, and Pepper can pick this up in the queue."
+  note = "Approving the reviewed three-milestone Lua and workspace spec preserving synchronous local navigation alongside local-daemon workspace ownership."

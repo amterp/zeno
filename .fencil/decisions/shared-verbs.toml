@@ -42,3 +42,25 @@ answer = "One set: compact, clear, type, close, post and ring, plus cancel. Each
 why = "The nine intents were shaped by the three Rust features they were ported from. They carried four different idempotency keys and a guard set of their own each, some were refused across machines where others were carried, and their daemon-to-daemon forms (`Submission`, `TellPerson.HoldingGuard`) sat in the schema programs generate clients from. `lua-agent-plugins` says plugins use user-facing primitives, so the verbs a plugin has should be the ones a person and a program have. Rejected: keeping the Lua intents and only renaming their fields, which leaves two vocabularies to keep in step by hand."
 change = "After the design review: close keeps the mark that a helper closed with its maker (`with_maker`), a post names its conversation with `between`, a verb for an older daemon is refused instead of sent without its guards, and a program can read an operation's standing without a subscription."
 review = "Reduces nine Lua intents to six verbs shared with the API and the CLI, makes pane.type, msg.ring, api.cancel and api.operation public requests, and moves daemon-to-daemon messages out of the public schema."
+
+[[revisions]]
+id = "wiui5ea4"
+base = "1ayk3hmu"
+date = 2026-12-13
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+One shared verb vocabulary spans Lua, `proto/muster_api.proto`, and the CLI (`docs/contracts.md`, section 4): the original orchestration verbs (`compact`, `clear`, `type`, `close`, `post`, `ring`, plus `cancel`) extended with daemon-owned pane and canvas verbs (`pane.new`, `pane.rename`, `pane.color`, `pane.quiet`, `pane.mark_unread`, `pane.mark_seen`, `pane.hide`, `pane.show`, `pane.restart`, `canvas.open`, `canvas.write`) and workstation workspace verbs (`pane.focus`, `pane.move`, `pane.set_rect`, `window.new`, `window.close`, `window.focus`, `window.set_frame`, `tab.new`, `tab.focus`, `tab.reorder`, `tab.rename`, `tab.color`, `tab.close`). Every verb uses the same fields, `operation` idempotency keys, optional `expect`/`unless` guards, and outcome words. In Lua listeners and timers, calls remain non-blocking and complete via `intent.ended`; in yieldable contexts (actions, CLI commands, one-shot `muster lua`), calls may yield the coroutine and return the ended intent directly. Every verb targeting a pane on another machine carries to its owning daemon or refuses `peer_too_old`.
+'''
+why = '''
+Using one idempotent verb model across orchestration and workspace mutations prevents duplicate pane creation on reload/handoff, keeps the single daemon plugin thread non-blocking across SSH links, and preserves parity across Lua, API, and CLI.
+'''
+change = "Extend the shared verb vocabulary across Lua, Daemon API, and CLI with daemon-owned pane/canvas verbs (M1) and local-daemon window/tab/focus/placement verbs (M2), all using operation ids, guards, and standard outcome words, with coroutine yielding in yieldable Lua contexts."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-13
+  quote = "2 sgtm"
+  note = "Approving extending the shared verb set across Lua, Daemon API, and CLI with pane, canvas, tab, and window workspace verbs."

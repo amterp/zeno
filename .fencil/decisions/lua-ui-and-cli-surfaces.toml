@@ -30,3 +30,25 @@ reversibility = "two-way"
 answer = "Lua plugins interact with the person through three bounded native UI slots - omni bar prompts (`ui.pick` and `ui.input`), Muster's existing Markdown+options banner (`ui.banner`), and keyed pane decorations (badges, subtitles, and status) rendered natively in the sidebar and pane header - with no native UI layout language; richer views open a canvas. In v1 of the Lua runtime, plugins may also publish namespaced custom records (included in `api.subscribe` snapshots, with optional persistence) and custom events on the daemon API for external tools to consume, and register named actions (callable from the omni bar, keybindings, API, and `muster action run`) plus custom CLI subcommands (such as `muster wake`) with typed arg/flag specs. Core structural CLI verbs (`pane`, `tab`, `window`, `msg`, `canvas`, `events`, `harness`, `plugin`, `pkg`, `docs`, `daemons`, `completions`) remain in Rust and always take precedence over plugin commands."
 why = "Three bounded native slots cover interactive prompts, async alerts, and live status/progress badges (including non-agent CLI tools) without building a cross-platform UI layout framework across Rust, protobuf C-ABI, and native shells or risking a broken script blinding the workspace. Including custom API records/events and plugin CLI subcommands in v1 avoids stopgaps and lets non-core features like `muster wake` live entirely in Lua plugins."
 change = "The package manager's core verb is now `pkg`, so plugins may not register `pkg`, and `package` is no longer reserved. Rename only."
+
+[[revisions]]
+id = "si5z4ay2"
+base = "atpe5an3"
+date = 2026-12-13
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Lua plugins interact with the person through bounded native UI surfaces - omni bar prompts (`ui.pick` and `ui.input`), Muster's existing Markdown+options banner (`ui.banner`), keyed pane decorations (badges, subtitles, and status), declarative right-click context menu items on `muster.action` (`menus` targeting `omni`, `pane`, `agent_row`, `tab`, with `when` predicates evaluated synchronously in `muster-core` and `run_on` choosing `pane` or `workstation` daemon routing), and declarative cmd-click link rules (`muster.link_rule`) - with no native UI layout language; richer views open a canvas. Omitting `menus` places an action in `omni` only; specifying `menus` places it only in the listed menus. Plugins may also publish namespaced custom records and custom events on the daemon API, register named actions, and declare custom CLI subcommands with typed arg/flag specs. Core structural CLI verbs (`pane`, `tab`, `window`, `msg`, `canvas`, `events`, `harness`, `plugin`, `pkg`, `lua`, `docs`, `daemons`, `completions`) remain in Rust and always take precedence over plugin commands.
+'''
+why = '''
+Bounded declarative slots let plugins integrate natively with context menus and terminal cmd-click links at zero UI-hover or right-click latency without introducing a cross-platform widget DSL or calling Lua synchronously on the UI thread. Evaluating `when` in `muster-core` keeps predicate semantics identical across every OS shell.
+'''
+change = "Add declarative right-click context menu placement (menus, when evaluated in muster-core, run_on) on muster.action, programmable link rules (muster.link_rule), and reserve pkg and lua among core CLI commands."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-13
+  quote = "2 sgtm ... 3 A"
+  note = "Approving declarative context menus (menus and when filters on muster.action) in question 2 and programmable Lua link rules (muster.link_rule) in question 3."

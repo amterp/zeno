@@ -1,0 +1,24 @@
+id = "ephemeral-lua-scripts"
+question = "How do ad-hoc one-shot Lua scripts and temporary watchers run against a live Muster daemon?"
+tags = ["lua", "cli", "plugins", "daemon"]
+paths = ["crates/muster-cli", "crates/muster-lua", "crates/muster-daemon/src/plugins"]
+
+[[revisions]]
+id = "uj3p1mpl"
+date = 2026-12-13
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+`muster lua` supports two modes against a live daemon (defaulting to the workstation local daemon for cross-machine visibility, with `--here` or `--daemon <name>` overrides): (1) one-shot evaluation (`muster lua [-e code | file | -]`) in a single-use Lua state that supports coroutine yielding up to `--timeout`, prints logs and JSON/text results, and tears down cleanly on completion or disconnect; and (2) ephemeral watchers (`muster lua --watch`) loaded into a dedicated `Layer::Ephemeral` (capped at 16 plugins, unable to shadow persistent plugins, untouched by `SetPlugins` pushes, never persisted across restarts or handoffs). Ephemeral watchers default to `--ttl 4h` unless `--ttl`, `--until-pane-closed`, or `--no-ttl` is specified, appear in `muster plugin list`/`status` marked `ephemeral`, and stop via `muster plugin stop <id>`. Headless reload (`muster plugin reload --from-disk`) pushes local plugins without an open window, and app-side reload failures surface a throttled error banner.
+'''
+why = '''
+Giving users and agents an instant way to query the live mirror or attach short-lived watchers without mutating `init.lua` removes the need for external polling scripts while keeping throwaway code isolated from persistent plugins and preventing leaked watchers via finite default TTLs.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-13
+  quote = "4 This all sounds relatively good. ... Yeah, this all sounds great. ... Absolutely, this is approved"
+  note = "Agreeing to the proposed muster lua one-shot and ephemeral watcher design, headless reload push, and approval of the reviewed three-milestone spec."

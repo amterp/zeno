@@ -1,0 +1,24 @@
+id = "programmable-link-rules"
+question = "How does Muster support custom cmd-click link rules in terminal panes without hover latency or template injection?"
+tags = ["links", "renderer", "libghostty", "lua", "config", "security"]
+paths = ["deps/ghostty-patches", "Sources/MusterRenderer", "Sources/MusterMac/LinkPolicy.swift", "crates/muster-core", "crates/muster-lua"]
+
+[[revisions]]
+id = "gprpw35k"
+date = 2026-12-13
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Muster supports ordered custom cmd-click link rules from both `config.toml` (`[[links]]` URL templates) and workstation Lua plugins (`muster.link_rule` with either a URL template or a Lua action callback), capped at 64 active rules. Precedence is OSC 8 hyperlinks first, then `config.toml` rules in order, then plugin rules by `(priority, layer, plugin, id)`, then libghostty's default URL matcher last. A fifth carried libghostty patch exposes C API to register ordered Oniguruma link rules ahead of the default URL matcher and return the winning rule index and raw capture slices on hover and click, avoiding a second regex engine and keeping hover detection at zero IPC latency. URL templates require a literal `http://` or `https://` scheme and literal host, URL-encode captures by default (`${1:raw}` opt-in for path segments), and are judged by `LinkPolicy` as `.hyperlink` (never `.text`). Action rules dispatch `RunPluginAction` to the workstation daemon with matched text and captures treated as untrusted terminal output.
+'''
+why = '''
+libghostty's pinned `RepeatableLink` config parser returns `NotImplemented` and hardcodes the URL matcher at index 0. A thin C-API patch keeps hover underlining native inside libghostty using one regex engine (Oniguruma), while treating expanded URL templates as hyperlinks with literal scheme/host checks prevents printed terminal output from steering clicks to arbitrary hosts or schemes.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-13
+  quote = "3 A"
+  note = "Choosing Option A of two on custom cmd-click links: both config.toml [[links]] URL templates and Lua muster.link_rule supporting URL templates and Lua click actions."

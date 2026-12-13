@@ -30,3 +30,25 @@ why = "Two independent reviews advised keeping existing agent features in Rust a
   date = 2026-12-03
   quote = "I agree with plug-in."
   note = "Choosing 'plugin' over 'extension' or 'rule' as the term for Lua units (built-in plugins and user plugins)."
+
+[[revisions]]
+id = "t3mq7se3"
+base = "u32rox1e"
+date = 2026-12-13
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Muster's agent automation features (compaction first, then helpers, stall notices, and messaging policies) are rebuilt as standard Lua 5.4 plugins (via `mlua`) shipped with Muster and using only user-facing primitives. Rust keeps per-byte work, readiness-gated typing (the doorbell mechanism), delivery guarantees, attribution, and durability; Lua decides what to do and when. Each plugin runs in an isolated Lua state with memory caps, CPU instruction budgets, circuit breakers, deterministic fakeable clocks, and no blocking `os.execute`/`io.popen` - kept for daemon stability, single-thread responsiveness, and deterministic offline tests rather than as a security boundary. To avoid forcing workflows to spawn hidden panes as workarounds, the `Host` trait exposes non-blocking `muster.exec` (off-thread worker pool with login-shell PATH, timeouts, output/concurrency caps, kill-on-unload/handoff, coroutine yield in yieldable contexts) and bounded `muster.fs` (`read`, `write`, `stat`), both mockable in offline tests, plus built-in local offline telemetry (`PluginStatus` CPU/exec/error/intent counters and recent tracebacks). Terminology: Lua units are called plugins (with listeners, actions, timers, records, and events inside them). Porting a feature to Lua never weakens tests.
+'''
+why = '''
+Once plugins can type into panes (`pane.type`) and create panes with commands (`pane.new`), banning subprocesses for security is theater. Keeping blocking stdlib calls out of the single plugin thread while providing async `muster.exec` and bounded `muster.fs` through `Host` preserves daemon stability and deterministic offline testing while making real plugins natural to write and diagnose.
+'''
+change = "Clarify that Lua VM stdlib restriction is for daemon stability, single-thread responsiveness, and offline testability rather than security theater, and expose async muster.exec (using resolved login-shell PATH) and bounded muster.fs through the Host trait alongside local offline plugin telemetry."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-13
+  quote = "Yeah, this all sounds great. One thought that I want to make sure that we have is enough telemetry like offline for the user, users and agents' own sake, enough telemetry and stuff like that so that bad plugins can be identified."
+  note = "Answering the standalone question on keeping VM resource caps for daemon stability while adding async muster.exec and bounded muster.fs through Host, and requiring rich local offline plugin telemetry."

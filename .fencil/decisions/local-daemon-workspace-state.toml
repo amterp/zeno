@@ -1,0 +1,30 @@
+id = "local-daemon-workspace-state"
+question = "Where do window composition, tab order, focus, display metadata, and window-scoped floating panes live, and how do OS shells interact with them?"
+tags = ["workspace", "daemon", "shell", "lua", "api", "cross-platform"]
+paths = ["crates/muster-daemon/src/**", "crates/muster-core/src/composition/**", "proto/muster_daemon.proto", "proto/muster_api.proto", "docs/architecture.md"]
+
+[[revisions]]
+id = "59msy41d"
+date = 2026-12-13
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The SSH-coordinating local workstation daemon owns durable workspace state (windows, per-window ordered tabs, active tab, focused window and pane, target window frames, display IDs, font sizes, removed/departed tab state, and window-scoped floating panes) in workspace.json, carried across live daemon handoffs. Remote SSH daemons stay pane-only and never own workspace state. Native OS shells report four observations (connected displays, window frame changes, focus changes, window closes) and apply daemon workspace state using public OS APIs only. Coordinates use top-left (0, 0) logical points, with each OS shell converting at its boundary; compositors that forbid client window positioning (such as Wayland) return an unsupported outcome for window.set_frame, and private macOS Space APIs are not used. On monitor plug/unplug, off-screen frames clamp onto visible displays without clobbering user intent, normal restoration is left to the OS, and displays.changed is emitted for Lua plugins.
+'''
+why = '''
+Keeping window composition inside the macOS app prevents Lua plugins and external API clients from inspecting or arranging windows, tab order, focus, and cross-tab overlays, and forces every future OS shell to re-implement composition. Moving durable ownership into the local workstation daemon makes View = f(daemon state) true for windows while keeping the core portable across macOS, Windows, and Linux.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-13
+  quote = "1 A"
+  note = "Choosing Option A of two on workspace ownership: full workspace/window state in the local workstation daemon with the native shell as reporter/actuator, public display/frame APIs only, no private macOS Space hacks."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-13
+  quote = "Happy to draw the line at it being the OS's responsibility. But yeah, this all sounds reasonable. Absolutely, this is approved"
+  note = "Confirming OS-first monitor restoration with clamping, top-left logical coordinates, honest unsupported outcomes on restricted compositors, and approving the full three-milestone workspace spec."
