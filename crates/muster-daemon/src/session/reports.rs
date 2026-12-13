@@ -1084,12 +1084,23 @@ impl Session {
             if !panes.contains(&pane.record.pane) {
                 continue;
             }
+            let before_shown = pane.record.shown_state();
+            let mut changed = std::mem::take(&mut pane.record.finished_unseen);
             if let Some(terminal) = pane.body.terminal_mut() {
                 terminal.turns.finished_before = false;
+                if let Some(index) = pane
+                    .record
+                    .program_status
+                    .iter()
+                    .position(crate::program_status::finished_command)
+                {
+                    let seen = pane.record.program_status.remove(index);
+                    terminal.io.screen().program_status.command(|command| command.seen(&seen));
+                    terminal.seen_command = Some(seen);
+                    changed = true;
+                }
             }
-            if pane.record.finished_unseen {
-                let before_shown = pane.record.shown_state();
-                pane.record.finished_unseen = false;
+            if changed {
                 state_since::date_idle(before_shown, &mut pane.record, now_ms);
                 cleared.push(live_record(pane));
             }
@@ -1173,6 +1184,15 @@ impl Session {
         let record = &mut pane.record;
         let before_shown = record.shown_state();
         let mut what = report.what;
+        if let Reported::ProgramStatus(records) = &mut what
+            && let Some(seen) = &terminal.seen_command
+        {
+            if let Some(index) = records.iter().position(|record| record == seen) {
+                records.remove(index);
+            } else {
+                terminal.seen_command = None;
+            }
+        }
         if let Reported::UnreadInput(Some(unread)) = &mut what {
             pane.episodes.unread(record, unread);
         }

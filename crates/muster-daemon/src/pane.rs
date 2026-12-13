@@ -1272,6 +1272,8 @@ pub(crate) struct TerminalPane {
     /// then worth saving as it goes.
     pub(crate) last_save: Option<LastSave>,
     pub(crate) turns: Turns,
+    /// A status the pane reader could still have in a report queued before it was seen.
+    pub(crate) seen_command: Option<proto::ProgramStatus>,
     pub(crate) wait_declared_at: Option<Moment>,
     pub(crate) helper_launch: HelperLaunch,
     /// The pane's name and its agent's session name, kept in step. Not handed over: a daemon
@@ -1641,6 +1643,7 @@ impl Pane {
                 adopted: !child && process.is_some(),
                 last_save: None,
                 turns: watching.turns,
+                seen_command: None,
                 wait_declared_at: None,
                 helper_launch,
                 session_name: SessionName::default(),

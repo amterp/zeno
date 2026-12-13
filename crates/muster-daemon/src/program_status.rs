@@ -7,6 +7,10 @@ use crate::command_status::{Command, CommandSettings};
 
 const MAX_RECORDS: usize = 64;
 
+pub(crate) fn finished_command(record: &ProgramStatus) -> bool {
+    record.is_command() && matches!(record.state(), State::Done | State::Error)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Update {
     Set(ProgramStatus),

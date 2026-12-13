@@ -339,6 +339,9 @@ impl Session {
         record.kind = Some(proto::pane::Kind::Terminal(proto::Terminal {}));
         let mut screen = Screen::new(grid, &self.settled).map_err(|error| error.to_string())?;
         screen.take_over(replay, resuming.oldest_row);
+        if !record.finished_unseen {
+            record.program_status.retain(|status| !crate::program_status::finished_command(status));
+        }
         screen.program_status = crate::program_status::Statuses::restore(
             &mut record.program_status,
             resuming.program_status_group,

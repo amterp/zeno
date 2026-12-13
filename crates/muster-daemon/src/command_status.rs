@@ -250,6 +250,12 @@ impl Command {
         }
     }
 
+    pub(crate) fn seen(&mut self, seen: &ProgramStatus) {
+        if matches!(&self.phase, Phase::Finished(record) if record == seen) {
+            self.phase = Phase::Idle;
+        }
+    }
+
     /// Whether the foreground process is wanted, which it is only without the shell's integration.
     pub(crate) fn wants_foreground(&self) -> bool {
         !self.integrated
