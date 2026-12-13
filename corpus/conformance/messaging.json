@@ -1117,20 +1117,22 @@
       ] }
     },
     {
-      "name": "an agent whose pane closed after its ring is not counted woken",
-      "why": "The pane is gone, and with it anything that could read (MIP-4, section 7).",
+      "name": "a closed pane ID is refused and its existing group still takes posts",
+      "why": "A closed pane no longer has an address. Its group still keeps the conversation (MIP-4, section 7).",
       "given": { "steps": [
         {"do": "agent", "pane": "p1", "state": "idle"},
         {"session": "a", "do": "join", "name": "a"},
         {"session": "a", "do": "post", "to": ["p1"], "body": "one"},
         {"do": "agent", "pane": "p1", "state": "gone"},
-        {"session": "a", "do": "post", "to": ["p1"], "body": "two"}
+        {"session": "a", "do": "post", "to": ["p1"], "body": "two"},
+        {"session": "a", "do": "post", "group": "a+p1", "body": "three"}
       ] },
       "expect": { "said": [
         "p1 idle",
         "a registered",
         "a posted #4 to a+p1; woke p1 [a+p1 #4-4 x1 to-you:1 from a] rung p1",
         "p1 gone",
+        "refused no_such_participant p1",
         "a posted #5 to a+p1; no agent p1"
       ] }
     },

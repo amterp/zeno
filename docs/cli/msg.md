@@ -127,13 +127,14 @@ have joined anything, or even have started yet: it becomes a participant known b
 and shown by its callsign, and whatever runs `muster msg` in that pane from then on is it. A pane
 whose agent has quit takes a post too, kept for the next agent started there; the answer says
 `not woken: otter (p1w3r07bsd, no agent in its pane)` and exits 6, as a post to the pair's group
-does. A group made for a pair is named by the panes' callsigns, `muster-integrator+otter`. Once
-the pane closes its callsign is free, and the log goes on showing the participant by the callsign it had, beside
-the id; the callsign then means whichever pane holds it now. When that agent joins under a name of its own, the
-name takes the pane's place in every group the pane was in, whatever their policies say about
-joining, and the log shows the pane leaving and the name joining. From then on the pane means
-that participant. A name or pane that means nobody on this machine is looked for on the machines
-linked to it (below), so `otter@devenv` reaches the devenv's `otter`.
+does. A group made for a pair is named by the panes' callsigns, `muster-integrator+otter`. When a
+pane closes, its daemon stops accepting posts to its ID and frees its callsign. Existing groups still
+take posts, and their logs keep showing the callsign beside the ID.
+
+When an agent in a pane joins under its own name, that name takes the pane's place in every group
+regardless of its membership policy. The log shows the pane leaving and the name joining.
+From then on the pane means that participant. If a name or pane means nobody on this machine, Muster
+searches the linked machines, so `otter@devenv` reaches the devenv's `otter`.
 
 A pane's title, the second line of its row in `muster window`, is not an address: the program in
 the pane writes it and rewrites it as it works. A harness's `/rename` reaches `--to` by renaming the

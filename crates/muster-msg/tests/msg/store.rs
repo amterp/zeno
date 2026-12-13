@@ -368,6 +368,18 @@ fn a_delete_whose_save_fails_still_ends_the_waits_kept_to_its_group() {
 /// was not folded into the name, left on disk. The pane means whoever is in it now.
 #[test]
 fn a_pane_means_whoever_holds_it_over_a_participant_named_after_it() {
+    struct OpenPane;
+
+    impl Presence for OpenPane {
+        fn alive(&self, _: &Participant) -> bool {
+            true
+        }
+
+        fn agent_in(&self, pane: &str) -> bool {
+            pane == "p1"
+        }
+    }
+
     let saved: Saved = serde_json::from_value(serde_json::json!({
         "participants": [
             { "name": "p1", "cursors": { "g": 2 } },
@@ -394,7 +406,7 @@ fn a_pane_means_whoever_holds_it_over_a_participant_named_after_it() {
     )]);
     let mut service = Messaging::restore(Memory::default(), saved, logs);
     let to = ["p1".to_string()];
-    let posted = service.post(&session("a"), None, &to, "who is in p1?", &Everyone, 4).unwrap();
+    let posted = service.post(&session("a"), None, &to, "who is in p1?", &OpenPane, 4).unwrap();
     assert_eq!(posted.group, "a+builder");
     assert_eq!(
         posted.reached.iter().map(|(name, _)| name.as_str()).collect::<Vec<_>>(),
