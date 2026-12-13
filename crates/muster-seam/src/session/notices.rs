@@ -120,7 +120,7 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
         }
         Notice::Changed(change) => {
             if matches!(change, Change::PaneTitleChanged) {
-                super::publish::publish_title_change(change.kind());
+                publish::publish_title_change(change.kind());
                 return;
             }
             if let Change::TabAdded(tab) | Change::TabRelabelled(tab) | Change::TabRecolored(tab) =
