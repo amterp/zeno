@@ -159,15 +159,15 @@ fn the_laptops_daemon_handing_over_keeps_the_devenvs_panes_in_their_tabs() {
     }));
     let x = split(&a, "right", "devenv");
     let b = split(&x, "down", "local");
-    let y = made(&request::Payload::CreateTab(CreateTab {
+    let upper = made(&request::Payload::CreateTab(CreateTab {
         daemon_id: "devenv".to_string(),
         take_focus: true,
         ..CreateTab::default()
     }));
-    let z = split(&y, "down", "devenv");
+    let lower = split(&upper, "down", "devenv");
     let wanted = [
         format!("columns({a}@local, rows({x}@devenv, {b}@local))"),
-        format!("rows({y}@devenv, {z}@devenv)"),
+        format!("rows({upper}@devenv, {lower}@devenv)"),
     ];
     let before = until_some("the window to draw the shared tab and the devenv's own", || {
         let drawn = arranged(&socket);
