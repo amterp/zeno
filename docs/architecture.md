@@ -226,6 +226,14 @@ which is written for macOS alone, and leaves alone a master that goes through a 
 only connections are ones it forwards, and one that reached its host at a link-local IPv6 address
 (`crates/muster-ssh/src/route.rs`).
 
+**A slow link is told from a slow daemon by timing each over the same master.** SSH alone is a few lines echoed by a
+`cat` on the far machine. The daemon's share is what a request that changes nothing takes over the forwarded socket,
+less that. Neither needs anything new over there, so both work with a daemon of any age
+(`crates/muster-ssh/src/latency.rs`, Fencil `ssh-latency-split`). `muster daemons` takes both when asked. The app takes
+only the daemon's, on the connection it follows it with, and both once a machine has stayed slow, to word the warning
+(`crates/muster-core/src/link_latency.rs`). Reconnecting by hand replaces the machine's link in the coordinator, so it
+also covers one waiting to retry and one whose login was refused.
+
 **User forwards belong to the SSH coordinator.** The listening daemon binds an IPv4 loopback
 port or a Unix socket in a private directory. The master carries traffic over a separate Unix
 socket for each forward. A reverse listener follows its control connection to the coordinator.

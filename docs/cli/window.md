@@ -664,6 +664,11 @@ attached has none yet, and with nothing attached at all the plain answer says so
   block's `color`, or the one Muster draws from its name. The plain answer prints it at the end
   of the machine's second line, as text rather than painted, since the colors the CLI paints are
   the terminal's sixteen. Null when no window answered, because only a window paints a swatch.
+- `round_trip_ms` is how long the daemon on an SSH machine last took to answer the app, SSH
+  included. The plain answer says `answered in 24 ms` on the machine's second line. The app asks
+  every 15 seconds unless `[ssh_latency]` says otherwise (`docs/configuration.md`). Null for a
+  daemon on this machine, before the first answer, and when the last one never came. `muster
+  daemons` times SSH and the daemon apart.
 
 The `started_by_muster`, `panes` and `directories` fields are here so that ending a daemon is a decision about what it holds rather than about
 its age. Age picks the wrong process: of twenty daemons measured on one machine, when Muster ran
@@ -724,6 +729,35 @@ answered, so this is every daemon recorded on this machine`. What it cannot say 
 window is using: `answered_without_window` is true in `--json` and `attached_here` is null on every
 row. `--no-window` asks for this answer even when a window is up. When a window did not answer,
 stderr names it, or the answer's `note` with `--json`, as `muster window` does.
+
+**SSH machines come last, timed as you ask:**
+
+    SSH machines
+    devenv · connected · on en0, where en8 would be used now
+      SSH round trip 24 ms, worst 310 ms of 5 · its daemon adds 2 ms
+
+    Reopen a connection with: muster daemons reconnect <machine>
+
+The first number is five lines echoed over the SSH connection, so it is the network and that
+machine's scheduler. The second is what Muster's daemon there adds to it. Each has 3 seconds to
+answer. A machine that is not connected shows its state and why, and no times. The interface is
+named where Muster can read it, which is on macOS and not through a `ProxyJump` or
+`ProxyCommand`.
+
+In `--json` they are `ssh_machines`, one entry each: `daemon`, `host`, `state`, `detail`,
+`interface`, `preferred_interface`, `ssh_round_trip_ms` and `daemon_round_trip_ms` (medians),
+`ssh_round_trip_worst_ms`, and `daemon_adds_ms`. `ssh_problem` and `daemon_problem` say why a time
+is null.
+
+The daemon on this machine holds the SSH connections, so this works with no window open. Run
+inside a pane on an SSH machine, it lists none. It is also left out when several Muster apps
+answer, each with its own daemons; `--socket` picks one.
+
+`muster daemons reconnect MACHINE` opens a new SSH connection in place of the one there is, or
+at once where Muster was waiting to try again or a login was refused. Panes on that machine pause
+until it is up, with their agents running. Port forwards keep their addresses, though connections
+open through them break, as does a `muster cp` under way. It returns once the reconnect has begun,
+and `muster daemons` shows how it went.
 
 **Nothing here ends a daemon, and nothing ever will.** A process holding somebody's live agent
 is the wrong thing to reap on a schedule, in a tool whose promise is that agents outlive the

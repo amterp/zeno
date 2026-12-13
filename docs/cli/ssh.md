@@ -39,6 +39,24 @@ Removing an SSH machine or changing its connection settings clears that machine'
 Reverse forwards require a Muster daemon that supports them on the SSH machine. Both
 directions use the coordinator's existing SSH connection.
 
+## Find out why an SSH machine is slow
+
+```sh
+muster daemons
+muster daemons reconnect devenv
+```
+
+`muster daemons` times the SSH connection and the daemon behind it apart (`muster docs window`):
+
+- **SSH is slow.** The network is, or the connection is on an interface this machine has moved
+  off. Muster moves to a better interface by itself; `reconnect` does it now.
+- **The daemon adds most of it.** That machine is busy, and reconnecting changes nothing.
+
+The app warns in the agent list once a machine stays slow, and offers Reconnect SSH where SSH is
+the slow part. `[ssh_latency]` in `config.toml` says how slow that is. The `reconnect_ssh` action,
+in the omni bar and the Window menu, reconnects the machine of the pane you are in, or the only
+SSH machine if that pane is on this one.
+
 ## Copy a file
 
 ```sh

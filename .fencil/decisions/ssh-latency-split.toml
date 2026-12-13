@@ -1,0 +1,18 @@
+id = "ssh-latency-split"
+question = "How does Muster tell a slow SSH connection from a slow daemon at the other end of it?"
+tags = ["ssh", "latency", "daemon"]
+paths = ["crates/muster-ssh/src/latency.rs", "crates/muster-daemon-launch/src/latency.rs", "crates/muster-seam/src/session/ssh_latency.rs"]
+
+[[revisions]]
+id = "1f1ja4vn"
+date = 2026-12-13
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+It takes two timings one after the other over the machine's existing SSH master. SSH alone is lines echoed by a `cat` run on the far machine. SSH and the daemon together is requests that change nothing, sent to the daemon over the forwarded socket. The daemon's share is the difference of the medians, never below zero. The daemon protocol between machines gains nothing for it.
+'''
+why = '''
+A remote pane that lags looks the same whichever is slow, and reconnecting helps only when SSH is. A timing message in the daemon protocol was the alternative: the daemon would report how long it spent on a request. That would work only once the far daemon was upgraded, and it misses a daemon too busy to read the request, which is the case worth finding. ICMP ping measures another path than the one SSH uses, and a proxied host may not answer it. Both timings here work with a daemon of any version. The cost is one ssh command per measurement, so it runs when asked or once a machine has stayed slow, never on a timer.
+'''

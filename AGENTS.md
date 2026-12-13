@@ -188,7 +188,8 @@ all, including the ones no window is attached to - which are the ones that accum
 ones somebody reaches for `pkill` over. Muster writes down every daemon it starts, under
 `~/.muster/state/daemons/`, and the verb dials each socket rather than trusting the file.
 Nothing there ends a daemon and nothing will: a process holding somebody's live agent is the
-wrong thing to reap on a schedule.
+wrong thing to reap on a schedule. It also times each SSH machine, telling a slow connection from a
+slow daemon, and `muster daemons reconnect devenv` opens that machine's connection again.
 
 `muster msg` is for agents talking to each other rather than to a window: `muster msg post` a message of any
 length, `muster msg read` it, and the daemon wakes whoever it is for, so nobody waits in a loop. It asks the daemon

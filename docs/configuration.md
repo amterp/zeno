@@ -131,6 +131,11 @@ programs = true                # a program in a pane asking to notify you (OSC 9
 messages = true                # a message for you from an agent (`muster docs msg`)
 done = true                    # an agent that finished while nobody was looking
 muted = false                  # silences all five, without forgetting which you wanted
+
+[ssh_latency]                  # when to warn that an SSH machine is slow to answer
+warn_above_ms = 500            # three answers in a row slower than this raise the warning
+clear_below_ms = 300           # two in a row within this clear it
+measure_every_seconds = 15     # 0 times nothing and warns of nothing
 ```
 
 `[keymap]` is partial, so a file that names one action rebinds one action. Chords are
@@ -144,7 +149,7 @@ direction, `numbered_chord_1` to
 `find_next`, `find_previous`, `send_message`, `close_conversation`, `zoom`, `equalize_panes`, `scroll_to_top`, `scroll_to_bottom`, `scroll_page_up`,
 `scroll_page_down`, `jump_to_previous_prompt`, `jump_to_next_prompt`, `select_all`,
 `clear_screen`, `reset_terminal`, `increase_font_size`, `decrease_font_size`, `reset_font_size`, `toggle_sidebar`,
-`reload_config`, `show_shortcuts`, `quit_and_close_sessions`, and `upgrade_muster`. On macOS these become menu items, which is where the
+`reload_config`, `reconnect_ssh`, `show_shortcuts`, `quit_and_close_sessions`, and `upgrade_muster`. On macOS these become menu items, which is where the
 platform dispatches a key equivalent from - so a rebound action moves in the menu too, and
 System Settings can move it again. A chord with `cmd` or `ctrl` works from the numeric keypad as
 well, on the keypad key that types the main-row key's character; the keypad's `+` stands for
@@ -697,6 +702,14 @@ Muster asks for permission once, on the launch after you first install it, and m
 remembers the answer - System Settings > Notifications > Muster is where to change it. A
 Muster run as a bare binary out of `.build` has no bundle identifier to be granted permission
 against and notifies nothing; it says so in the run log, and `./dev --bundle` is the fix.
+
+`[ssh_latency]` decides when the agent list warns that an SSH machine is slow. The app times one
+small request to each SSH machine's daemon every `measure_every_seconds`, over the connection it
+already has. An answer that never comes counts as slow, and one slow answer raises nothing. The
+warning says how much of the delay is SSH and how much is the daemon, with a Reconnect SSH button
+where that could help. Raise both limits for a machine that is always far away. `clear_below_ms`
+cannot be above `warn_above_ms`, and a file that lowers only `warn_above_ms` below 300 lowers both.
+Saving the file is enough.
 
 `name_sessions` decides whether naming a pane - the chord, the menu, `muster pane rename` or `pane
 new --name` - also names the session of the agent running in it, which Muster does by typing the
