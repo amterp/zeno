@@ -662,7 +662,10 @@ fn a_schedule_failing_while_the_link_is_down_is_told_once_it_returns() {
     let (mut near_log, mut far_log) = (following(&near), following(&far));
     cut(holding, &mut near_log, &mut far_log, 1);
     fail_a_schedule(&mut far_control, "nightly");
-    far_log.logged_until("schedule.failed", LINKING);
+    until_some("the far machine to keep the notice", || {
+        let kept = bodies_of(&mut far_control, "@human");
+        kept.iter().any(|body| body.contains("`nightly`")).then_some(())
+    });
     let _holding = link(&near, &far, &mut near_log, 2);
     heard_of(&mut near_control, "`nightly`");
 }
