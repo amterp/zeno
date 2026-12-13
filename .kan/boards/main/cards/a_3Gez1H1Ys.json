@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "antigravity-panes",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3Gez1oPNI",
+      "body": "2026-12-13 re-triage: agent-approved - fixes ongoing agy screen-detection unreadable fallbacks on v0.33.0; overturns no decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171475883
+    }
+  ],
+  "created_at_millis": 1797171475671,
+  "creator": "Alexander Terp",
+  "description": "`daemon.detection.unreadable` fired 367 times for `agy` in Dec 4 - 11 (out of 371 total; 4 `codex`, 0 `claude`), including 11 times in 4.7h on v0.33.0: `why: \"for a minute the screen kept changing while no rule read it, or the rules read idle while the agent reported working\"`. Muster falls back to hooks-only state for those panes.\n\nInspect current Antigravity CLI TUI working/spinner/status-line screens (capture with `muster pane capture`) and update `extras/harnesses/agy/manifest.toml` so active screens match a rule cleanly. Where: extras/harnesses/agy/manifest.toml, crates/muster-daemon/src/session/reports.rs:107. From tooling feedback a_3Fhbyfob3.",
+  "id": "a_3Gez1H1Ys",
+  "position": "b3c",
+  "provenance": "agent-approved",
+  "related": [
+    "a_3CdKrDxCC"
+  ],
+  "title": "Antigravity panes still trigger daemon.detection.unreadable hundreds of times on v0.33.0",
+  "type": "bug",
+  "updated_at_millis": 1797171476202,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797171475671}
+  ]
+}

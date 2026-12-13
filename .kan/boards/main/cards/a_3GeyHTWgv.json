@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "msg-post-to-pane-id",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3GeyI7qdS",
+      "body": "2026-12-13 re-triage: agent-approved - fixes a defect where `--to \u003cpane-id\u003e` accepts a closed pane and reports a false wake; overturns no decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171447550
+    }
+  ],
+  "created_at_millis": 1797171447279,
+  "creator": "Alexander Terp",
+  "description": "Observed 2026-12-11 on Mac (in a private project): right after a pane closed, `muster msg post --to \u003ccallsign\u003e` failed with 'nobody here or on a machine linked to this one is called \u003ccallsign\u003e', whereas `muster msg post --to \u003cpane-id\u003e` exited 0, created the group, joined the closed pane, and printed `at its next tool call: \u003ccallsign\u003e (\u003cpane-id\u003e)` even though the pane was already closed (and 3m later stalls reported 'no agent is in its pane any more').\n\nFix: make `--to \u003cpane-id\u003e` validate whether the target pane is still open consistently with `--to \u003ccallsign\u003e` (refusing or exiting 6 with an accurate closed-pane status instead of claiming delivery at its next tool call), and check whether freshly forked panes have any transient callsign resolution lag. From tooling feedback a_3FWampNg7.",
+  "id": "a_3GeyHTWgv",
+  "position": "b62",
+  "provenance": "agent-approved",
+  "related": [
+    "a_32xp9QY5h"
+  ],
+  "title": "msg post --to \u003cpane-id\u003e accepts an already-closed pane and reports 'at its next tool call'",
+  "type": "bug",
+  "updated_at_millis": 1797171447848,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797171447279}
+  ]
+}

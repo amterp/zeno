@@ -1,0 +1,33 @@
+{
+  "_v": 4,
+  "alias": "msg-ring-ended-warns",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3Gez4WB0m",
+      "body": "2026-12-13 re-triage: agent-approved - fixes a defect in doorbell Unseen::AtWork handling that logs false warnings or abandons rings before Return; overturns no decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171477563
+    }
+  ],
+  "created_at_millis": 1797171477349,
+  "creator": "Alexander Terp",
+  "description": "`msg.ring.ended` fired 106 times in Dec 9 - 11 (7 times in 4.7h on v0.33.0, plus 26 in a laptop daemon's current log) with `presses: \"0\"` and `why: \"its screen reads as its agent at work\"` while `impact` says `\"the agent was rung and has neither gone to work nor read\"` and calls `unwake()`. Either this is a false-positive warning when the agent actually went to work, or a race where a typed wake is abandoned unsent before Return is pressed.\n\nFix: handle `Unseen::AtWork` in `crates/muster-daemon/src/messages/doorbell.rs:1654` distinctly from a failed ring (verify whether the wake was submitted vs sitting unsent before calling `ended()`/`unwake()`). From tooling feedback a_3Fhc01RoM.",
+  "id": "a_3Gez3zPJw",
+  "position": "Zyz",
+  "provenance": "agent-approved",
+  "related": [
+    "a_3Gewfh4Ep"
+  ],
+  "title": "msg.ring.ended warns 'neither gone to work nor read' when screen already reads at work",
+  "type": "bug",
+  "updated_at_millis": 1797171512413,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797171477349},
+    {"field":"column","value":"next","at":1797171512413}
+  ]
+}

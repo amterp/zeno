@@ -1,0 +1,34 @@
+{
+  "_v": 4,
+  "alias": "pane-title-churn",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "backend"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3Geytq2J9",
+      "body": "2026-12-13 re-triage: agent-approved - fixes a defect where title churn floods roster publishes and bloats logs to hundreds of MB; overturns no decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171470947
+    }
+  ],
+  "created_at_millis": 1797171470731,
+  "creator": "Alexander Terp",
+  "description": "Auditing `~/Library/Logs/muster/` on a laptop over two weeks (v0.30.0 - v0.33.0) found ~1.7M `info` lines from `roster.published` and `roster.received` in 7 days (peaking at 132,534 publishes in one hour, ~37/sec) with `cause: \"pane_relabelled\"` whenever a pane updated its terminal title rapidly (spinners/progress bars). One run log file reached 787 MB, and total logs grew to 1.3 GB in two weeks.\n\nFix: coalesce/debounce title-only roster republishes (and/or downgrade routine `roster.*` log lines to `debug` or avoid logging unchanged/high-frequency title churn). Retention policy for `~/Library/Logs/muster/` is tracked separately on a_37aKzhbRd. Where: Sources/MusterMac/Core.swift and roster publisher. From tooling feedback a_3Fhbxs8xu.",
+  "id": "a_3GeytJ4HS",
+  "position": "Zyx",
+  "provenance": "agent-approved",
+  "related": [
+    "a_37aKzhbRd"
+  ],
+  "title": "Pane title churn floods roster.published/roster.received (~37/sec) and balloons app logs",
+  "type": "bug",
+  "updated_at_millis": 1797171512093,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797171470731},
+    {"field":"column","value":"next","at":1797171512093}
+  ]
+}

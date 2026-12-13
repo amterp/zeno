@@ -1,0 +1,33 @@
+{
+  "_v": 4,
+  "alias": "an-until-message",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3Gey3lhXf",
+      "body": "2026-12-13 re-triage: agent-approved - fixes a defect where an --until-message-from @human wait outlives a direct human reply in the pane; overturns no decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171438653
+    }
+  ],
+  "created_at_millis": 1797171438460,
+  "creator": "Alexander Terp",
+  "description": "An agent asked for approval via `muster msg post --to @human` and declared `$MUSTER_DAEMON report --waiting \"...\" --until-message-from @human`. The user answered directly in the terminal pane instead of in the Muster chat group. Even after the agent ran several turns and went idle, the declared wait never cleared (still shown in the sidebar) and 120 minutes later Muster posted a stale wait reminder.\n\nFix: clear an `--until-message-from @human` wait when direct user input starts a new turn in that pane (a non-Muster-wake prompt submission or turn completion after direct user input). From tooling feedback a_3F8SvUs4K.",
+  "id": "a_3Gey3GLVI",
+  "position": "Zyzt",
+  "provenance": "agent-approved",
+  "related": [
+    "a_32xp6hrfC"
+  ],
+  "title": "An --until-message-from @human wait stays stuck when the human replies directly in the pane",
+  "type": "bug",
+  "updated_at_millis": 1797171513287,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797171438460},
+    {"field":"column","value":"next","at":1797171513287}
+  ]
+}

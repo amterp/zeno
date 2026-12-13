@@ -1,0 +1,36 @@
+{
+  "_v": 4,
+  "alias": "surface-remote-ssh",
+  "alias_explicit": false,
+  "area": [
+    "backend",
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3Geyixe0j",
+      "body": "2026-12-13 re-triage: kept ai-proposed (blocked) - fails tests 1/3 (adds new UI/CLI diagnostic surface and recycle action). Recommendation: prioritize the automatic route-change reopen in a_2qVkK9qfJ first, then add a lightweight `muster daemons` / UI latency + recycle control.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171464199
+    }
+  ],
+  "created_at_millis": 1797171463990,
+  "creator": "Alexander Terp",
+  "description": "When remote panes become laggy on macOS (e.g. an SSH ControlMaster stuck on congested Wi-Fi after docking onto Ethernet on Muster 0.33.0), Muster gives no visible signal or built-in diagnostic showing whether delay is on the remote host, remote daemon, or local SSH tunnel. Diagnosing currently requires `lsof`, `route`, `airportd` logs, and manually running `ssh -S \u003cctl\u003e -O exit`.\n\nSurface remote tunnel health (active egress interface vs current OS route, tunnel RTT/latency spikes, remote daemon latency vs transport latency) and provide a diagnostic view/CLI command plus a one-click tunnel recycle action. From tooling feedback a_3Ff7bFrKJ.",
+  "id": "a_3GeyiRAKM",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b67",
+  "provenance": "ai-proposed",
+  "related": [
+    "a_2qVkK9qfJ"
+  ],
+  "title": "Surface remote SSH tunnel health and provide a diagnostic command and one-click tunnel recycle",
+  "type": "enhancement",
+  "updated_at_millis": 1797171464480,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797171463990}
+  ]
+}

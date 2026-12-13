@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "emit-prompt",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3GewpZwVe",
+      "body": "2026-12-13 re-triage: agent-approved - extends existing inline short wakes to the other bundled adapters using existing report events; overturns no decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171391411
+    }
+  ],
+  "created_at_millis": 1797171391181,
+  "creator": "Alexander Terp",
+  "description": "Inline short wakes (single-line \u003c= 120 chars, idle prompt, no options) only work for Claude Code panes. Codex, Antigravity (agy), and OpenCode always get `Read: muster msg read --group \u003cg\u003e` because only the Claude Code adapter emits the prompt-submitted and prompt-accepted confirmation needed to safely advance the read cursor.\n\nEmit prompt-submitted and prompt-accepted from extras/harnesses/{codex,agy,opencode} where the harness hooks support it (Codex already wires UserPromptSubmit, PreToolUse, and Stop hooks). From tooling feedback a_3F0ZEy2LG.",
+  "id": "a_3GewozRAL",
+  "position": "b5w",
+  "provenance": "agent-approved",
+  "title": "Emit prompt-submitted and prompt-accepted from Codex, Antigravity and OpenCode adapters for inline short wakes",
+  "type": "enhancement",
+  "updated_at_millis": 1797171391411,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797171391181}
+  ]
+}

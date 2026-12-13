@@ -1,0 +1,30 @@
+{
+  "_v": 4,
+  "alias": "nested-codex-exec",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3GeylY4or",
+      "body": "2026-12-13 re-triage: agent-approved - fixes a clear attribution defect in extras/harnesses/codex/plugin/hooks/hooks.json; overturns no decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171465809
+    }
+  ],
+  "created_at_millis": 1797171465619,
+  "creator": "Alexander Terp",
+  "description": "Running a benchmark script inside a pane hosting another harness that spawns child `codex exec --model ...` processes flips the parent pane's model badge and `facts.model` to each child Codex process's model.\n\nRoot cause in `extras/harnesses/codex/plugin/hooks/hooks.json` (lines 70, 98, 112 - `PostToolUse`, `PostCompact`, `Stop`): both daemon attribution guards are bypassed because (1) those hooks background `\"$MUSTER_DAEMON\" report \"$@\"` and immediately `exit 0`, reparenting the report process to PID 1 so `attribution::sender` finds no agent and `foreign_report()` accepts it; and (2) they omit `--agent codex`, so `Session::attribute_report()` skips the harness mismatch check (`report.harness.is_empty()`).\n\nFix: pass `--agent codex` on all Codex plugin `report` calls in `extras/harnesses/codex/plugin/hooks/hooks.json` (including `PostToolUse`, `PostCompact`, `Stop`, and the `--clear`/`--subagent-*` hooks), and run the `PostToolUse`/`Stop` reports synchronously (or preserve process ancestry) so `foreign_report()` rejects nested `codex` processes even inside a Codex parent pane. From tooling feedback a_3FfRL4Shq.",
+  "id": "a_3Geyl5lNr",
+  "position": "Zyt",
+  "provenance": "agent-approved",
+  "title": "Nested codex exec overwrites the parent pane's model and context",
+  "type": "bug",
+  "updated_at_millis": 1797171511812,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797171465619},
+    {"field":"column","value":"next","at":1797171511812}
+  ]
+}

@@ -1,0 +1,33 @@
+{
+  "_v": 4,
+  "alias": "ring-all-queues",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3GewgEVeD",
+      "body": "2026-12-13 re-triage: agent-approved - fixes a high-severity defect in doorbell ring_all with a clear root cause; overturns no decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171385622
+    }
+  ],
+  "created_at_millis": 1797171385406,
+  "creator": "Alexander Terp",
+  "description": "When multiple helper notices arrive within milliseconds (e.g. 5 within 59 ms on Muster 0.33.0), ring_all rings all of them into the same pane within 11 ms because seen.io.queue(...) is asynchronous and prompt::look(...) still sees an empty prompt on each iteration before the first write echoes. The first wake submits and starts a turn; the remaining wakes land in the PTY while the agent starts its turn and stack concatenated in the composer without Return. Once the turn ends, settle_left cannot match the stacked wakes against a single ring (prompt::is_only), holding every later wake indefinitely as a user draft.\n\nFix: limit ring_all (or look when building ringing) to at most one ring per pane per pass - mirroring command_all's per-pane guard - and hold additional wakes for a pane that already has an active entry in messages.rung, returning the rest to messages.pending.\n\nWhere: crates/muster-daemon/src/messages/doorbell.rs (look and ring_all). Also explains the concatenated multi-wake Claude Code incidents reported in a_3F0Y8NygP and a_3FVDRo5DE. From tooling feedback a_3F5VTHc81.",
+  "id": "a_3Gewfh4Ep",
+  "position": "Zy",
+  "provenance": "agent-approved",
+  "related": [
+    "a_3EixgjUsg"
+  ],
+  "title": "ring_all queues multiple wakes into one pane in a single pass, stacking them unsent",
+  "type": "bug",
+  "updated_at_millis": 1797171510933,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797171385406},
+    {"field":"column","value":"next","at":1797171510933}
+  ]
+}

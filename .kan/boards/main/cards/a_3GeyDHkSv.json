@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "declared-wait-from",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3GeyDlJwr",
+      "body": "2026-12-13 re-triage: kept ai-proposed (blocked) - fails test 2 because current behavior matches `muster-daemon report --help` (wakes intentionally don't end a declared wait). Recommendation: keep the wake itself from ending the wait, but clear it or suppress the 10-minute wait notice once the pane is actively reporting `--state working` on tool calls.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171444857
+    }
+  ],
+  "created_at_millis": 1797171444658,
+  "creator": "Alexander Terp",
+  "description": "A worker ended a turn with `report --waiting \"...\"`, was woken 5 minutes later by a message, and worked continuously for ~45 minutes with `PostToolUse` reporting `--state working` on every tool call. Because `--waiting` currently lasts until a later turn ends without restating it (per `report --help`), the helpers watcher still posted to the orchestrator that the worker 'had been waiting on \u003cold job\u003e for 10 minutes' while it was actively writing code.\n\nOptions: clear an earlier declared wait once a woken turn reports `--state working` (or starts a new tool call), or include the pane's active working state in the wait notice so the recipient knows the pane is not actually idle/stuck. From tooling feedback a_3FWEEzey0.",
+  "id": "a_3GeyDHkSv",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b60",
+  "provenance": "ai-proposed",
+  "title": "Declared wait from before a wake still triggers a stall notice while the woken agent is actively working",
+  "type": "enhancement",
+  "updated_at_millis": 1797171444857,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797171444658}
+  ]
+}

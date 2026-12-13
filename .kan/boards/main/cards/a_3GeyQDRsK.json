@@ -1,0 +1,35 @@
+{
+  "_v": 4,
+  "alias": "low-barrier-cli-way",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "ideas",
+  "comments": [
+    {
+      "id": "c_3GeyQkrVH",
+      "body": "2026-12-13 re-triage: kept ai-proposed (blocked) - fails tests 1/3 (new CLI/Lua feature with open lifecycle and sandbox design questions). Related to Chat Note WVVaaogC53n on fast low-barrier ad-hoc Lua mods.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171452904
+    }
+  ],
+  "created_at_millis": 1797171452692,
+  "creator": "Alexander Terp",
+  "description": "Muster's Lua runtime already has the live cross-daemon pane mirror, events, and timers, but Lua is only reachable as persistent config plugins (`init.lua` or `plugins/\u003cname\u003e/plugin.toml`). For a one-off wait (e.g. waiting until every agent pane across local and remote daemons is idle before restarting a daemon), an agent had to fall back to a cron loop or a 35-line Python script streaming `muster events --json`.\n\nDesign an ergonomic way to run temporary/throwaway Muster Lua scripts from the CLI for ad-hoc queries, event waits, and one-off automations without touching `init.lua`. Open questions: blocking one-shot runs vs detached watchers that wake a pane, lifecycle/TTL/cleanup and owner-pane scoping, visibility/killing alongside persistent plugins, sandbox boundaries, and targeting the daemon holding the cross-machine mirror. From tooling feedback a_3FYlhOdiH.",
+  "id": "a_3GeyQDRsK",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b0X",
+  "provenance": "ai-proposed",
+  "related": [
+    "a_3B65IZ4md"
+  ],
+  "title": "Low-barrier CLI way to run temporary/throwaway Lua scripts against Muster's live mirror",
+  "type": "feature",
+  "updated_at_millis": 1797171453183,
+  "history": [
+    {"field":"column","value":"ideas","at":1797171452692}
+  ]
+}

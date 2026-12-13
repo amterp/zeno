@@ -1,0 +1,35 @@
+{
+  "_v": 4,
+  "alias": "claude-code-s-press",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3Gey6DIZD",
+      "body": "2026-12-13 re-triage: agent-approved - fixes a high-severity detection defect in Claude Code's manifest; overturns no decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171440171
+    }
+  ],
+  "created_at_millis": 1797171440014,
+  "creator": "Alexander Terp",
+  "description": "Observed 2026-12-11 on Mac (Claude Code orchestrator pane in a private project): while the pane was mid-turn on long tool calls, Claude Code's composer showed `❯ Press up to edit queued messages` (holding queued [muster] notifications). Muster treated that hint text as user-typed unsent text and held every worker wake for 45 minutes while 7 workers received 'has not read' stall notices.\n\nNote: a separate incident on the same feedback card showed three concatenated `[muster]` wake strings sitting unsubmitted on the prompt line, which is tracked by the ring_all per-pass guard bug (a_3Gewfh4Ep).\n\nFix: recognize Claude Code's `Press up to edit queued messages` hint in `extras/harnesses/claude/manifest.toml` so Muster does not treat it as an unsent human draft. From tooling feedback a_3FVDRo5DE.",
+  "id": "a_3Gey5nigD",
+  "position": "Zyl",
+  "provenance": "agent-approved",
+  "related": [
+    "a_3Gewfh4Ep",
+    "a_33UlB0ewk",
+    "a_3EixgjUsg"
+  ],
+  "title": "Claude Code's 'Press up to edit queued messages' prompt is read as typed input, holding wakes",
+  "type": "bug",
+  "updated_at_millis": 1797171511509,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797171440014},
+    {"field":"column","value":"next","at":1797171511509}
+  ]
+}

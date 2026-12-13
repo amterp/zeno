@@ -5,17 +5,26 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3GewiN556",
+      "body": "2026-12-13 re-triage (tooling feedback a_3F0Y8NygP): Another agy instance on Mac (agy 1.5.27, a private project): orchestrator pane ended its turn expecting helper wakes; Muster typed a single [muster] wake line into the prompt box, but Return never submitted it, holding 7 subsequent wakes for ~2.5h with 'its prompt holds something typed and not sent'. `muster pane send --enter` submitted it immediately.\n\nThe two Claude Code follow-up comments on a_3F0Y8NygP (two wakes run together with no separator in an idle/mid-turn prompt) match the multi-ring race filed separately as a_3Gewfh4Ep.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171386958
+    }
+  ],
   "created_at_millis": 1796885430878,
   "creator": "Alexander Terp",
   "description": "Observed 2026-12-09/10 in muster integrator pane burrow (Antigravity Gemini 4 Neon High). During a busy turn, Muster typed '[muster] burrow+poppy: 1 new (#13), 1 to you, from poppy. Read: muster msg read --group burrow+poppy' into the composer without submitting it. Every subsequent wake from poppy and indigo was then held indefinitely with 'its prompt holds something typed and not sent' until the composer was manually cleared with ctrl+a ctrl+k.",
   "id": "a_3EixgjUsg",
-  "position": "b3P",
+  "position": "ZyzzV",
   "provenance": "agent-approved",
   "title": "Antigravity pane leaves an urgent [muster] wake line unsubmitted in composer, holding all later wakes",
   "type": "bug",
-  "updated_at_millis": 1796885430878,
+  "updated_at_millis": 1797171514255,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1796885430878}
+    {"field":"column","value":"backlog-hi","at":1796885430878},
+    {"field":"column","value":"next","at":1797171514255}
   ]
 }

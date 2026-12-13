@@ -1,0 +1,34 @@
+{
+  "_v": 4,
+  "alias": "initial-prompt-and",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "next",
+  "comments": [
+    {
+      "id": "c_3GexxUUSz",
+      "body": "2026-12-13 re-triage: agent-approved - fixes a defect where --prompt/--prompt-file is silently dropped on agy helpers; overturns no decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171434766
+    }
+  ],
+  "created_at_millis": 1797171434532,
+  "creator": "Alexander Terp",
+  "description": "Observed twice on Linux devenv with Antigravity CLI 1.5.28 and 1.5.29:\n- Launching 5 agy helper panes with `muster pane new --helper --name ... --cwd ... --run \u003clauncher\u003e --prompt-file \u003cfile\u003e`: all 5 stopped at agy's folder-trust dialog. After dismissing with `pane send --key enter`, Muster ran `/rename` in all 5, delivered `--prompt-file` to 2, and silently dropped it on the other 3 (leaving them idle at an empty prompt until idle-without-posting fired 2m later).\n- Same with inline `--prompt` on `muster pane new --helper --run 'aca -m 2' --prompt \"...\"`: trust dialog answered with Enter, prompt was never typed, pane went done.\n\nInvestigate the race between held first-prompt delivery, `/rename`, and folder-trust dismissal on agy panes. From tooling feedback a_3F5S2u33H.",
+  "id": "a_3GexwvPRh",
+  "position": "Zyzz",
+  "provenance": "agent-approved",
+  "related": [
+    "a_3Ef8BP7z4",
+    "a_3EhnwUCek"
+  ],
+  "title": "Initial --prompt and --prompt-file silently drop on Antigravity helpers after dismissing the folder-trust dialog",
+  "type": "bug",
+  "updated_at_millis": 1797171513960,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797171434532},
+    {"field":"column","value":"next","at":1797171513960}
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "_v": 4,
+  "alias": "condition-based",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "ideas",
+  "comments": [
+    {
+      "id": "c_3GezHrUrq",
+      "body": "2026-12-13 re-triage: kept ai-proposed (blocked) - fails tests 1/3 (new feature and CLI/daemon design space alongside muster schedule).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171485837
+    }
+  ],
+  "created_at_millis": 1797171485542,
+  "creator": "Alexander Terp",
+  "description": "`muster schedule` covers time triggers (`--in`, `--at`, `--cron`), which is one kind of trigger. Some harnesses have their own monitor/watch tools while others do not, leaving no harness-agnostic way to watch for conditions and trigger an action (such as waking a pane or running a command) once all conditions are met.\n\nExplore the right primitive and API - whether monitors/conditions extend `muster schedule` or live as a sibling primitive that composes with time triggers - so Muster grants condition-based triggering to any harness. From tooling feedback a_3Gdl6VHwu.",
+  "id": "a_3GezHCwgW",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b0d",
+  "provenance": "ai-proposed",
+  "related": [
+    "a_2vh0QcvL9",
+    "a_3GeyQDRsK"
+  ],
+  "title": "Condition-based monitoring and triggers alongside muster schedule",
+  "type": "feature",
+  "updated_at_millis": 1797171486511,
+  "history": [
+    {"field":"column","value":"ideas","at":1797171485542}
+  ]
+}

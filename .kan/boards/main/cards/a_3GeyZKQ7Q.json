@@ -1,0 +1,35 @@
+{
+  "_v": 4,
+  "alias": "add-mark-as-unread",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3Geya5KZ0",
+      "body": "2026-12-13 re-triage: kept ai-proposed (blocked) - fails tests 1/2/3 because a_2j175WIKU explicitly scoped Mark as Unread to agent rows 'for now', and adding a core action/keymap chord adds public UI/config surface. Recommendation: promote `mark_unread` to a standard pane action so it appears in the pane right-click menu, omni bar, and rebindable keymap.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171458693
+    }
+  ],
+  "created_at_millis": 1797171458403,
+  "creator": "Alexander Terp",
+  "description": "Card a_2j175WIKU added 'Mark as Unread' to the sidebar agent row's right-click menu ('agent rows only, for now'), and `Sources/MusterMac/ContextMenus.swift` explicitly notes it is not a core action or chord. When managing multiple panes directly in the split view, there is no 'Mark as Unread' in a pane's right-click menu, omni bar, or keymap.\n\nExpose Mark as Unread on panes (pane context menu, omni bar, keymap) so it works everywhere a pane can be acted on. From tooling feedback a_3Ff6pUb4G.",
+  "id": "a_3GeyZKQ7Q",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b65",
+  "provenance": "ai-proposed",
+  "related": [
+    "a_2j175WIKU"
+  ],
+  "title": "Add 'Mark as Unread' to the pane right-click menu, omni bar, and keymap",
+  "type": "enhancement",
+  "updated_at_millis": 1797171458999,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797171458403}
+  ]
+}

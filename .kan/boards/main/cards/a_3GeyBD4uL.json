@@ -1,0 +1,33 @@
+{
+  "_v": 4,
+  "alias": "audit-mechanical",
+  "alias_explicit": false,
+  "area": [
+    "backend",
+    "shell"
+  ],
+  "column": "ideas",
+  "comments": [
+    {
+      "id": "c_3GeyBiMTh",
+      "body": "2026-12-13 re-triage: kept ai-proposed (blocked) - fails tests 1/2 because changing or removing @human lifecycle notices changes product UX and overturns existing notice behavior. Recommendation: audit every @muster -\u003e @human notice with the owner, drop closed-pane synthetic threads, and surface still-running helpers directly in the sidebar/UI.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171443586
+    }
+  ],
+  "created_at_millis": 1797171443379,
+  "creator": "Alexander Terp",
+  "description": "Muster sends mechanical lifecycle and status notices directly to `@human` as chat messages, including creating synthetic `@human+\u003cpane\u003e` groups for panes that are already closed (e.g. `makers.rs` `tell_person` posting '\u003cmaker\u003e closed; its helper \u003chelper\u003e is still running... `muster pane show --helpers-of \u003cid\u003e`'). Receiving low-interest mechanical state with raw CLI commands and opaque pane IDs as personal chat messages adds unnecessary cognitive load.\n\nAudit Muster-authored notices sent to `@human` (`tell_as_muster` / `post_as_muster` in crates/muster-daemon/src/messages/makers.rs and stalls.rs, plus plugins/stalls and plugins/helpers). Decide which lifecycle notices to omit, move to native sidebar/helper UI, or show as non-chat banners with action buttons instead of chat threads containing CLI commands. From tooling feedback a_3FWqYwCsj.",
+  "id": "a_3GeyBD4uL",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b0W",
+  "provenance": "ai-proposed",
+  "title": "Audit mechanical @muster notices to @human and stop creating synthetic closed-pane chat threads",
+  "type": "enhancement",
+  "updated_at_millis": 1797171443587,
+  "history": [
+    {"field":"column","value":"ideas","at":1797171443379}
+  ]
+}

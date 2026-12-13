@@ -1,0 +1,36 @@
+{
+  "_v": 4,
+  "alias": "surface-html-canvas",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3GeyKizGN",
+      "body": "2026-12-13 re-triage: kept ai-proposed (blocked) - fails test 3 because exposing script errors through `muster canvas` CLI/JSON adds a new public CLI/UI surface. Recommendation: inject a lightweight error listener in WKCanvasBrowser, show a dismissible error strip in the pane, and record the last error on the canvas status readable via `muster canvas read --json`.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171449160
+    }
+  ],
+  "created_at_millis": 1797171448903,
+  "creator": "Alexander Terp",
+  "description": "When an interactive HTML document written via `muster canvas write` had an inline `\u003cscript\u003e` SyntaxError, `muster canvas write` exited 0 with no warning and the canvas rendered an empty shell with no error shown to the user or readable by the agent.\n\nCapture inline script parse/runtime errors (e.g. `window.onerror` / `unhandledrejection` in the canvas web view), show a compact error banner in the canvas pane, and expose script errors to the CLI (on `open`/`write` or via `muster canvas read --json`). From tooling feedback a_3FXYMzee9.",
+  "id": "a_3GeyK6y4H",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b63",
+  "provenance": "ai-proposed",
+  "related": [
+    "a_3B9icfZxm"
+  ],
+  "title": "Surface HTML canvas inline script parse and runtime errors in the pane and CLI",
+  "type": "enhancement",
+  "updated_at_millis": 1797171449468,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797171448903}
+  ]
+}

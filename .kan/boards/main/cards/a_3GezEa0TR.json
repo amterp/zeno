@@ -1,0 +1,33 @@
+{
+  "_v": 4,
+  "alias": "custom-cmd-click",
+  "alias_explicit": false,
+  "area": [
+    "shell",
+    "renderer"
+  ],
+  "column": "ideas",
+  "comments": [
+    {
+      "id": "c_3GezF9mTs",
+      "body": "2026-12-13 re-triage: kept ai-proposed (blocked) - fails tests 1/3 (new config/Lua feature surface). Recommendation: ordered `[[links]]` regex -\u003e URL template rules in config.toml wired into Ghostty's link matcher.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171484152
+    }
+  ],
+  "created_at_millis": 1797171483929,
+  "creator": "Alexander Terp",
+  "description": "Allow defining custom text-to-URL cmd-click link rules so tokens like `PROJ-1234` or `OTHER-5634` in pane output open their configured tracker URLs on cmd-click (with ordered per-prefix overrides). Today Muster only makes standard URLs (libghostty's default matcher) and OSC 8 hyperlinks clickable.\n\nSurface to decide: ordered pattern-to-URL rules in `config.toml`, Lua plugin primitives for matching/rewriting links, or both. Note libghostty already supports custom regex link patterns (`deps/ghostty-patches/0004-surface-read-link.patch`), while `onHoverLink`/`onOpenLink` in `MusterMac` control hover preview and opened URL. Where: Sources/MusterRenderer/Appearance.swift, Sources/MusterMac/MusterWindow.swift. From tooling feedback a_3FiluawJ5.",
+  "id": "a_3GezEa0TR",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b0c",
+  "provenance": "ai-proposed",
+  "title": "Custom cmd-click link rules (e.g. issue keys to tracker URLs)",
+  "type": "feature",
+  "updated_at_millis": 1797171484152,
+  "history": [
+    {"field":"column","value":"ideas","at":1797171483929}
+  ]
+}

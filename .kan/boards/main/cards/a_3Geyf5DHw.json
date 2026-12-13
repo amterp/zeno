@@ -1,0 +1,36 @@
+{
+  "_v": 4,
+  "alias": "revisit-the-512-byte",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "ideas",
+  "comments": [
+    {
+      "id": "c_3Geyfbzqr",
+      "body": "2026-12-13 re-triage: kept ai-proposed (blocked) - fails tests 1/3 (design review of existing documented CLI/Lua limits). Recommendation: discuss during the API/limits walkthrough (a_3E2PDvhhF).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171462115
+    }
+  ],
+  "created_at_millis": 1797171461916,
+  "creator": "Alexander Terp",
+  "description": "Two small byte caps exist when sending text into a pane and feel surprising or unclear:\n1. Compaction `focus` / `then_prompt` is capped at 512 bytes and single-line (`docs/cli/plugins.md`).\n2. `docs/cli/limits.md` warns that canonical-mode terminals drop lines over 1024 bytes (macOS `MAX_CANON`), while `pane send` itself supports 8 MiB into raw-mode harnesses.\n\nRevisit whether the 512-byte single-line cap on `focus`/`then_prompt` is still needed or can be raised / support multi-line text, and clarify or improve handling for long writes into panes. From tooling feedback a_3Ff6q1bjR.",
+  "id": "a_3Geyf5DHw",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b0Y",
+  "provenance": "ai-proposed",
+  "related": [
+    "a_3E1tLe9Hg",
+    "a_3E2PDvhhF"
+  ],
+  "title": "Revisit the 512-byte compaction focus/then_prompt cap and canonical-mode 1024-byte PTY write limits",
+  "type": "chore",
+  "updated_at_millis": 1797171462680,
+  "history": [
+    {"field":"column","value":"ideas","at":1797171461916}
+  ]
+}

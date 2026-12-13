@@ -1,0 +1,35 @@
+{
+  "_v": 4,
+  "alias": "add-split-on-daemon",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3GeycvDBu",
+      "body": "2026-12-13 re-triage: kept ai-proposed (blocked) - fails tests 1/3 (new UI actions in omni bar; needs decision on whether to list `Split \u003cSide\u003e on \u003cdaemon\u003e` entries directly or use a two-step daemon picker). Recommendation: list `Split Right/Down on \u003cdaemon\u003e` entries when \u003e1 daemon is attached to keep omni bar single-step.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171460459
+    }
+  ],
+  "created_at_millis": 1797171460239,
+  "creator": "Alexander Terp",
+  "description": "The ⌘P omni bar only offers splitting on the current pane's daemon; unlike the pane right-click menu (a_3E1uc1nf2) and CLI (`--daemon`), there is no omni bar action to split onto another attached daemon (e.g. splitting a remote pane onto local/laptop).\n\nExpose per-daemon split actions (e.g. 'Split Right on local', or a split action prompting for daemon) in the omni bar when multiple daemons are attached. From tooling feedback a_3Ff6pkOWw.",
+  "id": "a_3GeycCPtb",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b66",
+  "provenance": "ai-proposed",
+  "related": [
+    "a_3E1uc1nf2"
+  ],
+  "title": "Add 'Split on \u003cdaemon\u003e' actions to the ⌘P omni bar",
+  "type": "enhancement",
+  "updated_at_millis": 1797171460758,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797171460239}
+  ]
+}

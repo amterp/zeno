@@ -1,0 +1,37 @@
+{
+  "_v": 4,
+  "alias": "tell-the-person-when",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3Gey8KxOu",
+      "body": "2026-12-13 re-triage: kept ai-proposed (blocked) - fails tests 1/2/3 because changing stall-notice routing to @human and `--now` bypass semantics changes user-facing notification behavior and overturns the existing draft-safety rule (compare a_33UlB0ewk). Recommendation: fix the underlying unsubmitted-wake bugs first (a_3Gewfh4Ep, a_3Gey5nigD, a_3EixgjUsg), and if held wakes still stall idle/done panes, escalate to @human after a threshold naming `pane restart` without bypassing human drafts.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171441482
+    }
+  ],
+  "created_at_millis": 1797171441287,
+  "creator": "Alexander Terp",
+  "description": "When an orchestrator pane sat in state `done` for 53 minutes with 7 helpers because its prompt held unsent text, every wake (including `--now`) was held and stall notices went only to the sending helper - who cannot clear another pane's prompt. The owner was never notified until a helper posted to `@human`, and the owner's first instinct (closing the pane and resuming in a new one) would have closed done helpers and orphaned the rest, whereas `muster pane restart --pane \u003ccallsign\u003e` recovered it while keeping helpers.\n\nDesign questions to settle: (1) notify `@human` when a held wake outlives a few minutes on an idle/done pane, (2) name `muster pane restart` in the stall notice as the recovery path, and (3) whether `--now` posts should eventually bypass stale prompt text or stay held. From tooling feedback a_3FVDRo5DE.",
+  "id": "a_3Gey7qeW2",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b5z",
+  "provenance": "ai-proposed",
+  "related": [
+    "a_3Gey5nigD",
+    "a_3Gewfh4Ep",
+    "a_33UlB0ewk"
+  ],
+  "title": "Tell the person when a held wake stalls an idle or done pane, and name pane restart",
+  "type": "enhancement",
+  "updated_at_millis": 1797171442238,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797171441287}
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "_v": 4,
+  "alias": "port-opencode",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3GezLKR5L",
+      "body": "2026-12-13 re-triage: kept ai-proposed (blocked) - fails test 1/4 while OpenCode 2.x is not yet adopted on this machine; unblock and approve when upgrading OpenCode to 2.x.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171487984
+    }
+  ],
+  "created_at_millis": 1797171487756,
+  "creator": "Alexander Terp",
+  "description": "OpenCode 2.0 breaks V1 plugins and changes config/server schemas. When adopting OpenCode 2.x (currently staying on 1.19.6), Muster needs:\n1. Port `extras/harnesses/opencode/plugin/muster.js` to the V2 plugin API (`Plugin.define`).\n2. Re-verify `extras/harnesses/opencode/manifest.toml` CLI flags and TUI screen matching against 2.x.\n\nFrom tooling feedback a_3GduBBnle (Muster half; MCP schema half tracked separately).",
+  "id": "a_3GezKlX5p",
+  "labels": [
+    "blocked"
+  ],
+  "position": "b6A",
+  "provenance": "ai-proposed",
+  "title": "Port OpenCode adapter plugin and manifest to OpenCode 2.x when adopting v2",
+  "type": "enhancement",
+  "updated_at_millis": 1797171487984,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797171487756}
+  ]
+}

@@ -3,6 +3,14 @@
   "alias": "decide-a-retention",
   "alias_explicit": false,
   "column": "ideas",
+  "comments": [
+    {
+      "id": "c_3GeyudW2i",
+      "body": "2026-12-13 re-triage (tooling feedback a_3Fhbxs8xu): Laptop logs grew to 1.3 GB in two weeks (one run file reached 787 MB), largely driven by `roster.published`/`roster.received` title churn (filed as a_3GeytJ4HS). Even after fixing that churn, ~/Library/Logs/muster still has no retention or size cap.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797171471437
+    }
+  ],
   "created_at_millis": 1795830533685,
   "creator": "Alexander Terp",
   "description": "another project's orchestrator filed this on 2026-11-27 while freeing disk on the Mac.\n\n~/Library/Logs/muster held 6.1 GB in 24 files on 2026-11-27, including a 397 MB session log (muster-2026-10-25_09-20-53-53471.jsonl); 3.3 GB of it is older than 14 days. Nothing rotates or prunes these files.\n\nThe owner wants the logs kept for now, so this is not a request to delete anything. Open question for him: should Muster cap or compress old session logs, and if so after how long?",
@@ -11,7 +19,7 @@
   "provenance": "ai-proposed",
   "title": "Decide a retention policy for ~/Library/Logs/muster",
   "type": "chore",
-  "updated_at_millis": 1795830533685,
+  "updated_at_millis": 1797171471437,
   "history": [
     {"field":"column","value":"uncommitted","at":1795830533685}
   ]
