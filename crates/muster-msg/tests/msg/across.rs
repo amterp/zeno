@@ -1098,6 +1098,21 @@ fn a_pane_on_another_machine_is_shown_by_its_callsign() {
     assert_eq!(devenv.called(sessions).get("p1lap@lap").map(String::as_str), Some("heron@lap"));
 }
 
+#[test]
+fn a_peer_looks_up_a_panes_id_only_while_it_is_open() {
+    let mut wire = Wire::new();
+    wire.pane(Side::Devenv, "p2dev");
+    wire.join(Side::Devenv, &in_pane("p2dev"), None, "work");
+    let whom = Call::Whom { name: "p2dev".into() };
+    assert_eq!(
+        wire.send(Side::Laptop, &whom).unwrap(),
+        Settled::Named(Some("p2dev@devenv".into()))
+    );
+
+    wire.sessions.panes.borrow_mut().remove("p2dev");
+    assert_eq!(wire.send(Side::Laptop, &whom).unwrap(), Settled::Named(None));
+}
+
 /// What a pane on another machine is called is kept with the participants, so a restart here
 /// still shows the authors of a log kept here by their callsigns before that machine says
 /// anything again.

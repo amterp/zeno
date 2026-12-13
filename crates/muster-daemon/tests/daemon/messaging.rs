@@ -885,6 +885,38 @@ fn a_session_restarted_in_its_pane_takes_back_its_name() {
     assert_eq!(tests, [("tests", Some(second_path), msg_answer::Liveness::Alive)]);
 }
 
+#[test]
+fn a_closed_panes_id_is_refused_like_its_callsign() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let callsign = snapshot(&mut control).panes.remove(0).callsign.unwrap();
+    let human = the_human();
+
+    for target in ["p1", callsign.as_str()] {
+        let posted = expect(&mut control, post_to(&human, target, target), DONE);
+        assert_eq!(reached(&posted)[0].0, "p1");
+    }
+    crate::reopen::close(&mut control, "p1");
+
+    let sender = named("sender");
+    join(&mut control, &sender, "sender", "sender-room");
+    let groups = |control: &mut Control| {
+        let listed = expect(control, msg(&sender, Asked::Groups(msg_request::Groups {})), DONE);
+        let Some(Answer::Groups(groups)) = &msg_answer(&listed).answer else {
+            panic!("{listed:?}")
+        };
+        groups.groups.iter().map(|group| group.group.clone()).collect::<Vec<_>>()
+    };
+    let before = groups(&mut control);
+    for target in [callsign.as_str(), "p1"] {
+        let refusal =
+            expect(&mut control, post_to(&sender, target, "too late"), proto::Outcome::Refused);
+        assert_eq!(msg_answer(&refusal).refusal, "no_such_participant");
+    }
+    assert_eq!(groups(&mut control), before);
+}
+
 /// What a pane's program writes to its title bar reaches the refusal of a post that named the
 /// pane by it, so the agent is told the id to use.
 #[test]
