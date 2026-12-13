@@ -155,8 +155,8 @@ impl Wire {
         self.devenv.unlinked("lap");
     }
 
-    /// The link comes up, and each side sends the folds it owes and then refetches the replicas
-    /// it holds, as a daemon does.
+    /// The link comes up, and each side sends the folds it owes, refetches the replicas it
+    /// holds, and then sends what it kept for the other's person, as a daemon does.
     fn mend(&mut self) {
         self.up = true;
         self.laptop.linked(&Side::Laptop.peer());
@@ -170,6 +170,8 @@ impl Wire {
                 let call = Call::Since { group, after: head };
                 self.send(side, &call).expect("the link is up");
             }
+            let kept = self.service(side).kept_for_the_person_at(&machine);
+            self.tell(side, &kept);
         }
     }
 
@@ -2175,6 +2177,30 @@ fn dialed() -> Wire {
 
 fn human_elsewhere() -> Refusal {
     Refusal::HumanElsewhere { machine: "lap".to_string(), calls_us: "devenv".to_string() }
+}
+
+/// What Muster has to tell the person while their home is out of reach is kept in a group their
+/// home has never heard of. It wakes them once the link returns, and not again at the next one.
+#[test]
+fn a_notice_kept_for_the_person_is_told_once_when_the_link_returns() {
+    let mut wire = dialed();
+    wire.cut();
+    let now = wire.tick();
+    let (devenv, sessions) = wire.split(Side::Devenv);
+    for body in ["nightly failed", "weekly failed"] {
+        devenv.tell_alone_as_muster(HUMAN, &MusterPost::new(body), sessions, now).unwrap();
+    }
+
+    wire.mend();
+    let woken: Vec<&Side> = wire.wakes.iter().map(|(side, _)| side).collect();
+    assert_eq!(woken, [&Side::Laptop], "{:?}", wire.wakes);
+    let told = wire.laptop.log("@human@devenv", 0).unwrap();
+    let messages = told.iter().filter(|entry| matches!(entry.what, What::Message { .. }));
+    assert_eq!(messages.count(), 2, "{told:?}");
+
+    wire.cut();
+    wire.mend();
+    assert_eq!(wire.wakes.len(), 1, "{:?}", wire.wakes);
 }
 
 /// A person's shell on a daemon the laptop's dialed is the laptop's human. What keeps the

@@ -773,6 +773,18 @@ impl<S: Store> Messaging<S> {
         found.into_iter().collect()
     }
 
+    /// The last entry of each group kept here for the person alone, homed on `machine`: what to
+    /// send when a link to it comes up. [`Self::replicas_of`] there cannot name a group made here
+    /// while the link was down; the entry makes the replica, and leaves a gap to fetch.
+    pub fn kept_for_the_person_at(&self, machine: &str) -> Vec<Tell> {
+        let person = format!("{HUMAN}@{machine}");
+        self.groups
+            .iter()
+            .filter(|(_, group)| group.members.len() == 1 && group.members.contains(&person))
+            .flat_map(|(key, group)| self.tell(key, group.head().saturating_sub(1), None))
+            .collect()
+    }
+
     // ------------------------------------------------------------------------------------------
     // On the asker's machine
 

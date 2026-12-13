@@ -780,6 +780,8 @@ fn up(shared: &Arc<Shared>, link: &Arc<Link>, dialed: bool, home: Home) {
     let _ = std::thread::Builder::new().name("peer-refetch".to_string()).spawn(move || {
         refold(&shared, &link);
         refetch(&shared, &link);
+        let kept = shared.messages().service.kept_for_the_person_at(&link.peer.name);
+        tell(&shared, &kept);
         super::banner_answers::ask(&shared, &link.peer.name);
         let told = shared.messages().take_told();
         super::tell_human(&shared, told);
