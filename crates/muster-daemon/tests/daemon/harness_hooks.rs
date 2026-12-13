@@ -637,14 +637,13 @@ fn reports_kept(
     kept
 }
 
-/// Claude Code 2.1.336 handed a prompt that a second `UserPromptSubmit` hook blocked to Muster's
-/// prompt hook, and nothing after it; the prompt it let through ran a tool and stopped, and each
-/// hook after its submission carried its id. Played through the shipped hooks, the blocked
-/// prompt is reported submitted and never accepted, and the other accepted by its own id
-/// (docs/observations/claude-code-2.1.336.md).
-/// Plays `recorded`'s prompt, tool and stop hooks through Claude Code's shipped hooks and the
+/// Plays prompt, tool and stop payloads through the harness's shipped hooks and the
 /// real `report`, and answers what reached the daemon, in order.
-fn claude_prompt_reports(recorded: &str, name: &str) -> Vec<proto::pane_request::Report> {
+fn prompt_reports(
+    harness: &Harness,
+    recorded: &str,
+    name: &str,
+) -> Vec<proto::pane_request::Report> {
     let scratch = Scratch::new(name);
     let socket = scratch.0.join("daemon.sock");
     let kept = reports_kept(&socket);
@@ -655,7 +654,10 @@ fn claude_prompt_reports(recorded: &str, name: &str) -> Vec<proto::pane_request:
         if !["UserPromptSubmit", "PreToolUse", "Stop"].contains(&event) {
             continue;
         }
-        for command in commands(&CLAUDE_CODE, event) {
+        if !harness.reports.iter().any(|(reported, _)| *reported == event) {
+            continue;
+        }
+        for command in commands(harness, event) {
             let mut hook = Command::new("/bin/sh")
                 .args(["-c", &command])
                 .env_clear()
@@ -698,7 +700,7 @@ fn accepted(reports: &[proto::pane_request::Report]) -> Vec<&str> {
 /// (docs/observations/claude-code-2.1.336.md).
 #[test]
 fn claude_codes_hooks_report_a_blocked_prompt_submitted_and_never_accepted() {
-    let reports = claude_prompt_reports(CLAUDE_PROMPTS, "claude-prompts");
+    let reports = prompt_reports(&CLAUDE_CODE, CLAUDE_PROMPTS, "claude-prompts");
     let submitted = submitted(&reports);
     assert_eq!(submitted.len(), 2, "{reports:?}");
     let (blocked, through) = (&submitted[0], &submitted[1]);
@@ -712,11 +714,37 @@ fn claude_codes_hooks_report_a_blocked_prompt_submitted_and_never_accepted() {
 /// say whether a hook blocked it: which is why a wake typed at work carries no message.
 #[test]
 fn claude_code_submits_a_prompt_typed_mid_turn_under_the_running_turns_id() {
-    let reports = claude_prompt_reports(CLAUDE_MID_TURN, "claude-mid-turn");
+    let reports = prompt_reports(&CLAUDE_CODE, CLAUDE_MID_TURN, "claude-mid-turn");
     let submitted = submitted(&reports);
     assert_eq!(submitted.len(), 2, "{reports:?}");
     assert_eq!(submitted[0].1, submitted[1].1, "{submitted:?}");
     assert!(accepted(&reports).iter().all(|id| *id == submitted[0].1), "{reports:?}");
+}
+
+#[test]
+fn codex_reports_acceptance_only_after_the_submitted_turn_runs() {
+    let reports = prompt_reports(
+        &CODEX,
+        r#"{"hook_event_name":"UserPromptSubmit","turn_id":"blocked","prompt":"blocked prompt"}
+{"hook_event_name":"UserPromptSubmit","turn_id":"tool","prompt":"use a tool"}
+{"hook_event_name":"PreToolUse","turn_id":"tool","tool_name":"Bash"}
+{"hook_event_name":"UserPromptSubmit","turn_id":"text","prompt":"reply in text"}
+{"hook_event_name":"Stop","turn_id":"text","last_assistant_message":"done"}
+{"hook_event_name":"PreToolUse","turn_id":"child","agent_id":"worker"}
+{"hook_event_name":"Stop","turn_id":"child","agent_id":"worker"}
+{"hook_event_name":"UserPromptSubmit","prompt":"older payload without an id"}
+{"hook_event_name":"Stop"}"#,
+        "codex-prompt-hooks",
+    );
+    assert_eq!(
+        submitted(&reports),
+        [
+            ("blocked prompt".to_string(), "blocked".to_string()),
+            ("use a tool".to_string(), "tool".to_string()),
+            ("reply in text".to_string(), "text".to_string())
+        ]
+    );
+    assert_eq!(accepted(&reports), ["tool", "text"]);
 }
 
 #[test]
@@ -862,7 +890,7 @@ const failUntil = process.env.FAKE_MINT_FAIL_UNTIL ? Number(process.env.FAKE_MIN
 const failOn = process.env.FAKE_MINT_FAIL_ON ? Number(process.env.FAKE_MINT_FAIL_ON) : 0;
 const mintMode = process.env.FAKE_MINT_MODE ?? "";
 
-const _musterExec = async (_daemon, args, env) => {
+const _musterExec = async (_daemon, args, env, input) => {
   if (args[0] === "delegate" && args[1] === "mint") {
     attempts += 1;
     if (mintMode === "unsupported") {
@@ -903,7 +931,7 @@ const _musterExec = async (_daemon, args, env) => {
     ? env.MUSTER_PANE_TOKEN
     : "<unset>";
   appendFileSync(reportTokensPath, `${tok}\n`);
-  appendFileSync(saidPath, `${args.map((a) => `[${a}]`).join("")}\n`);
+  appendFileSync(saidPath, `${args.map((a) => `[${a}]`).join("")}${input ?? ""}\n`);
   return { ok: true, stdout: "", stderr: "" };
 };
 
@@ -917,6 +945,8 @@ for (const line of readFileSync(eventsPath, "utf8").split("\n").filter(Boolean))
       ? output.env.MUSTER_PANE_TOKEN
       : "<unset>";
     appendFileSync(shellOut, `${item.sessionID ?? "<none>"}=${val}\n`);
+  } else if (item.messages) {
+    await plugin["experimental.chat.messages.transform"]?.({}, { messages: item.messages });
   } else {
     await plugin.event?.({ event: item });
   }
@@ -1056,6 +1086,38 @@ fn opencodes_plugin_leaves_a_sub_agents_session_out() {
 #[test]
 fn opencodes_plugin_does_nothing_outside_a_pane() {
     assert_eq!(opencode_reports("outside", TURNS, false), Vec::<String>::new());
+}
+
+#[test]
+fn opencode_reports_the_saved_prompt_selected_for_the_current_session() {
+    let events = [
+        r#"{"type":"session.created","properties":{"info":{"id":"ses_main"}}}"#,
+        r#"{"type":"session.created","properties":{"info":{"id":"ses_child","parentID":"ses_main"}}}"#,
+        r#"{"messages":[{"info":{"role":"user","id":"msg_child","sessionID":"ses_child"},"parts":[{"type":"text","text":"child input"}]}]}"#,
+        r#"{"messages":[{"info":{"role":"user","id":"msg_other","sessionID":"ses_other"},"parts":[{"type":"text","text":"another conversation"}]}]}"#,
+        r#"{"messages":[{"info":{"role":"user","id":"msg_main","sessionID":"ses_main"},"parts":[{"type":"text","text":"[muster] 🙂\nask about the build"},{"type":"text","text":"added by the harness","synthetic":true}]}]}"#,
+        r#"{"messages":[{"info":{"role":"user","id":"msg_main","sessionID":"ses_main"},"parts":[{"type":"text","text":"[muster] 🙂\nask about the build"}]}]}"#,
+        r#"{"messages":[{"info":{"role":"user","id":"msg_next","sessionID":"ses_main"},"parts":[{"type":"text","text":"next prompt"}]}]}"#,
+    ]
+    .join("\n");
+    let reports = opencode_reports("prompt-hooks", &events, true);
+    let args = concat!(
+        "[report][--agent][opencode][--from][submitted-prompt=/text]",
+        "[--from][submitted-prompt-id=/id][--from][accepted-prompt-id=/id]"
+    );
+    let prompts: Vec<serde_json::Value> = reports
+        .iter()
+        .filter_map(|report| report.strip_prefix(args))
+        .map(|body| serde_json::from_str(body).unwrap())
+        .collect();
+    assert_eq!(
+        prompts,
+        [
+            serde_json::json!({"id":"msg_main","text":"[muster] 🙂\nask about the build"}),
+            serde_json::json!({"id":"msg_next","text":"next prompt"})
+        ],
+        "{reports:?}"
+    );
 }
 
 /// A sub-agent's permission prompt holds the whole session up as the main session's does, and what

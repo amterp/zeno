@@ -3956,6 +3956,27 @@ fn a_carried_wake_another_hook_blocks_stays_unread() {
     until_some("the carried message to be read", || agent.unread().is_empty().then_some(()));
 }
 
+#[test]
+fn a_hook_read_leaves_a_carried_wake_unread_until_its_prompt_is_accepted() {
+    let mut agent = Agent::with_prompt_hooks();
+    agent.type_in("prompts-blocked", true);
+    assert_eq!(agent.until_prompted(2).len(), 2);
+    agent.post("p1", "Take the lexer.");
+    agent.daemon.advance(QUIET);
+    let rung = agent.until_rung(1);
+    assert!(rung[0].ends_with("integrator wrote: \"Take the lexer.\""), "{rung:?}");
+    assert_eq!(agent.until_prompted(3).len(), 3);
+
+    agent.type_in("hook --agent claude --read-messages all", true);
+    assert_eq!(agent.until_prompted(5)[4], "hook 0");
+    assert_eq!(agent.unread().len(), 1, "the hook read advanced past the carried wake");
+
+    agent.type_in("prompts-unblocked", true);
+    assert_eq!(agent.until_prompted(6).len(), 6);
+    agent.type_in(&rung[0], true);
+    until_some("the carried message to be read", || agent.unread().is_empty().then_some(()));
+}
+
 /// Only the agent's own hooks may accept a prompt: a report from anywhere else naming the id the
 /// agent's hook gave the submitted wake reads nothing.
 #[test]
