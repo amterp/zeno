@@ -247,6 +247,35 @@ fn a_shells_command_reads_working_and_a_long_ones_end_asks_for_the_person() {
 }
 
 #[test]
+fn seeing_a_shell_command_clears_its_finish_and_leaves_other_statuses() {
+    let daemon = daemon();
+    let mut control = terminal(&daemon, EVAL_LOOP);
+    until_text(&mut control, "p1", "ready");
+    done_after(&mut control, 0);
+    let seen = || {
+        pane(proto::pane_request::Request::Seen(proto::pane_request::Seen {
+            panes: vec!["p1".to_string()],
+        }))
+    };
+
+    write(&daemon, "\\033]133;C\\007");
+    records(&mut control, &[(COMMAND, State::Working)]);
+    expect(&mut control, seen(), proto::Outcome::AlreadySo);
+    records(&mut control, &[(COMMAND, State::Working)]);
+
+    write(&daemon, "\\033]133;D;2\\007\\033]7501;state=done:id=build\\007");
+    records(&mut control, &[("build", State::Done), (COMMAND, State::Error)]);
+    assert!(finished_unseen(&mut control));
+    expect(&mut control, seen(), proto::Outcome::Done);
+    records(&mut control, &[("build", State::Done)]);
+    assert!(!finished_unseen(&mut control));
+
+    write(&daemon, "\\033]133;C\\007\\033]133;D;0\\007");
+    records(&mut control, &[(COMMAND, State::Done)]);
+    assert!(finished_unseen(&mut control));
+}
+
+#[test]
 fn a_command_on_the_alternate_screen_never_reads_working() {
     let daemon = daemon();
     let mut control = terminal(&daemon, EVAL_LOOP);

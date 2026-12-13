@@ -16,8 +16,11 @@ use muster::proto::{
     SplitPane, Startup, WatchPanes, Window, WindowFocus, request, response,
 };
 use muster::testing::assert_ok;
+use muster_daemon_proto as daemon_proto;
 use muster_daemon_proto::AgentState;
-use muster_harness::requests::{create, expect, in_new_tab, make, pane, snapshot};
+use muster_harness::requests::{
+    create, expect, in_new_tab, make, pane, session, snapshot, until_text,
+};
 use muster_harness::{Daemon, PATIENCE, until, until_some};
 use prost::Message;
 
@@ -67,6 +70,57 @@ fn a_pane_says_since_when_its_agent_has_been_doing_it() {
         seen.state_since_ms, finished.state_since_ms,
         "looking at a finished pane restarted how long it has been resting, so an idle worker \
          reads as having finished the moment somebody glanced at it"
+    );
+}
+
+#[test]
+fn focusing_the_window_clears_a_finished_shell_command_without_typing() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let mut control = daemon.connect();
+    let command = "stty -echo; echo ready; read trigger; \
+                   printf '\\033]133;C\\007\\033]133;D;0\\007'; read keep";
+    make(
+        &mut control,
+        daemon_proto::pane_request::Create {
+            command: Some(command.to_string()),
+            ..create("p1", in_new_tab("t1"))
+        },
+    );
+    until_text(&mut control, "p1", "ready");
+    let socket = daemon.root().join("command.sock");
+    open_the_window(&daemon, &socket);
+    until(
+        "the window to show the shell pane",
+        || read_window(&socket).panes.iter().any(|pane| pane.pane_id == "p1"),
+        || format!("the window reads {:?}", read_window(&socket)),
+    );
+    let shell = daemon_proto::Shell { command_done_after_seconds: Some(0), ..Default::default() };
+    expect(
+        &mut control,
+        session(daemon_proto::session_request::Request::SetShell(daemon_proto::SetShell {
+            shell: Some(shell),
+        })),
+        daemon_proto::Outcome::Done,
+    );
+    daemon.type_into("p1", "run");
+    let state = || agent(&socket, "p1");
+    until(
+        "the unfocused window to show the shell command as done",
+        || state().state == "done",
+        || format!("the pane reads {:?}", state()),
+    );
+
+    assert_ok(&dispatch(request::Payload::WindowFocus(WindowFocus { focused: true })));
+    until(
+        "focus to clear the acknowledged command record",
+        || snapshot(&mut control).panes[0].program_status.is_empty(),
+        || format!("the pane reads {:?}", state()),
+    );
+    until(
+        "the window to stop showing the command as done",
+        || state().state != "done",
+        || format!("the pane reads {:?}", state()),
     );
 }
 
