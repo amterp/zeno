@@ -41,7 +41,7 @@ does a `muster msg` verb.
 A version is a major and a minor. The daemon serves a client of its own major no older than the
 oldest version it still serves, and a newer minor too, saying its own version in the Welcome; the
 client then checks that it can read that daemon. A release that changes the schema raises the minor
-once. A daemon that speaks 0.10 serves clients from 0.8 onward.
+once. A daemon that speaks 0.11 serves clients from 0.8 onward.
 Until Muster's 1.0 the API is 0.x and a minor may break clients; the release notes say when one
 does. `Welcome.machine.features` lists every request and topic this daemon serves. A field added
 to an existing request has an entry in `features.options` as `<request>.<field>`. A field added to
@@ -679,7 +679,7 @@ client can run `muster events --json`. It connects directly to this machine's da
 (`$MUSTER_DAEMON_SOCKET`, else the install default), does not start a daemon if none is listening,
 and prints one JSON object per line (NDJSON), flushed per line, until stopped:
 
-- The first line is the snapshot: `{"type":"snapshot","api":"0.10","daemon_api":"0.10","epoch":...,
+- The first line is the snapshot: `{"type":"snapshot","api":"0.11","daemon_api":"0.11","epoch":...,
   "through":...,"sources":[...],"panes":[...],"machine_links":[...],"plugin_records":[...]}`. `api`
   is the API schema version of the JSON projection this CLI emits. `daemon_api` is the version the
   daemon reported in `Welcome`.

@@ -848,6 +848,40 @@ pub enum Intent {
         #[serde(flatten)]
         guards: Guards,
     },
+    Rename {
+        pane: String,
+        /// None takes the pane's name away.
+        name: Option<String>,
+        #[serde(flatten)]
+        guards: Guards,
+    },
+    Color {
+        pane: String,
+        /// None takes the pane's color away.
+        color: Option<String>,
+        #[serde(flatten)]
+        guards: Guards,
+    },
+    Quiet {
+        pane: String,
+        quiet: bool,
+        #[serde(flatten)]
+        guards: Guards,
+    },
+    /// The verbs `mark_seen` and `mark_unread`.
+    Seen {
+        pane: String,
+        seen: bool,
+        #[serde(flatten)]
+        guards: Guards,
+    },
+    /// The verbs `hide` and `show`.
+    Hidden {
+        pane: String,
+        hidden: bool,
+        #[serde(flatten)]
+        guards: Guards,
+    },
 }
 
 /// What a program's post says that a plugin's cannot.
@@ -928,6 +962,13 @@ impl Intent {
             Intent::Close { .. } => Verb::Close,
             Intent::Post { .. } => Verb::Post,
             Intent::Ring { .. } => Verb::Ring,
+            Intent::Rename { .. } => Verb::Rename,
+            Intent::Color { .. } => Verb::Color,
+            Intent::Quiet { .. } => Verb::Quiet,
+            Intent::Seen { seen: true, .. } => Verb::MarkSeen,
+            Intent::Seen { seen: false, .. } => Verb::MarkUnread,
+            Intent::Hidden { hidden: true, .. } => Verb::Hide,
+            Intent::Hidden { hidden: false, .. } => Verb::Show,
         }
     }
 
@@ -941,7 +982,12 @@ impl Intent {
             Intent::Compact { pane, .. }
             | Intent::Clear { pane, .. }
             | Intent::Type { pane, .. }
-            | Intent::Close { pane, .. } => Some(pane),
+            | Intent::Close { pane, .. }
+            | Intent::Rename { pane, .. }
+            | Intent::Color { pane, .. }
+            | Intent::Quiet { pane, .. }
+            | Intent::Seen { pane, .. }
+            | Intent::Hidden { pane, .. } => Some(pane),
             Intent::Post { about, .. } => about.as_deref(),
             Intent::Ring { .. } => None,
         }
@@ -954,7 +1000,12 @@ impl Intent {
             | Intent::Type { guards, .. }
             | Intent::Close { guards, .. }
             | Intent::Post { guards, .. }
-            | Intent::Ring { guards, .. } => guards,
+            | Intent::Ring { guards, .. }
+            | Intent::Rename { guards, .. }
+            | Intent::Color { guards, .. }
+            | Intent::Quiet { guards, .. }
+            | Intent::Seen { guards, .. }
+            | Intent::Hidden { guards, .. } => guards,
         }
     }
 
@@ -983,7 +1034,12 @@ impl Intent {
             Intent::Compact { pane, .. }
             | Intent::Clear { pane, .. }
             | Intent::Type { pane, .. }
-            | Intent::Close { pane, .. } => pane.clone(),
+            | Intent::Close { pane, .. }
+            | Intent::Rename { pane, .. }
+            | Intent::Color { pane, .. }
+            | Intent::Quiet { pane, .. }
+            | Intent::Seen { pane, .. }
+            | Intent::Hidden { pane, .. } => pane.clone(),
             Intent::Post { to, group, between, .. } => {
                 let sorted = |names: &[String]| {
                     let mut names = names.to_vec();
@@ -1051,8 +1107,7 @@ pub struct Bound {
 
 impl Bound {
     pub fn of(binding: &asked::Binding) -> Bound {
-        let on_a_pane =
-            matches!(binding.work.verb, Verb::Compact | Verb::Clear | Verb::Type | Verb::Close);
+        let on_a_pane = !matches!(binding.work.verb, Verb::Post | Verb::Ring);
         Bound {
             work: binding.work.clone(),
             pane: on_a_pane.then(|| binding.work.target.clone()),

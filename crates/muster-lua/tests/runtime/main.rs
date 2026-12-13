@@ -11,6 +11,7 @@ mod identity;
 mod intents;
 mod loading;
 mod pacing;
+mod pane_verbs;
 mod prompts;
 mod sandbox;
 mod shipped;

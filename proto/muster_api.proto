@@ -546,9 +546,66 @@ message PaneRequest {
     ReadCanvas read_canvas = 10;
     // "pane.type", since 0.8: answered with a VerbStanding.
     TypeText type = 11;
+    // "pane.rename", since 0.11: answered DONE or REFUSED once the verb ends, as the four below.
+    RenamePane rename = 13;
+    // "pane.color", since 0.11.
+    ColorPane color = 14;
+    // "pane.set_quiet", since 0.11.
+    SetQuiet set_quiet = 15;
+    // "pane.set_seen", since 0.11.
+    SetSeen set_seen = 16;
+    // "pane.set_hidden", since 0.11.
+    SetHidden set_hidden = 17;
   }
   // An unreleased request, which only another machine's daemon sent.
   reserved 12;
+}
+
+// Naming a pane, as a plugin's `muster.pane.rename` does, since 0.11. This and the four requests
+// after it are verbs: each may carry an operation and guards, is carried to the machine that runs
+// the pane, and is answered when it ends: DONE, ALREADY_SO when the pane was as asked, REFUSED
+// NOT_FOUND for a pane that is gone, or REFUSED with the reason in words. `guards.unless` takes
+// `holding`.
+message RenamePane {
+  // The pane's id.
+  string pane = 1;
+  // The name. Absent takes the pane's name away.
+  optional string name = 2;
+  Guards guards = 3;
+}
+
+// Coloring a pane, as `muster.pane.color` does, since 0.11.
+message ColorPane {
+  string pane = 1;
+  // A terminal hue (red, green, yellow, blue, magenta or cyan) or #rrggbb. Absent takes the
+  // pane's color away. Anything else is refused INVALID.
+  optional string color = 2;
+  Guards guards = 3;
+}
+
+// Making a pane quiet, so that nothing about it interrupts the person, or ending that, as
+// `muster.pane.quiet` does, since 0.11.
+message SetQuiet {
+  string pane = 1;
+  bool quiet = 2;
+  Guards guards = 3;
+}
+
+// Marking a pane's finish seen or unread, as `muster.pane.mark_seen` and `mark_unread` do, since
+// 0.11. Only an idle agent has a finish to mark unread, so marking unread is REFUSED for a pane
+// with no agent and for one whose agent is not idle.
+message SetSeen {
+  string pane = 1;
+  bool seen = 2;
+  Guards guards = 3;
+}
+
+// Hiding a pane from every window with its agent running, in a tab of its own, or showing the
+// hidden tab that holds it, as `muster.pane.hide` and `show` do, since 0.11.
+message SetHidden {
+  string pane = 1;
+  bool hidden = 2;
+  Guards guards = 3;
 }
 
 // A pane running a command in a directory, as `muster pane new --run` makes one. It gets a tab

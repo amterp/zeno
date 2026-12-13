@@ -4,6 +4,7 @@ use muster_core::color::parse_color;
 use muster_core::diagnostics::log;
 use muster_core::fields;
 use muster_core::floating::Bounds;
+use muster_core::names::{Mint, Minter};
 use muster_daemon_proto as proto;
 use proto::event::Event as Payload;
 use proto::{pane_request, tab_request};
@@ -829,6 +830,42 @@ impl Session {
             self.forget(pane, proto::CloseReason::Requested, None);
         }
         Reply::done()
+    }
+
+    /// Moves a pane into a new hidden tab of its own, as a window's hide does. A pane in a
+    /// hidden tab is left there.
+    pub(crate) fn hide_pane(&mut self, pane: &str) -> Reply {
+        let Some(tab) = self.tab_of(pane) else {
+            return Reply::not_there(format!("no pane {pane} on this daemon"));
+        };
+        if self.tabs[tab].hidden {
+            return Reply::already();
+        }
+        let new_tab = proto::placement::NewTab {
+            floating: None,
+            tab: Minter::new(Mint::Drawn).tab().to_string(),
+            label: Some(proto::Label::default()),
+            hidden: true,
+        };
+        self.move_pane(pane_request::Move {
+            pane: pane.to_string(),
+            placement: Some(proto::Placement {
+                r#where: Some(proto::placement::Where::NewTab(new_tab)),
+            }),
+        })
+    }
+
+    /// Shows the hidden tab holding a pane, whole, as a window's show does. A pane in a tab
+    /// that is shown is left there.
+    pub(crate) fn show_pane(&mut self, pane: &str) -> Reply {
+        let Some(tab) = self.tab_of(pane) else {
+            return Reply::not_there(format!("no pane {pane} on this daemon"));
+        };
+        if !self.tabs[tab].hidden {
+            return Reply::already();
+        }
+        let tab = self.tabs[tab].name.clone();
+        self.set_tab_hidden(tab_request::SetHidden { tab, hidden: false, label: None })
     }
 
     pub(super) fn set_tab_hidden(&mut self, set: tab_request::SetHidden) -> Reply {

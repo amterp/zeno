@@ -124,6 +124,23 @@ pub(super) fn close(shared: &Shared, caller: &Caller, correlation: String, asked
     shared.api.answer(caller.connection, answer);
 }
 
+/// A verb that sets one thing about a pane (`pane.rename`, `pane.color`, `pane.set_quiet`,
+/// `pane.set_seen`, `pane.set_hidden`), answered when it ends.
+pub(super) fn set_on_pane(
+    shared: &Shared,
+    caller: &Caller,
+    correlation: String,
+    guards: Option<&api::Guards>,
+    intent: impl FnOnce(Guards) -> Intent,
+) {
+    let intent = guarded_or(guards, "nothing was changed").map(intent);
+    let answer = match called(shared, caller, operation(guards), intent) {
+        Err(answer) => answer(correlation),
+        Ok(calling) => ended(correlation, &calling, ANSWERING),
+    };
+    shared.api.answer(caller.connection, answer);
+}
+
 /// `api.operation`: how a program's operation stands, which submits nothing.
 pub(super) fn read_operation(
     shared: &Shared,

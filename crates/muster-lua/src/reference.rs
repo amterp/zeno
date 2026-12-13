@@ -46,6 +46,13 @@ const FUNCTIONS: &[Item] = items![
     V02 "muster.group_defaults" "({ default, named })" "Declare a default policy and policies for named groups, applied when a group is made.";
     V02 "muster.panes" "([filter])" "Read local and linked panes. Filters are owned, harness, state, kind, directory, parent and helper.";
     V01 "muster.pane" "(ref)" "Read one pane by ID, callsign or name. Returns nil when absent.";
+    V05 "muster.pane.rename" "(pane, name, [opts])" "Name a pane, or take its name away with nil. `pane` is a pane, its ID or its callsign. Returns an intent, as every function under `muster.pane` does.";
+    V05 "muster.pane.color" "(pane, color, [opts])" "Color a pane with a terminal hue or #rrggbb, or take its color away with nil.";
+    V05 "muster.pane.quiet" "(pane, quiet, [opts])" "Make a pane quiet, so that nothing about it interrupts the person, or end that with false.";
+    V05 "muster.pane.mark_unread" "(pane, [opts])" "Mark an idle agent's finish unread, as one that finished out of sight is.";
+    V05 "muster.pane.mark_seen" "(pane, [opts])" "Mark a pane's finish seen.";
+    V05 "muster.pane.hide" "(pane, [opts])" "Hide a pane from every window, in a tab of its own, with its agent running.";
+    V05 "muster.pane.show" "(pane, [opts])" "Show the hidden tab that holds a pane.";
     V02 "muster.groups" "()" "Read groups this daemon knows.";
     V02 "muster.group" "(name)" "Read one group. Returns nil when absent.";
     V02 "muster.holding" "([filter])" "Read unread holdings. Filters are group, member and pane.";
@@ -559,6 +566,7 @@ mod tests {
         exported.extend(names(&live, "muster."));
         exported.extend(names(&lua.globals().get("ui").unwrap(), "ui."));
         exported.extend(names(&muster.get("log").unwrap(), "muster.log."));
+        exported.extend(names(&muster.get("pane").unwrap(), "muster.pane."));
         exported.extend(names(&muster.get("store").unwrap(), "store:"));
         exported.extend(names(&lua.globals().get("reference_timer").unwrap(), "timer."));
         exported.extend(names(&lua.globals().get("reference_watch").unwrap(), "watch:"));

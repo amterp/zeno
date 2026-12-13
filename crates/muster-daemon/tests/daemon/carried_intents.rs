@@ -36,6 +36,13 @@ local relaying = muster.watch({}, function()
   muster.post{ group = relay.group, to = { relay.to }, about = pane, operation = relay.op,
     expect = pane:expect("context_generation"), retry_after = "0s", body = "relayed once" }
 end)
+-- Writes down a call that ended as it returned, which no `intent.ended` tells of.
+local function at_call(op, called)
+  if not called.outcome then return end
+  local done = muster.store:get("done") or {}
+  done[#done + 1] = op .. ":call:" .. called.outcome .. ":" .. (called.reason or "")
+  muster.store:set("done", done)
+end
 muster.on("msg.posted", function(ev)
   local words = {}
   for word in ev.entry.post.body:gmatch("%S+") do words[#words + 1] = word end
@@ -106,12 +113,21 @@ muster.on("msg.posted", function(ev)
     muster.post(paced{ to = words[4], between = { pane.pane, words[4] }, about = pane,
       operation = op, body = "your helper needs you" })
   elseif verb == "guarded" then
-    local called = pane:compact{ operation = op, expect = { context_generation = 99 } }
-    if called.outcome then
-      local done = muster.store:get("done") or {}
-      done[#done + 1] = op .. ":call:" .. called.outcome .. ":" .. (called.reason or "")
-      muster.store:set("done", done)
-    end
+    at_call(op, pane:compact{ operation = op, expect = { context_generation = 99 } })
+  elseif verb == "rename" then
+    at_call(op, muster.pane.rename(pane, words[4], { operation = op }))
+  elseif verb == "color" then
+    at_call(op, muster.pane.color(pane, words[4], { operation = op }))
+  elseif verb == "quiet" then
+    at_call(op, muster.pane.quiet(pane, true, { operation = op }))
+  elseif verb == "unread" then
+    at_call(op, muster.pane.mark_unread(pane, { operation = op }))
+  elseif verb == "seen" then
+    at_call(op, muster.pane.mark_seen(pane, { operation = op }))
+  elseif verb == "hide" then
+    at_call(op, muster.pane.hide(pane, { operation = op }))
+  elseif verb == "show" then
+    at_call(op, muster.pane.show(pane, { operation = op }))
   end
 end)
 muster.on("msg.holding", function()
@@ -575,6 +591,66 @@ fn a_verb_with_a_guard_the_linked_daemon_is_too_old_for_is_refused_and_never_sen
     far.set_agent_state("f1", proto::AgentState::Idle);
     assert_eq!(heard(&near, 2)[1], "nudge:line:done:");
     assert_eq!(compactions_typed(&far), 1, "only the unguarded one was sent");
+}
+
+/// Each verb that sets one thing about a pane is carried to the daemon that runs the pane as a
+/// try, acts there, and ends once for the plugin that called it.
+#[test]
+fn a_plugin_names_colors_quiets_marks_and_hides_a_pane_on_the_linked_machine() {
+    let Linked { near, far, mut near_control, holding: _holding, .. } = linked();
+    let mut far_control = far.connect();
+    let mut f1 = || {
+        let held = snapshot(&mut far_control);
+        let pane = held.panes.iter().find(|pane| pane.pane == "f1").expect("f1").clone();
+        // The far daemon holds the one pane, so a hidden tab is the tab holding it.
+        let hidden = held.tabs.iter().any(|tab| tab.hidden);
+        (pane, hidden)
+    };
+    tell(&mut near_control, "rename f1 n1 reviewer");
+    tell(&mut near_control, "color f1 c1 blue");
+    tell(&mut near_control, "quiet f1 q1");
+    // The far agent is at work, so it has no finish to mark unread.
+    tell(&mut near_control, "unread f1 u1");
+    assert_eq!(
+        heard(&near, 4),
+        ["n1:line:done:", "c1:line:done:", "q1:line:done:", "u1:line:refused:busy"]
+    );
+    let (pane, hidden) = f1();
+    assert_eq!(pane.name.as_deref(), Some("reviewer"));
+    assert_eq!(pane.color.as_deref(), Some("blue"));
+    assert!(pane.quiet && !pane.finished_unseen && !hidden, "{pane:?}");
+
+    // An agent that finishes out of sight is unread already, so it is marked seen first.
+    far.set_agent_state("f1", proto::AgentState::Idle);
+    tell(&mut near_control, "seen f1 s1");
+    assert_eq!(heard(&near, 5)[4], "s1:line:done:");
+    assert!(!f1().0.finished_unseen);
+    tell(&mut near_control, "unread f1 u2");
+    tell(&mut near_control, "hide f1 h1");
+    assert_eq!(heard(&near, 7)[5..], ["u2:line:done:", "h1:line:done:"]);
+    let (pane, hidden) = f1();
+    assert!(pane.finished_unseen && hidden, "{pane:?}");
+
+    tell(&mut near_control, "show f1 w1");
+    tell(&mut near_control, "color f1 c2 puce");
+    assert_eq!(heard(&near, 9)[7..], ["w1:line:done:", "c2:line:refused:invalid"]);
+    assert!(!f1().1, "shown again");
+}
+
+/// A linked daemon from before the verbs on a pane that came after the first six is never sent
+/// one: the call is refused `peer_too_old`, and binds nothing.
+#[test]
+fn a_verb_the_linked_daemon_is_too_old_for_is_refused_and_never_sent() {
+    let since = format!("VerbTry.rename={}", proto::version::PROTOCOL.minor + 1);
+    let newer = [("MUSTER_DAEMON_FIELD_SINCE", since.as_str())];
+    let Linked { near, far, mut near_control, holding: _holding, .. } = linked_with(&newer);
+    tell(&mut near_control, "rename f1 old reviewer");
+    assert_eq!(heard(&near, 1), ["old:call:refused:peer_too_old"]);
+    tell(&mut near_control, "color f1 hue blue");
+    assert_eq!(heard(&near, 2)[1], "hue:line:done:");
+    let held = snapshot(&mut far.connect());
+    let pane = held.panes.iter().find(|pane| pane.pane == "f1").expect("f1");
+    assert_eq!((pane.name.as_deref(), pane.color.as_deref()), (None, Some("blue")));
 }
 
 /// The ending of a try is lost on the link, so the plugin hears `unknown` with `no_answer` at

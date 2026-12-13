@@ -38,13 +38,14 @@ use muster_api::version::{API, serves};
 use muster_core::diagnostics::log;
 use muster_core::fields;
 use muster_daemon_proto as proto;
+use muster_lua::host::Intent;
 use prost::Message;
 
 use crate::control::{Budget, Farewell, Outbox};
 use crate::session::Shared;
 
 /// Every request this daemon serves, by the name a client tests for in Welcome's features.
-const REQUESTS: [&str; 22] = [
+const REQUESTS: [&str; 27] = [
     "api.cancel",
     "api.operation",
     "api.read_pane",
@@ -55,13 +56,18 @@ const REQUESTS: [&str; 22] = [
     "msg.ring",
     "pane.clear",
     "pane.close",
+    "pane.color",
     "pane.compact",
     "pane.new",
     "pane.new_canvas",
     "pane.read_canvas",
+    "pane.rename",
     "pane.reopen",
     "pane.restart",
     "pane.send",
+    "pane.set_hidden",
+    "pane.set_quiet",
+    "pane.set_seen",
     "pane.type",
     "pane.write_canvas",
     "plugin.list_actions",
@@ -415,6 +421,46 @@ fn pane_request(
         Pane::Compact(asked) => intents::compact(shared, caller, correlation, &asked),
         Pane::Clear(asked) => intents::clear(shared, caller, correlation, &asked),
         Pane::Type(asked) => intents::type_text(shared, caller, correlation, &asked),
+        Pane::Rename(asked) => {
+            let guards = asked.guards.as_ref();
+            intents::set_on_pane(shared, caller, correlation, guards, |guards| Intent::Rename {
+                pane: asked.pane.clone(),
+                name: asked.name.clone(),
+                guards,
+            });
+        }
+        Pane::Color(asked) => {
+            let guards = asked.guards.as_ref();
+            intents::set_on_pane(shared, caller, correlation, guards, |guards| Intent::Color {
+                pane: asked.pane.clone(),
+                color: asked.color.clone(),
+                guards,
+            });
+        }
+        Pane::SetQuiet(asked) => {
+            let guards = asked.guards.as_ref();
+            intents::set_on_pane(shared, caller, correlation, guards, |guards| Intent::Quiet {
+                pane: asked.pane.clone(),
+                quiet: asked.quiet,
+                guards,
+            });
+        }
+        Pane::SetSeen(asked) => {
+            let guards = asked.guards.as_ref();
+            intents::set_on_pane(shared, caller, correlation, guards, |guards| Intent::Seen {
+                pane: asked.pane.clone(),
+                seen: asked.seen,
+                guards,
+            });
+        }
+        Pane::SetHidden(asked) => {
+            let guards = asked.guards.as_ref();
+            intents::set_on_pane(shared, caller, correlation, guards, |guards| Intent::Hidden {
+                pane: asked.pane.clone(),
+                hidden: asked.hidden,
+                guards,
+            });
+        }
         Pane::Restart(asked) => acting::restart(shared, caller, correlation, &asked),
         Pane::Reopen(asked) => pane::reopen(shared, caller, correlation, &asked),
         Pane::NewCanvas(asked) => pane::canvas::new(shared, caller, correlation, asked),

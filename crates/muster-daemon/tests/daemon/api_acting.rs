@@ -396,3 +396,62 @@ fn an_operation_needs_a_client_name_of_the_grammar() {
     let reason = &refused.answer.reason;
     assert!(reason.contains(api::client_name::GRAMMAR), "{reason}");
 }
+
+/// The five requests that set one thing about a pane are verbs: each changes the pane, says
+/// ALREADY_SO when nothing needed doing, and is refused with a code for a pane that is gone or
+/// a value that cannot be.
+#[test]
+fn a_program_names_colors_quiets_marks_and_hides_a_pane() {
+    use api::pane_request::Request as Pane;
+    let daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let mut program = daemon.api();
+    let mut ask = |request: Pane| {
+        let asked =
+            program.ask(api::request::Request::Pane(api::PaneRequest { request: Some(request) }));
+        (asked.answer.outcome(), asked.answer.refusal())
+    };
+    let pane = || "p1".to_string();
+    let (done, already, refused) =
+        (api::Outcome::Done, api::Outcome::AlreadySo, api::Outcome::Refused);
+    let none = api::Refusal::Unspecified;
+    let rename = |name: &str| {
+        Pane::Rename(api::RenamePane { pane: pane(), name: Some(name.into()), guards: None })
+    };
+    let color = |color: &str| {
+        Pane::Color(api::ColorPane { pane: pane(), color: Some(color.into()), guards: None })
+    };
+
+    assert_eq!(ask(rename("reviewer")), (done, none));
+    assert_eq!(ask(rename("reviewer")), (already, none));
+    assert_eq!(ask(color("blue")), (done, none));
+    assert_eq!(ask(color("puce")), (refused, api::Refusal::Invalid));
+    assert_eq!(
+        ask(Pane::SetQuiet(api::SetQuiet { pane: pane(), quiet: true, guards: None })),
+        (done, none)
+    );
+    // A shell has no finish to mark unread.
+    assert_eq!(
+        ask(Pane::SetSeen(api::SetSeen { pane: pane(), seen: false, guards: None })),
+        (refused, none)
+    );
+    assert_eq!(
+        ask(Pane::SetHidden(api::SetHidden { pane: pane(), hidden: true, guards: None })),
+        (done, none)
+    );
+    let gone = api::SetQuiet { pane: "nowhere".into(), quiet: true, guards: None };
+    assert_eq!(ask(Pane::SetQuiet(gone)), (refused, api::Refusal::NotFound));
+    let stale = api::Guards {
+        expect: Some(api::Expect { session: Some("s9".into()), ..api::Expect::default() }),
+        ..api::Guards::default()
+    };
+    let guarded = api::RenamePane { pane: pane(), name: None, guards: Some(stale) };
+    assert_eq!(ask(Pane::Rename(guarded)), (refused, none));
+
+    let held = snapshot(&mut control);
+    let p1 = held.panes.iter().find(|pane| pane.pane == "p1").expect("p1");
+    assert_eq!((p1.name.as_deref(), p1.color.as_deref()), (Some("reviewer"), Some("blue")));
+    assert!(p1.quiet, "{p1:?}");
+    assert!(tab_holding(&held, "p1").hidden, "{:?}", held.tabs);
+}

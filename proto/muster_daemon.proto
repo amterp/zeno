@@ -4503,6 +4503,31 @@ message VerbTry {
     string member = 1;
     string group = 2;
   }
+  // Names the pane, or takes its name away when `name` is absent.
+  message Rename {
+    string pane = 1;
+    optional string name = 2;
+  }
+  // Colors the pane, or takes its color away when `color` is absent.
+  message Color {
+    string pane = 1;
+    optional string color = 2;
+  }
+  message Quiet {
+    string pane = 1;
+    bool quiet = 2;
+  }
+  // `mark_seen` when `seen`, and `mark_unread` otherwise.
+  message Seen {
+    string pane = 1;
+    bool seen = 2;
+  }
+  // `hide` when `hidden`, and `show` otherwise.
+  message Hidden {
+    string pane = 1;
+    bool hidden = 2;
+  }
+
   oneof verb {
     Compact compact = 9;
     Clear clear = 10;
@@ -4510,6 +4535,16 @@ message VerbTry {
     Close close = 12;
     Post post = 13;
     Ring ring = 14;
+    // Since 1.23.
+    Rename rename = 15;
+    // Since 1.23.
+    Color color = 16;
+    // Since 1.23.
+    Quiet quiet = 17;
+    // Since 1.23.
+    Seen seen = 18;
+    // Since 1.23.
+    Hidden hidden = 19;
   }
 }
 

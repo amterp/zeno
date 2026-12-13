@@ -1235,6 +1235,33 @@ fn intent_from(
             group: opts.required("group")?,
             guards: opts.guards(now_ms)?,
         },
+        "rename" => Intent::Rename {
+            pane: needs_pane(pane)?,
+            name: opts.string("name")?,
+            guards: opts.guards(now_ms)?,
+        },
+        "color" => Intent::Color {
+            pane: needs_pane(pane)?,
+            color: opts.string("color")?,
+            guards: opts.guards(now_ms)?,
+        },
+        "quiet" => Intent::Quiet {
+            pane: needs_pane(pane)?,
+            quiet: opts
+                .said("quiet")?
+                .ok_or_else(|| wrong(format!("{}: say true or false after the pane", opts.what)))?,
+            guards: opts.guards(now_ms)?,
+        },
+        "mark_seen" | "mark_unread" => Intent::Seen {
+            pane: needs_pane(pane)?,
+            seen: name == "mark_seen",
+            guards: opts.guards(now_ms)?,
+        },
+        "hide" | "show" => Intent::Hidden {
+            pane: needs_pane(pane)?,
+            hidden: name == "hide",
+            guards: opts.guards(now_ms)?,
+        },
         other => return Err(wrong(format!("`{other}` is not an intent"))),
     };
     let guards = intent.guards();
@@ -2046,7 +2073,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             let what = match name.as_str() {
                 "post" | "ring" => format!("muster.{name}"),
                 "banner" => "ui.banner".to_string(),
-                _ => format!("pane:{name}"),
+                "compact" | "clear" | "type" | "close" => format!("pane:{name}"),
+                _ => format!("muster.pane.{name}"),
             };
             let mut opts = Opts::new(&what, &opts)?;
             let operation = opts.string("operation")?;

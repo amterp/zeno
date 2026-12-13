@@ -698,6 +698,21 @@ fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb
             member: peer.outward(member),
             group: peer.outward(group),
         }),
+        Intent::Rename { pane, name, .. } => {
+            verb_try::Verb::Rename(verb_try::Rename { pane: pane.clone(), name: name.clone() })
+        }
+        Intent::Color { pane, color, .. } => {
+            verb_try::Verb::Color(verb_try::Color { pane: pane.clone(), color: color.clone() })
+        }
+        Intent::Quiet { pane, quiet, .. } => {
+            verb_try::Verb::Quiet(verb_try::Quiet { pane: pane.clone(), quiet: *quiet })
+        }
+        Intent::Seen { pane, seen, .. } => {
+            verb_try::Verb::Seen(verb_try::Seen { pane: pane.clone(), seen: *seen })
+        }
+        Intent::Hidden { pane, hidden, .. } => {
+            verb_try::Verb::Hidden(verb_try::Hidden { pane: pane.clone(), hidden: *hidden })
+        }
     }
 }
 
@@ -723,6 +738,19 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
         },
         verb_try::Verb::Close(close) => {
             Intent::Close { pane: close.pane, with_parent: close.with_parent, guards }
+        }
+        verb_try::Verb::Rename(rename) => {
+            Intent::Rename { pane: rename.pane, name: rename.name, guards }
+        }
+        verb_try::Verb::Color(color) => {
+            Intent::Color { pane: color.pane, color: color.color, guards }
+        }
+        verb_try::Verb::Quiet(quiet) => {
+            Intent::Quiet { pane: quiet.pane, quiet: quiet.quiet, guards }
+        }
+        verb_try::Verb::Seen(seen) => Intent::Seen { pane: seen.pane, seen: seen.seen, guards },
+        verb_try::Verb::Hidden(hidden) => {
+            Intent::Hidden { pane: hidden.pane, hidden: hidden.hidden, guards }
         }
         verb_try::Verb::Post(post) => Intent::Post {
             about: post.about,

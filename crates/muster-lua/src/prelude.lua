@@ -197,6 +197,39 @@ end
 
 local function pane(reference) return pane_from(raw.pane(id_of(reference))) end
 
+-- A verb on a pane given as a record, an id or a callsign. `set` puts the verb's own arguments
+-- among its options.
+local function on_pane(name, reference, opts, set)
+  local what = "muster.pane." .. name
+  opts = copied(opts, what)
+  if set then set(opts) end
+  local id = id_of(reference)
+  if type_(id) ~= "string" then error_(what .. ": expected a pane, its id or its callsign", 3) end
+  local named = raw.pane(id)
+  return call(name, named and named.pane or id, opts)
+end
+
+-- `muster.pane(reference)` reads a pane, and the functions under it act on one.
+local pane_verbs = setmetatable_({
+  rename = function(reference, name, opts)
+    return on_pane("rename", reference, opts, function(given) given.name = name end)
+  end,
+  color = function(reference, color, opts)
+    return on_pane("color", reference, opts, function(given) given.color = color end)
+  end,
+  quiet = function(reference, quiet, opts)
+    return on_pane("quiet", reference, opts, function(given) given.quiet = quiet end)
+  end,
+  mark_unread = function(reference, opts) return on_pane("mark_unread", reference, opts) end,
+  mark_seen = function(reference, opts) return on_pane("mark_seen", reference, opts) end,
+  hide = function(reference, opts) return on_pane("hide", reference, opts) end,
+  show = function(reference, opts) return on_pane("show", reference, opts) end,
+}, {
+  __call = function(_, reference) return pane(reference) end,
+  __newindex = function() error_("muster.pane is read-only", 2) end,
+  __metatable = false,
+})
+
 -- An action's and a command's handler is given the pane it runs for, not that pane's id.
 local function with_pane(handler, what)
   if type_(handler) ~= "function" then error_(what .. ": expected a function", 3) end
@@ -288,7 +321,7 @@ muster = setmetatable_({
 
   group_defaults = raw.group_defaults,
   panes = panes,
-  pane = pane,
+  pane = pane_verbs,
   groups = function() return readonly(raw.groups(), "a group") end,
   group = function(name)
     for _, group in ipairs_(raw.groups()) do

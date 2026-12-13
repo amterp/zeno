@@ -1023,7 +1023,7 @@ impl Session {
         self.deferred.push(Deferred::HangUp(Box::new(removed), reason));
     }
 
-    pub(super) fn rename_pane(&mut self, rename: pane_request::Rename) -> Reply {
+    pub(crate) fn rename_pane(&mut self, rename: pane_request::Rename) -> Reply {
         let Some(index) = self.pane_index(&rename.pane) else {
             return Reply::not_there(format!("no pane {} on this daemon", rename.pane));
         };
@@ -1048,7 +1048,7 @@ impl Session {
         Reply::done()
     }
 
-    pub(super) fn quiet(&mut self, quiet: &pane_request::Quiet) -> Reply {
+    pub(crate) fn quiet(&mut self, quiet: &pane_request::Quiet) -> Reply {
         let Some(index) = self.pane_index(&quiet.pane) else {
             return Reply::not_there(format!("no pane {} on this daemon", quiet.pane));
         };
@@ -1062,7 +1062,7 @@ impl Session {
         Reply::done()
     }
 
-    pub(super) fn set_pane_color(&mut self, set: &pane_request::SetColor) -> Reply {
+    pub(crate) fn set_pane_color(&mut self, set: &pane_request::SetColor) -> Reply {
         let Some(index) = self.pane_index(&set.pane) else {
             return Reply::not_there(format!("no pane {} on this daemon", set.pane));
         };

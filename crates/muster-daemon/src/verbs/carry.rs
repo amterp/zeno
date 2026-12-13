@@ -4,7 +4,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use muster_daemon_proto::pane_request;
+use muster_core::diagnostics::log;
+use muster_core::fields;
+use muster_daemon_proto::{self as proto, pane_request};
 use muster_lua::host::{Delivery, Intent, TurnBy};
 use muster_msg::Away;
 use muster_verbs::{Ending, Episode, EpisodeWant, GuardWord, Reason, Scalar, Unless, UseId, Want};
@@ -172,21 +174,89 @@ pub(super) fn carry(
         Intent::Close { pane, with_parent: true, .. } => {
             close_with_parent(verbs, shared, use_id, pane, intent)
         }
-        Intent::Close { pane, with_parent: false, .. } => {
-            if let Err(ending) = verbs.begin(use_id) {
-                return Carried::Ended(ending);
-            }
-            match shared.lock().close_expecting(pane, &guards.expect) {
+        _ => act(verbs, shared, use_id, by, intent),
+    }
+}
+
+/// Carries out a verb that queues nothing on its pane: it acts now, or is refused.
+fn act(
+    verbs: &Arc<Verbs>,
+    shared: &Arc<Shared>,
+    use_id: &UseId,
+    by: &By,
+    intent: &Intent,
+) -> Carried {
+    if let Err(ending) = verbs.begin(use_id) {
+        return Carried::Ended(ending);
+    }
+    match intent {
+        Intent::Close { pane, .. } => {
+            match shared.lock().close_expecting(pane, &intent.guards().expect) {
                 Ok(()) => Carried::Ended(Ending::done()),
                 Err(Ok(word)) => Carried::Ended(Ending::guard(word)),
                 Err(Err(reason)) => Carried::Ended(ending_for(reason, None)),
             }
         }
         Intent::Post { .. } | Intent::Ring { .. } => {
-            if let Err(ending) = verbs.begin(use_id) {
-                return Carried::Ended(ending);
-            }
             said(&post(verbs, shared, use_id, by, intent, None))
+        }
+        Intent::Rename { .. }
+        | Intent::Color { .. }
+        | Intent::Quiet { .. }
+        | Intent::Seen { .. }
+        | Intent::Hidden { .. } => Carried::Ended(set(shared, intent)),
+        // Each of these waits in its pane's queue, which `carry` asks.
+        Intent::Compact { .. } | Intent::Clear { .. } | Intent::Type { .. } => {
+            Carried::Ended(Ending::refused(Reason::Invalid))
+        }
+    }
+}
+
+/// Sets one thing about a pane through the session method the request for it reaches, so a verb
+/// and that request cannot come to differ.
+fn set(shared: &Shared, intent: &Intent) -> Ending {
+    let mut session = shared.lock();
+    let (reply, refusal) = match intent {
+        Intent::Rename { pane, name, .. } => {
+            let rename = pane_request::Rename { pane: pane.clone(), name: name.clone() };
+            (session.rename_pane(rename), Reason::Cannot)
+        }
+        Intent::Color { pane, color, .. } => {
+            let set = pane_request::SetColor { pane: pane.clone(), color: color.clone() };
+            (session.set_pane_color(&set), Reason::Invalid)
+        }
+        Intent::Quiet { pane, quiet, .. } => {
+            let quiet = pane_request::Quiet { pane: pane.clone(), quiet: *quiet };
+            (session.quiet(&quiet), Reason::Cannot)
+        }
+        Intent::Seen { pane, seen: true, .. } => {
+            (session.seen(std::slice::from_ref(pane)), Reason::Cannot)
+        }
+        Intent::Seen { pane, seen: false, .. } => {
+            let reply = session.unseen(pane);
+            // Only an idle agent has a finish to mark unread.
+            let refusal = if session.runs_agent(pane) { Reason::Busy } else { Reason::NoAgent };
+            (reply, refusal)
+        }
+        Intent::Hidden { pane, hidden: true, .. } => (session.hide_pane(pane), Reason::Cannot),
+        Intent::Hidden { pane, hidden: false, .. } => (session.show_pane(pane), Reason::Cannot),
+        _ => return Ending::refused(Reason::Invalid),
+    };
+    match reply.outcome {
+        proto::Outcome::Done => Ending::done(),
+        proto::Outcome::AlreadySo => Ending::done().again(),
+        proto::Outcome::NotThere => Ending::refused(Reason::NoPane),
+        _ => {
+            log::info(
+                "verb.refused",
+                fields! {
+                    "verb" => intent.name(),
+                    "pane" => intent.pane().unwrap_or_default(),
+                    "reason" => refusal.as_str(),
+                    "why" => reply.reason,
+                },
+            );
+            Ending::refused(refusal)
         }
     }
 }
@@ -449,9 +519,7 @@ fn post(
             };
             messages::wake_again(shared, member, group, holding.map(|held| held.first), whole)
         }
-        Intent::Compact { .. }
-        | Intent::Clear { .. }
-        | Intent::Type { .. }
-        | Intent::Close { .. } => Said::Refused("invalid"),
+        // Not a post or a ring.
+        _ => Said::Refused("invalid"),
     }
 }

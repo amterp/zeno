@@ -12,7 +12,7 @@ use crate::msg_request::{self, Request as Asked};
 /// Bump `minor` with any change to the schema once a release has shipped the daemon, and `major`
 /// when a message stops meaning what it meant. `proto/muster_daemon.proto`'s header says how the
 /// baseline follows, and the `compatible` test holds the two together.
-pub const PROTOCOL: Version = Version { major: 1, minor: 22 };
+pub const PROTOCOL: Version = Version { major: 1, minor: 23 };
 
 /// The first minor that can receive a live OSC 7577 credential and a pending launch descriptor.
 pub const PROGRAM_RESUME: u32 = 20;
@@ -55,6 +55,11 @@ pub const SSH_FORWARDS: u32 = 20;
 /// (`PeerFrame.verb_try`), keeps a record of the use and answers with `VerbEnded`. An older one
 /// drops such frames unread, so none is sent to it.
 pub const VERBS: u32 = 20;
+
+/// The first minor whose daemon carries out the verbs on a pane and a canvas that came after the
+/// first six: `rename`, `color`, `quiet`, `mark_unread`, `mark_seen`, `hide` and `show` among
+/// them. A try of one is refused `peer_too_old` for an older daemon, and never sent.
+pub const WORKSPACE_VERBS: u32 = 23;
 
 /// The first minor whose daemon tells the machine a plugin runs on how the person answered that
 /// plugin's banner in a group this daemon keeps (`PeerFrame.banner_answered`), and answers

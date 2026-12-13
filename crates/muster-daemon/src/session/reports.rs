@@ -1043,7 +1043,7 @@ impl Session {
     /// Clears the finish nobody had seen on each named pane there is. A pane named that is not
     /// there, as one a window showed can close while it asks, is said in the answer and does not
     /// stop the others being seen; only a request naming no pane there is refused.
-    pub(super) fn seen(&mut self, panes: &[String]) -> Reply {
+    pub(crate) fn seen(&mut self, panes: &[String]) -> Reply {
         let missing: Vec<&str> = panes
             .iter()
             .filter(|pane| self.pane_index(pane).is_none())
@@ -1089,9 +1089,14 @@ impl Session {
         reply
     }
 
+    /// Whether a pane runs an agent Muster recognizes.
+    pub(crate) fn runs_agent(&self, pane: &str) -> bool {
+        self.pane_index(pane).is_some_and(|index| self.panes[index].record.harness.is_some())
+    }
+
     /// Marks a pane unread: its idle agent reads as finished and unseen, as one that finished
     /// out of sight does, until somebody sees it again.
-    pub(super) fn unseen(&mut self, pane: &str) -> Reply {
+    pub(crate) fn unseen(&mut self, pane: &str) -> Reply {
         let Some(index) = self.pane_index(pane) else {
             return Reply::not_there(format!("no pane {pane} on this daemon"));
         };

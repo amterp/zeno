@@ -304,7 +304,14 @@ pub fn admits(verb: Verb, expect: &Expect, unless: &[Unless]) -> Result<(), Guar
         Verb::Compact | Verb::Clear | Verb::Type => {
             (true, false, &[Unless::Pending, Unless::Holding])
         }
-        Verb::Close => (true, false, &[Unless::Holding]),
+        Verb::Close
+        | Verb::Rename
+        | Verb::Color
+        | Verb::Quiet
+        | Verb::MarkUnread
+        | Verb::MarkSeen
+        | Verb::Hide
+        | Verb::Show => (true, false, &[Unless::Holding]),
         Verb::Post => (true, true, &[Unless::Pending, Unless::Holding, Unless::OutOfReach]),
         Verb::Ring => (false, true, &[]),
     };

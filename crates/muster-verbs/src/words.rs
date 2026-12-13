@@ -63,6 +63,13 @@ words! {
         Close => "close",
         Post => "post",
         Ring => "ring",
+        Rename => "rename",
+        Color => "color",
+        Quiet => "quiet",
+        MarkUnread => "mark_unread",
+        MarkSeen => "mark_seen",
+        Hide => "hide",
+        Show => "show",
     }
 }
 

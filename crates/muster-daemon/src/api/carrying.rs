@@ -102,7 +102,12 @@ fn about(request: &api::Request) -> Option<(&'static str, About<'_>)> {
             | Pane::Close(_)
             | Pane::Compact(_)
             | Pane::Clear(_)
-            | Pane::Type(_) => None,
+            | Pane::Type(_)
+            | Pane::Rename(_)
+            | Pane::Color(_)
+            | Pane::SetQuiet(_)
+            | Pane::SetSeen(_)
+            | Pane::SetHidden(_) => None,
         },
         _ => None,
     }
