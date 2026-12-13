@@ -167,6 +167,17 @@ impl Input {
         )
     }
 
+    pub(crate) fn has_prompt_text(&self) -> bool {
+        match self {
+            Input::Key(key) if key.action != KeyAction::Release => {
+                key.text.chars().any(|ch| !ch.is_control())
+            }
+            Input::Bound(bytes) => bytes.first().is_some_and(|byte| !byte.is_ascii_control()),
+            Input::Paste { text, .. } | Input::Send { text, .. } => !text.is_empty(),
+            _ => false,
+        }
+    }
+
     /// Whether accepting bytes from this input updates `Pane.last_input_at_ms`: interactive or
     /// programmatic input (keyboard, bound text/IME, paste, `pane send`, doorbell wake),
     /// excluding terminal query replies, focus events, resets, pointer motion/clicks, and

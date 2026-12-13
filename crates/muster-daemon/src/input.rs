@@ -62,7 +62,7 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, client: &str) 
                 continue;
             }
         };
-        if io.queue(input) {
+        if queue_direct(shared, &event.pane, &io, input) {
             stalled.retain(|pane| *pane != event.pane);
         } else if io.discards().is_restarting() {
             log::debug("daemon.input.restarting", fields! { "pane" => event.pane });
@@ -185,7 +185,7 @@ pub(crate) fn typed(shared: &Shared, pane: &str, input: Input) -> Result<(), Str
             refused.reason
         }
     })?;
-    if io.queue(input) {
+    if queue_direct(shared, pane, &io, input) {
         return Ok(());
     }
     Err(if io.discards().is_restarting() {
@@ -199,6 +199,13 @@ pub(crate) fn typed(shared: &Shared, pane: &str, input: Input) -> Result<(), Str
              daemon holds, so nothing was typed"
         )
     })
+}
+
+fn queue_direct(shared: &Shared, pane: &str, io: &PaneIo, input: Input) -> bool {
+    if io.holds_first_prompt() && input.has_prompt_text() {
+        return shared.lock().queue_before_first_prompt(pane, io, input);
+    }
+    io.queue(input)
 }
 
 /// What a `pane send` types, or why it presses too many keys or one that does not read as a

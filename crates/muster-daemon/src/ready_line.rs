@@ -116,6 +116,18 @@ impl Ready {
         self.waiting.is_some()
     }
 
+    pub(crate) fn holds_first_prompt(&self) -> bool {
+        self.waiting
+            .as_ref()
+            .is_some_and(|waiting| waiting.asked.asker == Asker::FirstPrompt && !waiting.dispatched)
+    }
+
+    pub(crate) fn interrupt_first_prompt(&mut self) {
+        if self.holds_first_prompt() {
+            self.end(Ending { reason: Some(Reason::Interrupted), ..Ending::cancelled() });
+        }
+    }
+
     /// Queues `asked`, unless the pane holds a line already.
     pub(crate) fn ask(&mut self, asked: Asked) -> bool {
         if self.waiting.is_some() {

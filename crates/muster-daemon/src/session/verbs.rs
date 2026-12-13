@@ -10,7 +10,9 @@ use proto::pane_request;
 use crate::clock::{self, Moment};
 use crate::compaction::{self, Asked, Compaction, NotQueued, Pending, Rank, Ticket};
 use crate::messages::Dispatched;
+use crate::pane::PaneIo;
 use crate::ready_line;
+use crate::writer::Input;
 
 use super::{Reply, Session, pending_work, sync_episodes};
 
@@ -411,6 +413,7 @@ impl Session {
             terminal.compaction.recheck(&facts, pane.record.context_generation);
             terminal.ready.recheck(&facts);
         }
+        terminal.io.set_first_prompt_held(terminal.ready.holds_first_prompt());
         if pane.record.pending == pending_work(terminal) {
             let name = pane.record.pane.clone();
             self.hand_on_ended(&name);
@@ -710,6 +713,29 @@ impl Session {
         })
     }
 
+    pub(crate) fn queue_before_first_prompt(
+        &mut self,
+        pane: &str,
+        io: &PaneIo,
+        input: Input,
+    ) -> bool {
+        if io.is_closed() || !io.queue(input) {
+            return false;
+        }
+        let Some(index) = self.pane_index(pane) else { return true };
+        let pane = &mut self.panes[index];
+        if pane.serial == io.serial
+            && (pane.record.harness.is_some() || io.agent_group().is_some())
+            && pane.record.agent_state() != proto::AgentState::Blocked
+            && let Some(terminal) = pane.body.terminal_mut()
+            && !terminal.answering
+        {
+            terminal.ready.interrupt_first_prompt();
+            self.pending_changed(index);
+        }
+        true
+    }
+
     /// The ready line numbered `serial`, if it still waits for `pane` as the pane's record now
     /// stands and is in time: the first of the three steps a line is typed in, as
     /// [`Self::compaction_starting`] is.
@@ -747,6 +773,7 @@ impl Session {
         let typed = Dispatched::typed_if(type_it());
         if typed == Dispatched::Typed {
             terminal.ready.dispatched(serial);
+            terminal.io.set_first_prompt_held(false);
         }
         typed
     }

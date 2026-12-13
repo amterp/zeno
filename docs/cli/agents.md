@@ -45,7 +45,8 @@ prints the callsign at once. The text goes in verbatim, several lines included, 
 trailing newlines, so a brief that exists only on the Mac reaches an agent made on a devenv. Both
 need `--run`, and only one of them may be given. A prompt not typed within 10 minutes is dropped,
 as is one whose pane closes first or whose program is not an agent Muster recognizes, and the
-daemon's log says which with a `pane.prompt.dropped` record. A command that exits before any
+daemon's log says which with a `pane.prompt.dropped` record. Typing your own text into the agent
+before Muster queues its first prompt also drops the held prompt. A command that exits before any
 agent starts in the pane leaves the prompt held until those 10 minutes are up, so an agent
 started in that pane's shell meanwhile is given it.
 

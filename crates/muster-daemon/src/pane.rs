@@ -145,6 +145,7 @@ pub(crate) struct PaneIo {
     /// The pane's modes as the writer encodes against them, refreshed under the pane's lock.
     encoding: Arc<Mutex<Encoding>>,
     input: SyncSender<Stamped>,
+    first_prompt_held: AtomicBool,
     /// What the writer is to leave unwritten of what is queued, and what not to queue.
     discards: Arc<Discards>,
     /// Set when the session forgets the pane, under the session's lock, before anything else of
@@ -842,6 +843,16 @@ impl PaneIo {
         }
     }
 
+    pub(crate) fn holds_first_prompt(&self) -> bool {
+        self.first_prompt_held.load(Ordering::Acquire)
+    }
+
+    pub(crate) fn set_first_prompt_held(&self, held: bool) {
+        if held != self.holds_first_prompt() {
+            self.first_prompt_held.store(held, Ordering::Release);
+        }
+    }
+
     /// Queues the line a restart types, while the pane refuses everybody else's.
     pub(crate) fn queue_restart_line(&self, input: Input) -> bool {
         let queued = self.send(Stamped::new(self.discards.stamp(), input));
@@ -1481,6 +1492,7 @@ impl Pane {
             resized: AtomicU64::new(0),
             encoding: Arc::clone(&encoding),
             input,
+            first_prompt_held: AtomicBool::new(false),
             discards: Arc::clone(&discards),
             closed: AtomicBool::new(false),
             reset_detection: AtomicBool::new(false),
@@ -2503,6 +2515,7 @@ impl PaneIo {
             resized: AtomicU64::new(0),
             encoding: Arc::new(Mutex::new(encoding)),
             input,
+            first_prompt_held: AtomicBool::new(false),
             discards: Arc::default(),
             closed: AtomicBool::new(false),
             reset_detection: AtomicBool::new(false),

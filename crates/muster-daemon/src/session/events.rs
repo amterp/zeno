@@ -352,6 +352,7 @@ impl Session {
         let Some(index) = self.pane_index(pane) else { return };
         let changed = &mut self.panes[index];
         let Some(terminal) = changed.body.terminal_mut() else { return };
+        terminal.io.set_first_prompt_held(terminal.ready.holds_first_prompt());
         let events = terminal.compaction.take_events();
         let ready = terminal.ready.take_ended();
         self.verb_events(pane, events);
