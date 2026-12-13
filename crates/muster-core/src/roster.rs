@@ -1117,15 +1117,17 @@ pub fn pane_label(pane: &Pane) -> String {
     }
 }
 
-/// What a row that draws a pane's callsign on its own puts after it: the name somebody gave the
-/// pane, or else its directory and harness - the label with the callsign taken out, so the
-/// callsign is drawn once. A pane with no callsign gets its whole label.
+/// What a row draws beside the callsign. An unnamed pane uses its canvas title, conversation
+/// group, or terminal directory and harness, according to its kind.
 ///
 /// The label is built from this, so the two cannot come to disagree about anything but the
 /// callsign.
 pub fn pane_beside_callsign(pane: &Pane) -> String {
     if let Some(name) = given_name(pane.name.as_deref()) {
         return name;
+    }
+    if let Some(canvas) = pane.kind.canvas() {
+        return canvas.info.title.clone();
     }
     if let Some(group) = pane.kind.conversation() {
         return group.group.clone();

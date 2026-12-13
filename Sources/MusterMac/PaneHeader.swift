@@ -218,7 +218,14 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       addSubview(canvasIcon)
       name.textColor = palette.text.color
       let given = shown?.givenName ?? ""
-      let title = documentKind == "Conversation" && !given.isEmpty ? given : canvasTitle
+      let title: String
+      if given.isEmpty {
+        title = canvasTitle
+      } else if documentKind == "Conversation" || canvasTitle.isEmpty || given == canvasTitle {
+        title = given
+      } else {
+        title = "\(given) · \(canvasTitle)"
+      }
       name.stringValue = title
       var label = title.isEmpty ? documentKind : "\(documentKind), \(title)"
       if let row = shown, !row.callsign.isEmpty {
@@ -229,12 +236,14 @@ final class PaneHeaderView: NSView, NSDraggingSource {
           let text = NSMutableAttributedString(
             attributedString: SidebarRowView.firstLine(
               for: row, color: palette.text.color, includesBadges: false))
-          text.append(
-            NSAttributedString(
-              string: "  \(title)",
-              attributes: [
-                .font: NSFont.systemFont(ofSize: 12), .foregroundColor: palette.text.color,
-              ]))
+          if !title.isEmpty {
+            text.append(
+              NSAttributedString(
+                string: "  \(title)",
+                attributes: [
+                  .font: NSFont.systemFont(ofSize: 12), .foregroundColor: palette.text.color,
+                ]))
+          }
           name.attributedStringValue = text
         }
       }
