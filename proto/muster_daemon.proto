@@ -2418,7 +2418,8 @@ message MachineLinkStatus {
   // Why the link is in that state. Empty when there is nothing to add.
   string detail = 4;
   // This machine's ends of the connection: the forward to the far daemon's socket and the SSH
-  // master's control socket. Both empty while there is none.
+  // master's control socket. Both empty until SSH has connected, and kept while a connection that
+  // dropped is being opened again.
   string local_socket = 5;
   string control_socket = 6;
   // The network interface the connection is on, and the one a new connection to the host would

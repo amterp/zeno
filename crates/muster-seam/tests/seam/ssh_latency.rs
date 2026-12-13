@@ -1,7 +1,7 @@
 //! Warning about an SSH machine that is slow to answer, and reconnecting it from the window. The
 //! far machine is a second daemon here, behind the stand-in `ssh` the daemon's suite uses.
 //!
-//! The far daemon answers at once, so a limit of 0 ms is what makes it slow.
+//! The far daemon answers at once, so it is made slow by a limit of 0 ms, or by stopping it.
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -21,10 +21,12 @@ const AS_SHIPPED: &str = "[ssh_latency]\nmeasure_every_seconds = 1\n";
 const OFF: &str = "[ssh_latency]\nmeasure_every_seconds = 0\n";
 
 #[test]
-fn a_machine_that_stays_slow_is_warned_about_until_it_is_quick_again() {
+fn a_machine_over_the_limit_is_warned_about_until_the_limit_is_raised() {
     let _turn = muster::testing::fresh_session();
     let machines = Machines::start(SLOW_AT_ONCE);
     let warned = until_warned();
+    machines.reload(SLOW_AT_ONCE);
+    assert!(warning().is_some(), "saving the file with the same limits took the warning down");
     assert_eq!(warned.severity, "warning", "a slow machine is no reason to open a closed sidebar");
     assert!(warned.detail.starts_with("devenv has been slow to answer"), "{}", warned.detail);
     let remedy = warned.remedy.expect("ssh could not be timed, so reconnecting may help");
@@ -36,6 +38,21 @@ fn a_machine_that_stays_slow_is_warned_about_until_it_is_quick_again() {
     assert!(devenv().round_trip_ms.is_some(), "the window does not say what it measured");
 
     machines.reload(AS_SHIPPED);
+    assert!(warning().is_none(), "still warned by the old limit: {:?}", warning());
+}
+
+#[test]
+fn a_daemon_that_stops_answering_is_warned_about_until_it_answers_again() {
+    let _turn = muster::testing::fresh_session();
+    let machines = Machines::start(AS_SHIPPED);
+
+    // Once the window has caught up with a machine it has just reached, which asks its daemon things.
+    until("the first answer to be timed", || devenv().round_trip_ms.is_some(), said);
+    machines.signal_far(libc::SIGSTOP);
+    until_warned();
+    assert_eq!(devenv().round_trip_ms, None, "an answer that never came has no time");
+
+    machines.signal_far(libc::SIGCONT);
     until("the warning to clear once the machine is quick", || warning().is_none(), said);
 }
 
@@ -124,6 +141,12 @@ impl Machines {
     fn reload(&self, limits: &str) {
         self.write(limits);
         assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig {})));
+    }
+
+    fn signal_far(&self, signal: libc::c_int) {
+        // SAFETY: the pid is of a daemon this test holds and has not reaped.
+        let sent = unsafe { libc::kill(self.far.pid().cast_signed(), signal) };
+        assert_eq!(sent, 0, "the far daemon could not be signaled");
     }
 
     /// How many times ssh has been asked to connect.

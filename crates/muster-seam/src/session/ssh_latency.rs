@@ -49,21 +49,20 @@ pub(crate) fn set(new: SshLatency) {
     let _telling = poison::lock(&TELLING, "telling-ssh-latency");
     // Stored under the session's lock, which `follow` holds while it reads these, as
     // `set_daemon_settings` does.
-    let stopped: Vec<DaemonId> = {
+    let judged_afresh: Vec<DaemonId> = {
         let mut session = poison::lock(&SESSION, "session");
-        *poison::lock(&LIMITS, "ssh-latency") = Some(new);
+        if poison::lock(&LIMITS, "ssh-latency").replace(new).unwrap_or_default() == new {
+            return;
+        }
         let measuring = measuring();
         for backend in session.backends.values_mut() {
             backend.follower.measure(measuring);
-            if measuring.is_none() {
-                backend.latency = LinkLatency::default();
-            }
+            backend.latency = LinkLatency::default();
         }
-        let all = session.backends.keys().cloned();
-        if measuring.is_none() { all.collect() } else { Vec::new() }
+        session.backends.keys().cloned().collect()
     };
-    for daemon in stopped {
-        clear_problem(&problem_key(&daemon), "the config file turned measuring off");
+    for daemon in judged_afresh {
+        clear_problem(&problem_key(&daemon), "the config file changed what counts as slow");
     }
 }
 
@@ -125,14 +124,19 @@ fn word_and_raise(daemon: DaemonId, limits: SshLatency) {
         std::thread::Builder::new().name("muster-ssh-latency".to_string()).spawn(move || {
             let times = times(&daemon);
             let _telling = poison::lock(&TELLING, "telling-ssh-latency");
-            let still_slow = poison::lock(&SESSION, "session")
-                .backends
-                .get(&daemon)
-                .is_some_and(|backend| backend.latency.is_slow());
-            if !still_slow {
-                return;
+            let worded = worded(&daemon, &times, &limits);
+            {
+                let mut session = poison::lock(&SESSION, "session");
+                let Some(backend) = session.backends.get_mut(&daemon) else { return };
+                if !backend.latency.is_slow() {
+                    return;
+                }
+                if worded.is_none() {
+                    log::info("ssh.latency.passed", fields! { "daemon" => daemon.to_string() });
+                    backend.latency = LinkLatency::default();
+                }
             }
-            let (detail, reconnecting_helps) = worded(&daemon, &times, &limits);
+            let Some((detail, reconnecting_helps)) = worded else { return };
             let remedy = reconnecting_helps.then(|| Remedy::ReconnectSsh(daemon.clone()));
             raise_problem_with_remedy(
                 &problem_key(&daemon),
@@ -171,8 +175,12 @@ fn times(daemon: &DaemonId) -> LinkTimes {
 }
 
 /// The problem's sentence, and whether reconnecting could help: not where ssh is quick and the
-/// daemon behind it is what is slow.
-fn worded(daemon: &DaemonId, times: &LinkTimes, limits: &SshLatency) -> (String, bool) {
+/// daemon behind it is what is slow. None where the two together are quick by now, which leaves
+/// neither to blame.
+fn worded(daemon: &DaemonId, times: &LinkTimes, limits: &SshLatency) -> Option<(String, bool)> {
+    if times.daemon.as_ref().is_ok_and(|both| both.median <= limits.warn_above) {
+        return None;
+    }
     let slow = format!(
         "{daemon} has been slow to answer, over {} ms {SLOW_IN_A_ROW} times in a row, so what you \
          type in its panes shows late.",
@@ -199,7 +207,7 @@ fn worded(daemon: &DaemonId, times: &LinkTimes, limits: &SshLatency) -> (String,
         "The delay is on that machine rather than in the connection, so look at what is keeping it \
          busy."
     };
-    (format!("{slow} {found} {advice}"), reconnecting_helps)
+    Some((format!("{slow} {found} {advice}"), reconnecting_helps))
 }
 
 /// Opens a new SSH connection to `daemon`'s machine. Empty, or a machine that is not reached over
@@ -236,7 +244,14 @@ mod tests {
     }
 
     fn said(ssh: Result<RoundTrips, String>, daemon: Result<RoundTrips, String>) -> (String, bool) {
-        worded(&DaemonId::new("devenv"), &LinkTimes { ssh, daemon }, &SshLatency::default())
+        let times = LinkTimes { ssh, daemon };
+        worded(&DaemonId::new("devenv"), &times, &SshLatency::default()).unwrap()
+    }
+
+    #[test]
+    fn a_machine_that_is_quick_again_by_now_blames_nobody() {
+        let times = LinkTimes { ssh: took(20), daemon: took(45) };
+        assert_eq!(worded(&DaemonId::new("devenv"), &times, &SshLatency::default()), None);
     }
 
     #[test]

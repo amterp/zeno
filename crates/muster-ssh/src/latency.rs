@@ -75,6 +75,7 @@ impl Remote {
             .map_err(|error| format!("could not run ssh ({error})"))?;
         let timed = match (ssh.stdin.take(), ssh.stdout.take()) {
             (Some(stdin), Some(stdout)) => {
+                crate::remote::silence_sigpipe(&stdin);
                 let (heard, lines) = mpsc::channel();
                 std::thread::spawn(move || {
                     let mut lines = BufReader::new(stdout).split(b'\n').map_while(Result::ok);

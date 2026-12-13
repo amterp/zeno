@@ -1299,7 +1299,11 @@ public enum Core {
     info(
       "problems.remedy",
       ["key": problem.key, "remedy": remedy.title, "request": name(of: remedy.request)])
-    act(remedy.title, remedy.request, movesKeyboard: true) { then(refusal($0) == nil) }
+    // Moves no keyboard, and is answered only once the old connection has ended.
+    let reconnects = if case .reconnectSsh = remedy.request.payload { true } else { false }
+    act(remedy.title, remedy.request, movesKeyboard: !reconnects, detached: reconnects) {
+      then(refusal($0) == nil)
+    }
   }
 
   /// What Muster should look like, as the config file decided.
@@ -1856,7 +1860,7 @@ public enum Core {
   public static func reconnectSSH(then: @escaping @MainActor @Sendable (String?) -> Void) {
     var request = Muster_Request()
     request.reconnectSsh = Muster_ReconnectSsh()
-    act("Reconnect SSH", request) { then(refusal($0)) }
+    act("Reconnect SSH", request, detached: true) { then(refusal($0)) }
   }
 
   /// Upgrades the app, as `muster upgrade` does: nil once the upgrade's tab is open, or the

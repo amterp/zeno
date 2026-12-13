@@ -740,7 +740,8 @@ stderr names it, or the answer's `note` with `--json`, as `muster window` does.
 
 The first number is five lines echoed over the SSH connection, so it is the network and that
 machine's scheduler. The second is what Muster's daemon there adds to it. Each has 3 seconds to
-answer. A machine that is not connected shows its state and why, and no times. The interface is
+answer. A machine that is not connected shows its state and why. It has times only where SSH had
+connected before, which tells a daemon that has gone from a network that has. The interface is
 named where Muster can read it, which is on macOS and not through a `ProxyJump` or
 `ProxyCommand`.
 

@@ -148,6 +148,7 @@ impl Remote {
             .stdin
             .take()
             .ok_or_else(|| format!("ssh to {} would not take an input pipe", self.host))?;
+        silence_sigpipe(&stdin);
         let written = stdin.write_all(input).and_then(|()| stdin.flush());
         drop(stdin);
 
@@ -287,6 +288,22 @@ pub fn quoted(text: &str) -> String {
     format!("'{}'", text.replace('\'', "'\\''"))
 }
 
+/// Makes a write to an ssh that has exited fail with `EPIPE` rather than raise SIGPIPE, which would
+/// end the app: it loads this crate into a Swift process, which does not ignore the signal as a Rust
+/// binary does. Every other program using this crate is a Rust binary, so Linux needs nothing.
+pub(crate) fn silence_sigpipe(pipe: &std::process::ChildStdin) {
+    #[cfg(target_vendor = "apple")]
+    {
+        use std::os::fd::AsRawFd;
+        // From <sys/fcntl.h>: the libc crate has it only from 0.2.191.
+        const F_SETNOSIGPIPE: libc::c_int = 73;
+        // SAFETY: the fd is owned by `pipe` and outlives the call, which takes an int.
+        unsafe { libc::fcntl(pipe.as_raw_fd(), F_SETNOSIGPIPE, 1) };
+    }
+    #[cfg(not(target_vendor = "apple"))]
+    let _ = pipe;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -356,5 +373,21 @@ mod tests {
         // runs it, and is quoted again for the shell that reads the command line.
         let script = format!("cat > {}", quoted("/tmp/x"));
         assert_eq!(quoted(&script), r"'cat > '\''/tmp/x'\'''");
+    }
+
+    /// Read back rather than written to: a Rust test binary ignores SIGPIPE, so a write here
+    /// would fail politely either way.
+    #[cfg(target_vendor = "apple")]
+    #[test]
+    fn a_write_to_an_ssh_that_has_gone_raises_no_signal() {
+        use std::os::fd::AsRawFd;
+        const F_GETNOSIGPIPE: libc::c_int = 74;
+        let mut child = Command::new("/usr/bin/true").stdin(Stdio::piped()).spawn().unwrap();
+        let stdin = child.stdin.take().unwrap();
+        silence_sigpipe(&stdin);
+        // SAFETY: the fd is owned by `stdin`, and this command takes no argument.
+        let silenced = unsafe { libc::fcntl(stdin.as_raw_fd(), F_GETNOSIGPIPE) };
+        child.wait().unwrap();
+        assert_eq!(silenced, 1);
     }
 }

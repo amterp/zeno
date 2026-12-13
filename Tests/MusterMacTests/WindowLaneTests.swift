@@ -208,6 +208,29 @@ struct WindowLaneTests {
     #expect(Set(core.sent.dropFirst().map(\.payload.kind)) == ["restart", "quiet"])
   }
 
+  @Test(
+    "Reconnect SSH holds nothing behind it, from the menu or a warning's button",
+    arguments: [false, true])
+  func reconnectingDoesNotHoldTheLane(fromWarning: Bool) async {
+    let core = HeldCore(keyboard: a, holding: { $0.payload.isReconnect })
+    seam(core)
+    defer { core.releaseAll() }
+    if fromWarning {
+      var request = Muster_Request()
+      request.reconnectSsh.daemonID = "remote"
+      let remedy = Problem.Remedy(title: "Reconnect SSH", request: request)
+      Core.remedy(
+        of: Problem(key: "ssh-slow:remote", severity: .warning, detail: "slow", remedy: remedy))
+    } else {
+      Core.reconnectSSH { _ in }
+    }
+    await until("the reconnect reaching the core") { core.sent.count == 1 }
+
+    // Close Pane follows the keyboard, so it also waits for anything that may move it.
+    Core.closePane()
+    await until("the close being sent") { core.sent.contains { $0.payload.isClosePane } }
+  }
+
   @Test("a reopen holds only what would act on the pane it brings back")
   func reopenHoldsOnlyWhatFollowsTheKeyboard() async {
     let core = HeldCore(keyboard: a, holding: { $0.payload.isReopen })
@@ -666,6 +689,7 @@ extension Muster_Request.OneOf_Payload? {
   fileprivate var isCloseTab: Bool { if case .closeTab = self { true } else { false } }
   fileprivate var isSplit: Bool { if case .splitPane = self { true } else { false } }
   fileprivate var isReopen: Bool { if case .reopenPane = self { true } else { false } }
+  fileprivate var isReconnect: Bool { if case .reconnectSsh = self { true } else { false } }
   fileprivate var isShowPane: Bool { if case .showPane = self { true } else { false } }
   fileprivate var takesKeyboard: Bool {
     switch self {
