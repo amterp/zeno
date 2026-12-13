@@ -1,0 +1,24 @@
+id = "primitives-over-hardcoded-features"
+question = "Should Muster implement opinionated workspace and workflow features in core, or expose composable primitives and build features as plugins?"
+tags = ["architecture", "lua", "plugins", "api", "cli"]
+paths = ["AGENTS.md", "docs/architecture.md", "docs/lua-plugins.md"]
+
+[[revisions]]
+id = "s63m7lk1"
+date = 2026-12-13
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = '''
+Muster's core provides a minimal, composable set of primitives across the daemon API, Lua API, and CLI rather than hardcoding opinionated workflows. Concrete workflow requests (such as toggleable scratchpad panes, custom cmd-click link rules, or agent automations) serve as capability tests for what primitives are missing; opinionated features Muster ships by default are built as plugins on those same public primitives so users can disable, modify, or replace them.
+'''
+why = '''
+Hardcoding each workflow in Rust and Swift bloats the core, couples Muster to one person's habits, and leaves custom workflows impossible without modifying Muster itself. Building built-in features as plugins over the daemon API, Lua API, and CLI proves the primitives are expressive enough for real workflows while letting users opt out or rewrite defaults. Extends the agent-automation boundary in lua-agent-plugins to workspace features generally.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-13
+  quote = "muster ... is supposed to be a terminal surface with really strong primitives that don't do too much but just make everything possible ... ideally minimal set of APIs and primitives that can be composed together by users to do whatever they want, emphasizing the daemon API and also the Lua API, the CLI ... Muster should come with a lot of great built-in things as well. But those are going to probably be done through plugins, right, that utilize these primitives and APIs. And so users can just disable them and rewrite them exactly the way they want"
+  note = "Stating the project-wide architectural direction during release triage, and approving codifying it in AGENTS.md and Fencil."

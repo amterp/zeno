@@ -98,6 +98,11 @@ setting, and `docs/cli/limits.md` is the same honest account for the CLI.
 - **AI-native surface.** Configuration is files. Every action runs through one shared path exposed to GUI, CLI, and
   API alike - parity by construction, not by discipline - so an agent can drive Muster as readily as a person can,
   through Muster's own surface and in Muster's own vocabulary.
+- **Minimal composable primitives, built-ins as plugins.** Muster provides a small, carefully designed set of
+  primitives across the daemon API, Lua API, and CLI rather than hardcoding opinionated workflows in core. When a
+  feature request describes a specific workflow (a toggleable scratchpad, custom link rules, an agent automation),
+  design the primitives that make it possible and ship opinionated defaults as built-in plugins on those same
+  primitives, so users can disable, tweak, or replace them.
 - **Harness-agnostic.** Strive to support many harnesses.
 
 ## Non-goals
