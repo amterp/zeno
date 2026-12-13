@@ -770,12 +770,31 @@ fn apply_change(
             return Ok(());
         }
     }
+    refuse_floating(layout, change)?;
     let tree = layout.tree.as_ref().ok_or("the tab has no tiled panes")?;
     let drawable = drawable(tree, parts, settled);
     let (tree, zoomed) = changed(tree, layout.zoomed.as_ref(), change, &drawable)?;
     layout.tree = Some(tree);
     layout.zoomed = zoomed;
     Ok(())
+}
+
+/// Refuses a change that needs a place in the split tree for a pane floating above it, in the words
+/// a daemon refuses the same change in on its own tab.
+fn refuse_floating(layout: &Merged, change: &Change) -> Result<(), String> {
+    let floats = |pane: &&PaneId| layout.floating.iter().any(|float| &float.pane == *pane);
+    match change {
+        Change::Place { at: Spot::Beside { pane, .. }, .. } if floats(&pane) => {
+            Err(format!("{pane} is floating; split beside a tiled pane"))
+        }
+        Change::Swap { pane, with } => match [pane, with].into_iter().find(floats) {
+            Some(pane) => {
+                Err(format!("{pane} is floating; only tiled panes can swap split positions"))
+            }
+            None => Ok(()),
+        },
+        _ => Ok(()),
+    }
 }
 
 fn remove_tile(layout: &mut Merged, pane: &PaneId) {

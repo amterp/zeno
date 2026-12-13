@@ -1130,6 +1130,9 @@ pub(crate) fn arrive(
         }
         Arriving::Moved { pane } => pane.clone(),
     };
+    if let spanning::Spot::Beside { pane: near, .. } = &spot {
+        take_in_the_part_holding(window, tab, near);
+    }
     let Arrival { at, mut writes, read, mut pending } =
         arrival(window, daemon, tab, &pane, spot.clone())?;
     // The pane's own machine refused, which is what it says when a newer write landed after its
@@ -1169,6 +1172,22 @@ pub(crate) fn arrive(
         pending.reconcile(daemon, true);
     }
     Ok(outcome)
+}
+
+/// Gives the machine holding `near` its region in `tab`, when the window has heard of the pane and
+/// not yet reconciled the news: the tab's tree is worked out from its regions, and would leave the
+/// pane out.
+fn take_in_the_part_holding(window: WindowId, tab: &TabId, near: &PaneId) {
+    let unreconciled = {
+        let session = poison::lock(&SESSION, "session");
+        let composition = &session.windows[window].composition;
+        session.locate(near).map(|(machine, _)| machine).filter(|machine| {
+            composition.tab(tab).is_some() && composition.region_of(machine, tab).is_none()
+        })
+    };
+    if let Some(machine) = unreconciled {
+        reconcile(&machine);
+    }
 }
 
 struct Arrival {
