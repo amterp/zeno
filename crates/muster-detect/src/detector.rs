@@ -100,9 +100,23 @@ pub trait Pane {
 pub struct Tick {
     pub publication: Option<Publication>,
     pub next: Duration,
+    pub unreadable_screen: Option<UnreadableScreen>,
     /// A Return or Esc typed at a dialog left the screen unchanged for [`ANSWERED_CAP`]: the
     /// harness never took it.
     pub key_ignored: Option<KeyIgnored>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnreadableScreen {
+    pub reason: UnreadableReason,
+    pub last_matched_rule: Option<String>,
+    pub report: Option<(State, Duration)>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UnreadableReason {
+    Unmatched,
+    IdleAgainstWorking,
 }
 
 /// A key a dialog never took ([`Tick::key_ignored`]).
@@ -536,6 +550,7 @@ impl Detector {
         if self.presence.current.is_some() {
             self.reporting.output(pane.content_seq(), pane.input_at(), now);
         }
+        let was_unreadable = self.last_emitted.as_ref().is_some_and(|last| last.unreadable);
         let publication = self
             .effective(now, manifests)
             .map(|mut effective| {
@@ -553,6 +568,12 @@ impl Detector {
             })
             .and_then(|effective| self.settled(effective, now))
             .and_then(|effective| self.emit(effective));
+        let unreadable_screen =
+            if !was_unreadable && publication.as_ref().is_some_and(|p| p.unreadable) {
+                self.reporting.unreadable_screen(now)
+            } else {
+                None
+            };
         if let Some(publication) = &publication {
             if publication.state == State::Blocked {
                 self.blocked_at.get_or_insert(now);
@@ -571,7 +592,7 @@ impl Detector {
             Some(since) => next.min((since + DIALOG_SETTLE).saturating_duration_since(now)),
             None => next,
         };
-        Tick { publication, next, key_ignored }
+        Tick { publication, next, unreadable_screen, key_ignored }
     }
 
     /// An agent can leave its UI and wait in the same foreground job for an updater. Its PID
@@ -716,18 +737,16 @@ impl Detector {
         let covered = screen_cover(manifests, agent.as_ref(), &detection);
         let cover_changed = self.prompt_covered_by != covered;
         self.prompt_covered_by = covered;
+        let matched = detection.rule.is_some();
         if !process_exited {
-            self.reporting.rules(detection.state, detection.rule.is_some(), detection.visible, now);
+            self.reporting.rules(detection.state, detection.rule, detection.visible, now);
         }
         self.weigh_answer(&content, detection.state, process_exited);
-        self.weigh_compaction(detection.state, detection.rule.is_some(), process_exited);
+        self.weigh_compaction(detection.state, matched, process_exited);
         let waiting = self.screen_waits(detection.waiting, now);
         let next = PublishState { state: detection.state, visible: detection.visible };
-        let source = if !process_exited && detection.rule.is_some() {
-            StateSource::Screen
-        } else {
-            StateSource::Process
-        };
+        let source =
+            if !process_exited && matched { StateSource::Screen } else { StateSource::Process };
         if decide_transition(
             self.published,
             next,

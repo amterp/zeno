@@ -1121,6 +1121,20 @@ impl Run {
         }
         published
     }
+
+    fn unreadable_while_moving(&mut self, screen: &str) -> (Publication, UnreadableScreen) {
+        let deadline = self.now + reporting::DRIFT + Duration::from_secs(2);
+        let mut frame = 0;
+        while self.now < deadline {
+            frame += 1;
+            self.paint(&format!("{screen} {frame}"));
+            let tick = self.ticked();
+            if let Some(unreadable) = tick.unreadable_screen {
+                return (tick.publication.unwrap(), unreadable);
+            }
+        }
+        panic!("the detector never said the moving screen was unreadable");
+    }
 }
 
 #[test]
@@ -1684,8 +1698,13 @@ fn a_moving_screen_no_rule_reads_is_said_to_be_unreadable() {
     let mut run = Run::new();
     run.tick();
     run.start_agent();
-    let published = run.run_for(reporting::DRIFT + Duration::from_secs(2), Some("spinning"));
-    assert!(published.last().is_some_and(|last| last.unreadable), "{published:?}");
+    let (published, warning) = run.unreadable_while_moving("spinning");
+    assert!(published.unreadable);
+    assert_eq!(warning.reason, UnreadableReason::Unmatched);
+    assert_eq!(warning.last_matched_rule, None);
+    assert_eq!(warning.report, None);
+    run.paint("still spinning");
+    assert_eq!(run.ticked().unreadable_screen, None);
 
     let read = run.run_for(Duration::from_secs(1), Some("ready>"));
     assert!(read.last().is_some_and(|last| !last.unreadable), "a rule reads it again: {read:?}");
@@ -1697,9 +1716,31 @@ fn rules_reading_idle_while_the_agent_reports_working_are_unreadable() {
     run.tick();
     run.start_agent();
     run.report(State::Working);
-    let published = run.run_for(reporting::DRIFT + Duration::from_secs(2), Some("ready>"));
-    let last = published.last().expect("something was published");
-    assert_eq!((last.state, last.reported, last.unreadable), (State::Working, true, true));
+    run.run_for(Duration::from_secs(30), Some("ready>"));
+    run.report(State::Working);
+    let reported_at = run.now;
+    let (published, warning) = run.unreadable_while_moving("ready>");
+    assert_eq!(published.state, State::Working);
+    assert!(published.reported && published.unreadable);
+    assert_eq!(warning.reason, UnreadableReason::IdleAgainstWorking);
+    assert_eq!(warning.last_matched_rule.as_deref(), Some("prompt"));
+    assert_eq!(warning.report, Some((State::Working, run.now - reported_at)));
+}
+
+#[test]
+fn an_unmatched_screen_keeps_its_last_match_and_working_report_in_the_warning() {
+    let mut run = Run::new();
+    run.tick();
+    run.start_agent();
+    run.run_for(Duration::from_secs(1), Some("busy"));
+    run.report(State::Working);
+    let reported_at = run.now;
+    let (published, warning) = run.unreadable_while_moving("spinning");
+    assert_eq!(published.state, State::Working);
+    assert!(published.reported && published.unreadable);
+    assert_eq!(warning.reason, UnreadableReason::Unmatched);
+    assert_eq!(warning.last_matched_rule.as_deref(), Some("busy"));
+    assert_eq!(warning.report, Some((State::Working, run.now - reported_at)));
 }
 
 /// A manifest that says nothing of idle, as 11 of the built-in ones do.

@@ -9,7 +9,7 @@
 use std::collections::VecDeque;
 use std::time::Duration;
 
-use crate::detector::CarriedReport;
+use crate::detector::{CarriedReport, UnreadableReason, UnreadableScreen};
 use crate::{Agent, Moment, State};
 
 /// A working report stops counting after this long without a byte of output. A working agent
@@ -106,6 +106,7 @@ pub(crate) struct Reporting {
     /// What the rules read the last screen as, and since when every screen they read came to
     /// that.
     reading: Option<(State, Moment)>,
+    last_matched_rule: Option<String>,
     /// Since when every screen the rules read came to a blocker they can see: a prompt, rather
     /// than a guess from the absence of anything else.
     blocker_since: Option<Moment>,
@@ -113,7 +114,7 @@ pub(crate) struct Reporting {
     unmatched_since: Option<Moment>,
     /// Since when a working report has counted without a break.
     working_since: Option<Moment>,
-    unreadable: bool,
+    unreadable: Option<UnreadableReason>,
 }
 
 impl Reporting {
@@ -166,7 +167,7 @@ impl Reporting {
 
     /// What the rules made of a screen they read: its state, whether any rule matched, and
     /// whether the rule that decided saw the state itself on screen.
-    pub(crate) fn rules(&mut self, state: State, matched: bool, visible: bool, now: Moment) {
+    pub(crate) fn rules(&mut self, state: State, rule: Option<String>, visible: bool, now: Moment) {
         if self.reading.is_none_or(|(read, _)| read != state) {
             self.reading = Some((state, now));
         }
@@ -181,8 +182,9 @@ impl Reporting {
         if let Some(report) = self.report.as_mut().filter(|report| report.state == state) {
             report.confirmed = true;
         }
-        if matched {
+        if let Some(rule) = rule {
             self.unmatched_since = None;
+            self.last_matched_rule = Some(rule);
         } else {
             self.unmatched_since.get_or_insert(now);
         }
@@ -205,11 +207,12 @@ impl Reporting {
     /// The pane's agent changed: what was learned of the last one's screen is no guide.
     pub(crate) fn agent_changed(&mut self) {
         self.reading = None;
+        self.last_matched_rule = None;
         self.blocker_since = None;
         self.unmatched_since = None;
         self.working_since = None;
         self.active_seconds.clear();
-        self.unreadable = false;
+        self.unreadable = None;
     }
 
     /// The state the agent reported, while that still counts for `agent`, the agent the pane
@@ -335,8 +338,25 @@ impl Reporting {
         let moving = self.active_seconds.len() >= DRIFT_ACTIVE_SECONDS;
         let contradicted = held(self.working_since) && held(self.rules_idle_since());
         let unmatched = reported.is_none() && held(self.unmatched_since);
-        self.unreadable = moving && (contradicted || unmatched);
-        self.unreadable
+        let reason = if self.unmatched_since.is_some() {
+            UnreadableReason::Unmatched
+        } else {
+            UnreadableReason::IdleAgainstWorking
+        };
+        self.unreadable = (moving && (contradicted || unmatched)).then_some(reason);
+        self.unreadable.is_some()
+    }
+
+    pub(crate) fn unreadable_screen(&self, now: Moment) -> Option<UnreadableScreen> {
+        let reason = self.unreadable?;
+        Some(UnreadableScreen {
+            reason,
+            last_matched_rule: self.last_matched_rule.clone(),
+            report: self
+                .report
+                .as_ref()
+                .map(|report| (report.state, now.saturating_duration_since(report.at))),
+        })
     }
 
     /// What another process needs to go on: the report, and how long ago the pane last produced

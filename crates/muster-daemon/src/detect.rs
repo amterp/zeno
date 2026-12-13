@@ -15,7 +15,7 @@ use muster_core::fields;
 use muster_daemon_proto as proto;
 use muster_detect::{
     Agent, Carried, CarriedReport, Detector, Drift, Manifests, PackageHarnesses, Pane, Progress,
-    Publication, State, StateSource, System, Warning,
+    Publication, State, StateSource, System, UnreadableReason, UnreadableScreen, Warning,
 };
 
 use crate::clock::{self, Moment};
@@ -880,6 +880,7 @@ impl Detection {
     /// Detects, and says what to publish if anything changed.
     pub(crate) fn tick(
         &mut self,
+        pane: &str,
         io: &PaneIo,
         detecting: &Detecting,
         now: clock::Both,
@@ -904,6 +905,9 @@ impl Detection {
         self.key_ignored |= tick.key_ignored.is_some();
         self.published_after_ignored_key =
             tick.publication.is_some() && std::mem::take(&mut self.key_ignored);
+        if let Some(screen) = tick.unreadable_screen {
+            unreadable_warning(pane, self.detector.agent(), screen);
+        }
         if let Some(ignored) = tick.key_ignored {
             let blocked_for = ignored
                 .blocked_for
@@ -926,6 +930,34 @@ impl Detection {
         }
         tick.publication
     }
+}
+
+fn unreadable_warning(pane: &str, agent: Option<&Agent>, screen: UnreadableScreen) {
+    let (reason, why) = match screen.reason {
+        UnreadableReason::Unmatched => {
+            ("no_matching_rule", "the screen kept changing and no rule matched its latest frame")
+        }
+        UnreadableReason::IdleAgainstWorking => (
+            "idle_against_working_report",
+            "for a minute the screen kept changing and read idle while the agent reported working",
+        ),
+    };
+    let mut fields = fields! {
+        "pane" => pane,
+        "agent" => agent.map_or("", Agent::id),
+        "reason" => reason,
+        "why" => why,
+        "impact" => "Muster may show the wrong state when the agent's report is missing or stale",
+        "check" => "compare the harness and manifest versions and check whether the harness's hooks are installed",
+    };
+    if let Some(rule) = screen.last_matched_rule {
+        fields.insert("last_matched_rule".into(), rule);
+    }
+    if let Some((state, age)) = screen.report {
+        fields.insert("report_state".into(), state.as_str().into());
+        fields.insert("report_age_ms".into(), age.as_millis().to_string());
+    }
+    log::warn("daemon.detection.unreadable", fields);
 }
 
 /// A publication as the pane's record holds it.

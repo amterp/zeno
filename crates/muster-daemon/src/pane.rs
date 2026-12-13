@@ -2194,8 +2194,10 @@ impl Reader {
 
     /// Ticks the pane's agent detection, and publishes what it says changed.
     fn detect(&mut self, now: clock::Both, foreground: Option<i32>) {
-        let published =
-            self.detection.tick(&self.io, &self.detecting, now, foreground).map(|publication| {
+        let published = self
+            .detection
+            .tick(&self.pane, &self.io, &self.detecting, now, foreground)
+            .map(|publication| {
                 let (agent, state) = detect::recorded(&publication);
                 let again = state == proto::AgentState::Blocked
                     && self.detection.published_after_ignored_key();

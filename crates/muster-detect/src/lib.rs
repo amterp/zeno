@@ -26,6 +26,7 @@ use std::sync::Arc;
 pub use capture::{CAPTURE_FORMAT, Capture, Foreground, Identified, RecordedProcess};
 pub use detector::{
     Carried, CarriedReport, Detector, Drift, KeyIgnored, Pane, Publication, StateSource, Tick,
+    UnreadableReason, UnreadableScreen,
 };
 pub use identify::{
     Probe, agent_arguments, agent_process, agent_program, identify_in_job, identify_process, probe,

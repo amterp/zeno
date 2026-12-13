@@ -101,24 +101,6 @@ fn command_turn(before: &[proto::ProgramStatus], after: &[proto::ProgramStatus])
     }
 }
 
-/// Says once, when it starts, that detection's rules have stopped reading a pane's agent.
-fn unreadable_warning(pane: &str, agent: Option<&str>) {
-    log::warn(
-        "daemon.detection.unreadable",
-        fields! {
-            "pane" => pane,
-            "agent" => agent.unwrap_or_default(),
-            "why" => "for a minute the screen kept changing while no rule read it, or the rules \
-                      read idle while the agent reported working",
-            "impact" => "the pane's state comes only from the agent's own reports; without them \
-                         it reads idle while the agent may be working",
-            "check" => "whether the harness was updated past what its manifest knows (compare its \
-                        version with the manifest's), the manifest in \
-                        ~/.muster/agent-detection/, and whether the harness's hooks are installed",
-        },
-    );
-}
-
 /// Whether a pane's agent has finished something nobody has seen, once its detection goes from
 /// `before` to `after`. An agent that was working or waiting on you has finished when it goes
 /// idle or leaves the pane, which is how a crash or a one-shot run ends; working or waiting
@@ -1306,9 +1288,6 @@ impl Session {
                         since_ms: block.since_ms,
                         notice: BlockNotice::Unsent,
                     });
-                }
-                if record.screen_unreadable && !before.screen_unreadable {
-                    unreadable_warning(&name, record.harness.as_deref());
                 }
                 // A finish kept through a chore that somebody's prompt then joined ends with a new
                 // finish, which a window would read as the old one still standing. So it is told
