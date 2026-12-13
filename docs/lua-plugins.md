@@ -682,8 +682,9 @@ The sentence before the commands is the plugin's `impact` line from `plugin.toml
 plugin's notice adds that it ships with Muster, so this is likely a bug in Muster. A plugin stopped
 for memory, or one that failed to load, sends the same notice with its own first line; a load that
 fails again with the same error is not told twice. The notice is sent by the daemon that runs the
-plugin when the person's messages are kept there, and otherwise left to `muster window`. It
-carries no buttons: no handler in the daemon answers a notice's options yet.
+plugin, and reaches the person on the machine their messages are kept on; while the two are not
+linked it waits, and is told once they are. It carries no buttons: no handler in the daemon answers
+a notice's options yet.
 
 A reload clears the breaker. Nothing re-enables a handler on a timer: a handler that fails five
 times on the same input fails a sixth time.

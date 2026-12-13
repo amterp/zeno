@@ -1365,7 +1365,7 @@ impl std::fmt::Debug for Carriers {
 }
 
 impl Carriers {
-    fn tell(&self, shared: &Arc<Shared>, tells: Vec<Tell>) {
+    pub(super) fn tell(&self, shared: &Arc<Shared>, tells: Vec<Tell>) {
         for tell in tells {
             let machine = tell.machine.clone();
             self.queue(

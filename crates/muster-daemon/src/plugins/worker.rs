@@ -1076,10 +1076,10 @@ impl Worker {
                     fields! {
                         "plugin" => stopped.plugin,
                         "why" => why,
-                        "impact" => "the person is not told here that the plugin stopped; \
+                        "impact" => "the person is not told that the plugin stopped; \
                                      `muster window` and `muster plugin list` still say so",
-                        "check" => "whether the person's messages are homed on another machine, \
-                                    or the message store could not write",
+                        "check" => "whether the message store could not write, or this daemon was \
+                                    handing its panes over",
                     },
                 );
             }
