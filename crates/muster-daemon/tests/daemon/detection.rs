@@ -269,6 +269,30 @@ fn an_agent_that_opens_blocked_or_working_is_never_idle_first() {
     }
 }
 
+#[test]
+fn claude_is_identified_and_blocked_at_its_startup_bypass_warning() {
+    let home = Home::new("claude-bypass-warning", &[], &[]);
+    let claude = home.agent("claude");
+    muster_harness::write_local_script(
+        &claude,
+        "cat <<'SCREEN'\n\
+         ────────────────────────────────────\n\
+         WARNING: Claude Code running in Bypass Permissions mode\n\
+         \n\
+         ❯ No, exit\n\
+         Yes, I accept\n\
+         \n\
+         enter to confirm · n to cancel\n\
+         SCREEN\n\
+         read -r answer\n",
+    );
+    let daemon = home.daemon();
+    let mut control = daemon.connect();
+    let mut input = Input::connect(daemon.socket_path());
+    run_agent(&mut control, &mut input, "p1", &claude);
+    until_detected(&mut control, "p1", Some("claude"), proto::AgentState::Blocked);
+}
+
 /// Every agent and state the pane is published with, from starting the fake agent with
 /// `argument` until it reads `opens`.
 fn states_from_the_first_frame(
