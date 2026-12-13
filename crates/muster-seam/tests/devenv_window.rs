@@ -756,7 +756,7 @@ fn clicking_a_loopback_link_and_muster_open_in_a_devenv_pane_share_a_forward() {
         &pane,
         &format!(
             "perl -MIO::Socket::INET -e '$s = IO::Socket::INET->new(LocalAddr => \"127.0.0.1\", \
-             LocalPort => {port}, Listen => 5, ReuseAddr => 1) or die; $| = 1; print \"LINK_READY\\n\"; \
+             LocalPort => {port}, Listen => 5, ReuseAddr => 1) or die; $| = 1; print \"\\nLINK_READY\\n\"; \
              while ($c = $s->accept) {{ <$c>; print $c \"HTTP/1.0 200 OK\\r\\n\
              \\r\\nhello from the devenv\"; close $c }}' &"
         ),
@@ -769,8 +769,13 @@ fn clicking_a_loopback_link_and_muster_open_in_a_devenv_pane_share_a_forward() {
     );
     let url = format!("http://localhost:{port}/app?q=1#top");
     type_into(&socket, &pane, &format!("~/.muster/bin/muster open '{url}'"));
-    let program =
-        until_some("the program's forwarded URL", || PROGRAM_OPENED.lock().unwrap().clone());
+    until_within(
+        "the program's forwarded URL",
+        LAUNCH_PATIENCE,
+        || PROGRAM_OPENED.lock().unwrap().is_some(),
+        || read_pane(&socket, &pane),
+    );
+    let program = PROGRAM_OPENED.lock().unwrap().take().unwrap();
     assert_eq!(program.daemon_id, "devenv");
     assert_eq!(program.pane_id, pane);
     assert_ne!(program.url, url, "the Mac's original port is occupied");
