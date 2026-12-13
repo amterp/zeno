@@ -1986,6 +1986,103 @@ muster.command("mark", {
     });
 }
 
+/// Each daemon's copy of the plugin answers with that daemon's own word.
+fn where_it_ran(word: &str) -> String {
+    format!(
+        r#"
+local function ran(ctx)
+  local named = ctx.flags.pane
+  if type(named) == "table" then named = named[1] end
+  local pane = muster.pane(named)
+  return "{word} " .. (pane and pane.pane or "missing")
+end
+local pane = {{ type = "pane", required = true }}
+muster.command("beside", {{ flags = {{ pane = pane }}, run = ran }})
+muster.command("home", {{ target = "caller", flags = {{ pane = pane }}, run = ran }})
+muster.command("several", {{
+  flags = {{ pane = {{ type = "pane", repeatable = true, required = true }} }}, run = ran,
+}})
+"#
+    )
+}
+
+/// `beside` shows the link would have carried the other two.
+#[test]
+fn a_command_that_targets_its_caller_runs_there_whatever_pane_it_names() {
+    let (near_init, far_init) = (where_it_ran("near"), where_it_ran("far"));
+    let start = |init: &str| {
+        let files = &[("plugin.toml", MANIFEST), ("init.lua", init)];
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)])
+    };
+    let (near, far) = (start(&near_init), start(&far_init));
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    make(&mut near_control, create("calling", in_new_tab("near")));
+    make(&mut far_control, create("owned", in_new_tab("far")));
+    let callsign = snapshot(&mut far_control).panes.remove(0).callsign.unwrap();
+    let mut near_api = near.api();
+    near_api.subscribe(&[api::Topic::Panes]);
+    let mut near_log = following(&near);
+    let _link = crate::linked::link(&near, &far, &mut near_log, 1);
+    near_api.event_matching("remote pane to appear", |event| {
+        matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "owned"))
+    });
+
+    for (command, ran) in
+        [("beside", "far owned"), ("home", "near owned"), ("several", "near owned")]
+    {
+        let argv = vec![command.to_string(), format!("--pane={callsign}@far")];
+        for calling in [Some("calling"), None] {
+            let typed = session(S::RunPluginCommand(proto::RunPluginCommand {
+                argv: argv.clone(),
+                pane: calling.map(str::to_owned),
+                ..Default::default()
+            }));
+            let answer = expect(&mut near_control, typed, proto::Outcome::Done);
+            let Some(proto::answer::Detail::PluginCommandOutcome(outcome)) = answer.answer.detail
+            else {
+                panic!("expected a command outcome, got {:?}", answer.answer);
+            };
+            assert_eq!(
+                (outcome.exit, outcome.stdout.as_str()),
+                (0, ran),
+                "{command}, typed in {calling:?}: {outcome:?}"
+            );
+        }
+
+        let mut asked_from = |calling: &str| {
+            let request = api::RunPluginCommand {
+                argv: argv.clone(),
+                caller_pane: Some(calling.to_owned()),
+                ..Default::default()
+            };
+            near_api.ask(api::request::Request::Plugin(api::PluginRequest {
+                request: Some(api::plugin_request::Request::RunCommand(request)),
+            }))
+        };
+        let answer = asked_from("calling").answer;
+        let Some(api::answer::Detail::PluginCommandOutcome(outcome)) = answer.detail else {
+            panic!("expected a command outcome, got {answer:?}");
+        };
+        assert_eq!(
+            (outcome.exit, outcome.stdout.as_str()),
+            (0, ran),
+            "{command}, asked by a program: {outcome:?}"
+        );
+
+        let elsewhere = asked_from("owned").answer;
+        if command == "beside" {
+            assert_eq!(elsewhere.outcome(), api::Outcome::Done, "{elsewhere:?}");
+        } else {
+            assert_eq!(elsewhere.outcome(), api::Outcome::Refused, "{elsewhere:?}");
+            assert!(
+                elsewhere.reason.contains("Send the command to the daemon that owns owned"),
+                "{elsewhere:?}"
+            );
+        }
+    }
+}
+
 /// Says who called it, from where, and about which pane; `pick` asks the person, so it says it
 /// needs a window.
 const CALLERS_INIT: &str = r#"

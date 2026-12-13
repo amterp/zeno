@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto as proto;
+use muster_lua::command::RunsOn;
 use muster_lua::host::{Kind, Machine, Observation, PluginId, PluginIdentity, Settings, Subject};
 use muster_lua::loader::{Layer, Manifest, PluginSource};
 use muster_lua::runtime::{Health, LoadOutcome, PluginStatus, Stopped};
@@ -60,7 +61,7 @@ pub(crate) enum ToWorker {
     CommandTarget {
         argv: Vec<String>,
         caller_pane: Option<String>,
-        reply: Sender<Option<String>>,
+        reply: Sender<RunsOn>,
     },
     Quiesce {
         reply: Sender<Vec<(PluginIdentity, Vec<u8>)>>,
@@ -776,11 +777,14 @@ impl Worker {
             }
             ToWorker::CommandTarget { argv, caller_pane, reply } => {
                 let (name, words) = argv.split_first().expect("command_target has a name");
-                let target =
-                    self.runtime.commands().into_iter().find(|spec| spec.name == *name).and_then(
-                        |spec| spec.pane_target(words, caller_pane.as_deref()).ok().flatten(),
-                    );
-                let _ = reply.send(target);
+                let runs_on = self
+                    .runtime
+                    .commands()
+                    .into_iter()
+                    .find(|spec| spec.name == *name)
+                    .and_then(|spec| spec.runs_on(words, caller_pane.as_deref()).ok())
+                    .unwrap_or(RunsOn::Receiver);
+                let _ = reply.send(runs_on);
             }
             ToWorker::Quiesce { reply } => {
                 self.drain();

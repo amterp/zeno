@@ -30,6 +30,7 @@ use std::time::Duration;
 
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
+use muster_lua::command::RunsOn;
 use muster_lua::host::{Kind, Observation, PluginId, PluginIdentity, Wanted};
 
 pub(crate) use observe::{MessageObserver, PaneObserver, message_posted, wants_pane_observation};
@@ -628,9 +629,9 @@ impl Plugins {
         &self,
         argv: &[String],
         caller_pane: Option<&str>,
-    ) -> Result<Option<String>, Reply> {
+    ) -> Result<RunsOn, Reply> {
         if argv.is_empty() || !self.started() {
-            return Ok(None);
+            return Ok(RunsOn::Receiver);
         }
         let (reply, answer) = mpsc::channel();
         self.sender

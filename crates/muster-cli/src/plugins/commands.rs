@@ -4,7 +4,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use muster_daemon_proto as proto;
-use muster_lua::command::{CORE_CLI_COMMANDS, CommandSpec, Param, ParamType};
+use muster_lua::command::{CORE_CLI_COMMANDS, CommandSpec, CommandTarget, Param, ParamType};
 use muster_lua::host::PluginId;
 use sha2::{Digest, Sha256};
 
@@ -166,6 +166,8 @@ fn spec(wire: proto::PluginCommandSpec) -> Option<CommandSpec> {
         flags,
         args,
         subcommands: wire.subcommands.into_iter().filter_map(spec).collect(),
+        // Not on the wire: the daemon asked decides where a command runs.
+        target: CommandTarget::default(),
     })
 }
 

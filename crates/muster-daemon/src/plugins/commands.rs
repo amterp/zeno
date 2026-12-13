@@ -1,6 +1,6 @@
 use muster_api as api;
 use muster_daemon_proto as proto;
-use muster_lua::command::CommandSpec;
+use muster_lua::command::{CommandSpec, RunsOn};
 use muster_lua::runtime::{Call, Caller};
 
 use super::{ASK_TIMED_OUT, Asked, actions};
@@ -67,12 +67,27 @@ pub(crate) fn resolve(
         }
         return check_local_target(shared, asked);
     }
-    if asked.target.is_none()
-        && let Some(target) =
-            shared.plugins.command_target(&asked.argv, asked.caller_pane.as_deref())?
-    {
+    if asked.target.is_some() {
+        return Ok(());
+    }
+    let resolved = |pane: &str| {
         let linked = shared.api.linked.pane_records();
-        asked.target = Some(shared.lock().resolve_plugin_pane(&target, &linked)?);
+        shared.lock().resolve_plugin_pane(pane, &linked)
+    };
+    match shared.plugins.command_target(&asked.argv, asked.caller_pane.as_deref())? {
+        RunsOn::Receiver => {}
+        RunsOn::DaemonOf(pane) => asked.target = Some(resolved(&pane)?),
+        RunsOn::CallersDaemon => {
+            let Some(caller) = &asked.caller_pane else { return Ok(()) };
+            let pane = resolved(caller)?;
+            if !shared.lock().runs(&pane) {
+                return Err(Reply::refused(format!(
+                    "this command runs on the daemon that owns the pane it is called from, and \
+                     {caller} is not on this one; nothing was run. Send the command to the daemon \
+                     that owns {caller}"
+                )));
+            }
+        }
     }
     Ok(())
 }

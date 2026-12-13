@@ -77,6 +77,29 @@ pub struct CommandSpec {
     /// Positional, in order.
     pub args: Vec<Param>,
     pub subcommands: Vec<CommandSpec>,
+    #[serde(default)]
+    pub target: CommandTarget,
+}
+
+/// Whose daemon runs a command.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum CommandTarget {
+    /// That of the pane its `--pane` names, or the one asked when it names none.
+    #[default]
+    Pane,
+    /// That of the pane it is run in, whatever panes it names.
+    Caller,
+}
+
+/// Where one command line runs.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RunsOn {
+    /// The daemon that was asked.
+    Receiver,
+    /// The daemon that runs the pane the caller sits in.
+    CallersDaemon,
+    /// The daemon that runs this pane, as it was typed.
+    DaemonOf(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -506,6 +529,15 @@ fn read_when(value: &Json, action: &str) -> Result<ActionWhen, String> {
 
 impl CommandSpec {
     pub(crate) fn parse(plugin: &PluginId, name: &str, spec: &Json) -> Result<CommandSpec, String> {
+        Self::parse_under(plugin, name, spec, CommandTarget::default())
+    }
+
+    fn parse_under(
+        plugin: &PluginId,
+        name: &str,
+        spec: &Json,
+        inherited: CommandTarget,
+    ) -> Result<CommandSpec, String> {
         let what = format!("muster.command(\"{name}\")");
         if !valid_name(name) {
             return Err(format!("{what}: `{name}` is not a name a command can have"));
@@ -513,13 +545,29 @@ impl CommandSpec {
         let Json::Object(fields) = spec else {
             return Err(format!("{what}: the spec must be a table"));
         };
-        refuse_unknown(fields, &["summary", "flags", "args", "subcommands"], &what)?;
+        refuse_unknown(fields, &["summary", "flags", "args", "subcommands", "target"], &what)?;
         let flags = named_params(fields, "flags", &what, ParamPlace::CommandFlag)?;
         if let Some(taken) =
             flags.iter().find(|flag| ["json", "help"].contains(&flag.name.as_str()))
         {
             return Err(format!("{what}: every command already has `--{}`", taken.name));
         }
+        let declared = match fields.get("target") {
+            None => None,
+            Some(Json::String(word)) if word == "pane" => Some(CommandTarget::Pane),
+            Some(Json::String(word)) if word == "caller" => Some(CommandTarget::Caller),
+            Some(_) => return Err(format!("{what}: `target` must be \"pane\" or \"caller\"")),
+        };
+        let many_panes = flags
+            .iter()
+            .any(|flag| flag.name == "pane" && flag.kind == ParamType::Pane && flag.repeatable);
+        if many_panes && declared == Some(CommandTarget::Pane) {
+            return Err(format!(
+                "{what}: `target` is \"pane\", and a `repeatable` `--pane` names no single one"
+            ));
+        }
+        let inherited = declared.unwrap_or(inherited);
+        let target = if many_panes { CommandTarget::Caller } else { inherited };
         let args = match fields.get("args") {
             Some(Json::Array(args)) => args
                 .iter()
@@ -545,7 +593,7 @@ impl CommandSpec {
         let subcommands = match fields.get("subcommands") {
             Some(Json::Object(subcommands)) => subcommands
                 .iter()
-                .map(|(name, spec)| CommandSpec::parse(plugin, name, spec))
+                .map(|(name, spec)| CommandSpec::parse_under(plugin, name, spec, inherited))
                 .collect::<Result<Vec<_>, _>>()?,
             Some(_) => return Err(format!("{what}: `subcommands` must be a table")),
             None => Vec::new(),
@@ -557,33 +605,27 @@ impl CommandSpec {
             flags,
             args,
             subcommands,
+            target,
         })
     }
 
-    /// The target from a command's typed `--pane` flag, before converting other values.
-    pub fn pane_target(
-        &self,
-        words: &[String],
-        current_pane: Option<&str>,
-    ) -> Result<Option<String>, String> {
+    /// Which daemon runs this command line, read before converting any other value.
+    pub fn runs_on(&self, words: &[String], current_pane: Option<&str>) -> Result<RunsOn, String> {
         let raw = self.read_words(words)?;
         if raw.help {
-            return Ok(None);
+            return Ok(RunsOn::Receiver);
         }
-        let Some(flag) = raw.command.pane_flag() else { return Ok(None) };
-        Ok(raw
-            .flags
-            .get(flag.name.as_str())
-            .and_then(|given| given.last())
-            .map(|pane| (*pane).to_owned())
-            .or_else(|| {
-                let default = flag.default.as_ref()?.as_str()?;
-                if default == "current" {
-                    current_pane.map(str::to_owned)
-                } else {
-                    Some(default.to_owned())
-                }
-            }))
+        if raw.command.target == CommandTarget::Caller {
+            return Ok(RunsOn::CallersDaemon);
+        }
+        let Some(flag) = raw.command.pane_flag() else { return Ok(RunsOn::Receiver) };
+        let typed = raw.flags.get(flag.name.as_str()).and_then(|given| given.last()).copied();
+        let pane = if flag.defaults_to_current_pane() {
+            typed.or(current_pane)
+        } else {
+            typed.or_else(|| flag.default.as_ref()?.as_str())
+        };
+        Ok(pane.map_or(RunsOn::Receiver, |pane| RunsOn::DaemonOf(pane.to_owned())))
     }
 
     fn pane_flag(&self) -> Option<&Param> {
@@ -591,7 +633,11 @@ impl CommandSpec {
     }
 
     pub(crate) fn accepts_pane(&self, words: &[String]) -> bool {
-        self.read_words(words).is_ok_and(|raw| !raw.help && raw.command.pane_flag().is_some())
+        self.read_words(words).is_ok_and(|raw| {
+            !raw.help
+                && raw.command.target == CommandTarget::Pane
+                && raw.command.pane_flag().is_some()
+        })
     }
 
     pub fn json_requested(&self, words: &[String]) -> bool {
@@ -1088,6 +1134,58 @@ mod tests {
             let refused = ActionSpec::parse(&plugin(), "pick", &spec).unwrap_err();
             assert!(refused.contains(&format!("has `{field}`")), "{refused}");
         }
+    }
+
+    #[test]
+    fn a_command_runs_beside_its_one_pane_unless_it_targets_its_caller() {
+        let runs_on = |spec: &Json, words: &[&str]| {
+            let words: Vec<String> = words.iter().map(|word| (*word).to_string()).collect();
+            let spec = CommandSpec::parse(&plugin(), "gather", spec).unwrap();
+            let runs_on = spec.runs_on(&words, Some("p1")).unwrap();
+            let carried = matches!(runs_on, RunsOn::DaemonOf(_));
+            assert!(!carried || spec.accepts_pane(&words), "carried to a pane it refuses");
+            assert!(runs_on != RunsOn::CallersDaemon || !spec.accepts_pane(&words));
+            runs_on
+        };
+        let pane = json!({ "type": "pane", "default": "current" });
+        let panes = json!({ "type": "pane", "repeatable": true });
+        let otter = || RunsOn::DaemonOf("otter".into());
+
+        let single = json!({ "flags": { "pane": pane } });
+        assert_eq!(runs_on(&single, &["--pane", "otter"]), otter());
+        assert_eq!(runs_on(&single, &[]), RunsOn::DaemonOf("p1".into()));
+        let spelled = json!({ "target": "pane", "flags": { "pane": pane } });
+        assert_eq!(runs_on(&spelled, &["--pane", "otter"]), otter());
+        assert_eq!(runs_on(&json!({}), &[]), RunsOn::Receiver);
+
+        let caller = json!({ "target": "caller", "flags": { "pane": pane } });
+        assert_eq!(runs_on(&caller, &["--pane", "otter"]), RunsOn::CallersDaemon);
+        assert_eq!(runs_on(&caller, &["--help"]), RunsOn::Receiver);
+        let many = json!({ "flags": { "pane": panes } });
+        assert_eq!(runs_on(&many, &["--pane", "otter"]), RunsOn::CallersDaemon);
+
+        let nested = json!({
+            "target": "caller",
+            "subcommands": {
+                "add": { "flags": { "pane": pane } },
+                "mark": { "target": "pane", "flags": { "pane": pane } },
+            },
+        });
+        assert_eq!(runs_on(&nested, &["add", "--pane", "otter"]), RunsOn::CallersDaemon);
+        assert_eq!(runs_on(&nested, &["mark", "--pane", "otter"]), otter());
+        // A parent's own repeatable `--pane` says nothing about its subcommands.
+        let beside = json!({
+            "flags": { "pane": panes },
+            "subcommands": { "mark": { "flags": { "pane": pane } } },
+        });
+        assert_eq!(runs_on(&beside, &["mark", "--pane", "otter"]), otter());
+
+        let refusal = |spec: Json| CommandSpec::parse(&plugin(), "gather", &spec).unwrap_err();
+        assert!(refusal(json!({ "target": "window" })).contains("\"pane\" or \"caller\""));
+        assert!(
+            refusal(json!({ "target": "pane", "flags": { "pane": panes } }))
+                .contains("names no single one")
+        );
     }
 
     #[test]
