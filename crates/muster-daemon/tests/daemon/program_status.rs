@@ -271,19 +271,19 @@ fn seeing_a_shell_command_clears_its_finish_and_leaves_other_statuses() {
     assert!(!finished_unseen(&mut control));
 
     write(&daemon, "\\033]133;C\\007\\033]133;D;0\\007");
-    records(&mut control, &[(COMMAND, State::Done)]);
+    records(&mut control, &[("build", State::Done), (COMMAND, State::Done)]);
     assert!(finished_unseen(&mut control));
 
     let replaced = daemon.replace(None);
     assert_eq!(replaced.outcome(), proto::Outcome::Done, "{}", replaced.reason);
     let mut control = daemon.connect();
-    records(&mut control, &[(COMMAND, State::Done)]);
+    records(&mut control, &[("build", State::Done), (COMMAND, State::Done)]);
     assert!(finished_unseen(&mut control));
     expect(&mut control, seen(), proto::Outcome::Done);
     let replaced = daemon.replace(None);
     assert_eq!(replaced.outcome(), proto::Outcome::Done, "{}", replaced.reason);
     let mut control = daemon.connect();
-    records(&mut control, &[]);
+    records(&mut control, &[("build", State::Done)]);
     assert!(!finished_unseen(&mut control));
 }
 
