@@ -72,6 +72,9 @@ setting, and `docs/cli/limits.md` is the same honest account for the CLI.
   (`docs/architecture.md`, durability).
 - **View = f(daemon state).** The app owns no truth. Layout, agent state, and scrollback live in the backend; the app
   renders them and forwards intent.
+- **Config reloads live.** Saving declarative settings, including included files and schedules, or changing
+  plugins and themes should take effect without restarting the app or a daemon. A refused config edit keeps
+  the last valid settings active and tells the person where to fix it.
 - **Swappable organs, pragmatically.** The session backend (`muster-daemon`, Muster's own since it replaced
   [herdr](https://github.com/herdrdev/herdr) in MIP-3) and the renderer
   ([libghostty](https://github.com/ghostty-org/ghostty) today) sit behind narrow seams we own: the core speaks

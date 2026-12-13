@@ -14,6 +14,33 @@ Muster's.
 The run log is the one exception: it goes to `~/Library/Logs/muster/`, where macOS keeps app
 logs, until `MUSTER_HOME` is set, which moves it to `logs/` in that home with everything else.
 
+**You can split `config.toml` across files.** Put `include` above the first table header. This
+example starts with shared dotfiles, then reads machine-local settings and snippets if they exist.
+
+```toml
+include = ["~/dotfiles/muster.toml", "?local.toml", "?conf.d/*.toml"]
+
+[font]
+size = 15
+```
+
+Relative paths start beside the file that lists them. `~/` starts at the home directory of the
+person running Muster. A `*` matches within one path component, and Muster reads the matches
+in lexicographic order. A leading `?` skips an absent file or a glob with no matches. An
+unreadable or invalid file still causes a refusal. Includes can nest eight levels deep and read
+up to 64 included files. Muster refuses cycles and shows the chain of paths.
+
+Later includes override earlier ones, and the file that lists them overrides all of them. In the
+example, `size = 15` wins even if another file sets it. Tables merge by key, so a shared font
+family still applies. Ordinary arrays replace earlier arrays. A `[[daemon]]` with the same
+`id`, or a `[[directory]]` with the same `path` after trimming trailing slashes, replaces the
+whole earlier block in place. `init.lua` and the local `plugins/` directory still live beside the
+main file.
+
+Saving an included file or creating a previously missing optional file triggers a reload.
+If any file is invalid or the merged settings conflict, Muster keeps the last valid config
+and reports where to fix the error. `muster config check` checks the same files.
+
 ```toml
 option_as_alt = "left"         # never (the default) | always | left | right
 resize_step = "20c"            # per resize chord: cells (c) or points (px). Omit for the
@@ -503,11 +530,10 @@ A name looks in `~/.muster/themes/<name>.toml`, then in each installed package's
 `themes/<name>.toml`, then among the built-in themes, so a package's theme replaces a built-in one
 of the same name and yours replaces both. If two installed packages supply the same name and you
 have none by it, choose the file explicitly. `muster theme list` names every theme, where the one
-in use comes from, and what it replaces. Paths can be absolute, start with `~/`, or be relative to
-`config.toml`. For example, `theme = "./themes/my-theme.toml"` reads the file beside your config
-under `themes/`. Save the config or a theme file in `~/.muster/themes/` to apply changes
-immediately. Use **Reload Configuration** after editing a theme file stored elsewhere. If a new
-config or theme is invalid, Muster keeps the previous settings.
+in use comes from, and what it replaces. A path can be absolute, start with `~/`, or be relative
+to the config file that sets `theme`. For example, `theme = "./themes/my-theme.toml"` looks in
+`themes/` beside that file. Saving the selected theme triggers a reload. If a new config or
+theme is invalid, Muster keeps the previous settings.
 
 Share a theme as one Muster TOML file. `[colors]` accepts the same keys and hex colors as
 `config.toml`. The optional `[meta]` table describes the theme with `name` and `author` strings
@@ -1173,13 +1199,12 @@ at the foot of the agent list names the blocks still waiting. Correcting a local
 daemon has never attached takes effect on save. A file that will not parse changes nothing at all,
 which means an editor that saves halfway through a thought cannot leave you running half a config.
 
-**`[keymap]` and `[text]` are the exception: either can be refused alone.** A line in one of them
-that Muster cannot take refuses that block, and the rest of the file still applies, `[[daemon]]`
-blocks included. At launch the refused block takes its defaults; on a save both blocks stay as the
-window was running them, since the file's `[text]` was checked for chords against the file's
-`[keymap]`, not the running one, and the other way round. These two blocks are what an upgrade most often breaks, by renaming an action, and
-refusing the whole file for one stale chord used to take every remote pane out of the window. The
-refusal still shows at the foot of the agent list, naming the block.
+**In a standalone config, either `[keymap]` or `[text]` can be refused alone.** A line Muster
+cannot use refuses that block and the rest of the file still applies, including `[[daemon]]`.
+At launch a refused block takes its defaults. On save Muster keeps both running blocks, since it
+checks the file's `[text]` and `[keymap]` for conflicting chords together. The refusal appears
+at the foot of the agent list and names the block. When the config uses includes, a refusal in
+either block rejects the whole edit.
 
 **`muster config check` reads the file the way the window does**, without a window: it prints what
 would be refused and exits 1, or exits 0 when every setting would apply. `--file <path>` checks a
