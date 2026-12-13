@@ -1,0 +1,32 @@
+id = "local-usage-telemetry"
+question = "How does Muster collect, store, gather across daemons, and query local usage telemetry?"
+tags = ["telemetry", "privacy", "daemon", "cli", "config"]
+paths = ["crates/muster-core/src/config.rs", "crates/muster-daemon", "crates/muster-seam", "crates/muster-cli", "Sources/MusterMac/AppMenu.swift", "docs/configuration.md"]
+
+[[revisions]]
+id = "kov0eu9x"
+date = 2026-12-13
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Record typed, privacy-safe usage events (`Action`, `CliCommand`, `ConfigSnapshot`, `PaneLifecycle`, `FeatureError`) in UTC monthly-rotated local JSONL files, separate from ephemeral run logs, kept strictly on the user's machines (nothing ever leaves them).
+
+- **Storage & install/test isolation:** Each daemon and its CLI write to `<socket>.telemetry/` (`daemon-YYYY-MM.jsonl`, `cli-YYYY-MM.jsonl`, mode `0700`/`0600`, resolved from `$MUSTER_DAEMON_SOCKET` so dev checkouts and `./dev` test daemons never pollute release `~/.muster/telemetry/`). The app writes `app-YYYY-MM.jsonl` and gathered remote mirrors under the `Startup.telemetry_dir` path it is handed (empty in seam tests -> records nothing).
+- **Type-enforced privacy:** Never record terminal keystrokes, pane text, message bodies, raw argv/flag values, free-text error strings, file paths, working directories, user-given pane/tab names, or URLs. Core actions use `bindings::Action`, CLI commands use clap command paths and matched `ArgId` names (`ValueSource::CommandLine` only), plugin commands are recorded on the daemon only when matching a registered `CommandSpec`, and `FeatureError` uses typed `Subsystem`/`ErrorCode` enums.
+- **Attribution & zero-RTT CLI:** The macOS shell sends `ActionUsed { action, source }` from `LoggedMenu.performActionForItem`, omni bar picks, and context menus so chords, menu items, and omni-bar actions are distinguished without double-counting CLI commands. CLI records `pane_id` (minted ID) and zero-RTT harness env hints; `muster telemetry summary` joins `pane_id` against daemon `HarnessDetected` records offline.
+- **Config & controls:** `[telemetry]` in `config.toml` sets `enabled = true` (default), `retain_days = 365`, and `max_disk_mb = 256` (each owner prunes only its own directory). App pushes version-gated `SetTelemetry` to daemons (persisted + `disabled` sentinel file for O(1) CLI `stat`).
+- **Byte-identical cross-daemon gathering:** The laptop gathers remote daemon telemetry via version-gated `PullTelemetry` into `remote/<escaped-daemon-id>/<filename>`, trimming strictly at `
+` boundaries and checking a per-file random `file_id` header to detect resets. The mirror file's own byte length is the cursor (no separate cursor file), remote files are never deleted by pulls, and the laptop skips months older than its own `retain_days`.
+- **Query CLI:** `muster telemetry summary|export|sync|clear` with a forward-compatible tolerant reader skipping and counting unknown schema versions, unknown event kinds, and truncated trailing lines.
+'''
+why = '''
+Keeping usage telemetry typed, local-only, and stored in monthly JSONL beside each daemon's socket avoids native SQLite dependencies, isolates dev checkouts and tests from production data, enforces the no-keystrokes/no-user-text invariant structurally, and lets the user and agents analyze real feature usage across local and remote machines with `muster telemetry`, `jq`, or DuckDB. Byte-identical file mirroring removes cursor-file crash windows and keeps remote daemons safe for multiple laptops.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-13
+  quote = "Yep, that seems good for number two ... Okay, the telemetry stuff sounds great. Let's go ahead and queue that up"
+  note = "Owner approved the local monthly JSONL telemetry design, privacy invariants, cross-daemon PullTelemetry gathering, muster telemetry CLI, and the reviewed Rev 2 telemetry spec."
