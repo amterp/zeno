@@ -29,3 +29,26 @@ fn check_lists_what_the_toy_plugin_registers() {
          actions: 1\n    toy.greet at init.lua:72\n  commands: 1\n    toy at init.lua:82\nok\n"
     );
 }
+
+#[test]
+fn check_refuses_an_invalid_action_menu_spec() {
+    for (spec, diagnostic) in [
+        (r#"menus = { "toolbar" }"#, "unknown menu `toolbar`"),
+        (r#"menus = { "omni", [3] = "pane" }"#, "muster.action"),
+        (r#"run_on = "remote""#, "`run_on` must be"),
+        (r#"when = { direction = "east" }"#, "`when` has `direction`"),
+        (r#"when = { quiet = "yes" }"#, "`quiet` must be true or false"),
+        (r#"when = { kind = "shell" }"#, "unknown `kind`"),
+        (r#"when = { state = { "idle", "waitingish" } }"#, "unknown `state`"),
+        (r#"when = { harness = { "codex", 1 } }"#, "`harness` must be"),
+    ] {
+        let mut source = toy();
+        source.files.insert(
+            "init.lua".to_string(),
+            format!("muster.action(\"pick\", {{ {spec} }}, function() end)"),
+        );
+        let checked = check(&source);
+        assert!(!checked.ok(), "{spec} unexpectedly registered");
+        assert!(checked.render().contains(diagnostic), "{}", checked.render());
+    }
+}

@@ -7,6 +7,8 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 
+use muster_core::AgentState;
+use muster_core::plugin_action::{ActionMenu, ActionPaneKind, ActionRunOn, ActionWhen};
 use serde::{Deserialize, Serialize};
 
 use crate::duration;
@@ -24,6 +26,9 @@ pub struct ActionSpec {
     /// Its handler asks the person with `ui.pick` or `ui.input`, so only a person at a window
     /// runs it.
     pub interactive: bool,
+    pub menus: Vec<ActionMenu>,
+    pub when: Option<ActionWhen>,
+    pub run_on: ActionRunOn,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -276,7 +281,11 @@ impl ActionSpec {
         let Json::Object(spec) = spec else {
             return Err(format!("{what}: the spec must be a table"));
         };
-        refuse_unknown(spec, &["title", "args", "pane", "interactive"], &what)?;
+        refuse_unknown(
+            spec,
+            &["title", "args", "pane", "interactive", "menus", "when", "run_on"],
+            &what,
+        )?;
         let pane = match spec.get("pane").and_then(Json::as_str) {
             None if !spec.contains_key("pane") => PaneUse::None,
             Some("none") => PaneUse::None,
@@ -293,6 +302,24 @@ impl ActionSpec {
             Some(Json::Bool(interactive)) => *interactive,
             Some(_) => return Err(format!("{what}: `interactive` must be true or false")),
         };
+        let menus = match spec.get("menus") {
+            None => vec![ActionMenu::Omni],
+            Some(list) => strings(list, "`menus`", &what, false)?
+                .into_iter()
+                .map(|name| {
+                    ActionMenu::parse(name)
+                        .ok_or_else(|| format!("{what}: unknown menu `{name}` in `menus`"))
+                })
+                .collect::<Result<_, _>>()?,
+        };
+        let run_on = match spec.get("run_on") {
+            None => ActionRunOn::Pane,
+            Some(value) => value
+                .as_str()
+                .and_then(ActionRunOn::parse)
+                .ok_or_else(|| format!("{what}: `run_on` must be \"pane\" or \"workstation\""))?,
+        };
+        let when = spec.get("when").map(|value| read_when(value, &what)).transpose()?;
         Ok(ActionSpec {
             id: format!("{plugin}.{name}"),
             plugin: plugin.clone(),
@@ -301,6 +328,9 @@ impl ActionSpec {
             pane,
             args: named_params(spec, "args", &what)?,
             interactive,
+            menus,
+            when,
+            run_on,
         })
     }
 
@@ -328,6 +358,77 @@ impl ActionSpec {
         }
         Ok(read)
     }
+}
+
+fn strings<'a>(
+    value: &'a Json,
+    key: &str,
+    what: &str,
+    allow_scalar: bool,
+) -> Result<Vec<&'a str>, String> {
+    let list = match value {
+        Json::String(value) if allow_scalar => return Ok(vec![value]),
+        Json::Object(fields) if fields.is_empty() => return Ok(Vec::new()),
+        Json::Array(values) => values.iter().map(Json::as_str).collect::<Option<Vec<_>>>(),
+        _ => None,
+    };
+    list.ok_or_else(|| {
+        let expected =
+            if allow_scalar { "a string or a list of strings" } else { "a list of strings" };
+        format!("{what}: {key} must be {expected}")
+    })
+}
+
+fn read_when(value: &Json, action: &str) -> Result<ActionWhen, String> {
+    let what = format!("{action}: `when`");
+    let Some(fields) = value.as_object() else {
+        return Err(format!("{what} must be a table of predicates"));
+    };
+    refuse_unknown(
+        fields,
+        &["kind", "harness", "state", "floating", "hidden", "quiet", "daemon", "has_decoration"],
+        &what,
+    )?;
+    let predicate_text = |key| fields.get(key).map(|_| text(fields, key, &what)).transpose();
+    let list = |key: &str| {
+        fields.get(key).map(|value| strings(value, &format!("`{key}`"), &what, true)).transpose()
+    };
+    let predicate_bool = |key| {
+        fields
+            .get(key)
+            .map(|value| {
+                value.as_bool().ok_or_else(|| format!("{what}: `{key}` must be true or false"))
+            })
+            .transpose()
+    };
+    let kind = predicate_text("kind")?
+        .map(|name| {
+            ActionPaneKind::parse(&name).ok_or_else(|| format!("{what}: unknown `kind` `{name}`"))
+        })
+        .transpose()?;
+    let state = list("state")?
+        .map(|words| {
+            words
+                .into_iter()
+                .map(|word| {
+                    AgentState::ALL
+                        .into_iter()
+                        .find(|state| state.as_str() == word)
+                        .ok_or_else(|| format!("{what}: unknown `state` `{word}`"))
+                })
+                .collect::<Result<_, _>>()
+        })
+        .transpose()?;
+    Ok(ActionWhen {
+        kind,
+        harness: list("harness")?.map(|words| words.into_iter().map(str::to_string).collect()),
+        state,
+        floating: predicate_bool("floating")?,
+        hidden: predicate_bool("hidden")?,
+        quiet: predicate_bool("quiet")?,
+        daemon: predicate_text("daemon")?,
+        has_decoration: predicate_text("has_decoration")?,
+    })
 }
 
 impl CommandSpec {
@@ -795,5 +896,40 @@ mod tests {
         assert_eq!(args(json!({ "minutes": 30 })).unwrap()["minutes"], json!(30));
         assert!(args(json!({ "minutes": true })).unwrap_err().contains("takes a int"));
         assert!(args(json!({ "hours": 1 })).unwrap_err().contains("no argument `hours`"));
+    }
+
+    #[test]
+    fn action_menu_defaults_only_apply_to_omitted_fields() {
+        let parse = |spec| ActionSpec::parse(&plugin(), "pick", &spec).unwrap();
+        let default = parse(json!({}));
+        assert_eq!(default.menus, [ActionMenu::Omni]);
+        assert_eq!(default.run_on, ActionRunOn::Pane);
+        assert!(default.when.is_none());
+        assert!(parse(json!({ "menus": {} })).menus.is_empty());
+
+        let explicit = parse(json!({
+            "menus": ["pane", "agent_row", "tab"],
+            "run_on": "workstation",
+            "when": {
+                "kind": "terminal", "harness": "codex", "state": ["idle", "done"],
+                "floating": false, "hidden": true, "quiet": false,
+                "daemon": "build", "has_decoration": "pr_number"
+            }
+        }));
+        assert_eq!(explicit.menus, [ActionMenu::Pane, ActionMenu::AgentRow, ActionMenu::Tab]);
+        assert_eq!(explicit.run_on, ActionRunOn::Workstation);
+        assert_eq!(
+            explicit.when,
+            Some(ActionWhen {
+                kind: Some(ActionPaneKind::Terminal),
+                harness: Some(vec!["codex".to_string()]),
+                state: Some(vec![AgentState::Idle, AgentState::Done]),
+                floating: Some(false),
+                hidden: Some(true),
+                quiet: Some(false),
+                daemon: Some("build".to_string()),
+                has_decoration: Some("pr_number".to_string()),
+            })
+        );
     }
 }
