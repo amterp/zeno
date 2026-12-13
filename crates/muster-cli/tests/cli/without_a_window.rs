@@ -1122,6 +1122,50 @@ fn a_send_the_pane_never_shows_is_refused(here: &Here) {
     until_text(&mut control, "p1", "cleared\n");
 }
 
+#[test]
+fn a_send_checks_canonical_line_lengths_before_queueing() {
+    let here = Here::new(Daemon::start_built());
+    let mut control = here.daemon.connect();
+    let start_reader = |control: &mut muster_harness::Control, name: &str, modes: &str| {
+        let out = here.daemon.root().join(name);
+        make(
+            control,
+            proto::pane_request::Create {
+                command: Some(format!(
+                    "{}; printf 'receiving\\n'; exec cat > '{}'",
+                    muster_harness::stty(modes),
+                    out.display()
+                )),
+                ..create(name, in_new_tab(&format!("t-{name}")))
+            },
+        );
+        until_text(control, name, "receiving");
+        out
+    };
+    let canonical = start_reader(&mut control, "canonical", "icanon icrnl -inlcr -igncr -echo");
+    let raw = start_reader(&mut control, "raw", "raw -echo");
+    let send = |pane: &str, text: &str| here.muster(&["pane", "send", pane, "--enter", text]);
+    let line_bytes = if cfg!(target_os = "macos") { 1023 } else { 4095 };
+    let boundary = "x".repeat(line_bytes);
+    let too_long = format!("é{boundary}");
+    let refused = refused_with(&send("canonical", &format!("keep out\n{too_long}")), 1);
+    assert!(refused.contains("canonical mode") && refused.contains("--force"), "{refused}");
+
+    let text = format!("{boundary}\nsecond line");
+    let complete = format!("{text}\n");
+    ok(&send("canonical", &text));
+    until_some(
+        "the canonical program to read both lines and nothing from the refused send",
+        || (std::fs::read_to_string(&canonical).ok()? == complete).then_some(()),
+    );
+
+    ok(&send("raw", &too_long));
+    until_some("the raw program to read the entire oversized line", || {
+        (std::fs::read_to_string(&raw).ok()? == format!("{too_long}\r")).then_some(())
+    });
+    ok(&here.muster(&["pane", "send", "canonical", "--force", "--enter", &too_long]));
+}
+
 /// Text sent into an agent's prompt that already holds a draft is refused, naming the draft,
 /// since the next Return would submit both as one prompt. `--append` adds to it, and Return
 /// alone, or a lone space with it, still submits what the prompt holds.

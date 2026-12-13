@@ -23,6 +23,7 @@ const NUDGE_RETRIED: Duration = Duration::from_mins(1);
 
 /// How long detection leaves an agent's screen unjudged when it starts reading it.
 const STARTUP_GRACE: Duration = Duration::from_secs(3);
+const COMPACT_TEXT_BYTES: usize = 64 * 1024;
 
 struct Pane {
     daemon: Daemon,
@@ -445,7 +446,11 @@ fn a_compaction_is_refused_where_nothing_could_type_it() {
 
     let mut p1 = Pane::with_an_agent();
     assert_eq!(p1.compact(Some("keep\nthe notes")), proto::Outcome::Refused, "two lines");
-    assert_eq!(p1.compact(Some(&"x".repeat(513))), proto::Outcome::Refused, "a brief");
+    assert_eq!(
+        p1.compact(Some(&"x".repeat(COMPACT_TEXT_BYTES + 1))),
+        proto::Outcome::Refused,
+        "a brief over 64 KiB"
+    );
     let elsewhere = proto::pane_request::Compact {
         pane: "p9".to_string(),
         focus: None,
@@ -1331,14 +1336,79 @@ fn a_later_compaction_takes_back_a_prompt_still_owed() {
 }
 
 #[test]
-fn a_prompt_to_carry_on_with_is_refused_as_a_focus_is() {
+fn a_prompt_to_carry_on_with_refuses_an_oversized_prompt_or_control_character() {
     let mut p1 = Pane::with_an_agent();
     let refused = |p1: &mut Pane, then: &str| p1.compact_then(None, Some(then)).outcome();
-    assert_eq!(refused(&mut p1, "two\nlines"), proto::Outcome::Refused);
-    assert_eq!(refused(&mut p1, &"x".repeat(513)), proto::Outcome::Refused);
+    assert_eq!(refused(&mut p1, "two\0lines"), proto::Outcome::Refused);
+    assert_eq!(refused(&mut p1, "two\x1blines"), proto::Outcome::Refused);
+    assert_eq!(refused(&mut p1, &"x".repeat(COMPACT_TEXT_BYTES + 1)), proto::Outcome::Refused);
     let refused = p1.would_have_typed();
     assert_eq!(p1.typed(refused), 0, "a refused ask compacted");
     assert_eq!(agent_heard_to_here(&p1.daemon, "p1"), Vec::<String>::new());
+}
+
+#[test]
+fn a_compaction_delivers_a_64_kib_focus_and_multiline_follow_up() {
+    let daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    let focus = "é".repeat(COMPACT_TEXT_BYTES / 2);
+    let follow_up = format!("{}\nnext", "y".repeat(COMPACT_TEXT_BYTES - 5));
+    let submitted = |text: &str| {
+        let mut encoded = muster_vt::encode_paste(text, true);
+        encoded.push(b'\r');
+        encoded
+    };
+    let command = submitted(&format!("/compact {focus}"));
+    let prompt = submitted(&follow_up);
+    let agent = daemon.root().join("claude");
+    muster_harness::write_local_script(
+        &agent,
+        &format!(
+            "{}\nprintf '\\033[?2004hPROBE-PROMPT> '\n\
+             head -c {} > \"$HOME/focus.received\"\n\
+             printf '\\033[H\\033[2Jcompaction read\\r\\nPROBE-PROMPT> '\n\
+             head -c {} > \"$HOME/follow-up.received\"\n\
+             printf '\\033[H\\033[2JPROBE-PROMPT> [Pasted text #1 +2 lines]'\n\
+             head -c 1 > \"$HOME/return.received\"\n\
+             printf '\\033[H\\033[2JPROBE-PROMPT> '\n\
+             cat >/dev/null",
+            muster_harness::stty("raw -echo"),
+            command.len(),
+            prompt.len()
+        ),
+    );
+    make(
+        &mut control,
+        proto::pane_request::Create {
+            command: Some(format!("exec {}", agent.display())),
+            ..create("p1", in_new_tab("t1"))
+        },
+    );
+    until_text(&mut control, "p1", "PROBE-PROMPT>");
+    daemon.advance(STARTUP_GRACE);
+    daemon.until_agent("p1", proto::AgentState::Idle);
+    let mut p1 = Pane { daemon, control };
+    let asked = p1.compact_then(Some(&focus), Some(&follow_up));
+    assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
+    let check = |file: &str, expected: &[u8]| {
+        let file = p1.daemon.root().join("home").join(file);
+        until_some(&format!("{} to be complete", file.display()), || {
+            let bytes = std::fs::read(&file).ok()?;
+            (bytes.len() == expected.len()).then_some(bytes)
+        })
+        .iter()
+        .zip(expected)
+        .position(|(got, want)| got != want)
+    };
+    p1.daemon.advance(QUIET);
+    assert_eq!(check("focus.received", &command), None, "compaction command bytes");
+    until_text(&mut p1.control, "p1", "compaction read");
+    p1.daemon.advance(SETTLE);
+    p1.daemon.advance(QUIET);
+    assert_eq!(check("follow-up.received", &prompt), None, "follow-up prompt bytes");
+    until_text(&mut p1.control, "p1", "[Pasted text #1 +2 lines]");
+    p1.daemon.advance(SETTLE);
+    assert_eq!(check("return.received", b"\r"), None, "only a second Return");
 }
 
 impl Pane {

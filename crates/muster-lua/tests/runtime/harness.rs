@@ -203,12 +203,15 @@ pub(crate) const SAID: &str = "local seen = 0
 fn a_line_a_daemon_cannot_type_ends_the_try_refused_in_a_test_too() {
     passes(
         "local asked = {
-           long = { focus = string.rep('x', 513) },
-           fits = { focus = string.rep('x', 512) },
+           long = { focus = string.rep('é', 32768) .. 'x' },
+           fits = { focus = string.rep('é', 32768),
+             then_prompt = 'one\\n' .. string.rep('y', 65532) },
            newline = { focus = 'keep\\nthis' },
-           long_then = { then_prompt = string.rep('y', 513) },
-           clear_then = { clear = true, then_prompt = string.rep('y', 513) },
-           shell = { focus = string.rep('x', 513) },
+           long_then = { then_prompt = 'one\\n' .. string.rep('y', 65533) },
+           clear_then = { clear = true, then_prompt = string.rep('y', 65537) },
+           nul_then = { then_prompt = 'one' .. string.char(0) .. 'two' },
+           esc_then = { then_prompt = 'one' .. string.char(27) .. 'two' },
+           shell = { focus = string.rep('x', 65537) },
          }
          muster.on('pane.opened', { scope = 'all' }, function(ev)
            local pane = muster.pane(ev.pane)
@@ -227,14 +230,15 @@ fn a_line_a_daemon_cannot_type_ends_the_try_refused_in_a_test_too() {
         &format!(
             "{SAID}
          t.case('refused', function()
-           for _, callsign in ipairs({{ 'long', 'newline', 'long_then', 'clear_then' }}) do
+           for _, callsign in ipairs({{ 'long', 'newline', 'long_then', 'clear_then',
+               'nul_then', 'esc_then' }}) do
              t.pane{{ callsign = callsign, harness = 'claude' }}
              t.expect_intent{{ operation = callsign }}
              t.eq(said(), {{ {{ 'ended', {{ operation = callsign, outcome = 'refused',
                reason = 'invalid' }} }} }}, callsign)
            end
            t.pane{{ callsign = 'fits', harness = 'claude' }}
-           t.eq(said(), {{}}, 'a focus of 512 bytes is typed')
+           t.eq(said(), {{}}, 'a 64 KiB focus and multiline prompt are accepted')
            t.expect_intent{{ intent = 'compact', operation = 'fits' }}
            -- A daemon refuses a pane that runs no agent before it reads the line.
            t.pane{{ callsign = 'shell' }}
