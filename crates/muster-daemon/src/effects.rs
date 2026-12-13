@@ -292,7 +292,7 @@ pub(crate) fn publish(receiver: &Receiver<Report>, shared: &Weak<Shared>) {
         if let Reported::RunEnded(status) = report.what {
             let failed = shared.lock().helper_run_ended(report.serial);
             if let Some((pane, callsign, parent)) = failed {
-                crate::messages::helper_launch_failed(&shared, pane, &callsign, parent, status);
+                crate::messages::helper_launch_failed(&shared, &pane, &callsign, &parent, status);
             }
         } else {
             shared.lock().reported(report);

@@ -2699,6 +2699,10 @@ fn a_helper_whose_launch_fails_tells_its_waiting_parent() {
         ..helper("p2", "p1", among_helpers("t2", "helpers"))
     };
     make(&mut agent.control, create);
+    let callsign = crate::persistence::record(&snapshot(&mut agent.control), "p2")
+        .callsign
+        .clone()
+        .expect("the helper has a callsign");
     agent.post("p2", "review the changes");
     expect(
         &mut agent.control,
@@ -2717,12 +2721,13 @@ fn a_helper_whose_launch_fails_tells_its_waiting_parent() {
         let parent = records.into_iter().find(|pane| pane.pane == "p1").unwrap();
         parent.facts.and_then(|facts| facts.waiting).is_none().then_some(())
     });
+    let expected = format!(
+        "@muster: Helper {callsign} exited with status 1 before Muster found an agent. Its pane \
+         is still open so you can check what happened."
+    );
     until_some("the helper's exit notice", || {
         let messages = agent.read_in_its_pane();
-        messages
-            .iter()
-            .any(|msg| msg.starts_with("@muster: ") && msg.contains("exited with status 1"))
-            .then_some(())
+        (!messages.is_empty()).then(|| assert_eq!(messages, std::slice::from_ref(&expected)))
     });
     assert!(agent.read_in_its_pane().is_empty());
     expect(

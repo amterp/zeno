@@ -75,13 +75,14 @@ pub(crate) fn tell_person_as_muster(shared: &Shared, body: &str) -> Result<(), S
 
 pub(crate) fn helper_launch_failed(
     shared: &Arc<Shared>,
-    pane: String,
+    pane: &str,
     callsign: &str,
-    parent: String,
+    parent: &str,
     status: i32,
 ) {
     let body = format!(
-        "Helper {callsign} exited with status {status} before an agent started. Its pane is still +         open so you can check what happened."
+        "Helper {callsign} exited with status {status} before Muster found an agent. Its pane is \
+         still open so you can check what happened."
     );
     let result = tell_between(
         shared,
@@ -89,8 +90,8 @@ pub(crate) fn helper_launch_failed(
         &TellBetween {
             plugin: "helpers",
             submission: crate::compaction::serial(),
-            about: &pane,
-            to: &parent,
+            about: pane,
+            to: parent,
             body: &body,
             expect: &muster_verbs::Expect::default(),
             unless_busy: false,
@@ -98,7 +99,7 @@ pub(crate) fn helper_launch_failed(
             first: None,
         },
         Box::new({
-            let pane = pane.clone();
+            let pane = pane.to_string();
             move |answered| {
                 if answered != Answered::Posted {
                     log::warn(
