@@ -21,6 +21,12 @@
       "body": "A reviewer's reading of the cause, unchecked: at about 25 columns Claude Code's status line draws a rule of its own, and detection takes a status-line row for the prompt. The screen and the detection output from pane pecan at 2026-12-13 14:52 are saved under docs-free scratch and summarized here: prompt box drawn and empty, rule matched on the status line's row. Ask for the capture if needed before it is cleaned up.",
       "author": "Alexander Terp",
       "created_at_millis": 1797197342874
+    },
+    {
+      "id": "c_3GsBYLmtJ",
+      "body": "2026-12-13 ~17:00: the same halt hit the integrator's own full-width pane (pepper, Claude Code): a wake line for pecan+pepper-2 #22 sat typed in its prompt without its Return until the owner pressed Enter by hand. Workaround in force: a schedule (pepper-flush-prompt) presses Return in that pane every three minutes.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797202939979
     }
   ],
   "created_at_millis": 1797195235357,
@@ -31,7 +37,7 @@
   "provenance": "ai-proposed",
   "title": "A wake is held as 'its prompt is not on its screen' for a Claude Code pane about 24 columns wide, though its empty prompt is drawn",
   "type": "bug",
-  "updated_at_millis": 1797197342875,
+  "updated_at_millis": 1797202939980,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797195235357}
   ]
