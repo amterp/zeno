@@ -27,3 +27,29 @@ The owner wants diagrams, tables and visualizations beside an agent's chat, and 
   date = 2026-11-18
   quote = "Remember muster may be macos only now (for window) but we're committed to portability and leaving door open for and building for cross platform"
   note = "Said with the same answer, about the canvas design as a whole."
+
+[[revisions]]
+id = "6msut44a"
+base = "4fmgx5mh"
+date = 2026-12-13
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A canvas pane draws in the platform's web view (`WKWebView` on macOS), with `crates/muster-core/src/canvas.rs` remaining the single source of truth for `CanvasPolicy` and `crates/muster-core/src/roster.rs` owning canvas pane display identity across headers, sidebar, omni bar, and notifications.
+
+- **Local document canvases (Markdown, HTML, Image):** Served via a per-canvas custom scheme (`muster-canvas://<pane-id>/`) rather than an opaque `about:blank` origin so `localStorage`, relative URLs, `fetch`/WebSocket CORS to `localhost`, and origin verification work cleanly. Main-frame `<a href>` clicks open in the default browser; subframe `<iframe>` loads work under `canvas_policy = "unrestricted"`.
+- **`window.muster` JS bridge (local unrestricted HTML canvases only):** Injected only into the main frame of local HTML documents when `canvas_policy = "unrestricted"` (never under `offline`, `no-scripts`, Markdown, Image, or URL canvases), validated by main-frame origin and per-load token. Exposes frozen `info`, `post(body, opts?)` (speaks as the canvas pane `<callsign>` with author kind `canvas`, never `@human`, scoped to the opener pane or a group the opener belongs to), and `action(id, args?)` (plugin actions only under `Caller::Canvas`, refusing `core.*` destructive actions). No direct `window.muster.exec` is exposed.
+- **Live URL canvases (`CanvasKind::Url`):** `muster canvas open http(s)://...` loads directly in the web view under `canvas_policy = "unrestricted"` (refused under `offline`/`no-scripts` and gated by `open_urls` for programmatic opens), with a dedicated persistent `WKWebsiteDataStore`, in-place navigation, canvas-owned SSH `localhost` forwarding (`LoopbackLink::here`), a thin navigation bar (back/forward/reload/URL bar/open in browser) backed by rebindable core actions and CLI verbs, and no `window.muster` bridge. Explicitly not a full browser (no extensions, bookmarks, history manager, password manager, downloads UI, or popup windows).
+'''
+why = '''
+Serving local canvases from a real custom-scheme origin unlocks modern interactive HTML and local dev-server integration without opaque-origin failures. Scoping `window.muster` to canvas-authored opener messages and non-core plugin actions lets agents build interactive UIs without a local HTTP server while preventing `@human` impersonation or destructive core calls. Reusing the embedded OS web view for thin live-URL panes brings live dev servers and quick browsing beside agents with minimal surface area.
+'''
+change = "Serve local document canvases on a real custom-scheme origin (`muster-canvas://<pane-id>/`), expose a scoped `window.muster` bridge on local unrestricted HTML canvases, and add thin live-URL canvases (`CanvasKind::Url`) rendered in the OS web view."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-13
+  quote = "Yeah, all of those sound good ... But yeah, all of this sounds good. Let's proceed ... Yep, sounds good. Let's go ahead."
+  note = "Owner approved the window.muster bridge scope, thin live-URL canvas panes with persistent storage and canvas-owned SSH forwarding, the canvas header pane-name fix, and the reviewed Track 3 spec."

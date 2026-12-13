@@ -69,3 +69,27 @@ change = "Limits page scripts to HTML canvases, names the opt-out canvas_scripts
   date = 2026-12-09
   quote = "Okay. What if we defer networking but go with your default on scripting approach? ... we can still iterate in later releases"
   note = "On whether to let canvases reach the network in the same change that turns scripts on by default."
+
+[[revisions]]
+id = "t2zgfwlz"
+base = "7vi9452b"
+date = 2026-12-13
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+HTML canvases default to unrestricted (`canvas_policy = "unrestricted"` in `config.toml`, replacing `canvas_scripts`): full JavaScript, full networking (including `localhost` dev servers, CDNs, and WebSockets), no WebKit Lockdown Mode, native web context menu and Web Inspector on the page body, enabled forms (`NSOpenPanel`, `NSAlert`), and a clean header with no extra badge.
+
+Users may opt out per install with `canvas_policy = "offline"` (WebKit Lockdown Mode, offline content-rule allowlist, non-persistent data store, and no `window.muster` bridge) or `canvas_policy = "no-scripts"` (offline with page JavaScript disabled). Markdown and Image canvases are rendered by Muster itself and always remain offline and script-free regardless of `canvas_policy`.
+'''
+why = '''
+An agent running on the user's machine is already trusted at the OS level, and forcing HTML canvases into offline Lockdown Mode blocks CDNs, local dev servers, WebSockets, WebGL, WASM, web fonts, and normal forms. Defaulting HTML canvases to an unrestricted renderer removes friction while preserving `"offline"` and `"no-scripts"` as one clean opt-out knob and keeping Muster-rendered Markdown and Image documents safe.
+'''
+change = "Supersedes r2 and waiting r3: make HTML canvases unrestricted by default via `canvas_policy = \"unrestricted\"` (replacing `canvas_scripts`), with `\"offline\"` and `\"no-scripts\"` opt-outs, keeping Markdown and Image canvases offline and script-free."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-13
+  quote = "So I really kind of leaning towards lower barrier to usage here and ease of use, which is just to not really have sandboxing or network sandboxing or machine sandboxing, like just make it kind of just an unsandbox plain almost renderer ... Yeah, all of those sound good ... Yep, sounds good. Let's go ahead."
+  note = "Owner decided to default HTML canvases to unrestricted (replacing canvas_scripts with canvas_policy = unrestricted | offline | no-scripts, keeping Markdown and Image offline/script-free, and keeping the header clean) and approved the reviewed Track 3 spec."
