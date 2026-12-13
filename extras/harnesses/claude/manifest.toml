@@ -1,7 +1,7 @@
 id = "claude"
-version = "2026.12.09.1"
+version = "2026.12.13.1"
 min_engine_version = 21
-updated_at = "2026-12-09T00:00:00Z"
+updated_at = "2026-12-13T00:00:00Z"
 aliases = ["claude-code"]
 
 # The composer sits between the last two horizontal rules. Its lower border may have a label.
@@ -106,6 +106,7 @@ any = [
 # the turn is drawn above it with the same caret.
 prompt = '^\s*❯\s?'
 prompt_region = "composer"
+prompt_placeholder = '^Press up to edit queued messages$'
 
 # The parent takes input while its child keeps the busy title animating (2.1.318 recording).
 [[rules]]
@@ -116,6 +117,7 @@ priority = 1110
 visible_idle = true
 prompt = '^\s*❯\s?'
 prompt_region = "composer"
+prompt_placeholder = '^Press up to edit queued messages$'
 line_regex = ['^\s*[\x{002A}\x{00B7}\x{2722}\x{2736}\x{273B}\x{273D}]\s+Waiting for [1-9]\d* background agents? to finish\s*$']
 
 [[rules]]
@@ -322,6 +324,7 @@ visible_idle = true
 line_regex = ['^\s*❯']
 # What follows the caret is the prompt's text; 2.1.283 puts a no-break space after it.
 prompt = '^\s*❯\s?'
+prompt_placeholder = '^Press up to edit queued messages$'
 not = [
   { contains = ["enter to select"] },
   { contains = ["esc to cancel"] },

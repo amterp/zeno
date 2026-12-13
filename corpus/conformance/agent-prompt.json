@@ -158,6 +158,19 @@
       }
     },
     {
+      "name": "claude: queued-message hint drawn without faint styling",
+      "why": "Claude Code can draw the hint in the empty composer in a style the terminal's typed view retains.",
+      "given": {
+        "agent": "claude",
+        "screen": "✢ Thinking… (6s · thinking with high effort)\n\n────────────────────────────────────\n❯ Press up to edit queued messages\n────────────────────────────────────\n  ⏸ manual mode on · ← for agents\n",
+        "title": "◐ Writing a story"
+      },
+      "expect": {
+        "atPrompt": true,
+        "whileWorking": true
+      }
+    },
+    {
       "name": "claude 2.1.283: a permission prompt is not the prompt",
       "why": "A Return here answers the dialog.",
       "given": {
