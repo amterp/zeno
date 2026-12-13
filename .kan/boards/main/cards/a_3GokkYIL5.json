@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "a-wake-names",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797194759976,
+  "creator": "Alexander Terp",
+  "description": "2026-12-13, pane pepper (Claude Code, 0.33.0). Three wake lines arrived together as one prompt, each 'Read it now, before you go on', naming banjo+pepper #9, ember+pepper #11 and pepper+turtle #8-9. All had been delivered earlier in the turn through the PostToolUse hook's --read-messages at-work output and read then; msg read answered 'nothing unread' for two of the three groups, and the third held only a newer message (#14). Likely the hook's hand-over does not retire the ring owed for the same messages.",
+  "id": "a_3GokkYIL5",
+  "position": "b6F",
+  "provenance": "ai-proposed",
+  "title": "A wake names messages its pane already read: 'Read it now' for #9, #11 and #8-9 after all three groups read 'nothing unread'",
+  "type": "bug",
+  "updated_at_millis": 1797194759976,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797194759976}
+  ]
+}
