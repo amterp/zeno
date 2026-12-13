@@ -76,6 +76,18 @@ impl Pane {
             .unwrap_or_default()
     }
 
+    fn types_directly(&self, text: &str) {
+        use proto::input_event::{Input, Perform, perform::Action};
+        let mut input = muster_harness::Input::connect(self.daemon.socket_path());
+        input.send(
+            "p1",
+            Input::Perform(Perform {
+                action: Some(Action::Raw(format!("{text}\r").into_bytes())),
+                key: None,
+            }),
+        );
+    }
+
     /// Reports `state` as `claude`'s hooks do, with the empty wait its prompt hook sends.
     fn hook_reports(&mut self, state: proto::AgentState) {
         let mut report = proto::pane_request::Report {
@@ -647,11 +659,12 @@ fn a_direct_reply_ends_the_wait_on_the_human() {
         worker.daemon.until_agent("p1", proto::AgentState::Idle);
 
         if with_hook {
-            worker.daemon.type_into("p1", "the human answered");
+            worker.types_directly("the human answered");
             until_text(&mut worker.control, "p1", "tick 1");
             worker.hook_reports(proto::AgentState::Working);
         } else {
-            worker.daemon.set_agent_state("p1", proto::AgentState::Working);
+            worker.types_directly("working");
+            worker.daemon.until_agent("p1", proto::AgentState::Working);
         }
         assert!(worker.waiting_on().is_none(), "the human started a turn (hook: {with_hook})");
 
@@ -669,8 +682,20 @@ fn a_direct_reply_does_not_end_a_wait_only_on_another_pane() {
     let declared = worker.declares_from("p2");
     assert_eq!(declared.outcome(), proto::Outcome::Done, "{}", declared.answer.reason);
 
-    worker.daemon.set_agent_state("p1", proto::AgentState::Working);
+    worker.types_directly("working");
+    worker.daemon.until_agent("p1", proto::AgentState::Working);
     assert_eq!(worker.waits_on_senders(), ["p2"]);
+}
+
+#[test]
+fn a_programmatic_send_does_not_end_a_wait_on_the_human() {
+    let mut worker = Pane::with_an_agent();
+    let declared = worker.declares_from("@human");
+    assert_eq!(declared.outcome(), proto::Outcome::Done, "{}", declared.answer.reason);
+
+    worker.daemon.set_agent_state("p1", proto::AgentState::Working);
+    worker.hook_reports(proto::AgentState::Working);
+    assert_eq!(worker.waits_on_senders(), ["@human"]);
 }
 
 /// Pane `p1` and the panes `others`, each with an agent, and `p1` working: a turn in which what

@@ -639,6 +639,7 @@ impl Writer {
         let someones = input.is_someones_text();
         let by = input.typed_by();
         let keyed = input.is_keyed();
+        let in_pane = matches!(input, Input::Key(_) | Input::Bound(_));
         // The encoding is released before the write, which can wait on a program that is
         // not reading, so the reader's refresh never waits on it.
         let bytes = self.encode(input);
@@ -647,7 +648,7 @@ impl Writer {
         }
         // Before the write and after each piece of it the program takes: a write the program
         // is slow to take is echoed piece by piece while it goes on.
-        if keyed
+        if in_pane
             && submits(&bytes)
             && let Some(io) = self.io.upgrade()
         {
