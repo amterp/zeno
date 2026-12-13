@@ -15,6 +15,7 @@ use muster_core::fields;
 use muster_core::reconnect::Attempts;
 
 use crate::remote::{Remote, master_client_arguments, quoted};
+use crate::route::{Routes, SystemRoutes};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailureKind {
@@ -271,6 +272,16 @@ impl Tunnel {
         forward: Forward,
         report: Report,
         cancel: &AtomicBool,
+    ) -> Result<Tunnel, Failure> {
+        Self::open_routed(forward, report, cancel, Arc::new(SystemRoutes))
+    }
+
+    /// [`Tunnel::open_until`], on a machine whose routes are `routes`.
+    pub fn open_routed(
+        forward: Forward,
+        report: Report,
+        cancel: &AtomicBool,
+        _routes: Arc<dyn Routes>,
     ) -> Result<Tunnel, Failure> {
         if forward.local_socket.len() > SUN_PATH_LIMIT
             || forward.control_path.len() > SUN_PATH_LIMIT

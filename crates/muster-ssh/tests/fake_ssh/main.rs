@@ -8,5 +8,6 @@
 
 mod fake;
 mod foreign_master;
+mod rerouted;
 mod sealed;
 mod slow_check;

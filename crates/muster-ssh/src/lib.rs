@@ -22,6 +22,7 @@
 //! path over there, which is how a program on the far machine reaches the window that drew it.
 
 mod remote;
+mod route;
 pub mod transfer;
 mod tunnel;
 
@@ -35,6 +36,7 @@ fn sealed_command(program: &str) -> std::process::Command {
 }
 
 pub use remote::{Platform, Remote, quoted};
+pub use route::{Connection, Routes, SystemRoutes};
 pub use tunnel::end_master_at;
 pub use tunnel::{
     Failure, FailureKind, Forward, MasterIdentity, Report, Reverse, State, Tunnel, WindowForward,
