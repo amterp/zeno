@@ -20,10 +20,10 @@ use std::time::{Duration, Instant};
 
 use muster::proto::{
     AdjustFontSize, AdoptHelpers, ArrangePane, ClosePane, CreateTab, EqualizePanes, Event,
-    FocusPane, OpenWindow, PaneText, ReadPane, ReadWindow, RemoveFromTab, RenamePane, RenameTab,
-    Request, ResizePane, Response, RosterChanged, SendToPane, SetFloatingPane, SetPaneColor,
-    SetSplitRatio, SetTabColor, SplitPane, Startup, ZoomPane, event, request, response,
-    set_floating_pane,
+    FocusPane, OmniBarAction, OpenWindow, PaneText, ReadPane, ReadWindow, RemoveFromTab,
+    RenamePane, RenameTab, Request, ResizePane, Response, RosterChanged, SearchOmniBar, SendToPane,
+    SetFloatingPane, SetPaneColor, SetSplitRatio, SetTabColor, SplitPane, Startup, ZoomPane, event,
+    omni_bar_item, request, response, set_floating_pane,
 };
 use muster::testing::assert_ok;
 use muster_daemon_proto as daemon_proto;
@@ -69,6 +69,34 @@ fn a_window_showing_two_machines() -> TwoMachines {
         || format!("the list holds {:?}", rows()),
     );
     machines
+}
+
+#[test]
+fn the_omni_bar_finds_splits_on_attached_machines_by_side_and_name() {
+    let _turn = muster::testing::fresh_session();
+    let _machines = a_window_showing_two_machines();
+    let result = answer(request::Payload::SearchOmniBar(SearchOmniBar {
+        query: "> split down devenv".into(),
+        actions: [
+            ("core.split_down", "Split Down"),
+            ("core.split_down@laptop", "Split Down on laptop"),
+            ("core.split_down@devenv", "Split Down on devenv"),
+            ("core.split_right@devenv", "Split Right on devenv"),
+            ("core.split_down@absent", "Split Down on devenv"),
+            ("core.split_left@devenv", "Split Down on devenv"),
+        ]
+        .into_iter()
+        .map(|(name, title)| OmniBarAction { name: name.into(), title: title.into() })
+        .collect(),
+    }));
+    let Some(response::Payload::OmniBarResults(results)) = result.payload else {
+        panic!("expected search results, got {result:?}");
+    };
+    assert_eq!(results.items.len(), 1, "{results:?}");
+    assert!(matches!(
+        &results.items[0].item,
+        Some(omni_bar_item::Item::Action(name)) if name == "core.split_down@devenv"
+    ));
 }
 
 /// The same window with a devenv that has never held anything, which is what a machine named

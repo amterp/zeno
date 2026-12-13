@@ -1367,9 +1367,9 @@ extension MusterWindow {
     split(side: "up")
   }
 
-  private func split(side: String) {
+  func split(side: String, onto daemon: String = "") {
     speaking {
-      Core.split(side: side) {
+      Core.split(side: side, newPaneDaemonID: daemon) {
         [weak self] why in
         if let why { self?.tell(PaneRefusal.split, why) }
       }
@@ -1600,12 +1600,12 @@ extension MusterWindow {
   /// Opens the omni bar over this window, or closes it if it is open. A plugin's question is in
   /// its place until it is answered, and gets the keyboard.
   @objc public func showOmniBar(_ sender: Any?) {
-    if !pluginPrompts.takeKeyboard() { omniBar.toggle() }
+    if !pluginPrompts.takeKeyboard() { omniBar.toggle(hasPane: keyboardKey != nil) }
   }
 
   /// The omni bar listing actions alone, as if `>` had been typed in it.
   @objc public func showOmniBarActions(_ sender: Any?) {
-    if !pluginPrompts.takeKeyboard() { omniBar.toggle(query: ">") }
+    if !pluginPrompts.takeKeyboard() { omniBar.toggle(query: ">", hasPane: keyboardKey != nil) }
   }
 
   /// Sends the reply in the banner whose field holds the keyboard. The field matches the chord

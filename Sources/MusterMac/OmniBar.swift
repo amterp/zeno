@@ -22,6 +22,12 @@ final class OmniBar {
     let tag: Int
     /// As the menu spells its shortcut, empty for an action with none.
     let chord: String
+    var split: SplitDestination? = nil
+  }
+
+  struct SplitDestination: Equatable {
+    let side: DropSide
+    let daemon: String
   }
 
   init(owner: MusterWindow) {
@@ -41,13 +47,14 @@ final class OmniBar {
 
   /// Opens it over the window, or closes it if it is open: its chord again is a way out, as ⌘F is
   /// for the find bar. `query` is what the field starts with, `>` to list actions alone.
-  func toggle(query: String = "") {
+  func toggle(query: String = "", hasPane: Bool) {
     if picker.isShown {
       picker.dismiss()
       return
     }
     guard let owner else { return }
-    let offer = Self.offered(bindings: Core.bindings()) { selector, tag in
+    let machines = hasPane ? owner.speaking { Core.machines() }.map(\.daemon) : []
+    let offer = Self.offered(bindings: Core.bindings(), machines: machines) { selector, tag in
       let item = NSMenuItem(title: "", action: selector, keyEquivalent: "")
       item.tag = tag
       return owner.validateMenuItem(item)
@@ -64,9 +71,9 @@ final class OmniBar {
   /// Every action the menu would enable now, in the core's order, with what this shell calls it.
   /// An action this shell has no title for is left out, as the menu leaves it out.
   static func offered(
-    bindings: [Core.Binding], isAvailable: (Selector, Int) -> Bool
+    bindings: [Core.Binding], machines: [String] = [], isAvailable: (Selector, Int) -> Bool
   ) -> [(name: String, offered: Offered)] {
-    bindings.compactMap { binding in
+    var actions: [(name: String, offered: Offered)] = bindings.compactMap { binding in
       guard let described = MenuActions.byName[binding.action],
         isAvailable(described.selector, described.tag)
       else { return nil }
@@ -78,6 +85,27 @@ final class OmniBar {
           chord: Shortcuts.spell(binding))
       )
     }
+    if machines.count > 1 {
+      let splits = actions.compactMap { action -> (String, Offered, DropSide)? in
+        switch action.name {
+        case "core.split_right": (action.name, action.offered, .right)
+        case "core.split_down": (action.name, action.offered, .down)
+        default: nil
+        }
+      }
+      for machine in machines {
+        for (name, action, side) in splits {
+          actions.append(
+            (
+              "\(name)@\(machine)",
+              Offered(
+                title: "\(action.title) on \(machine)", selector: action.selector, tag: action.tag,
+                chord: "", split: SplitDestination(side: side, daemon: machine))
+            ))
+        }
+      }
+    }
+    return actions
   }
 
   private func search(_ query: String) -> [PickerRow] {
@@ -118,11 +146,13 @@ final class OmniBar {
       owner.runPluginAction(action.id, daemonID: action.daemonID)
     case .action(let name):
       guard let action = offered[name] else { return }
+      Core.debug(BoundAction.event, BoundAction.record(omniBar: name))
+      if let split = action.split {
+        owner.split(side: split.side.rawValue, onto: split.daemon)
+        return
+      }
       let item = NSMenuItem(title: action.title, action: action.selector, keyEquivalent: "")
       item.tag = action.tag
-      // Written before the dispatch, as every other way of picking an action writes one, so the
-      // run log says what asked for whatever happens next.
-      Core.debug(BoundAction.event, BoundAction.record(omniBar: name))
       NSApp.sendAction(action.selector, to: owner, from: item)
     }
   }

@@ -64,6 +64,18 @@ pub(crate) fn search(window: WindowId, search: &proto::SearchOmniBar) -> Respons
         .actions
         .iter()
         .filter_map(|action| {
+            if let Some((split, daemon)) = action.name.split_once('@') {
+                let offered = now.daemons.len() > 1
+                    && matches!(
+                        Action::parse_catalog(split),
+                        Some(Action::SplitRight | Action::SplitDown)
+                    )
+                    && now.daemons.iter().any(|machine| machine.daemon.as_str() == daemon);
+                return offered.then(|| ActionCandidate {
+                    name: action.name.clone(),
+                    title: action.title.clone(),
+                });
+            }
             let parsed =
                 Action::parse_catalog(&action.name).or_else(|| Action::parse(&action.name))?;
             parsed

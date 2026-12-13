@@ -86,6 +86,30 @@ struct OmniBarTests {
   }
 
   @MainActor
+  @Test("machine splits appear alongside ordinary splits only with several machines")
+  func offersSplitsOnMachines() {
+    let bindings = [
+      Core.Binding(action: "split_right", key: "KeyD", modifiers: ["super"]),
+      Core.Binding(action: "split_down", key: "", modifiers: []),
+      Core.Binding(action: "split_left", key: "", modifiers: []),
+    ]
+    let one = OmniBar.offered(bindings: bindings, machines: ["laptop"]) { _, _ in true }
+    #expect(one.map(\.name) == ["core.split_right", "core.split_down", "core.split_left"])
+
+    let both = OmniBar.offered(bindings: bindings, machines: ["laptop", "devenv"]) { _, _ in true }
+    let machineSplits = both.dropFirst(one.count)
+    #expect(
+      machineSplits.map(\.offered.title) == [
+        "Split Right on laptop", "Split Down on laptop",
+        "Split Right on devenv", "Split Down on devenv",
+      ])
+    let table = Dictionary(uniqueKeysWithValues: both.map { ($0.name, $0.offered) })
+    let action = table["core.split_right@devenv"]
+    #expect(action?.split == OmniBar.SplitDestination(side: .right, daemon: "devenv"))
+    #expect(action?.chord == "")
+  }
+
+  @MainActor
   @Test("a pane reads as its callsign and name, with what it is doing and where, and its state")
   func paneRow() {
     let pane = Core.OmniBarPane(

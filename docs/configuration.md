@@ -145,6 +145,10 @@ Every action in the menu comes after the panes, and starting with `>` lists acti
 is what `omni_bar_actions` opens it with. Return goes to the pane or does the action, as its row
 or its menu item would. `cmd+k` stays `clear_screen`, as in Ghostty and every macOS terminal.
 
+With a pane selected and multiple daemons attached, the omni bar offers **Split Right on
+<daemon>** and **Split Down on <daemon>** for each machine. The new pane opens beside the
+selected pane and runs on the machine you chose.
+
 **Both renames have a chord.** `rename_pane` is `cmd+shift+n` and `rename_tab` is
 `cmd+shift+r`, R for rename. Neither is Ghostty's, and Ghostty's macOS chords leave both alone.
 `rename_tab` used to ship unbound, on the theory that a tab is named once and a pane several

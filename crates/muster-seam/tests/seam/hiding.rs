@@ -101,6 +101,7 @@ fn the_omni_bar_finds_a_hidden_pane_and_offers_only_its_own_actions() {
         ">",
         &[
             ("core.split_right", "Split Right"),
+            ("core.split_right@local", "Split Right on local"),
             ("core.send_message", "Send"),
             ("core.numbered_chord_1", "1"),
             ("core.omni_bar", "Omni Bar"),
