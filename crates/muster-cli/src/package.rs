@@ -493,7 +493,7 @@ impl Context<'_> {
     fn remove(&self, name: &str) -> Result<Done, String> {
         packages::check_name(name)?;
         let mut config = self.open_config()?;
-        config.require_root(name)?;
+        config.require_root_only(name)?;
         let named = config.remove(name);
         if named {
             config.save()?;

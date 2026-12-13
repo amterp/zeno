@@ -60,8 +60,8 @@ pub fn read(root: &toml::Table) -> Result<Vec<PackageSpec>, String> {
     read_specs(root, true)
 }
 
-pub(crate) fn check_layer(root: &toml::Table) -> Result<(), String> {
-    read_specs(root, false).map(|_| ())
+pub(crate) fn read_layer(root: &toml::Table) -> Result<Vec<PackageSpec>, String> {
+    read_specs(root, false)
 }
 
 fn read_specs(root: &toml::Table, require_pin: bool) -> Result<Vec<PackageSpec>, String> {

@@ -64,6 +64,13 @@ impl ConfigFile {
     }
 
     pub(crate) fn require_root(&self, name: &str) -> Result<(), String> {
+        if self.spec(name).is_some_and(|spec| self.packages.root_specs.contains(spec)) {
+            return Ok(());
+        }
+        self.require_root_only(name)
+    }
+
+    pub(crate) fn require_root_only(&self, name: &str) -> Result<(), String> {
         match self.packages.included_in.get(name) {
             None => Ok(()),
             Some(path) => Err(format!(

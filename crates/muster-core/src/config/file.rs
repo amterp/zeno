@@ -58,6 +58,7 @@ pub fn read(path: &Path, around: &Surroundings<'_>) -> Read {
 pub struct PackageConfig {
     pub specs: Vec<PackageSpec>,
     pub included_in: BTreeMap<String, PathBuf>,
+    pub root_specs: Vec<PackageSpec>,
 }
 
 /// Reads package settings from the root document the package command is editing and its includes.
@@ -78,7 +79,11 @@ pub fn read_packages(
             }
         }
     }
-    Ok(PackageConfig { specs: packages::read(&table)?, included_in })
+    let root_specs = match layers.last() {
+        Some(root) => packages::read_layer(&root.table)?,
+        None => Vec::new(),
+    };
+    Ok(PackageConfig { specs: packages::read(&table)?, included_in, root_specs })
 }
 
 struct Layer {
@@ -193,7 +198,7 @@ impl<'a> Loader<'a> {
         let checked = config_from_table(
             &table,
             |_| Ok(built_in_theme(theme::DEFAULT_THEME).expect("the default theme is built in")),
-            |table| packages::check_layer(table).map(|()| Vec::new()),
+            packages::read_layer,
         )
         .and_then(|config| match config.refused_sections.first() {
             Some(section) => Err(format!("[{}]: {}", section.section, section.detail)),

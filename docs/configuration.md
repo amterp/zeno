@@ -38,9 +38,10 @@ family still applies. Ordinary arrays replace earlier arrays. A `[[daemon]]` wit
 whole earlier block in place. `init.lua` and the local `plugins/` directory still live beside the
 main file.
 
-Package commands find pins in included files too. To change a package declared in an include,
-edit that file. Bulk updates skip included declarations. `muster pkg add` puts new declarations
-in the main file.
+Package commands find pins in included files too. `muster pkg update` can move a pin in the
+main file when that file supplies the whole effective package declaration. Bulk updates skip
+other included declarations. To remove a package, remove its declaration from each include
+that names it. `muster pkg add` puts new declarations in the main file.
 
 Saving an included file or creating a previously missing optional file triggers a reload.
 If any file is invalid or the merged settings conflict, Muster keeps the last valid config

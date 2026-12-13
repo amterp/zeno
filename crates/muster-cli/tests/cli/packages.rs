@@ -508,6 +508,37 @@ fn package_commands_read_included_pins_and_keep_edits_in_the_main_file() {
 }
 
 #[test]
+fn an_update_can_move_a_complete_pin_in_the_main_file() {
+    let scratch = Scratch::new();
+    let repo = widgets(&scratch);
+    let pinned = repo.head();
+    let pin =
+        format!("[packages.widgets]\nsource = \"{}\"\ncommit = \"{pinned}\"\n", repo.source());
+    let shared = scratch.muster_home().join("shared.toml");
+    let shared_pin = format!("{pin}auto_update = true\n");
+    std::fs::write(&shared, &shared_pin).unwrap();
+    let config = format!("include = [\"shared.toml\"]\n{pin}");
+    std::fs::write(scratch.config(), &config).unwrap();
+    repo.commit("Later", &[("themes/later.toml", THEME)]);
+
+    let (code, out, errors) = scratch.muster(&["update", "widgets"]);
+    assert_eq!(code, 1, "{out}{errors}");
+    assert!(format!("{out}{errors}").contains("shared.toml"), "{out}{errors}");
+
+    std::fs::write(scratch.config(), format!("{config}auto_update = false\n")).unwrap();
+    let (code, out, errors) = scratch.muster(&["update", "widgets"]);
+    assert_eq!(code, 0, "{out}{errors}");
+    assert_eq!(scratch.installed_at("widgets"), repo.head());
+    assert!(scratch.config_text().contains(&repo.head()));
+    assert_eq!(std::fs::read_to_string(&shared).unwrap(), shared_pin);
+
+    let (code, out, errors) = scratch.muster(&["remove", "widgets"]);
+    assert_eq!(code, 1, "{out}{errors}");
+    assert!(format!("{out}{errors}").contains("shared.toml"), "{out}{errors}");
+    assert_eq!(scratch.installed_at("widgets"), repo.head());
+}
+
+#[test]
 fn update_with_auto_moves_only_the_packages_that_opted_in() {
     let scratch = Scratch::new();
     let manual = widgets(&scratch);
