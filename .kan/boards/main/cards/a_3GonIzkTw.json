@@ -1,0 +1,23 @@
+{
+  "_v": 4,
+  "alias": "c0-fix-canvas-pane",
+  "alias_explicit": false,
+  "area": [
+    "backend",
+    "shell"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1797194858217,
+  "creator": "Alexander Terp",
+  "description": "Fix canvas pane identity across core roster and `PaneHeader` so canvas panes always show their callsign (or colored chip) and given name / title in the top-left (`canvas-web-view@r2` / `6msut44a`).\n\n## Root Causes\n1. `crates/muster-core/src/roster.rs:1126-1139` (`pane_beside_callsign`) has a Conversation arm and no Canvas arm, so unnamed canvases fall through to directory/harness text in the sidebar, omni bar (`crates/muster-seam/src/omni_bar.rs:94`), and notifications.\n2. `Sources/MusterMac/PaneHeader.swift:220-221` uses `shown?.givenName` only when `documentKind == \"Conversation\"`, dropping `givenName` on Canvas panes (`muster canvas open --name foo` or `muster pane rename`).\n\n## Scope\n- Add a Canvas arm to `pane_beside_callsign` in `crates/muster-core/src/roster.rs` returning `givenName` when non-empty, else `canvas.title` (never directory/harness).\n- Update `Sources/MusterMac/PaneHeader.swift` so canvas panes always render their callsign (or colored `CallsignChip`) and `givenName` / `canvasTitle` consistently in the top-left (deduplicating when `givenName == canvasTitle`, and falling back cleanly to callsign alone when title is empty).\n\n## Verification\n- Commit failing core roster test + `Tests/MusterMacTests/PaneHeaderTests.swift` cases (renamed canvas, unnamed canvas with title, colored chip canvas, empty-title canvas) before the fix, then verify `./dev --changed` passes.",
+  "id": "a_3GonIzkTw",
+  "parent": "a_3EIkJWG9a",
+  "position": "b3z",
+  "provenance": "approved",
+  "title": "C0: Fix canvas pane name and callsign in core roster and PaneHeader",
+  "type": "bug",
+  "updated_at_millis": 1797194858217,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797194858217}
+  ]
+}

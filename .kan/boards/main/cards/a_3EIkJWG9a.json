@@ -6,7 +6,12 @@
     "shell",
     "backend"
   ],
-  "column": "ideas",
+  "blocked_by": [
+    "a_3GonIzkTw",
+    "a_3GonKH4fD",
+    "a_3GonLOYYW"
+  ],
+  "column": "backlog-hi",
   "comments": [
     {
       "id": "c_3GmcMOswG",
@@ -19,15 +24,13 @@
   "creator": "Alexander Terp",
   "description": "Design two follow-on capabilities for HTML canvases after default-on inline JS (a_3B9icfZxm): (1) opt-in networking for canvases that need remote resources or a local dev server (scope: localhost-only vs full network/CDN, per-canvas flag vs config policy, and visual indicator in the canvas header); (2) scripting in canvases that acts on the machine or talks back to Muster/the agent (e.g. a narrow window.muster JS bridge calling actions/posting back to the opener pane, and/or allowing localhost fetch/WebSocket to an agent-run server). Raised from owner discussion on 2026-12-09 (@human+vole-2 #26-#28); needs design before building.",
   "id": "a_3EIkJWG9a",
-  "labels": [
-    "blocked"
-  ],
-  "position": "b0T",
-  "provenance": "endorsed",
+  "position": "Yza",
+  "provenance": "approved",
   "title": "Opt-in canvas networking and canvas-to-machine scripting",
   "type": "feature",
-  "updated_at_millis": 1797189670762,
+  "updated_at_millis": 1797194860488,
   "history": [
-    {"field":"column","value":"ideas","at":1796822951491}
+    {"field":"column","value":"ideas","at":1796822951491},
+    {"field":"column","value":"backlog-hi","at":1797194860120}
   ]
 }

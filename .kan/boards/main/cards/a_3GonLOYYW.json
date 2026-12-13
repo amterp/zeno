@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "c2-thin-live-url",
+  "alias_explicit": false,
+  "area": [
+    "backend",
+    "shell"
+  ],
+  "blocked_by": [
+    "a_3GonKH4fD"
+  ],
+  "column": "backlog-hi",
+  "created_at_millis": 1797194859702,
+  "creator": "Alexander Terp",
+  "description": "Add thin live-URL canvas panes (`CANVAS_KIND_URL`) using the embedded OS web view with persistent storage, in-place navigation, canvas-owned SSH `localhost` auto-forwarding, and a minimal navigation bar (`canvas-web-view@r2` / `6msut44a`).\n\n## Scope\n- **Protocol, storage \u0026 CLI:**\n  - Add `CANVAS_KIND_URL = 4` to `CanvasKind` in `proto/muster_api.proto`, `proto/muster_daemon.proto`, `proto/muster.proto`, `handler.rs:canvas_document`, Swift `CanvasInfo.Kind`, and `crates/muster-baseline`.\n  - Daemon validates URL body (\u003c= 8 KiB UTF-8, empty `image_type`) by reusing `muster_core::open_url::validate` (`http://` or `https://` only) and persists it in the canvas document store so URL canvases survive quit, handoff, reopen, and daemon restart.\n  - Respect `config.open_urls` for programmatic `muster canvas open`/`write` of external URLs (matching `muster open`, while allowing the user typing directly in the URL bar).\n  - CLI: `muster canvas open http(s)://...` / `--url \u003curl\u003e`, `muster canvas write \u003curl\u003e`, `muster canvas read` (prints logical stored URL), plus `muster canvas reload|back|forward [--pane \u003cref\u003e]` sharing core actions.\n- **Core actions \u0026 keybindings (`crates/muster-core/src/input/bindings.rs`):**\n  - Add rebindable actions `CanvasFocusUrl` (default `Cmd+L` when a URL canvas is focused), `CanvasReload`, `CanvasBack`, `CanvasForward` (leaving `Cmd+[`/`Cmd+]`, `Cmd+Shift+R`, and mouse back/forward focus history untouched).\n- **Canvas-owned SSH `localhost` auto-forwarding (`crates/muster-seam/src/session/pane_io.rs`):**\n  - Extend `kept_while_pane_open` / forward ownership to accept canvas panes (not just `terminal_pane`).\n  - Reuse `LoopbackLink::here` (`crates/muster-core/src/open_url.rs:374-386`) preserving `localhost` as host. Maintain a per-canvas port map (`remote_port -\u003e local_port`), establish/re-establish forwards asynchronously on open/reload/reopen (showing `\"Forwarding localhost:\u003cport\u003e…\"` until ready), map main-frame loopback navigations in `decidePolicyFor`, and release forwards when navigating away or closing.\n  - \"Open in Browser\" hands over the **forwarded** local URL; `muster canvas read` returns the stored **logical** URL. (Document clearly that extra loopback ports hit by subresources use `muster forward`.)\n- **Thin URL Canvas UI \u0026 WebKit behavior (`CanvasView.swift`, `WKCanvasBrowser.swift`):**\n  - Compact nav strip (~28 pt, shown ONLY for `CanvasKind::Url`): Back, Forward, Reload/Stop, editable URL text field (`Cmd+L` focuses, Enter navigates, Esc restores), and \"Open in Browser\".\n  - Persistent `WKWebsiteDataStore(forIdentifier:)` deterministic UUID for Muster URL canvases + \"Clear Website Data\" item in the pane header/sidebar menu.\n  - `allow_navigation = true`, `bridge_enabled = false` (NEVER inject `window.muster`), skip `update(appearance:)` `--muster-*` CSS injection.\n  - `createWebViewWith` (`window.open`/`target=\"_blank\"`): load in-place (or open in default browser on Cmd-click) and return `nil` - never spawn popup windows.\n  - Downloads / non-displayable responses: cancel and offer \"Open in Browser\". Self-signed `https://localhost` certs: standard WebKit TLS with inline error + \"Open in Browser\".\n  - Title precedence: explicit `givenName` / `--title` wins if set; otherwise live `webView.title` (falling back to URL host) updates header visually without mutating the daemon document.\n  - Policy flip (`canvas_policy` switched away from `\"unrestricted\"`): extend `refetch_html_canvases` (`pane_io.rs`) to include `CanvasKind::Url`, refuse new `open`/`write`, and render an inline refusal page on open/restored URL canvases (noting reset reloads stored URL).\n\n## Verification \u0026 Docs\n- Unit \u0026 daemon integration tests (macOS + `./dev --linux`) for `CANVAS_KIND_URL` validation/storage/handoff, `open_urls = \"deny\"`, policy-flip refusal, and canvas-owned SSH forwarding.\n- Swift `CanvasView` / `WKCanvasBrowser` tests against a local loopback test listener for nav bar, `CanvasFocusUrl`/`CanvasReload`/`CanvasBack`/`CanvasForward`, `target=\"_blank\"`, title precedence, persistent store, and absence of `window.muster`.\n- Update `docs/cli/canvas.md` (or CLI docs) and `docs/configuration.md`.",
+  "id": "a_3GonLOYYW",
+  "parent": "a_3EIkJWG9a",
+  "position": "b41",
+  "provenance": "approved",
+  "title": "C2: Thin live-URL canvas panes with persistent store and SSH localhost forwarding",
+  "type": "feature",
+  "updated_at_millis": 1797194859702,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797194859702}
+  ]
+}
