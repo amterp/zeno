@@ -244,6 +244,8 @@ public enum MenuActions {
     "omni_bar_actions": Described(
       title: "Omni Bar Actions…", selector: #selector(MusterWindow.showOmniBarActions(_:)),
       group: .window),
+    "reconnect_ssh": Described(
+      title: "Reconnect SSH", selector: #selector(MusterWindow.reconnectSSH(_:)), group: .window),
     "show_shortcuts": Described(
       title: "muster Shortcuts", selector: #selector(MusterWindow.showShortcuts(_:)),
       group: .help),

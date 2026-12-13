@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 use muster::proto::{
     Event, Machine, OpenWindow, Problem, ProblemsChanged, ReadWindow, ReconnectSsh, ReloadConfig,
-    Request, Response, Startup, event, request, response,
+    Request, Response, RunAction, Startup, event, request, response,
 };
 use muster::testing::assert_ok;
 use muster_harness::requests::{create, in_new_tab, make};
@@ -61,11 +61,14 @@ fn reconnecting_opens_one_new_connection_and_the_machine_comes_back() {
 
     assert_ok(&answer(request::Payload::ReconnectSsh(ReconnectSsh::default())));
 
-    until(
-        "a second connection, with the machine connected over it",
-        || machines.connections() == 2 && devenv().state == "connected",
-        || format!("{} connections, {:?}", machines.connections(), devenv()),
-    );
+    until_connected_over(&machines, 2);
+
+    assert_ok(&answer(request::Payload::RunAction(RunAction {
+        action: "core.reconnect_ssh".to_string(),
+        pane: "p1devenv00".to_string(),
+        ..RunAction::default()
+    })));
+    until_connected_over(&machines, 3);
 }
 
 struct Machines {
@@ -137,6 +140,14 @@ fn devenv() -> Machine {
     };
     let machine = window.daemons.into_iter().find(|machine| machine.daemon_id == "devenv");
     machine.unwrap_or_default()
+}
+
+fn until_connected_over(machines: &Machines, connections: usize) {
+    until(
+        "another connection, with the machine connected over it",
+        || machines.connections() == connections && devenv().state == "connected",
+        || format!("{} connections, {:?}", machines.connections(), devenv()),
+    );
 }
 
 /// What to print when a wait for either gives up.

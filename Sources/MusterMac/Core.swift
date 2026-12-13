@@ -1850,6 +1850,15 @@ public enum Core {
     act("Close Conversation", request, movesKeyboard: true) { _ in }
   }
 
+  /// Asks for a new SSH connection to the machine of the pane the keyboard is on, or to the only
+  /// one there is: nil once it has begun, or the core's reason when it has not.
+  @MainActor
+  public static func reconnectSSH(then: @escaping @MainActor @Sendable (String?) -> Void) {
+    var request = Muster_Request()
+    request.reconnectSsh = Muster_ReconnectSsh()
+    act("Reconnect SSH", request) { then(refusal($0)) }
+  }
+
   /// Upgrades the app, as `muster upgrade` does: nil once the upgrade's tab is open, or the
   /// core's reason when there is nothing here to upgrade with.
   @MainActor

@@ -220,9 +220,8 @@ fn chosen(named: Option<&str>, remote: &[String]) -> Result<String, String> {
         [] => Err("Muster is attached to no SSH machine, so there is nothing to reconnect.".into()),
         [only] => Ok(only.clone()),
         several => Err(format!(
-            "The keyboard is in a pane on this machine, and Muster is attached to several SSH \
-             machines: {}. Go to a pane on the one you mean, or run `muster daemons reconnect \
-             MACHINE`.",
+            "Muster is attached to several SSH machines: {}. Go to a pane on the one you mean, or \
+             run `muster daemons reconnect MACHINE`.",
             several.join(", ")
         )),
     }

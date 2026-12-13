@@ -240,6 +240,9 @@ pub enum Action {
     ResetFontSize,
     ToggleSidebar,
     ReloadConfig,
+    /// Opens a new SSH connection to the machine the keyboard's pane is on, or to the only SSH
+    /// machine there is.
+    ReconnectSsh,
     ShowShortcuts,
 }
 
@@ -249,7 +252,7 @@ impl Action {
     /// Deliberately not alphabetical: a menu is read top to bottom, and the order here is what
     /// somebody scanning it expects - making something, then arranging it, then moving around
     /// it. A shell that sorted these would produce a menu nobody can find anything in.
-    pub const ALL: [Action; 80] = [
+    pub const ALL: [Action; 81] = [
         Action::NewWindow,
         Action::ReopenWindow,
         Action::CloseWindow,
@@ -327,6 +330,7 @@ impl Action {
         Action::ResetFontSize,
         Action::ToggleSidebar,
         Action::ReloadConfig,
+        Action::ReconnectSsh,
         Action::ShowShortcuts,
         Action::QuitAndCloseSessions,
         Action::UpgradeMuster,
@@ -427,6 +431,7 @@ impl Action {
             Action::ResetFontSize => "reset_font_size",
             Action::ToggleSidebar => "toggle_sidebar",
             Action::ReloadConfig => "reload_config",
+            Action::ReconnectSsh => "reconnect_ssh",
             Action::NewWindow => "new_window",
             Action::ShowShortcuts => "show_shortcuts",
             Action::QuitAndCloseSessions => "quit_and_close_sessions",
@@ -520,6 +525,7 @@ impl Action {
             Action::ResetFontSize => "Reset Font Size",
             Action::ToggleSidebar => "Toggle Sidebar",
             Action::ReloadConfig => "Reload Configuration",
+            Action::ReconnectSsh => "Reconnect SSH",
             Action::ShowShortcuts => "Show Shortcuts",
             Action::QuitAndCloseSessions => "Quit and Close Sessions",
             Action::UpgradeMuster => "Upgrade Muster",
@@ -554,6 +560,7 @@ impl Action {
                 | Action::ResizeUp
                 | Action::ResizeDown
                 | Action::EqualizePanes
+                | Action::ReconnectSsh
         )
     }
 
@@ -612,6 +619,7 @@ impl Action {
                 | Action::EqualizePanes
                 | Action::ToggleSidebar
                 | Action::ReloadConfig
+                | Action::ReconnectSsh
         )
     }
 
@@ -673,9 +681,9 @@ impl Action {
             // a restart's least of all, since it ends the agent and asks first. Ending the
             // sessions is the odd one out and is unbound for safety rather than for parity:
             // every other action here is undone by doing it again, and that one ends processes
-            // holding somebody's work. Upgrading is reached for once a release, and a chord
-            // for it would be taken from something used daily. `[keymap]` is one line away for
-            // anybody who disagrees with any of them.
+            // holding somebody's work. Upgrading is reached for once a release, and reconnecting
+            // when a connection has gone bad, so a chord for either would be taken from something
+            // used daily. `[keymap]` is one line away for anybody who disagrees with any of them.
             Action::SplitLeft
             | Action::SplitUp
             | Action::FloatPane
@@ -695,6 +703,7 @@ impl Action {
             | Action::ReopenWindow
             | Action::QuitAndCloseSessions
             | Action::UpgradeMuster
+            | Action::ReconnectSsh
             | Action::ResetTerminal => None,
             // Muster's own, since Ghostty has no equivalent. ⌘⇧N is free on this platform for
             // a terminal - a command chord never reaches a pane - and naming panes is what

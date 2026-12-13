@@ -566,7 +566,7 @@ pub(crate) fn daemon_holding_tab(tab: &TabId) -> Option<DaemonId> {
 /// hold it. Two would mean one name was minted for two panes, which is a bug in the mint rather
 /// than something a caller could have said more precisely - hence the warning rather than a
 /// refusal, and the first answer rather than none.
-pub(super) fn locate(pane: &PaneId) -> Option<(DaemonId, TabId)> {
+pub(crate) fn locate(pane: &PaneId) -> Option<(DaemonId, TabId)> {
     poison::lock(&SESSION, "session").locate(pane)
 }
 

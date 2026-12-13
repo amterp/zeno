@@ -113,10 +113,10 @@ mod reach;
 pub(crate) use queries::{
     WindowNow, attached_daemons, cwd_of, daemon_census, daemon_holding, daemon_holding_tab,
     daemons_without_plugins, first_attached_daemon, first_local_daemon, focused_daemon,
-    focused_pane, focused_pane_on, holding_nothing, is_attaching, is_following, pane_in_part,
-    parent, tab_of, tab_of_pane, window, window_name,
+    focused_pane, focused_pane_on, holding_nothing, is_attaching, is_following, locate,
+    pane_in_part, parent, tab_of, tab_of_pane, window, window_name,
 };
-use queries::{following_anything, has_spoken, local_daemon_to_fill_from, locate, panes_followed};
+use queries::{following_anything, has_spoken, local_daemon_to_fill_from, panes_followed};
 
 use publish::{
     announce_presentation, arrangement_path, publish, save, saved_arrangement,

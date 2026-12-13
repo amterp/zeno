@@ -2993,6 +2993,12 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
         }),
         Action::ToggleSidebar => request::Payload::ToggleSidebar(proto::ToggleSidebar {}),
         Action::ReloadConfig => request::Payload::ReloadConfig(proto::ReloadConfig {}),
+        Action::ReconnectSsh => {
+            let of_pane = session::locate(&PaneId::new(&pane_id)).map(|(daemon, _)| daemon);
+            request::Payload::ReconnectSsh(proto::ReconnectSsh {
+                daemon_id: of_pane.map_or(daemon_id, |daemon| daemon.to_string()),
+            })
+        }
         _ => {
             return Response::failure(format!(
                 "needs_window: {} runs through the window's menu",

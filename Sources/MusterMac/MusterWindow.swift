@@ -2001,6 +2001,16 @@ extension MusterWindow {
     Core.reloadConfig()
   }
 
+  /// Opens a new SSH connection to the machine of the pane the keyboard is on, or to the only one
+  /// there is.
+  @objc public func reconnectSSH(_ sender: Any?) {
+    speaking {
+      Core.reconnectSSH { [weak self] refused in
+        if let refused { self?.tell("No SSH machine was reconnected", refused) }
+      }
+    }
+  }
+
   @objc public func toggleSidebar(_ sender: Any?) {
     Core.toggleSidebar()
   }
