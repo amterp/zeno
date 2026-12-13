@@ -133,17 +133,22 @@ private final class Reloads {
   try Data("option_as_alt = \"left\"\n".utf8).write(to: included)
   let calls = Reloads()
   calls.configPaths = { [layers.path, included.path] }
-  calls.read = { try? String(contentsOf: included, encoding: .utf8) }
+  calls.read = {
+    let read = try? String(contentsOf: included, encoding: .utf8)
+    if read == "option_as_alt = \"right\"\n" {
+      // Edit the new inode after it has been read and before the watch paths are delivered.
+      #expect(throws: Never.self) {
+        try scratch.writeInPlace("option_as_alt = \"always\"\n", to: included)
+      }
+    }
+    return read
+  }
   let watcher = calls.watch(scratch.config)
   #expect(watcher.start())
   defer { watcher.stop() }
 
   try Data("option_as_alt = \"right\"\n".utf8).write(to: included, options: .atomic)
-  await until("a replacing save to an include to be noticed") {
-    calls.contents == "option_as_alt = \"right\"\n"
-  }
-  try scratch.writeInPlace("option_as_alt = \"always\"\n", to: included)
-  await until("an in-place save to the new include to be noticed") {
+  await until("an edit during the reload of a replaced include to be noticed") {
     calls.contents == "option_as_alt = \"always\"\n"
   }
 }
@@ -170,7 +175,7 @@ private final class Reloads {
   try FileManager.default.createDirectory(at: missing, withIntermediateDirectories: true)
   try Data("option_as_alt = \"left\"\n".utf8).write(to: included)
   await until("an optional include to be discovered") {
-    calls.contents == "option_as_alt = \"left\"\n"
+    calls.contents == "option_as_alt = \"left\"\n" && calls.count >= 2
   }
   try scratch.writeInPlace("option_as_alt = \"right\"\n", to: included)
   await until("an in-place edit to the optional include to be noticed") {

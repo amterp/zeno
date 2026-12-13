@@ -7,8 +7,8 @@ import Foundation
 /// inode. Opening both after a read picks up files an editor replaced and any new includes.
 @MainActor
 public final class ConfigWatcher {
-  private var sources: [DispatchSourceFileSystemObject] = []
-  private var configPaths: [String] = []
+  private var sources: [String: DispatchSourceFileSystemObject] = [:]
+  private var configPaths: Set<String> = []
   private var started = false
   private var pending: DispatchWorkItem?
   private let onChange: @MainActor () -> Void
@@ -28,9 +28,15 @@ public final class ConfigWatcher {
   }
 
   public func updateConfigPaths(_ paths: [String]) {
-    configPaths = paths
+    let newPaths = Set(paths)
+    let gainedPaths = !newPaths.isSubset(of: configPaths)
+    configPaths = newPaths
     if started {
       watchFiles()
+      if gainedPaths {
+        // A newly watched file can change between the core's read and opening its watch.
+        settle()
+      }
     }
   }
 
@@ -38,8 +44,8 @@ public final class ConfigWatcher {
     started = false
     pending?.cancel()
     pending = nil
-    for source in sources { source.cancel() }
-    sources = []
+    for source in sources.values { source.cancel() }
+    sources = [:]
   }
 
   isolated deinit {
@@ -60,7 +66,7 @@ public final class ConfigWatcher {
   }
 
   private func watchFiles() {
-    var paths = Set(configPaths)
+    var paths = configPaths
     let directory = URL(fileURLWithPath: path).deletingLastPathComponent()
     let plugins = directory.appendingPathComponent("plugins")
     paths.formUnion([path, directory.path, plugins.path])
@@ -94,9 +100,25 @@ public final class ConfigWatcher {
       paths.insert(plugin.appendingPathComponent("plugin.toml").path)
     }
 
-    let previous = sources
-    sources = paths.compactMap(watch)
-    for source in previous { source.cancel() }
+    var previous = sources
+    sources = [:]
+    for path in paths {
+      if let source = previous[path], watchesCurrentFile(source, at: path) {
+        sources[path] = previous.removeValue(forKey: path)
+      } else {
+        sources[path] = watch(path)
+      }
+    }
+    for source in previous.values { source.cancel() }
+  }
+
+  private func watchesCurrentFile(_ source: DispatchSourceFileSystemObject, at path: String) -> Bool
+  {
+    // Keep queued write events on descriptors that still watch the right inode.
+    var opened = stat()
+    var current = stat()
+    return fstat(source.handle, &opened) == 0 && stat(path, &current) == 0
+      && opened.st_dev == current.st_dev && opened.st_ino == current.st_ino
   }
 
   private func settle() {
@@ -105,6 +127,7 @@ public final class ConfigWatcher {
       MainActor.assumeIsolated {
         guard let self, self.started else { return }
         self.pending = nil
+        self.watchFiles()
         self.onChange()
       }
     }
