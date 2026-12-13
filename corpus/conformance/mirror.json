@@ -559,7 +559,7 @@
     },
     {
       "name": "a name somebody gave a pane and the title its program set arrive on its record",
-      "why": "Both are on the daemon's record of the pane, so a rename by any client reaches every window as the pane's next record.",
+      "why": "Renames publish immediately. A title-only change to an agent pane can wait for other titles before publishing.",
       "given": {
         "snapshot": {
           "tabs": [
@@ -582,7 +582,8 @@
             {
               "id": "p2",
               "agentState": "idle",
-              "cwd": "/src"
+              "cwd": "/src",
+              "agent": "claude"
             }
           ]
         },
@@ -592,8 +593,18 @@
             "id": "p2",
             "agentState": "idle",
             "cwd": "/src",
+            "agent": "claude",
             "name": "builds",
             "title": "make"
+          },
+          {
+            "kind": "paneChanged",
+            "id": "p2",
+            "agentState": "idle",
+            "cwd": "/src",
+            "agent": "claude",
+            "name": "builds",
+            "title": "make finished"
           }
         ]
       },
@@ -616,7 +627,7 @@
         "names": {
           "p2": {
             "name": "builds",
-            "title": "make"
+            "title": "make finished"
           }
         },
         "layouts": {
@@ -625,7 +636,8 @@
         "health": "connected",
         "restoring": false,
         "changes": [
-          "paneRelabelled:p2"
+          "paneRelabelled:p2",
+          "paneTitleChanged"
         ]
       }
     },

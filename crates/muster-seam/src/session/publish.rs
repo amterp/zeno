@@ -3,7 +3,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
+use std::time::Duration;
 
 use muster_core::attention::{Attend, GroupKey};
 use muster_core::composition::{
@@ -610,6 +612,20 @@ fn settle_folds(session: &mut Session) {
             }
             held.last_keyboard = Some(pane);
         }
+    }
+}
+
+/// Terminal titles can change with every frame of an agent's spinner.
+pub(super) fn publish_title_change(cause: &'static str) {
+    static PENDING: AtomicBool = AtomicBool::new(false);
+    const INTERVAL: Duration = Duration::from_millis(250);
+    if !PENDING.swap(true, Ordering::AcqRel) {
+        std::thread::spawn(move || {
+            std::thread::sleep(INTERVAL);
+            // Re-arm before reading the mirror so a title arriving during the publish is sent.
+            PENDING.store(false, Ordering::Release);
+            publish(cause);
+        });
     }
 }
 

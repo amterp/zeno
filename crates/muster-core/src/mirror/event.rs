@@ -120,6 +120,8 @@ pub enum Change {
     /// because a list of panes names them by exactly these things, and a name that never
     /// updates is a pane the user cannot find twice.
     PaneRelabelled(PaneId),
+    /// A terminal title changed without changing what names or places the pane.
+    PaneTitleChanged,
     PaneRecolored,
     /// What is known of this pane's agent beyond its state has moved: what the agent says about
     /// itself, whether its state is its own report, or whether its screen can be read.
@@ -192,6 +194,7 @@ impl Change {
             Change::AgentStateChanged { .. } => "agent_state",
             Change::FinishedUnseen { .. } => "finished_unseen",
             Change::PaneRelabelled(_) => "pane_relabelled",
+            Change::PaneTitleChanged => "pane_title_changed",
             Change::PaneRecolored => "pane_recolored",
             Change::AgentDescribed(_) => "agent_described",
             Change::TabAdded(_) => "tab_added",
@@ -227,6 +230,7 @@ impl Change {
                 | Change::FinishedUnseen { .. }
                 | Change::AgentDescribed(_)
                 | Change::PaneRelabelled(_)
+                | Change::PaneTitleChanged
                 | Change::PaneRecolored
                 | Change::CanvasChanged { .. }
                 | Change::TabRelabelled(_)
@@ -260,6 +264,7 @@ impl Change {
             || matches!(
                 self,
                 Change::PaneRelabelled(_)
+                    | Change::PaneTitleChanged
                     | Change::PaneRecolored
                     | Change::CanvasChanged { reset: true, .. }
                     | Change::TabRelabelled(_)

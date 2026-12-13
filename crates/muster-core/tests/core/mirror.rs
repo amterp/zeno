@@ -205,6 +205,7 @@ fn describe(change: &Change) -> String {
         }
         Change::FinishedUnseen { pane, unseen } => format!("finishedUnseen:{pane}:{unseen}"),
         Change::PaneRelabelled(pane) => format!("paneRelabelled:{pane}"),
+        Change::PaneTitleChanged => "paneTitleChanged".to_string(),
         Change::PaneRecolored => "paneRecolored".to_string(),
         Change::AgentDescribed(pane) => format!("agentDescribed:{pane}"),
         Change::TabAdded(tab) => format!("tabAdded:{tab}"),

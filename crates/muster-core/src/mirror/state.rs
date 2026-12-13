@@ -136,9 +136,7 @@ impl Mirror {
                             unseen: pane.finished_unseen,
                         });
                     }
-                    if relabelled(before, pane) {
-                        changes.push(Change::PaneRelabelled(id.clone()));
-                    }
+                    changes.extend(label_change(before, pane));
                     if before.color != pane.color {
                         changes.push(Change::PaneRecolored);
                     }
@@ -338,9 +336,7 @@ impl Mirror {
         if before.finished_unseen != pane.finished_unseen {
             changes.push(Change::FinishedUnseen { pane: id.clone(), unseen: pane.finished_unseen });
         }
-        if relabelled(before, &pane) {
-            changes.push(Change::PaneRelabelled(id.clone()));
-        }
+        changes.extend(label_change(before, &pane));
         if before.color != pane.color {
             changes.push(Change::PaneRecolored);
         }
@@ -570,11 +566,11 @@ fn canvas_changed(before: &Pane, now: &Pane, new_run: bool) -> Option<Change> {
 }
 
 /// Whether a change affects a pane's labels in the roster or its menu actions.
-fn relabelled(before: &Pane, now: &Pane) -> bool {
+fn label_change(before: &Pane, now: &Pane) -> Option<Change> {
     fn canvas_caption(pane: &Pane) -> Option<(crate::canvas::CanvasKind, &str)> {
         pane.kind.canvas().map(|canvas| (canvas.info.kind, canvas.info.title.as_str()))
     }
-    before.cwd != now.cwd
+    if before.cwd != now.cwd
         || canvas_caption(before) != canvas_caption(now)
         || before.parent != now.parent
         || before.parent_closed != now.parent_closed
@@ -584,7 +580,13 @@ fn relabelled(before: &Pane, now: &Pane) -> bool {
         || before.quiet != now.quiet
         || before.name != now.name
         || before.callsign != now.callsign
-        || before.title != now.title
+    {
+        Some(Change::PaneRelabelled(now.id.clone()))
+    } else if before.title != now.title && now.agent.is_some() {
+        Some(Change::PaneTitleChanged)
+    } else {
+        None
+    }
 }
 
 /// Whether what is known of a pane's agent beyond its state has moved.
