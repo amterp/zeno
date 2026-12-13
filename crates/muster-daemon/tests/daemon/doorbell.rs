@@ -3973,8 +3973,13 @@ fn a_hook_read_leaves_a_carried_wake_unread_until_its_prompt_is_accepted() {
 
     agent.type_in("prompts-unblocked", true);
     assert_eq!(agent.until_prompted(6).len(), 6);
-    agent.type_in(&rung[0], true);
-    until_some("the carried message to be read", || agent.unread().is_empty().then_some(()));
+    assert_eq!(agent.unread().len(), 1, "the next prompt accepted the blocked wake");
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    assert_eq!(agent.until_prompted(7).len(), 7);
+    agent.post_urgently("p1", "New instructions for the lexer.");
+    agent.type_in("hook --agent claude --read-messages at-work", true);
+    assert_eq!(agent.until_prompted(9)[8], "hook 0");
+    assert!(agent.unread().is_empty(), "the new turn's tool hook could not read the group");
 }
 
 /// Only the agent's own hooks may accept a prompt: a report from anywhere else naming the id the

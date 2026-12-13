@@ -783,7 +783,9 @@ fn step(service: &mut Messaging<Memory>, sessions: &Sessions, step: &Value, now:
                 other => panic!("a hook read is at-work or all, not {other:?}"),
             };
             let held = step.get("held").and_then(Value::as_bool).unwrap_or(false);
-            service.read_for_hook(&who, sessions, at_work_only, held).map(|read| read_text(&read))
+            service
+                .read_for_hook(&who, sessions, at_work_only, held, |_, _| false)
+                .map(|read| read_text(&read))
         }
         "hook ack" => {
             let group = text("group").unwrap_or_default();

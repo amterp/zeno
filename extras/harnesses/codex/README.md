@@ -126,8 +126,9 @@ The plugin's hooks hand the session its messages (`muster docs msg`), as context
   the same connection reads the agent's messages from each group holding one delivered at once. A
   sub-agent's call reads nothing. While these hooks have run in the last five minutes and the
   session is not idle, the daemon types nothing into its pane.
-- `UserPromptSubmit` reads everything unread when a turn starts, so the turn a ring starts begins
-  with the messages it was rung for already in the model's context.
+- `UserPromptSubmit` reads unread messages when a turn starts. If the wake carries a short message
+  in the prompt itself, the daemon holds that group out of the hook read until Codex accepts the
+  prompt. `PreToolUse` and `Stop` confirm acceptance by the turn ID sent by `UserPromptSubmit`.
 
 Between turns Codex is rung by the doorbell, and the ring's turn is where these hooks hand over
 what it was rung for. A hook's output reaches the model as `additionalContext`; exiting 2, as

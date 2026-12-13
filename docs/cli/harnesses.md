@@ -25,7 +25,7 @@ harness has an adapter that has stayed silent.
 | Rung at an empty prompt | yes | yes | yes | yes | no |
 | Rung while it works, for a post delivered at once | no | yes | yes | no | no |
 | Messages fetched by its hooks | no | yes | yes | no | no |
-| A short message carried in its wake | no | yes | no | no | no |
+| A short message carried in its wake | no | yes | yes | yes | no |
 | Its session named after the pane | yes | yes | yes | no | no |
 | The pane named after its session | yes | yes | no | no | no |
 | Compacted when asked | yes | yes | yes | no | no |

@@ -230,24 +230,25 @@ that names the read:
 
     [muster] review: 3 new (#40-42), 1 to you, from director, critic. Read: muster msg read --group review
 
-**A wake for one short message carries it**, in a pane whose harness says which prompts it
-accepted: Claude Code with `extras/harnesses/claude`'s hooks, once they have reported an accepted
-prompt. The message has to be one line of at most 120 characters and offer no answers. It is typed
-in quotes, with any quote or backslash in it escaped, so it cannot pass for the wake's own words:
+**A wake for one short message carries it** after the pane's adapter has reported an accepted
+prompt. The bundled Claude Code, Codex, and OpenCode adapters report prompt acceptance. The
+message has to fit on one line of at most 120 characters and offer no answers. Muster quotes the
+text and escapes quotes and backslashes inside it to keep it distinct from the wake's own words.
 
     [muster] review: 1 new (#7), 1 to you, from director. director wrote: "Take the lexer."
 
-The message counts as read only once the harness reports a prompt holding that wake as submitted,
-and then the same prompt as accepted: Claude Code's hooks report the second from the turn's first
-tool call or its end, which a prompt another of your hooks blocks never reaches. A wake typed and
-never accepted leaves it unread. A wake typed into a running turn carries no message. A message with a character that reorders or hides text, such as a
-bidirectional control, is never carried. A person's reply to the agent's question, when it
-is the answer alone with no note under it, shows the answer and the question's number, and still
-names the read, which marks it read with the question beside it:
+The wake counts as a read once the adapter confirms that the harness accepted the prompt holding
+it. Claude Code and Codex confirm acceptance at a tool call or at the end of the turn. OpenCode
+reports the saved prompt when the turn prepares it for the model. A blocked prompt leaves the
+message unread. A wake typed into a running turn carries no message. Muster never carries a
+message containing a character that reorders or hides text, such as a bidirectional control.
+A person's reply to the agent's question shows the answer and the question's number when the
+reply has no note under it. The wake still names the read, which marks the answer and its
+question read together.
 
     [muster] g: 1 new (#9), 1 to you, from @human. @human answered #5: "Answer: Run it now". Read: muster msg read --group g
 
-Everywhere else, including Codex, OpenCode, and a Claude Code wake socket, every wake names the read.
+Antigravity and Claude Code wake sockets use wakes that name the read command.
 
 **An agent in a pane is woken by the doorbell**: the wake is typed into its pane as one line and
 a Return, and only into a prompt the daemon has just read as empty. Just before it types, the

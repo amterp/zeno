@@ -56,6 +56,10 @@ After each assistant message it reports the model, the tokens in the context and
 model's window, which OpenCode's own provider list gives, and what the session has cost so far. A
 free model costs nothing.
 
+For a short message typed into an idle prompt, the plugin reports the text and ID of the saved
+user prompt when OpenCode prepares it for the model. Muster marks the carried message read when
+that prompt contains the wake it typed.
+
 ## Not here yet
 
 - **Waiting declared.** Claude Code's and Codex's adapters tell the model, as a session starts, how

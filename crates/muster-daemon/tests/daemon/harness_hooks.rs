@@ -152,7 +152,12 @@ const CODEX: Harness = Harness {
         (
             "UserPromptSubmit",
             "[report][--agent][codex][--state][working][--waiting][][--read-messages][all]\
-             [--print-as][context:UserPromptSubmit]",
+             [--print-as][context:UserPromptSubmit][report][--unless][/agent_id][--agent][codex]\
+             [--from][submitted-prompt=/prompt][--from][submitted-prompt-id=/turn_id]",
+        ),
+        (
+            "PreToolUse",
+            "[report][--unless][/agent_id][--agent][codex][--from][accepted-prompt-id=/turn_id]",
         ),
         (
             "PostToolUse",
@@ -161,7 +166,11 @@ const CODEX: Harness = Harness {
         ),
         ("PermissionRequest", "[report][--agent][codex][--state][blocked]"),
         ("PostCompact", "[report][--unless][/agent_id][--agent][codex][--context-compacted]"),
-        ("Stop", "[report][--agent][codex][--state][idle]"),
+        (
+            "Stop",
+            "[report][--unless][/agent_id][--agent][codex][--from][accepted-prompt-id=/turn_id]\
+             [--state][idle]",
+        ),
         ("Interrupt", "[report][--agent][codex][--state][idle]"),
     ],
     turn_ends: &["Stop", "Interrupt"],
@@ -879,7 +888,11 @@ import { appendFileSync, readFileSync } from "node:fs";
 const { Muster } = await import(process.argv[2]);
 const [eventsPath, saidPath, reportTokensPath, delegationsPath, shellOut] = process.argv.slice(3);
 const models = { "big-pickle": { limit: { context: 200000 } } };
-const client = { config: { providers: async () => ({ data: { providers: [{ id: "opencode", models }] } }) } };
+const sessions = new Map();
+const client = {
+  config: { providers: async () => ({ data: { providers: [{ id: "opencode", models }] } }) },
+  session: { get: async ({ path }) => ({ data: sessions.get(path.id) }) },
+};
 const initialEnvToken = Object.prototype.hasOwnProperty.call(process.env, "MUSTER_PANE_TOKEN")
   ? process.env.MUSTER_PANE_TOKEN
   : undefined;
@@ -945,6 +958,8 @@ for (const line of readFileSync(eventsPath, "utf8").split("\n").filter(Boolean))
       ? output.env.MUSTER_PANE_TOKEN
       : "<unset>";
     appendFileSync(shellOut, `${item.sessionID ?? "<none>"}=${val}\n`);
+  } else if (item.sessionInfo) {
+    sessions.set(item.sessionInfo.id, item.sessionInfo);
   } else if (item.messages) {
     await plugin["experimental.chat.messages.transform"]?.({}, { messages: item.messages });
   } else {
@@ -1091,8 +1106,8 @@ fn opencodes_plugin_does_nothing_outside_a_pane() {
 #[test]
 fn opencode_reports_the_saved_prompt_selected_for_the_current_session() {
     let events = [
-        r#"{"type":"session.created","properties":{"info":{"id":"ses_main"}}}"#,
-        r#"{"type":"session.created","properties":{"info":{"id":"ses_child","parentID":"ses_main"}}}"#,
+        r#"{"sessionInfo":{"id":"ses_main"}}"#,
+        r#"{"sessionInfo":{"id":"ses_child","parentID":"ses_main"}}"#,
         r#"{"messages":[{"info":{"role":"user","id":"msg_child","sessionID":"ses_child"},"parts":[{"type":"text","text":"child input"}]}]}"#,
         r#"{"messages":[{"info":{"role":"user","id":"msg_other","sessionID":"ses_other"},"parts":[{"type":"text","text":"another conversation"}]}]}"#,
         r#"{"messages":[{"info":{"role":"user","id":"msg_main","sessionID":"ses_main"},"parts":[{"type":"text","text":"[muster] 🙂\nask about the build"},{"type":"text","text":"added by the harness","synthetic":true}]}]}"#,

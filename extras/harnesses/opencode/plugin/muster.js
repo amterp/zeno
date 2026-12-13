@@ -27,6 +27,7 @@ function initial() {
     usage: null,
     // The top-level session the pane shows.
     session: undefined,
+    acceptedPromptID: undefined,
   };
 }
 
@@ -78,6 +79,7 @@ function start(seen, session) {
   seen.permissions.clear();
   seen.costs.clear();
   seen.usage = null;
+  seen.acceptedPromptID = undefined;
 }
 
 function said(event, seen, state, window) {
@@ -184,16 +186,20 @@ function envWithoutToken() {
   return env;
 }
 
-function execDaemon(daemon, args, env) {
-  return new Promise((resolve) =>
-    execFile(daemon, args, { timeout: 5000, env }, (error, stdout, stderr) =>
+function execDaemon(daemon, args, env, input) {
+  return new Promise((resolve) => {
+    const child = execFile(daemon, args, { timeout: 5000, env }, (error, stdout, stderr) =>
       resolve({
         ok: !error,
         stdout: typeof stdout === "string" ? stdout.trim() : "",
         stderr: typeof stderr === "string" ? stderr : "",
       }),
-    ),
-  );
+    );
+    if (input !== undefined && child.stdin) {
+      child.stdin.on("error", () => {});
+      child.stdin.end(input);
+    }
+  });
 }
 
 // Whether a `delegate mint` failure says the daemon does not support delegated attachments at all,
@@ -267,14 +273,14 @@ export const Muster = async ({ client, _musterExec = execDaemon }) => {
     return null;
   };
 
-  const send = async (args) => {
+  const send = async (args, input) => {
     const env =
       token !== null
         ? { ...process.env, MUSTER_PANE_TOKEN: token }
         : external
           ? process.env
           : envWithoutToken();
-    await _musterExec(daemon, ["report", ...args], env);
+    return _musterExec(daemon, ["report", ...args], env, input);
   };
 
   // Serialize token lifecycle and reports so a report or shell hook never races with minting or a
@@ -304,6 +310,71 @@ export const Muster = async ({ client, _musterExec = execDaemon }) => {
         queue = queue.then(() => send(args));
       }
       await queue;
+    },
+    "experimental.chat.messages.transform": async (_input, { messages }) => {
+      // The turn reads these messages back after saving them. The chat.message hook runs
+      // before that save, when another plugin can still change or reject the prompt.
+      const prompt = messages.findLast(({ info }) => info.role === "user");
+      if (!prompt) {
+        return;
+      }
+      const { id, sessionID } = prompt.info;
+      if (
+        !sessionID ||
+        (seen.session !== undefined && seen.session !== sessionID) ||
+        seen.children.has(sessionID) ||
+        seen.acceptedPromptID === id
+      ) {
+        return;
+      }
+      const text = prompt.parts
+        .filter((part) => part.type === "text" && !part.synthetic && !part.ignored)
+        .map((part) => part.text)
+        .join("\n");
+      if (!text) {
+        return;
+      }
+      await (queue = queue.then(async () => {
+        if (seen.session === undefined) {
+          // A resumed session need not publish session.created.
+          let session;
+          try {
+            session = await client.session.get({ path: { id: sessionID } });
+          } catch {
+            return;
+          }
+          if (session?.data?.id !== sessionID || session.data.parentID) {
+            return;
+          }
+          if (seen.session === undefined) {
+            start(seen, sessionID);
+          }
+        }
+        await ensureToken();
+        if (
+          sessionID !== seen.session ||
+          seen.children.has(sessionID) ||
+          seen.acceptedPromptID === id
+        ) {
+          return;
+        }
+        const report = await send(
+          [
+            "--agent",
+            "opencode",
+            "--from",
+            "submitted-prompt=/text",
+            "--from",
+            "submitted-prompt-id=/id",
+            "--from",
+            "accepted-prompt-id=/id",
+          ],
+          JSON.stringify({ id, text }),
+        );
+        if (report.ok && seen.session === sessionID) {
+          seen.acceptedPromptID = id;
+        }
+      }));
     },
     "shell.env": async (input, output) => {
       if (!output?.env) {

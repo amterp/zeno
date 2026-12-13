@@ -56,6 +56,24 @@
             "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; \"$MUSTER_DAEMON\" report --agent codex --state working --waiting '' --read-messages all --print-as context:UserPromptSubmit 2>/dev/null; exit 0"
           }
         ]
+      },
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --unless /agent_id --agent codex --from submitted-prompt=/prompt --from submitted-prompt-id=/turn_id >/dev/null 2>&1 || true"
+          }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --unless /agent_id --agent codex --from accepted-prompt-id=/turn_id >/dev/null 2>&1 || true"
+          }
+        ]
       }
     ],
     "PostToolUse": [
@@ -105,7 +123,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "[ -z \"$MUSTER_DAEMON\" ] || \"$MUSTER_DAEMON\" report --agent codex --state idle >/dev/null 2>&1 || true"
+            "command": "[ -n \"$MUSTER_DAEMON\" ] || exit 0; input=$(cat); printf '%s' \"$input\" | \"$MUSTER_DAEMON\" report --unless /agent_id --agent codex --from accepted-prompt-id=/turn_id --state idle >/dev/null 2>&1 || \"$MUSTER_DAEMON\" report --agent codex --state idle >/dev/null 2>&1 || true"
           },
           {
             "type": "command",

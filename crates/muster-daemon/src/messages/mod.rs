@@ -624,36 +624,7 @@ impl Messages {
                     Ok((String::new(), Answer::Members(msg_answer::Members { members })))
                 })
             }
-            Asked::Read(read) => {
-                use proto::msg_request::read::Hook;
-                let reading = match read.hook() {
-                    Hook::AtWork => self.service.read_for_hook(caller, panes, true, read.held),
-                    Hook::All => self.service.read_for_hook(caller, panes, false, read.held),
-                    Hook::None => {
-                        exact_group(&self.service, read.group.as_deref(), read.exact_group)
-                            .and_then(|()| self.service.read(caller, read.group.as_deref(), panes))
-                    }
-                };
-                reading.map(|read| {
-                    if read.name == muster_msg::HUMAN {
-                        for (group, _) in &read.groups {
-                            let notice = self.service.human_notice(group);
-                            self.told.push(self.for_human(&notice));
-                        }
-                    }
-                    let groups = read
-                        .groups
-                        .into_iter()
-                        .map(|(group, entries)| msg_answer::GroupEntries {
-                            behind: self.service.behind(&group).map(str::to_string),
-                            group,
-                            entries: entries.iter().map(entry_of).collect(),
-                            earlier: false,
-                        })
-                        .collect();
-                    (read.name, Answer::Entries(msg_answer::Entries { groups }))
-                })
-            }
+            Asked::Read(read) => self.read(caller, &read, panes),
             Asked::Log(asked) => log_page(&self.service, &asked).map(|paged| {
                 let behind = self.service.behind(&asked.group).map(str::to_string);
                 let group = group_entries(asked.group, &paged, behind);
@@ -701,6 +672,55 @@ impl Messages {
             Ok((caller, answer)) => answered(caller, answer),
             Err(refusal) => refused("", &refusal),
         }
+    }
+
+    fn read(
+        &mut self,
+        caller: &Caller,
+        read: &proto::msg_request::Read,
+        panes: &Panes,
+    ) -> Result<(String, Answer), Refusal> {
+        use proto::msg_request::read::Hook;
+        let hook = read.hook();
+        let reading = match hook {
+            Hook::AtWork | Hook::All => {
+                // A turn-start hook can print before the harness accepts the prompt.
+                // A tool hook can deliver the group's messages into an accepted turn.
+                let carried = if hook == Hook::All {
+                    pane_of_caller(caller).and_then(|pane| self.carried.get(pane))
+                } else {
+                    None
+                };
+                self.service.read_for_hook(
+                    caller,
+                    panes,
+                    hook == Hook::AtWork,
+                    read.held,
+                    |name, notice| carried.is_some_and(|wake| wake.awaits_acceptance(name, notice)),
+                )
+            }
+            Hook::None => exact_group(&self.service, read.group.as_deref(), read.exact_group)
+                .and_then(|()| self.service.read(caller, read.group.as_deref(), panes)),
+        };
+        reading.map(|read| {
+            if read.name == muster_msg::HUMAN {
+                for (group, _) in &read.groups {
+                    let notice = self.service.human_notice(group);
+                    self.told.push(self.for_human(&notice));
+                }
+            }
+            let groups = read
+                .groups
+                .into_iter()
+                .map(|(group, entries)| msg_answer::GroupEntries {
+                    behind: self.service.behind(&group).map(str::to_string),
+                    group,
+                    entries: entries.iter().map(entry_of).collect(),
+                    earlier: false,
+                })
+                .collect();
+            (read.name, Answer::Entries(msg_answer::Entries { groups }))
+        })
     }
 
     /// A group made or changed, or the groups listed (MIP-4, section 8).

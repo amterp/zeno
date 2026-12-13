@@ -2294,12 +2294,15 @@ impl<S: Store> Messaging<S> {
     ///
     /// A `held` read moves nothing: the hook moves the place with [`Self::ack_for_hook`] once it
     /// has handed the entries over, so a hook that never does leaves them unread.
+    /// Skip a group while its carried message awaits prompt acceptance. Handing the hook a later
+    /// entry in that group would also acknowledge the carried message.
     pub fn read_for_hook(
         &mut self,
         caller: &Caller,
         presence: &dyn Presence,
         at_work_only: bool,
         held: bool,
+        awaits_acceptance: impl Fn(&str, &Notice) -> bool,
     ) -> Result<Read, Refusal> {
         if let Some(pane) = caller.pane.as_ref().filter(|pane| !pane.is_empty()) {
             self.fetching_ms.insert(pane.clone(), caller.at_ms);
@@ -2311,8 +2314,9 @@ impl<S: Store> Messaging<S> {
             .chosen_groups(&name, None)?
             .into_iter()
             .filter(|group| {
-                self.notice(&name, group)
-                    .is_some_and(|notice| !at_work_only || notice.now_count > 0)
+                self.notice(&name, group).is_some_and(|notice| {
+                    (!at_work_only || notice.now_count > 0) && !awaits_acceptance(&name, &notice)
+                })
             })
             .collect();
         if groups.is_empty() {

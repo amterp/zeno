@@ -855,6 +855,14 @@ pub(crate) struct Carried {
     submitted: Option<String>,
 }
 
+impl Carried {
+    pub(super) fn awaits_acceptance(&self, name: &str, notice: &muster_msg::Notice) -> bool {
+        self.name == name
+            && self.group == notice.group
+            && (notice.first..=notice.last).contains(&self.seq)
+    }
+}
+
 /// The line a ring types for `wake`, and the message it carries, by number. Where the harness of
 /// `seen`'s agent says which prompts it accepted, a short message goes in the line itself
 /// ([`messaging::inlined`]), and a person's answer to a question is shown with the read command
