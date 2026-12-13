@@ -1,0 +1,30 @@
+id = "multi-pane-zoom"
+question = "How does Muster zoom two or more panes together within a tab?"
+tags = ["layout", "zoom", "ui", "cli", "spanning"]
+paths = ["crates/muster-core/src/composition/view.rs", "crates/muster-core/src/spanning.rs", "crates/muster-daemon/src/session/layout.rs", "crates/muster-daemon/src/persist.rs", "Sources/MusterMac/PaneTree.swift"]
+
+[[revisions]]
+id = "vktghiu7"
+date = 2026-12-13
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Generalize `tab.zoomed` from a single pane to an ordered, deduplicated set of tiled pane IDs (`0` = unzoomed full tab, `1` = single-pane zoom, `2+` = multi-pane zoom), normalized through one shared pure function (`normalize_zoom`) that drops non-tiles and clears zoom when empty or equal to all tiled panes in the tab.
+
+- **Single induced subtree in core:** Compute the induced subtree once in Rust core (`composition/view.rs` + `spanning::drawn` extended to "drawable and in the shown zoom set", with the matching helper over `LayoutNode` for one-machine tabs) and publish it to the shell so rendering, directional focus (`places()`), and socket binding agree. Map drawn divider paths back with `whole_path` for pointer drag, keyboard `Resize`, and `Even` without new path fields.
+- **Zero-latency focused-slot swap (Option C):** Generalize `zoom_filling` so focusing a hidden tiled pane in a zoomed tab immediately substitutes it into the tab's last-focused zoomed slot in the window (defaulting to slot 0) and writes the updated set through to the daemon(s) asynchronously.
+- **Interactive splits join zoom:** When a split (or `CreateCanvas Beside`) targets a zoomed pane and moves keyboard focus to the new pane, the new pane joins the zoom set; unfocused background CLI splits stay behind zoom.
+- **Core-owned multi-selection & safe click targets:** Per-window multi-selection lives in core (`ZoomSelection` seam request + roster highlight, consumed by `Action::Zoom` on `⌘⇧Enter` and cleared by `Esc` in core before reaching the pane). Users select via `⌘`-click / `⇧`-click on sidebar rows and `⌘`-click on pane headers (never inside terminal/canvas bodies, preserving link clicks), with modifier checks running before focus. While zoomed, `⌘`-clicking a sibling in the sidebar toggles it in or out of the zoom set directly.
+- **Wire, persistence, and CLI:** Keep `Tab.zoomed` / `SetTree.zoomed` and `persist.rs` `zoomed` for 1-pane zoom, add `repeated zoomed_panes` (`Since 1.N`, gated by `speaks_since` on spanning tabs) and `persist.rs` v7 `zoomed_panes` for 2+, keep `Holding.zoomed_on` as a pane ID with `zoomed_more` for `stalls`, and expose `muster zoom [REF...] --add | --remove | --off` plus Lua `tab.zoomed` / `muster.tab.zoom`.
+'''
+why = '''
+Generalizing zoom to a set of panes gives users multi-pane fullscreen without adding a fourth tab/group nesting layer, while keeping named focus presets buildable as Lua plugins over the same primitive. Computing the induced tree and multi-selection in core keeps the shell thin, avoids link-click collisions, preserves zero-latency focus swapping over SSH, and prevents generation-bump loops on spanning tabs with older daemons.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-12-13
+  quote = "I kind of agree with the recommended approach for yeah the direction one ... splits that you're doing while you're in a Zoom group become part of that group as well, and visible. ... For question two, why do you recommend option A? I would actually find option C more intuitive ... Yes, sounds good. Let's go"
+  note = "Owner chose generalized multi-pane zoom set, interactive splits joining the zoom set (with unfocused background agent splits staying behind zoom), sidebar/header Cmd-click multi-select + additive zoom toggle, Option C focused-slot swap on hidden-pane focus, and approved the reviewed Track 4 spec."
