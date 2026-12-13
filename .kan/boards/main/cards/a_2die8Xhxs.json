@@ -5,7 +5,11 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "blocked_by": [
+    "a_3Gpfax3Lq",
+    "a_3Gpfc2yYH"
+  ],
+  "column": "backlog-hi",
   "comments": [
     {
       "id": "c_2vpyNTeae",
@@ -18,16 +22,14 @@
   "creator": "Alexander Terp",
   "description": "amterp, notes 2026-10-05: \"telemetry for usage\". Confirmed 2026-10-07: \"There may be some cross-daemon telemetry sharing, just so, I really want some rich telemetry to be tracked to help improve the product. And to understand how it gets used, where it goes right, where it goes wrong, what features are being used, what features are being not, etc. We don't really know the use cases yet necessarily for how this telemetry will be used, but let's just track a bunch of it.\"\n\nSo: rich, local, long-lived usage records - which chords, verbs, menu items and settings are used and which never are, what fails and how often, how agents use the CLI - kept on this machine, with a devenv daemon's records gathered to the laptop. Nothing leaves the user's machines.\n\nDifferent from the run log, which is one run's debugging timeline. The constraint that carries over: what was typed into a pane is never recorded. Needs a design pass (what is recorded, where it lives, retention, how it is read back - a `muster` verb?) before building.",
   "id": "a_2die8Xhxs",
-  "labels": [
-    "blocked"
-  ],
-  "position": "b2S",
-  "provenance": "endorsed",
+  "position": "YzY",
+  "provenance": "approved",
   "title": "📈 Rich usage telemetry, kept on the user's machines and gathered across daemons",
   "type": "feature",
-  "updated_at_millis": 1797189670458,
+  "updated_at_millis": 1797196946855,
   "history": [
     {"field":"column","value":"uncommitted","at":1791417434924},
-    {"field":"column","value":"backlog-lo","at":1794094636299}
+    {"field":"column","value":"backlog-lo","at":1794094636299},
+    {"field":"column","value":"backlog-hi","at":1797196946360}
   ]
 }

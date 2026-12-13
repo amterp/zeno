@@ -6,6 +6,14 @@
     "backend"
   ],
   "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3GpfefE67",
+      "body": "2026-12-13 design session: also explicitly compare laptop-as-hub star relay vs direct peer-to-peer daemon connections (e.g. Tailscale/QUIC mesh) for multi-devenv messaging (a_2YXDyGQIi) - pros, cons, auth/trust, and offline behavior - so we decide a_2YXDyGQIi with the transport architecture in hand.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797196947255
+    }
+  ],
   "created_at_millis": 1796349489844,
   "creator": "Alexander Terp",
   "description": "Approved as a design and research spike by the owner on 2026-12-03. Writes no production code.\n\nMuster currently reaches each remote daemon over one long-lived TCP SSH ControlMaster, which stalls on wifi-to-ethernet switches (a_2qVkK9qfJ) and cannot be dialed directly from a phone.\n\n## Research and design questions to answer\n\n1. Compare three approaches against Muster's constraints (Rust daemon, zero extra remote port/firewall hassle on firewalled devenvs, fast reconnect on IP change, potential direct phone/client access):\n   - (a) SSH bootstrap + key exchange, then native Rust QUIC (e.g. quinn) for roaming multiplexed streams.\n   - (b) Listening on a Tailscale interface or integrating Tailscale identity.\n   - (c) Hardening SSH master roaming/failover alone (a_2qVkK9qfJ).\n2. Measure or assess NAT and firewall constraints (UDP blocked vs allowed) and fallback to SSH.\n3. Produce a concise design recommendation (reviewed) before committing to a build card.",
@@ -14,7 +22,7 @@
   "provenance": "approved",
   "title": "Spike: design a roaming daemon transport beyond one long-lived SSH master (QUIC vs. Tailscale vs. SSH)",
   "type": "chore",
-  "updated_at_millis": 1797189667048,
+  "updated_at_millis": 1797196947255,
   "history": [
     {"field":"column","value":"uncommitted","at":1796349489844},
     {"field":"column","value":"backlog-lo","at":1796358243462},
