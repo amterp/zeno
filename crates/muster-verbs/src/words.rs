@@ -73,6 +73,7 @@ words! {
         Hide => "hide",
         Show => "show",
         Restart => "restart",
+        New => "new",
     }
 }
 
@@ -177,6 +178,8 @@ pub enum Detail {
     /// A restart ended `program` and typed the line `typed` at the pane's shell to resume its
     /// session. `killed` says the program did not end when asked.
     Restarted { program: String, killed: bool, typed: String },
+    /// The pane a `new` made, by its id and its callsign.
+    Made { pane: String, callsign: String },
 }
 
 impl Detail {
@@ -187,6 +190,10 @@ impl Detail {
                 ("program", Scalar::Text(program.clone())),
                 ("killed", Scalar::Bool(*killed)),
                 ("typed", Scalar::Text(typed.clone())),
+            ],
+            Detail::Made { pane, callsign } => vec![
+                ("pane", Scalar::Text(pane.clone())),
+                ("callsign", Scalar::Text(callsign.clone())),
             ],
         }
     }
@@ -204,6 +211,7 @@ impl Detail {
                 killed: flag("killed"),
                 typed: text("typed")?,
             }),
+            Verb::New => Some(Detail::Made { pane: text("pane")?, callsign: text("callsign")? }),
             _ => None,
         }
     }

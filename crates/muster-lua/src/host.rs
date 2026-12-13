@@ -647,7 +647,7 @@ kinds!(
     PersonReach => "person.reach" ["in_reach"] "The person came into or went out of reach.",
     MachineChanged => "machine.changed" ["daemon", "state"] "Link state changed. A first too_old contact can have no daemon ID.",
     BannerAnswered => "banner.answered" ["operation", "data", "answer", "reply", "question", "entry"] "The person answered a banner this plugin raised. Answer is the option picked and reply the text typed. Group is the conversation, and question and entry the numbers of the banner and of its answer there.",
-    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data", "program", "killed", "typed"] "An intent this plugin submitted ended.",
+    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data", "program", "killed", "typed", "pane", "callsign"] "An intent this plugin submitted ended.",
     Timer => "timer" ["key", "data", "late_ms", "attempt"] "A durable timer came due.",
     Resync => "resync" ["dropped"] "Events were dropped or a plugin was enabled.",
     ConfigChanged => "config.changed" [] "This plugin's settings changed.",
@@ -915,6 +915,32 @@ pub enum Intent {
         #[serde(flatten)]
         guards: Guards,
     },
+    /// Makes a pane, as `muster pane new` does with no window placing it. Its guards are about
+    /// `helper_of`, the one pane it names.
+    New {
+        /// The daemon to make it on, by its identity. None is the one the plugin runs on.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        machine: Option<String>,
+        /// A shell line for the pane's shell to run as it starts.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        run: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        directory: Option<String>,
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        env: BTreeMap<String, String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        /// The pane it is a helper of: hidden in the tab that pane's helpers share.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        helper_of: Option<String>,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        hidden: bool,
+        /// None is quiet for a helper and not quiet for any other pane.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        quiet: Option<bool>,
+        #[serde(flatten)]
+        guards: Guards,
+    },
 }
 
 /// What a program's post says that a plugin's cannot.
@@ -1003,6 +1029,7 @@ impl Intent {
             Intent::Hidden { hidden: true, .. } => Verb::Hide,
             Intent::Hidden { hidden: false, .. } => Verb::Show,
             Intent::Restart { .. } => Verb::Restart,
+            Intent::New { .. } => Verb::New,
         }
     }
 
@@ -1024,6 +1051,7 @@ impl Intent {
             | Intent::Hidden { pane, .. }
             | Intent::Restart { pane, .. } => Some(pane),
             Intent::Post { about, .. } => about.as_deref(),
+            Intent::New { helper_of, .. } => helper_of.as_deref(),
             Intent::Ring { .. } => None,
         }
     }
@@ -1041,7 +1069,8 @@ impl Intent {
             | Intent::Quiet { guards, .. }
             | Intent::Seen { guards, .. }
             | Intent::Hidden { guards, .. }
-            | Intent::Restart { guards, .. } => guards,
+            | Intent::Restart { guards, .. }
+            | Intent::New { guards, .. } => guards,
         }
     }
 
@@ -1090,6 +1119,7 @@ impl Intent {
                 format!("{conversation}\n\n{}", sorted(to))
             }
             Intent::Ring { member, group, .. } => format!("{group}\n{member}"),
+            Intent::New { machine, .. } => machine.clone().unwrap_or_default(),
         };
         asked::Work { verb: self.verb(), target }
     }
@@ -1144,7 +1174,7 @@ pub struct Bound {
 
 impl Bound {
     pub fn of(binding: &asked::Binding) -> Bound {
-        let on_a_pane = !matches!(binding.work.verb, Verb::Post | Verb::Ring);
+        let on_a_pane = !matches!(binding.work.verb, Verb::Post | Verb::Ring | Verb::New);
         Bound {
             work: binding.work.clone(),
             pane: on_a_pane.then(|| binding.work.target.clone()),

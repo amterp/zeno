@@ -272,6 +272,16 @@ impl Session {
 
     /// Checks a create and reserves its names. The pane is started outside the lock
     /// ([`Starting::start`]) and finished by [`Session::started`].
+    /// Checks a pane to make and reserves its names, for a caller that starts it with the
+    /// session unlocked and hands it to [`Session::started`]. Refused while this daemon stops
+    /// or hands its panes over, as the request is.
+    pub(crate) fn preparing(&mut self, create: pane_request::Create) -> Result<Starting, Reply> {
+        match self.unavailable() {
+            Some(why) => Err(Reply::refused(why)),
+            None => self.prepare(create),
+        }
+    }
+
     pub(super) fn create(&mut self, create: pane_request::Create) -> Handled {
         match self.prepare(create) {
             Ok(starting) => Handled::Start(Box::new(starting)),

@@ -1310,6 +1310,28 @@ fn intent_from(
             env: opts.strings_by_name("env")?,
             guards: opts.guards(now_ms)?,
         },
+        "new" => {
+            let command = opts.strings("command")?;
+            let run = opts.string("run")?;
+            if run.is_some() && !command.is_empty() {
+                return Err(wrong(format!(
+                    "{}: `run` is a shell line and `command` a list of words to quote into \
+                     one, so give one of them",
+                    opts.what
+                )));
+            }
+            Intent::New {
+                machine: opts.string("machine")?,
+                run: run.or_else(|| (!command.is_empty()).then(|| shell_line(&command))),
+                directory: opts.string("directory")?,
+                env: opts.strings_by_name("env")?,
+                name: opts.string("name")?,
+                helper_of: opts.string("helper_of")?,
+                hidden: opts.flag("hidden")?,
+                quiet: opts.said("quiet")?,
+                guards: opts.guards(now_ms)?,
+            }
+        }
         other => return Err(wrong(format!("`{other}` is not an intent"))),
     };
     let guards = intent.guards();
@@ -1332,6 +1354,22 @@ fn intent_from(
         )));
     }
     Ok(intent)
+}
+
+/// The words of a command as one line a POSIX shell reads back as those words: each in single
+/// quotes, with a quote inside one written as `'\''`. A word of safe characters stays bare, so
+/// the line reads as a person would type it.
+pub(crate) fn shell_line(words: &[String]) -> String {
+    let bare = |word: &str| {
+        !word.is_empty()
+            && word
+                .chars()
+                .all(|letter| letter.is_ascii_alphanumeric() || "_-./:=@%+,".contains(letter))
+    };
+    let quoted = |word: &String| {
+        if bare(word) { word.clone() } else { format!("'{}'", word.replace('\'', "'\\''")) }
+    };
+    words.iter().map(quoted).collect::<Vec<_>>().join(" ")
 }
 
 /// The `post` verb: `to` is one pane, a name or a list of names. `about` is the pane it is
@@ -2145,6 +2183,13 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             if operation.as_deref() == Some("") {
                 return Err(wrong(format!("{what}: `operation` is a name, and is empty")));
             }
+            // An unnamed call is a new use each time, so a reload would make a second one.
+            if operation.is_none() && intent.verb() == muster_verbs::Verb::New {
+                return Err(wrong(format!(
+                    "{what}: `operation` is required, so that calling again after a reload \
+                     makes nothing twice"
+                )));
+            }
             let unnamed = operation.is_none();
             let operation = operation.unwrap_or_else(|| unnamed_operation(now_ms));
             if name == "banner"
@@ -2158,7 +2203,11 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             }
             let call = operations::Call {
                 work: intent.work(),
-                pane: intent.pane().map(str::to_string),
+                // A new pane's intent names the pane it made, once it has, and not its parent.
+                pane: match intent {
+                    Intent::New { .. } => None,
+                    _ => intent.pane().map(str::to_string),
+                },
                 retry,
                 data,
                 unnamed,
@@ -2589,6 +2638,25 @@ fn humanize(length: Duration) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_command_is_quoted_into_a_line_a_shell_reads_back_as_its_words() {
+        let line = |words: &[&str]| {
+            shell_line(&words.iter().map(|word| (*word).to_string()).collect::<Vec<_>>())
+        };
+        assert_eq!(line(&["cargo", "test", "-p", "muster-lua"]), "cargo test -p muster-lua");
+        assert_eq!(line(&["echo", "a b", ""]), "echo 'a b' \'\'");
+        assert_eq!(line(&["echo", "it's", "$HOME", "*"]), r"echo 'it'\''s' '$HOME' '*'");
+        assert_eq!(line(&["a;b", "x\ny", "~"]), "'a;b' 'x\ny' '~'");
+        // What sh makes of each line is the words it was given.
+        for words in [vec!["a b", "it's", "", "$x", "\\", "`id`", "é"], vec!["-n", "x=1"]] {
+            let script = format!("printf '%s\\n' {}", line(&words));
+            let out = std::process::Command::new("sh").args(["-c", &script]).output().unwrap();
+            let read: Vec<&str> = std::str::from_utf8(&out.stdout).unwrap().lines().collect();
+            let wanted: Vec<&str> = words.iter().map(|word| word.trim_end()).collect();
+            assert_eq!(read, wanted, "{script}");
+        }
+    }
 
     /// A push stops the copies it replaces until it and every other push that does are loaded,
     /// and never a built-in one of the same name.

@@ -409,6 +409,10 @@ fn ending_out(speaks: u32, use_id: &UseId, try_number: u32, ending: &Ending) -> 
                     typed: typed.clone(),
                 })
             }
+            Detail::Made { pane, callsign } => verb_ended::Detail::Made(verb_ended::Made {
+                pane: pane.clone(),
+                callsign: callsign.clone(),
+            }),
         }),
     }
 }
@@ -637,6 +641,9 @@ fn ending_in(ended: &proto::VerbEnded) -> Option<Ending> {
                 killed: restarted.killed,
                 typed: restarted.typed,
             },
+            verb_ended::Detail::Made(made) => {
+                Detail::Made { pane: made.pane, callsign: made.callsign }
+            }
         }),
     })
 }
@@ -733,6 +740,17 @@ fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb
             pane: pane.clone(),
             env: env.clone().into_iter().collect(),
         }),
+        Intent::New { run, directory, env, name, helper_of, hidden, quiet, .. } => {
+            verb_try::Verb::New(verb_try::New {
+                run: run.clone(),
+                directory: directory.clone(),
+                env: env.clone().into_iter().collect(),
+                name: name.clone(),
+                helper_of: helper_of.clone(),
+                hidden: *hidden,
+                quiet: *quiet,
+            })
+        }
     }
 }
 
@@ -775,6 +793,18 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
         verb_try::Verb::Restart(restart) => {
             Intent::Restart { pane: restart.pane, env: restart.env.into_iter().collect(), guards }
         }
+        // The daemon that hears the try is the machine it was asked of.
+        verb_try::Verb::New(new) => Intent::New {
+            machine: None,
+            run: new.run,
+            directory: new.directory,
+            env: new.env.into_iter().collect(),
+            name: new.name,
+            helper_of: new.helper_of,
+            hidden: new.hidden,
+            quiet: new.quiet,
+            guards,
+        },
         verb_try::Verb::Post(post) => Intent::Post {
             about: post.about,
             to: post.to,
@@ -1069,6 +1099,20 @@ mod tests {
         };
         assert_eq!(crossed(&restart), Some(restart));
 
+        // The machine is who the try is sent to, and is not said again inside it.
+        let new = |machine: Option<&str>| Intent::New {
+            machine: machine.map(str::to_string),
+            run: Some("echo 'a b'".into()),
+            directory: Some("/tmp".into()),
+            env: BTreeMap::from([("DEBUG".to_string(), "1".to_string())]),
+            name: Some("reviewer".into()),
+            helper_of: Some("p1".into()),
+            hidden: true,
+            quiet: Some(false),
+            guards: Guards::default(),
+        };
+        assert_eq!(crossed(&new(Some("devenv"))), Some(new(None)));
+
         let post = |about: &str, to: &str, group: &str| Intent::Post {
             about: Some(about.into()),
             to: vec![to.into()],
@@ -1321,6 +1365,8 @@ mod tests {
                 killed: true,
                 typed: "claude --resume s-1".into(),
             }),
+            Ending::done()
+                .with(Detail::Made { pane: "p2ve6eydan".into(), callsign: "otter".into() }),
         ];
         for ending in endings {
             assert_eq!(ending_in(&told(&ending)), Some(ending));

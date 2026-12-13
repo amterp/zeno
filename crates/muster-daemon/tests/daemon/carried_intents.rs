@@ -128,6 +128,9 @@ muster.on("msg.posted", function(ev)
     at_call(op, muster.pane.hide(pane, { operation = op }))
   elseif verb == "show" then
     at_call(op, muster.pane.show(pane, { operation = op }))
+  elseif verb == "new" then
+    at_call(op, muster.pane.new{ operation = op, machine = pane.source.daemon, helper_of = pane,
+      name = words[4], data = { made = true } })
   end
 end)
 muster.on("msg.holding", function()
@@ -139,6 +142,7 @@ muster.on("banner.answered", function(ev)
   muster.store:set("banner", heard)
 end)
 muster.on("intent.ended", function(ev)
+  if ev.data and ev.data.made then muster.store:set("made", { ev.pane, ev.callsign }) end
   local done = muster.store:get("done") or {}
   done[#done + 1] = (labels[ev.operation] or ev.operation) .. ":" .. ev.step .. ":" .. ev.outcome
     .. ":" .. (ev.reason or "") .. (ev.guard and (":" .. ev.guard) or "")
@@ -635,6 +639,22 @@ fn a_plugin_names_colors_quiets_marks_and_hides_a_pane_on_the_linked_machine() {
     tell(&mut near_control, "color f1 c2 puce");
     assert_eq!(heard(&near, 9)[7..], ["w1:line:done:", "c2:line:refused:invalid"]);
     assert!(!f1().1, "shown again");
+}
+
+/// A pane asked for on the linked machine is made there, as a helper of the pane it names, and
+/// the plugin hears which pane it was.
+#[test]
+fn a_plugin_makes_a_pane_on_the_linked_machine() {
+    let Linked { near, far, mut near_control, holding: _holding, .. } = linked();
+    tell(&mut near_control, "new f1 m1 reviewer");
+    assert_eq!(heard(&near, 1), ["m1:line:done:"]);
+    let made = written(&near, "made", "the pane it made", |made| made.len() == 2);
+    let held = snapshot(&mut far.connect());
+    let pane = held.panes.iter().find(|pane| pane.pane == made[0]).expect("made on the far one");
+    assert_eq!(pane.callsign.as_deref(), Some(made[1].as_str()));
+    assert_eq!(pane.name.as_deref(), Some("reviewer"));
+    assert_eq!(pane.parent.as_deref(), Some("f1"));
+    assert!(snapshot(&mut near_control).panes.iter().all(|pane| pane.pane != made[0]));
 }
 
 /// A linked daemon from before the verbs on a pane that came after the first six is never sent

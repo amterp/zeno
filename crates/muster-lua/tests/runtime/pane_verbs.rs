@@ -190,3 +190,79 @@ fn a_restart_whose_variables_are_not_strings_by_name_raises() {
     let errors = errors(&bench);
     assert!(errors[0].contains("`env` must be a table of strings by name"), "{errors:?}");
 }
+
+const MAKES: &str = "
+muster.on('intent.ended', function(ev)
+  print('ended', ev.intent, ev.outcome, ev.pane, ev.callsign)
+end)
+muster.on('pane.facts', function(ev)
+  local made = muster.pane.new{ operation = 'reviewer', command = { 'acc', '--model', 'big one' },
+    directory = '/work', env = { DEBUG = '1' }, name = 'reviewer', helper_of = 'otter',
+    machine = 'devenv', quiet = false, expect = { session = 's1' } }
+  print(made.outcome, made.pane, made.callsign, made.already)
+end)
+";
+
+#[test]
+fn a_new_pane_is_asked_for_once_and_its_ending_names_the_pane_it_made() {
+    let mut bench = Bench::running(MAKES);
+    let otter = bench.pane("otter");
+    bench.facts(&otter, serde_json::json!({}));
+    bench.facts(&otter, serde_json::json!({}));
+    assert_eq!(
+        asked(&bench),
+        [Intent::New {
+            machine: Some("devenv".into()),
+            run: Some("acc --model 'big one'".into()),
+            directory: Some("/work".into()),
+            env: [("DEBUG".to_string(), "1".to_string())].into(),
+            name: Some("reviewer".into()),
+            helper_of: Some("id-otter".into()),
+            hidden: false,
+            quiet: Some(false),
+            guards: Guards {
+                expect: Expect { session: Some(Want::Is("s1".into())), ..Expect::default() },
+                ..Guards::default()
+            },
+        }],
+        "{:?}",
+        errors(&bench)
+    );
+    bench.finish(
+        1,
+        Ending::done().with(Detail::Made { pane: "id-heron".into(), callsign: "heron".into() }),
+    );
+    bench.facts(&otter, serde_json::json!({}));
+    assert_eq!(
+        bench.printed(),
+        [
+            "nil\tnil\tnil\tnil",
+            "nil\tnil\tnil\tnil",
+            "ended\tnew\tdone\tid-heron\theron",
+            "done\tid-heron\theron\ttrue",
+        ]
+    );
+}
+
+#[test]
+fn a_new_pane_needs_an_operation_and_one_way_to_say_its_command() {
+    let mut bench = Bench::running(
+        "local function raised(f, ...) local ok, problem = pcall(f, ...) return tostring(problem) end
+         muster.action('wrong', { title = 'Wrong' }, function()
+           return table.concat({
+             raised(muster.pane.new, { run = 'ls' }),
+             raised(muster.pane.new, { operation = 'a', run = 'ls', command = { 'ls' } }),
+             raised(muster.pane.new, { operation = 'a', expect = { session = 's1' } }),
+             raised(muster.pane.new, { operation = 'a', cwd = '/work' }),
+           }, '\\n')
+         end)",
+    );
+    let outcome = bench.runtime.run_action("subject.wrong", &Call::from(Caller::Cli));
+    let said: Vec<&str> = outcome.stdout.lines().collect();
+    assert_eq!(said.len(), 4, "{outcome:?}");
+    assert!(said[0].contains("muster.pane.new: `operation` is required"), "{said:?}");
+    assert!(said[1].contains("give one of them"), "{said:?}");
+    assert!(said[2].contains("a guard on a pane needs a pane"), "{said:?}");
+    assert!(said[3].contains("`cwd` is not an option it takes"), "{said:?}");
+    assert!(asked(&bench).is_empty());
+}

@@ -225,6 +225,16 @@ local pane_verbs = setmetatable_({
   hide = function(reference, opts) return on_pane("hide", reference, opts) end,
   show = function(reference, opts) return on_pane("show", reference, opts) end,
   restart = function(reference, opts) return on_pane("restart", reference, opts) end,
+  new = function(opts)
+    opts = copied(opts, "muster.pane.new")
+    local parent = id_of(opts.helper_of)
+    if type_(parent) == "string" then
+      local named = raw.pane(parent)
+      parent = named and named.pane or parent
+    end
+    opts.helper_of = parent
+    return call("new", nil, opts)
+  end,
 }, {
   __call = function(_, reference) return pane(reference) end,
   __newindex = function() error_("muster.pane is read-only", 2) end,

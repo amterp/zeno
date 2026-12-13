@@ -651,6 +651,9 @@ message NewPane {
   // Raises nothing for the person: no notification. Unset is quiet for a helper, whose parent is
   // told when it needs somebody, and not quiet for any other pane.
   optional bool quiet = 8;
+  // Since 0.11. Variables set for the pane's shell and what it runs. One Muster sets on every
+  // pane, such as MUSTER_PANE, is left as Muster sets it.
+  map<string, string> env = 9;
 }
 
 // Makes a canvas in a visible tab of its own or beside a pane on this daemon.

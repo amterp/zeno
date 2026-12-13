@@ -2,12 +2,15 @@
 //! the pane and the group as they are now, and its work is queued or done.
 
 use std::collections::BTreeMap;
+use std::convert::Infallible;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
-use muster_daemon_proto::{self as proto, pane_request};
+use muster_core::names::{Mint, Minter};
+use muster_daemon_proto::{self as proto, making, pane_request};
 use muster_lua::host::{Delivery, Intent, TurnBy};
 use muster_msg::Away;
 use muster_verbs::{
@@ -62,6 +65,16 @@ pub(super) fn acting_daemon(shared: &Shared, intent: &Intent) -> Result<String, 
     let guarded = !guards.expect.is_empty() || !guards.unless.is_empty();
     let stale = matches!(&guards.expect.holding, Some(Want::Is(holding)) if holding.stale);
     match intent {
+        // A machine is named as a pane's `source.daemon` names it, or by its name here.
+        Intent::New { machine: Some(machine), .. }
+            if !machine.is_empty() && *machine != shared.api.source().daemon =>
+        {
+            match shared.api.linked.machine(machine) {
+                Some(reaching) => Ok(reaching.peer.name),
+                None => linked(machine),
+            }
+        }
+        Intent::New { .. } => here(),
         Intent::Post { .. } if intent.tells_person() && stale => {
             Err("a holding must be current to tell the person")
         }
@@ -212,6 +225,7 @@ fn act(
         | Intent::Seen { .. }
         | Intent::Hidden { .. } => Carried::Ended(set(shared, intent)),
         Intent::Restart { pane, env, .. } => restart(verbs, shared, use_id, pane, env),
+        Intent::New { .. } => make(verbs, shared, use_id, intent),
         // Each of these waits in its pane's queue, which `carry` asks.
         Intent::Compact { .. } | Intent::Clear { .. } | Intent::Type { .. } => {
             Carried::Ended(Ending::refused(Reason::Invalid))
@@ -266,6 +280,92 @@ fn set(shared: &Shared, intent: &Intent) -> Ending {
             Ending::refused(refusal)
         }
     }
+}
+
+/// Makes a pane as `muster pane new` does with no window placing it. Starting its process waits
+/// for the shell to change directory and exec, so once the pane is checked and its names are
+/// reserved that runs on a thread of its own.
+fn make(verbs: &Arc<Verbs>, shared: &Arc<Shared>, use_id: &UseId, intent: &Intent) -> Carried {
+    let Intent::New { run, directory, env, name, helper_of, hidden, quiet, .. } = intent else {
+        return Carried::Ended(Ending::refused(Reason::Invalid));
+    };
+    let refused = |reason: Reason, why: &str| {
+        log::info(
+            "verb.refused",
+            fields! { "verb" => "new", "reason" => reason.as_str(), "why" => why },
+        );
+        Carried::Ended(Ending::refused(reason))
+    };
+    if directory.as_deref().is_some_and(|directory| !Path::new(directory).is_absolute()) {
+        return refused(Reason::Invalid, "the directory is not an absolute path");
+    }
+    // A helper starts from its parent, hidden in the tab its helpers share, and is quiet unless
+    // asked otherwise, as `--helper` makes one.
+    let helper = helper_of.is_some();
+    let new = making::NewPane {
+        beside: helper_of.clone(),
+        hidden: helper || *hidden,
+        quiet: quiet.unwrap_or(helper),
+        cwd: directory.clone(),
+        run: run.clone(),
+        name: name.clone(),
+        parent: helper_of.clone(),
+        env: env.clone().into_iter().collect(),
+        ..making::NewPane::default()
+    };
+    let mut drawn = Minter::new(Mint::Drawn);
+    let minted = making::Minted { pane: drawn.pane().to_string(), tab: drawn.tab().to_string() };
+    let mut session = shared.lock();
+    let held = |pane: &str| Ok::<_, Infallible>(session.held(pane));
+    let create = match making::create(new, held, minted) {
+        Ok(create) => create,
+        Err(making::Unmade::NotHeld(pane)) => {
+            return refused(Reason::NoPane, &format!("this daemon holds no pane {pane}"));
+        }
+        Err(making::Unmade::Lookup(never)) => match never {},
+    };
+    let pane = create.pane.clone();
+    let mut starting = match session.preparing(create) {
+        Ok(starting) => starting,
+        Err(reply) if reply.outcome == proto::Outcome::NotThere => {
+            return refused(Reason::NoPane, &reply.reason);
+        }
+        Err(reply) => return refused(Reason::Cannot, &reply.reason),
+    };
+    drop(session);
+    let work = {
+        let (verbs, shared, use_id) = (Arc::clone(verbs), Arc::clone(shared), use_id.clone());
+        move || {
+            let started = starting.start();
+            let ran = started.is_ok();
+            let mut session = shared.lock();
+            let reply = session.started(starting, started);
+            session.state_changed();
+            drop(session);
+            verbs.ended(use_id, made(pane, reply, ran));
+        }
+    };
+    match std::thread::Builder::new().name("verb new".to_string()).spawn(work) {
+        Ok(_) => Carried::Working,
+        Err(error) => refused(Reason::Cannot, &format!("no thread to start the pane on: {error}")),
+    }
+}
+
+/// How making a pane ended. `ran` says its command started, after which a pane that was lost
+/// may have done something, and a repeat must not run the command again.
+fn made(pane: String, reply: crate::session::Reply, ran: bool) -> Ending {
+    if reply.outcome == proto::Outcome::Done {
+        let callsign = match reply.detail.as_deref() {
+            Some(proto::answer::Detail::Created(created)) => created.callsign.clone(),
+            _ => String::new(),
+        };
+        return Ending::done().with(Detail::Made { pane, callsign });
+    }
+    log::info(
+        "verb.refused",
+        fields! { "verb" => "new", "pane" => pane, "ran" => ran, "why" => reply.reason },
+    );
+    if ran { Ending::unknown(Reason::Interrupted) } else { Ending::refused(Reason::Cannot) }
 }
 
 /// Restarts a pane's agent as `muster pane restart` does. Ending the agent waits seconds, so

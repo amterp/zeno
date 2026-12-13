@@ -37,3 +37,8 @@ entry = "plugin.actions.when"
 field = "muster.api.PluginAction.run_on"
 minor = 11
 entry = "plugin.actions.run_on"
+
+[[options]]
+field = "muster.api.NewPane.env"
+minor = 11
+entry = "workspace_verbs"

@@ -2843,3 +2843,76 @@ end)
     let outcome = exec_outcome(daemon.connect().ask(exec_action("fifo")).answer);
     assert_eq!((outcome.exit, outcome.stdout.as_str()), (0, "refused"), "{outcome:?}");
 }
+
+const MAKER_MANIFEST: &str = "name = \"maker\"\nversion = \"1.0.0\"\napi = \"0.5\"\n";
+
+/// An action that makes a pane and answers with the pane its intent names.
+const MAKER_INIT: &str = r#"
+muster.action("make", {
+  title = "Make", pane = "optional",
+  args = { op = { type = "string" }, out = { type = "string" } },
+}, function(ctx)
+  local made = muster.pane.new{ operation = ctx.args.op, await = true, name = "made",
+    command = { "sh", "-c", "echo \"$MADE_FOR\" >> " .. ctx.args.out },
+    env = { MADE_FOR = "a b" }, helper_of = ctx.pane }
+  return table.concat({ made.outcome, made.reason or "", made.pane or "", made.callsign or "",
+    tostring(made.already) }, "|")
+end)
+"#;
+
+/// A plugin makes a pane and waits for it: the ending names the pane, which runs the command
+/// with its words quoted and its variables set. Asking again under the same operation makes
+/// nothing and names the same pane, and a helper is made hidden under its parent.
+#[test]
+fn a_plugin_makes_a_pane_once_for_an_operation_and_hears_which() {
+    let files: &[(&str, &str)] = &[("plugin.toml", MAKER_MANIFEST), ("init.lua", MAKER_INIT)];
+    let daemon = Daemon::start_detecting_with_plugins(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("maker", files)],
+    );
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let out = daemon.root().join("made-for");
+    let make_one = |op: &str, pane: Option<&str>| {
+        let run = api::RunPluginAction {
+            action: "maker.make".to_string(),
+            args_json: serde_json::json!({ "op": op, "out": out.display().to_string() })
+                .to_string(),
+            pane: pane.map(str::to_string),
+            caller_pane: None,
+        };
+        let request = api::plugin_request::Request::RunAction(run);
+        let asked = daemon
+            .api()
+            .ask(api::request::Request::Plugin(api::PluginRequest { request: Some(request) }));
+        match asked.answer.detail {
+            Some(api::answer::Detail::PluginActionOutcome(outcome)) => outcome.stdout,
+            other => panic!("no action outcome: {other:?}"),
+        }
+    };
+
+    let first = make_one("one", None);
+    let fields: Vec<&str> = first.split('|').collect();
+    assert_eq!((fields[0], fields[1], fields[4]), ("done", "", "nil"), "{first}");
+    let (pane, callsign) = (fields[2].to_string(), fields[3].to_string());
+    assert!(!pane.is_empty() && !callsign.is_empty(), "{first}");
+    until_some("the pane's command to run", || {
+        std::fs::read_to_string(&out).ok().filter(|said| said == "a b\n")
+    });
+    let held = snapshot(&mut control);
+    let made = held.panes.iter().find(|held| held.pane == pane).expect("the pane it named");
+    assert_eq!(made.name.as_deref(), Some("made"));
+    assert_eq!(made.callsign.as_deref(), Some(callsign.as_str()));
+    assert!(made.parent.is_none() && !made.quiet, "{made:?}");
+
+    assert_eq!(make_one("one", None), format!("done||{pane}|{callsign}|true"));
+    assert_eq!(snapshot(&mut control).panes.len(), 2, "a repeat made a second pane");
+
+    let helper = make_one("two", Some("p1"));
+    let named = helper.split('|').nth(2).expect("a pane").to_string();
+    let held = snapshot(&mut control);
+    let made = held.panes.iter().find(|held| held.pane == named).expect("the helper");
+    assert_eq!(made.parent.as_deref(), Some("p1"), "{helper}");
+    assert!(made.quiet, "a helper is quiet unless asked otherwise: {made:?}");
+    assert!(held.tabs.iter().any(|tab| tab.hidden), "a helper is made hidden");
+}

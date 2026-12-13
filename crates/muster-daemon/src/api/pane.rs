@@ -407,6 +407,7 @@ fn composed(asked: &api::NewPane) -> making::NewPane {
         cwd: said(&asked.directory),
         run: said(&asked.run),
         name: said(&asked.name),
+        env: asked.env.clone(),
         parent,
         ..making::NewPane::default()
     }
