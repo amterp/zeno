@@ -1286,6 +1286,18 @@ as today. A command's spec holds its typed arguments and flags, its `run` handle
 asks the person with `ui.pick` or `ui.input`. Either kind of handler may call a verb with
 `await = true` and be suspended until it ends (5.4).
 
+A command's flag with `repeatable = true` may be given more than once, and its last positional
+argument with `variadic = true` takes every word left, including everything after `--`. The
+handler gets a list for either, empty when nothing was given.
+
+A command with a `--pane` flag runs on the daemon that owns the pane named, and one without runs
+on the daemon asked. A command with `target = "caller"`, or with a repeatable `--pane`, runs on
+the daemon that owns the pane it is called from, whatever panes it names. Called from outside any
+pane, it runs on the daemon asked. It reads the panes it names as they were typed, and
+`muster.pane` finds each, on a linked machine too. A daemon asked to run one for a caller whose
+pane it does not own refuses it, and says to send the command to the daemon that does. That
+happens to a program on the API, since the CLI in a pane asks that pane's own daemon.
+
 A handler's `ctx` has `args`, `pane` (the record of the pane acted on), `caller_pane` (the record
 of the pane the caller sits in, when it has one), `interactive`, and `caller`: `omni`, `key`, `cli`,
 `api` or `plugin`. A command's `ctx` has `flags`, `json` and `cwd` as well. A handler returns nil,

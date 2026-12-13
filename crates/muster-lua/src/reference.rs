@@ -401,6 +401,29 @@ const RECORDS: &[Record] = &[
         ],
     },
     Record {
+        name: "Command spec",
+        fields: items![
+            V01 "summary" "string" "One line for `muster --help` and the command's own help.";
+            V01 "flags" "map of command parameters" "Flags by name. `json` and `help` are taken.";
+            V01 "args" "list of command parameters" "Positional arguments in order, each with a `name`.";
+            V01 "run" "function" "Handler, called with the command context.";
+            V01 "subcommands" "map of command specs" "Commands under this one, by name.";
+            V05 "target" "pane or caller" "Whose daemon runs it. `pane`, the default, is the daemon of the pane `--pane` names. `caller` is the daemon of the pane it is called from, and is what a repeatable `--pane` means. A subcommand takes its parent's unless it sets its own.";
+        ],
+    },
+    Record {
+        name: "Command parameter",
+        fields: items![
+            V01 "type" "string" "string, int, number, bool, duration, time, pane or enum.";
+            V01 "values" "list of strings" "The words an enum may be.";
+            V01 "required" "boolean" "Refuse the command line without it.";
+            V01 "default" "value" "What the handler gets when it is left out. `current` on a pane flag is the pane the command is called from. A parameter that takes a list has a list here.";
+            V01 "help" "string" "Its line in the command's help.";
+            V05 "repeatable" "boolean" "On a flag: it may be given more than once. The handler gets a list, empty when it is left out.";
+            V05 "variadic" "boolean" "On the last positional argument: it takes every word left, and everything after `--`. The handler gets a list, empty when there are none.";
+        ],
+    },
+    Record {
         name: "Command context",
         fields: items![
             V01 "args" "map" "Named command arguments.";

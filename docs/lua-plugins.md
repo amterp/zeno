@@ -1390,6 +1390,8 @@ message PluginParam {
   PluginParamType type = 2;       // STRING, INT, NUMBER, BOOL, DURATION, TIME, PANE, ENUM
   repeated string values = 3;     // for ENUM
   bool required = 4; optional string default_json = 5; string help = 6;
+  bool repeatable = 7;            // a flag that may be given more than once
+  bool variadic = 8;              // the last positional, taking every word left
 }
 
 message ControlPlugins {          // answered with PluginsLoaded

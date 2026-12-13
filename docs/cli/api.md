@@ -381,7 +381,8 @@ verbs the handler calls carry their own, and a lost answer cannot be asked for a
 Runs a plugin's CLI command from its `argv`, in `cwd`, as `muster <command>` does, answering as
 `plugin.run_action` does. `pane` is the pane acted on and `caller_pane` the program's own, as for
 `plugin.run_action`; without `pane`, a command that takes a pane argument acts on the one its
-arguments name.
+arguments name. A command declared to run on its caller's daemon is refused when `caller_pane` is on
+another machine, with nothing run: ask the daemon that owns `caller_pane`.
 
 ### pane.restart
 
