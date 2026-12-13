@@ -5,6 +5,7 @@ public enum ContextChoice: Equatable, Sendable {
   /// One of the core's actions, by the name `Action::as_str` gives it, done to the menu's
   /// subject rather than to whatever has the keyboard.
   case action(String)
+  case pluginAction(Core.ContextMenuAction)
   case copy
   case paste
   case copyPaneID
@@ -48,10 +49,13 @@ public enum ContextEntry: Equatable, Sendable {
 
 /// What each right-click menu offers.
 ///
-/// Pure, so what a menu holds can be asserted without a window. Every item is one of the core's
-/// actions, a copy of an id, or a `muster msg` verb, so a right-click does nothing a chord or the
-/// CLI cannot.
+/// The entries can be tested without opening a window.
 public enum ContextMenuModel {
+  static func pluginSection(_ actions: [Core.ContextMenuAction]) -> [ContextEntry] {
+    guard !actions.isEmpty else { return [] }
+    return [.separator] + actions.map { .item(.pluginAction($0)) }
+  }
+
   /// What a parent's row can do with its helpers (MIP-7, section 5): Show while any is hidden,
   /// Hide while a tab on screen holds nothing but them.
   public struct Helpers: Equatable, Sendable {
@@ -272,28 +276,35 @@ final class ContextMenu: NSMenu {
     // The model says what is enabled. Left on, AppKit would enable every item whose target
     // answers its selector, which is all of them.
     menu.autoenablesItems = false
+    menu.append(entries, tab: tab, perform: perform)
+    return menu
+  }
+
+  func append(
+    _ entries: [ContextEntry], tab: String = "",
+    perform: @escaping @MainActor (ContextChoice) -> Void
+  ) {
     for entry in entries {
       switch entry {
       case .item(let choice, let enabled):
-        guard let item = menu.item(for: choice, perform: perform) else { continue }
+        guard let item = item(for: choice, perform: perform) else { continue }
         item.isEnabled = enabled
-        menu.addItem(item)
+        addItem(item)
       case .toggle(let choice, let on, let swatch):
-        guard let item = menu.item(for: choice, perform: perform) else { continue }
+        guard let item = item(for: choice, perform: perform) else { continue }
         item.state = on ? .on : .off
-        item.image = swatch.map(swatchImage)
-        menu.addItem(item)
+        item.image = swatch.map(Self.swatchImage)
+        addItem(item)
       case .submenu(let title, let inner):
         let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        item.submenu = build(inner, subject: subject, window: window, perform: perform)
-        menu.addItem(item)
+        item.submenu = Self.build(inner, subject: subject, window: window, perform: perform)
+        addItem(item)
       case .moveTabToWindow:
-        menu.addItem(MoveTabMenu.shared.item(tab: tab, window: window))
+        addItem(MoveTabMenu.shared.item(tab: tab, window: window))
       case .separator:
-        menu.addItem(.separator())
+        addItem(.separator())
       }
     }
-    return menu
   }
 
   private static func swatchImage(_ rgb: RGB) -> NSImage {
@@ -329,6 +340,7 @@ final class ContextMenu: NSMenu {
     item.target = target
     switch choice {
     case .action(let name): item.representedObject = name
+    case .pluginAction(let action): item.representedObject = action.id
     case .setColor:
       item.representedObject = subject["tab"] == nil ? "set_pane_color" : "set_tab_color"
     case .pickCustomColor: item.representedObject = "pick_custom_color"
@@ -340,6 +352,7 @@ final class ContextMenu: NSMenu {
   static func title(for choice: ContextChoice) -> String? {
     switch choice {
     case .action(let name): MenuActions.byName[name]?.title
+    case .pluginAction(let action): action.title
     case .copy: "Copy"
     case .paste: "Paste"
     case .copyPaneID: "Copy Pane ID"
@@ -610,6 +623,15 @@ public enum ContextMenus {
 
   private static func subject(_ pane: PaneKey) -> [String: String] {
     ["daemon": pane.daemon, "pane": pane.pane]
+  }
+
+  static func addPluginActions(
+    _ actions: [Core.ContextMenuAction], to menu: NSMenu,
+    run: @escaping @MainActor (Core.ContextMenuAction) -> Void
+  ) {
+    (menu as? ContextMenu)?.append(ContextMenuModel.pluginSection(actions)) { choice in
+      if case .pluginAction(let action) = choice { run(action) }
+    }
   }
 
   private static func perform(

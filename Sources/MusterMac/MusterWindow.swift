@@ -1711,7 +1711,7 @@ extension MusterWindow {
       restart: { [weak self] in self?.confirmRestart($0) },
       close: { [weak self] in self?.close(pane: $0) },
       refused: { [weak self] in self?.tell($0, $1) })
-    return addingConversations(with: pane, to: menu)
+    return addingPluginActions(.pane, to: addingConversations(with: pane, to: menu), pane: pane)
   }
 
   /// The menu of a group, from the envelope on its agent's row.
@@ -1733,7 +1733,8 @@ extension MusterWindow {
         rename: { [weak self] in self?.rename(pane: $0) },
         close: { [weak self] in self?.close(pane: $0) },
         refused: { [weak self] in self?.tell($0, $1) })
-      return addingConversations(with: pane, to: menu)
+      return addingPluginActions(
+        .agentRow, to: addingConversations(with: pane, to: menu), pane: pane)
     case .pane:
       guard let pane = row.pane else { return nil }
       let entry = namedPane(pane)
@@ -1748,19 +1749,35 @@ extension MusterWindow {
         restart: { [weak self] in self?.confirmRestart($0) },
         close: { [weak self] in self?.close(pane: $0) },
         refused: { [weak self] in self?.tell($0, $1) })
-      return addingConversations(with: pane, to: menu)
+      return addingPluginActions(
+        .agentRow, to: addingConversations(with: pane, to: menu), pane: pane)
     case .tab:
       let tab = roster.tabs.first { $0.id == row.tab }
-      return ContextMenus.tab(
+      let menu = ContextMenus.tab(
         row.tab, firstPane: tab?.panes.first?.key,
         machines: speaking { Core.machines() }.map(\.daemon),
         window: name, color: colorMenu(tab?.color ?? "", title: "Tab Color: \(row.label)"),
         rename: { [weak self] in self?.rename(tab: $0) },
         close: { [weak self] in self?.close(tab: $0) },
         refused: { [weak self] in self?.tell($0, $1) })
+      return addingPluginActions(.tab, to: menu, tab: row.tab)
     case .machine, .hidden:
       return nil
     }
+  }
+
+  private func addingPluginActions(
+    _ kind: Muster_ContextMenuKind, to menu: NSMenu, pane: PaneKey? = nil, tab: String = ""
+  ) -> NSMenu {
+    let actions = speaking { Core.contextMenuActions(kind, pane: pane, tab: tab) }
+    ContextMenus.addPluginActions(actions, to: menu) { [weak self] action in
+      guard let self else { return }
+      self.speaking {
+        self.pluginPrompts.run(
+          action.id, daemonID: action.daemonID, pane: action.pane, tab: action.tab)
+      }
+    }
+    return menu
   }
 
   private func colorMenu(_ current: String, title: String) -> ContextMenus.ColorMenu {

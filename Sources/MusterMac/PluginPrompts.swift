@@ -38,10 +38,10 @@ final class PluginPrompts {
     panel.onDismiss = { [weak self] in self?.answer(.dismissed) }
   }
 
-  func run(_ action: String, daemonID: String, pane: String?) {
+  func run(_ action: String, daemonID: String, pane: String?, tab: String? = nil) {
     // Held until the answer comes: a question that arrives after its window has closed still has
     // to be answered, or its handler waits until Muster quits.
-    Core.runPluginAction(action, daemonID: daemonID, pane: pane) { self.took($0) }
+    Core.runPluginAction(action, daemonID: daemonID, pane: pane, tab: tab) { self.took($0) }
   }
 
   /// Gives an open question the keyboard. False when there is none.

@@ -909,6 +909,34 @@ public enum Core {
     var sourceTitle: String
   }
 
+  public struct ContextMenuAction: Equatable, Sendable {
+    let title: String
+    let id: String
+    let daemonID: String
+    let pane: String?
+    let tab: String?
+  }
+
+  static func contextMenuActions(
+    _ menu: Muster_ContextMenuKind, pane: PaneKey? = nil, tab: String = ""
+  ) -> [ContextMenuAction] {
+    var read = Muster_ReadContextMenuActions()
+    read.menu = menu
+    read.daemonID = pane?.daemon ?? ""
+    read.paneID = pane?.pane ?? ""
+    read.tabID = tab
+    var request = Muster_Request()
+    request.readContextMenuActions = read
+    guard case .contextMenuActions(let answer) = send(request) else { return [] }
+    return answer.items.compactMap { item in
+      guard item.hasRun else { return nil }
+      let run = item.run
+      return ContextMenuAction(
+        title: item.title, id: run.action, daemonID: run.daemonID,
+        pane: run.pane.isEmpty ? nil : run.pane, tab: run.tab.isEmpty ? nil : run.tab)
+    }
+  }
+
   /// What a plugin's action asks the person, with `ui.pick` or `ui.input`.
   struct PluginPrompt: Equatable, Sendable {
     enum Asks: Equatable, Sendable {
@@ -960,13 +988,14 @@ public enum Core {
 
   @MainActor
   static func runPluginAction(
-    _ id: String, daemonID: String, pane: String?,
+    _ id: String, daemonID: String, pane: String?, tab: String? = nil,
     then: @escaping @MainActor @Sendable (PluginActionStep) -> Void
   ) {
     var asked = Muster_RunAction()
     asked.action = id
     asked.daemonID = daemonID
     asked.pane = pane ?? ""
+    asked.tab = tab ?? ""
     var request = Muster_Request()
     request.runAction = asked
     sendLater(request) { then(PluginActionStep($0)) }
@@ -2632,6 +2661,7 @@ public enum Core {
     case .reopenPane: return "reopen_pane"
     case .readClosedPanes: return "read_closed_panes"
     case .searchOmniBar: return "search_omni_bar"
+    case .readContextMenuActions: return "read_context_menu_actions"
     case .listActions: return "list_actions"
     case .runAction: return "run_action"
     case .answerPluginPrompt: return "answer_plugin_prompt"

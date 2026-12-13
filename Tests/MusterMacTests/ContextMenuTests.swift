@@ -33,6 +33,56 @@ struct ContextMenuTests {
       ])
   }
 
+  @Test("plugin actions follow all built-ins and run on the target from core")
+  func pluginActions() async throws {
+    let recorder = seam(
+      RecordingDispatcher { request in
+        guard case .readContextMenuActions(let read) = request.payload else { return nil }
+        var run = Muster_RunAction()
+        run.action = "pulls.open"
+        run.daemonID = "builder"
+        run.tab = read.tabID
+        var action = Muster_ContextMenuAction()
+        action.title = "Open pull request"
+        action.run = run
+        var answer = Muster_ContextMenuActions()
+        answer.items = [action]
+        return .contextMenuActions(answer)
+      })
+    let menu = ContextMenus.tab("t1", firstPane: laptopPane, machines: [], rename: { _ in })
+    let builtIns = titles(menu)
+    ContextMenus.addPluginActions([], to: menu) { _ in }
+    #expect(titles(menu) == builtIns)
+
+    let actions = Core.contextMenuActions(.tab, tab: "t1")
+    let read = try #require(
+      recorder.requests.first {
+        if case .readContextMenuActions = $0.payload { true } else { false }
+      })
+    #expect(read.readContextMenuActions.menu == .tab)
+    #expect(read.readContextMenuActions.tabID == "t1")
+    ContextMenus.addPluginActions(actions, to: menu) { action in
+      Core.runPluginAction(action.id, daemonID: action.daemonID, pane: action.pane, tab: action.tab)
+      { _ in }
+    }
+    #expect(titles(menu) == builtIns + ["-", "Open pull request"])
+    choose("Open pull request", in: menu)
+    await until("the plugin action to be sent") {
+      recorder.requests.contains {
+        if case .runAction = $0.payload { true } else { false }
+      }
+    }
+    let request = try #require(
+      recorder.requests.first {
+        if case .runAction = $0.payload { true } else { false }
+      })
+    let ran = request.runAction
+    #expect(ran.action == "pulls.open")
+    #expect(ran.daemonID == "builder")
+    #expect(ran.pane.isEmpty)
+    #expect(ran.tab == "t1")
+  }
+
   /// One item, named for the side of the pane nearest the click, so the menu stays short and
   /// still says where the new pane goes. One machine has nothing to choose between, and most
   /// windows never attach a second.
