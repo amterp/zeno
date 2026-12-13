@@ -6,19 +6,28 @@
     "backend",
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3GtBRv72w",
+      "body": "Landed on main (feat(config): compose config files through include, and seven more). include = [...] with relative, ~/, ?optional and single-segment glob entries; base-first merge; [[daemon]] merges by id (the card, the spec and the Fencil text say name, but the TOML key is id) and [[directory]] by path; a failed reload keeps the prior config; the Mac watcher follows every path core reports, a missing optional file's nearest directory included. muster pkg list, fetch and lookups read the merged settings and refuse to edit a package an included file declares. With includes in use, a bad [keymap] or [text] refuses the whole read. To check: split config.toml into two files, edit the included one, and see the change apply without a restart.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797205319274
+    }
+  ],
   "created_at_millis": 1797194367687,
   "creator": "Alexander Terp",
   "description": "Add general `include = [...]` composability to `config.toml` with atomic live hot-reload across all included files and ancestor directories, and codify hot-reloadability without restarts as a design pillar in `AGENTS.md` (`composable-hot-reload-config@z1tecftu`).\n\n## Scope\n- **`include = [...]` in `crates/muster-core/src/config/file.rs` \u0026 `config.rs`:**\n  - Top-level string array in `config.toml`: supports relative paths (resolved against the including file's directory), `~/` expansion (on the reader machine), leading `?` optional entries (missing file or zero glob matches silently skipped; unreadable/malformed existing file is an error), and single-segment `*` globs sorted lexicographically (e.g. `?conf.d/*.toml`).\n  - Safety caps: canonicalized path stack cycle detection with clear cycle trace; max nesting depth 8; max total included files 64.\n  - **Base-first deterministic merge:** For each file, recursively fold its `include` entries in listed order (later include overrides earlier), then apply that file's own keys on top (matches top-to-bottom TOML order). Tables/maps deep-merge by key; keyed arrays replace earlier entries in place by key: `[[daemon]]` by `name`, `[[directory]]` by canonical `path` (matching `config.rs:1112`), and `[[schedule]]` by `id` (prepared for `T2.6`).\n  - **Two-phase validation \u0026 clear errors:** Phase 1 validates each individual file standalone for TOML syntax, unknown root/section keys, and per-block shapes (giving exact file path attribution without threading provenance through all of `config.rs`). Phase 2 merges and runs cross-file checks naming the conflicting key and files. Failed reloads are atomic and keep the prior valid config.\n  - `resume.toml` remains untouched as the sole local-only security file each daemon reads directly.\n- **Hot-reload watching across seam (`proto/muster.proto` + `Sources/MusterMac/ConfigWatcher.swift`):**\n  - `config::file::read` returns `watched_paths` alongside `Result\u003cConfig, Refusal\u003e` - including on failed reloads (every file read up to the error) AND the nearest existing ancestor directory for any missing `?optional` file or `?conf.d/*.toml` directory so fixing a typo or creating a new file triggers immediate reload.\n  - Add `repeated string watched_config_paths` to the core-to-shell config update in `proto/muster.proto` and update `ConfigWatcher.swift` to rebuild its watched descriptors from core's list on every load/reload attempt.\n- **Design pillar in `AGENTS.md`:** Add a crisp desideratum stating that declarative config, includes, schedules, plugins, and themes hot-reload live without restarting the app or daemons.\n\n## Verification \u0026 Docs\n- Unit tests in `crates/muster-core` covering relative/`~/`/`?optional`/glob includes, cycle/depth/file caps, base-first merge precedence, keyed array replacement (`[[daemon]]`, `[[directory]]`), per-file error attribution, atomic failure preservation, and `watched_paths` returned on errors and missing optional directories.\n- Swift unit/integration test for `ConfigWatcher` proving editing an included file or creating a previously missing `?optional` file triggers live reload without restart.\n- Update `docs/configuration.md` with `include` semantics, precedence rules, and dotfiles examples.",
   "id": "a_3GoaXmDqs",
   "parent": "a_3Ej2zXYYL",
-  "position": "a0",
+  "position": "ZZ",
   "provenance": "approved",
   "title": "T2.5: Composable config.toml include and hot-reload across included files",
   "type": "feature",
-  "updated_at_millis": 1797199712045,
+  "updated_at_millis": 1797205319404,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797194367687},
-    {"field":"column","value":"in-progress","at":1797199712045}
+    {"field":"column","value":"in-progress","at":1797199712045},
+    {"field":"column","value":"review","at":1797205319109}
   ]
 }
