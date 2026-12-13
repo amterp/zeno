@@ -404,10 +404,10 @@ fn the_connection_is_timed_by_what_comes_back_over_it() {
     let timed = tunnel
         .remote()
         .only_master()
-        .round_trips(std::time::Duration::from_secs(30))
+        .round_trips(Duration::from_secs(30))
         .expect("the far end echoes");
     assert_eq!(timed.count, muster_ssh::RoundTrips::TAKEN, "{timed:?}");
-    assert!(timed.median > std::time::Duration::ZERO && timed.worst >= timed.median, "{timed:?}");
+    assert!(timed.median > Duration::ZERO && timed.worst >= timed.median, "{timed:?}");
 }
 
 #[test]

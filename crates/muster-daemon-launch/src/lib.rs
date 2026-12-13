@@ -6,6 +6,7 @@
 //! another machine.
 
 pub mod environment;
+pub mod latency;
 pub mod launch;
 pub mod records;
 

@@ -109,6 +109,7 @@ pub enum Asking {
     PluginCommand(Vec<String>),
     Forward(crate::forward::Command),
     OpenForward(Box<Request>),
+    Links(crate::links::Command),
     Copy {
         from: String,
         to: String,
@@ -362,13 +363,16 @@ enum What {
         verb: crate::messaging::Verb,
     },
 
-    /// Every daemon Muster started on this machine, and whether it is still there
+    /// Every daemon Muster started on this machine, and how its SSH machines' connections are
     //
     // Its own verb rather than a section of `muster window`, because the two answer different
     // questions about different things. `window` is about one window and everything in it;
     // this is about the machine, and the daemons worth knowing about are exactly the ones no
     // window is showing.
-    Daemons,
+    Daemons {
+        #[command(subcommand)]
+        command: Option<crate::links::Command>,
+    },
 
     /// Stream the daemon API's pane snapshot and updates as one event per line
     Events,
@@ -2226,7 +2230,8 @@ pub fn parse(
         What::Window { doing: None, layout, .. } => {
             send(request::Payload::ReadWindow(ReadWindow { layout: *layout }))
         }
-        What::Daemons => send(request::Payload::ReadDaemons(ReadDaemons {})),
+        What::Daemons { command: None } => send(request::Payload::ReadDaemons(ReadDaemons {})),
+        What::Daemons { command: Some(command) } => Asking::Links(command.clone()),
         What::Events => Asking::Events,
         What::Forward { command } => forwarding(command, environment),
         What::Cp { from, to } => Asking::Copy { from: from.clone(), to: to.clone() },
@@ -2548,6 +2553,7 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
         | Asking::Schedule(_)
         | Asking::PluginCommand(_)
         | Asking::Forward(_)
+        | Asking::Links(_)
         | Asking::Copy { .. }
         | Asking::CloseWindow(_)
         | Asking::Install { .. }

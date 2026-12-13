@@ -32,6 +32,7 @@ pub mod environment;
 pub mod events;
 mod forward;
 pub mod harness;
+mod links;
 pub mod messaging;
 pub mod opening;
 mod package;
@@ -223,6 +224,10 @@ fn run_command<W: Write>(
         }
         args::Asking::Forward(task) => {
             let rendered = forward::run(task, environment, json);
+            return finish(rendered, json, out, errors);
+        }
+        args::Asking::Links(command) => {
+            let rendered = links::run(&command, environment, json);
             return finish(rendered, json, out, errors);
         }
         args::Asking::OpenForward(request) => {
@@ -559,6 +564,9 @@ pub(crate) fn answer_here(
     Ok(match &response.payload {
         Some(muster_proto::response::Payload::Window(window)) => {
             forward::window(text, Some(window), environment, json)
+        }
+        Some(muster_proto::response::Payload::Daemons(_)) => {
+            links::after_daemons(text, environment, json)
         }
         _ => text,
     })

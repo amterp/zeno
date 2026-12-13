@@ -36,7 +36,7 @@ fn sealed_command(program: &str) -> std::process::Command {
     command
 }
 
-pub use latency::RoundTrips;
+pub use latency::{LinkTimes, RoundTrips};
 pub use remote::{Platform, Remote, quoted};
 pub use route::{Connection, Interfaces, Routes, SystemRoutes};
 pub use tunnel::end_master_at;

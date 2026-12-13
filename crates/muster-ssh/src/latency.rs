@@ -30,6 +30,36 @@ impl RoundTrips {
     }
 }
 
+/// Round trips over one ssh master, to the far machine and to the daemon on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LinkTimes {
+    pub ssh: Result<RoundTrips, String>,
+    /// The ssh connection's share included.
+    pub daemon: Result<RoundTrips, String>,
+}
+
+impl LinkTimes {
+    /// Times ssh over the master at `control_path`, for `within` at most, and then the daemon with
+    /// `daemon`: one after the other, so that neither waits on the other's traffic.
+    pub fn measure(
+        control_path: &str,
+        within: Duration,
+        daemon: impl FnOnce() -> Result<Vec<Duration>, String>,
+    ) -> LinkTimes {
+        let ssh = Remote::at_master(control_path.to_string()).round_trips(within);
+        let daemon = daemon().and_then(|took| {
+            RoundTrips::of(took).ok_or_else(|| "the daemon was not asked".to_string())
+        });
+        LinkTimes { ssh, daemon }
+    }
+
+    /// What the daemon adds to ssh's round trip, when both are known.
+    pub fn daemon_adds(&self) -> Option<Duration> {
+        let (ssh, daemon) = (self.ssh.as_ref().ok()?, self.daemon.as_ref().ok()?);
+        Some(daemon.median.saturating_sub(ssh.median))
+    }
+}
+
 impl Remote {
     /// Times lines echoed by a `cat` over there, so nothing but ssh and that machine's scheduler
     /// is in the figure. A round trip still out at the end of `within` counts as what it had taken.
@@ -97,4 +127,24 @@ fn echoed(
         }
     }
     RoundTrips::of(took).ok_or_else(|| "ssh ended while it was being timed".to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn times(ssh_ms: u64, daemon_ms: u64) -> LinkTimes {
+        let trips = |ms| {
+            RoundTrips::of(vec![Duration::from_millis(ms)]).ok_or_else(|| "none taken".to_string())
+        };
+        LinkTimes { ssh: trips(ssh_ms), daemon: trips(daemon_ms) }
+    }
+
+    #[test]
+    fn the_daemons_share_is_what_ssh_does_not_account_for() {
+        assert_eq!(times(20, 150).daemon_adds(), Some(Duration::from_millis(130)));
+        assert_eq!(times(30, 25).daemon_adds(), Some(Duration::ZERO), "timed apart, so it can be");
+        let unanswered = LinkTimes { daemon: Err("silent".into()), ..times(20, 20) };
+        assert_eq!(unanswered.daemon_adds(), None);
+    }
 }

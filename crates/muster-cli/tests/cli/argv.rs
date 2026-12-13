@@ -591,6 +591,7 @@ fn answers_here(asking: &Asking) -> Option<Value> {
         Asking::Action(_) => Some(json!("asking this machine's daemon about plugin actions")),
         Asking::Schedule(_) => Some(json!("asking a daemon about its schedules")),
         Asking::Forward(_) => Some(json!("asking the SSH coordinator for a forward")),
+        Asking::Links(_) => Some(json!("asking the SSH coordinator to reconnect a machine")),
         Asking::OpenForward(_) => Some(json!("opening a pane's port in the browser")),
         Asking::Copy { .. } => Some(json!("copying a file over the SSH coordinator's master")),
         Asking::Survey { closed: false } => {
