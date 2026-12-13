@@ -22,3 +22,18 @@ entry = "pane.wait.deadline_ms"
 field = "muster.api.Pane.crash"
 minor = 10
 entry = "pane.crash"
+
+[[fields]]
+field = "muster.api.PluginAction.menus"
+minor = 11
+entry = "plugin.actions.menus"
+
+[[fields]]
+field = "muster.api.PluginAction.when"
+minor = 11
+entry = "plugin.actions.when"
+
+[[fields]]
+field = "muster.api.PluginAction.run_on"
+minor = 11
+entry = "plugin.actions.run_on"

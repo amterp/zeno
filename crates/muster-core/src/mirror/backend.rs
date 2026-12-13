@@ -756,6 +756,9 @@ pub struct PluginAction {
     pub pane: PluginPaneUse,
     /// Its handler asks the person at a window.
     pub interactive: bool,
+    pub menus: Vec<crate::plugin_action::ActionMenu>,
+    pub when: Option<crate::plugin_action::ActionWhen>,
+    pub run_on: crate::plugin_action::ActionRunOn,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

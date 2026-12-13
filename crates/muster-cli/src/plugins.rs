@@ -611,6 +611,7 @@ fn run_action_task(
                 args_json,
                 pane: pane.unwrap_or_default().to_string(),
                 daemon_id: daemon.unwrap_or_default().to_string(),
+                tab: String::new(),
             })),
             from_pane: environment.get("MUSTER_PANE").cloned().unwrap_or_default(),
             ..muster_proto::Request::default()
@@ -747,6 +748,7 @@ fn list_actions(
             source_title: "core".to_string(),
             takes_pane: action.takes_pane,
             needs_window: action.needs_window,
+            ..muster_proto::CatalogAction::default()
         })
         .collect();
     let target = Target {
@@ -777,6 +779,7 @@ fn list_actions(
                 source_title: "this machine".to_string(),
                 takes_pane: listed.takes_pane,
                 needs_window: listed.needs_window,
+                ..muster_proto::CatalogAction::default()
             }
         }));
     }
@@ -841,6 +844,7 @@ fn daemon_run_action(
             pane,
             caller: daemon_proto::PluginCaller::Cli.into(),
             caller_pane,
+            tab: None,
         }),
     )?;
     if answer.outcome() != daemon_proto::Outcome::Done {

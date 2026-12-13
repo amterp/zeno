@@ -1,4 +1,12 @@
 use crate::AgentState;
+use crate::composition::DaemonId;
+use crate::mirror::backend::TabId;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActionTab {
+    pub id: TabId,
+    pub daemon: DaemonId,
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ActionMenu {

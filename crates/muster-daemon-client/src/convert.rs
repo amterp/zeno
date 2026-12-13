@@ -137,6 +137,8 @@ pub fn event(event: proto::Event) -> Option<BackendEvent> {
 }
 
 fn plugin_actions(actions: proto::PluginActions) -> Vec<PluginAction> {
+    use muster_core::plugin_action::{ActionMenu, ActionRunOn};
+
     actions
         .actions
         .into_iter()
@@ -152,6 +154,12 @@ fn plugin_actions(actions: proto::PluginActions) -> Vec<PluginAction> {
                 id: action.id,
                 title: action.title,
                 pane,
+                menus: action.menus.map_or_else(
+                    || vec![ActionMenu::Omni],
+                    |list| list.values.iter().filter_map(|name| ActionMenu::parse(name)).collect(),
+                ),
+                when: action.when.map(TryInto::try_into).transpose().ok()?,
+                run_on: action.run_on.as_deref().and_then(ActionRunOn::parse).unwrap_or_default(),
             })
         })
         .collect()

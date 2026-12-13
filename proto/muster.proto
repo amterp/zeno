@@ -590,6 +590,7 @@ message RunAction {
   // The daemon named by an omni bar result. A keybinding uses the captured pane's owner, or the
   // local daemon if there was no pane.
   string daemon_id = 4;
+  string tab = 5;
 }
 
 // What a plugin's action asks the person at the window that ran it, with `ui.pick` or `ui.input`:
@@ -653,6 +654,24 @@ message CatalogAction {
   string source_title = 4;
   bool takes_pane = 5;
   bool needs_window = 6;
+  PluginActionStrings menus = 7;
+  PluginActionWhen when = 8;
+  optional string run_on = 9;
+}
+
+message PluginActionStrings {
+  repeated string values = 1;
+}
+
+message PluginActionWhen {
+  optional string kind = 1;
+  PluginActionStrings harness = 2;
+  PluginActionStrings state = 3;
+  optional bool floating = 4;
+  optional bool hidden = 5;
+  optional bool quiet = 6;
+  optional string daemon = 7;
+  optional string has_decoration = 8;
 }
 
 message OmniBarPane {

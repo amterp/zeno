@@ -2809,6 +2809,7 @@ pub(crate) fn run_for_program(
             args_json: asked.ask.args_json.clone(),
             pane: asked.ask.pane.clone().unwrap_or_default(),
             daemon_id: daemon.to_string(),
+            tab: String::new(),
         })),
         ..Request::default()
     };

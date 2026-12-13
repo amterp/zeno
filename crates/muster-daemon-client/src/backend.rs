@@ -23,6 +23,7 @@ use muster_core::mirror::Mirror;
 use muster_core::mirror::backend::{PaneId, TabId};
 use muster_core::names::Minter;
 use muster_core::pane_text::{PaneText, Scope};
+use muster_core::plugin_action::ActionTab;
 use muster_daemon_proto::{
     self as proto, answer, pane_request, placement, plugin_prompt, request::Service,
     session_request, tab_request,
@@ -791,7 +792,11 @@ impl BackendChannel for DaemonBackend {
         pane: Option<&PaneId>,
         caller_pane: Option<&PaneId>,
         caller: ActionCaller,
+        tab: Option<&ActionTab>,
     ) -> Result<PluginActionStep, Refusal> {
+        if tab.is_some() {
+            self.speaks_since(proto::version::PLUGIN_ACTION_TABS, "run a plugin tab action")?;
+        }
         let caller = match caller {
             ActionCaller::OmniBar => proto::PluginCaller::Omni,
             ActionCaller::Key => proto::PluginCaller::Key,
@@ -803,6 +808,7 @@ impl BackendChannel for DaemonBackend {
             pane: pane.map(ToString::to_string),
             caller: caller.into(),
             caller_pane: caller_pane.map(ToString::to_string),
+            tab: tab.map(Into::into),
         }))
     }
 

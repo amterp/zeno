@@ -11,7 +11,7 @@ use muster_core::fields;
 use muster_core::input::{ImageInput, InputEvent, PaneInputSettings};
 use muster_core::intent::{ActionCaller, BackendIntent, PluginActionStep, PluginAnswer, Refusal};
 use muster_core::mirror::Health;
-use muster_core::mirror::backend::PaneId;
+use muster_core::mirror::backend::{PaneId, TabId};
 use muster_core::open_url::LoopbackHost;
 use muster_core::pane_text::{MIN_CANONICAL_LINE_BYTES, PaneText, Scope};
 
@@ -243,6 +243,7 @@ pub(crate) fn catalog_actions(window: WindowId) -> Vec<crate::proto::CatalogActi
             source_title: "core".to_string(),
             takes_pane: action.takes_pane,
             needs_window: action.needs_window,
+            ..crate::proto::CatalogAction::default()
         })
         .collect();
     let session = poison::lock(&SESSION, "session");
@@ -268,6 +269,25 @@ pub(crate) fn catalog_actions(window: WindowId) -> Vec<crate::proto::CatalogActi
                 source_title: source_title.clone(),
                 takes_pane: listed.takes_pane,
                 needs_window: listed.needs_window,
+                menus: Some(crate::proto::PluginActionStrings {
+                    values: action.menus.iter().map(|menu| menu.as_str().to_owned()).collect(),
+                }),
+                when: action.when.as_ref().map(|when| crate::proto::PluginActionWhen {
+                    kind: when.kind.map(|kind| kind.as_str().to_owned()),
+                    harness: when
+                        .harness
+                        .clone()
+                        .map(|values| crate::proto::PluginActionStrings { values }),
+                    state: when.state.as_ref().map(|states| crate::proto::PluginActionStrings {
+                        values: states.iter().map(|state| state.as_str().to_owned()).collect(),
+                    }),
+                    floating: when.floating,
+                    hidden: when.hidden,
+                    quiet: when.quiet,
+                    daemon: when.daemon.clone(),
+                    has_decoration: when.has_decoration.clone(),
+                }),
+                run_on: Some(action.run_on.as_str().to_owned()),
             }
         }));
     }
@@ -283,9 +303,17 @@ pub(crate) fn run_plugin_action(
     caller_pane: Option<&PaneId>,
 ) -> Result<(DaemonId, PluginActionStep), Refusal> {
     use muster_core::mirror::backend::PluginPaneUse;
+    use muster_core::plugin_action::ActionTab;
 
     let keybinding = asked.daemon_id.is_empty();
     let selected = (!asked.pane.is_empty()).then(|| PaneId::new(&asked.pane));
+    let tab = (!asked.tab.is_empty())
+        .then(|| ActionTab { id: TabId::new(&asked.tab), daemon: DaemonId::new(&asked.daemon_id) });
+    if tab.is_some() && (program || keybinding || selected.is_some()) {
+        return Err(Refusal::Declined(
+            "a tab action needs a window and a tab with a daemon".into(),
+        ));
+    }
     let fallback = if keybinding && selected.is_none() { first_local_daemon(window) } else { None };
     let (daemon, channel, pane) = {
         let session = poison::lock(&SESSION, "session");
@@ -303,6 +331,11 @@ pub(crate) fn run_plugin_action(
             return Err(Refusal::Declined(format!("{daemon} is no longer attached")));
         };
         let mirror = poison::lock(&backend.mirror, "mirror");
+        if let Some(tab) = &tab
+            && mirror.tab(&tab.id).is_none()
+        {
+            return Err(Refusal::Declined(format!("no tab {} on {daemon}", tab.id)));
+        }
         let action = mirror.plugin_actions().iter().find(|action| action.id == asked.action);
         let Some(action) = action.filter(|_| mirror.health() == Health::Connected) else {
             return Err(Refusal::Declined(format!(
@@ -334,6 +367,7 @@ pub(crate) fn run_plugin_action(
         pane.as_ref(),
         caller_pane,
         caller,
+        tab.as_ref(),
     )?;
     Ok((daemon, step))
 }

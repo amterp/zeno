@@ -85,6 +85,10 @@ fn physical(path: PathBuf) -> PathBuf {
 }
 
 impl Session {
+    pub(crate) fn holds_tab(&self, tab: &str) -> bool {
+        self.tab_index(tab).is_some()
+    }
+
     pub(crate) fn set_plugin_order(&mut self, plugins: Vec<String>) {
         self.plugin_order = plugins;
     }

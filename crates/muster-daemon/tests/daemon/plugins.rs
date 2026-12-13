@@ -1999,6 +1999,12 @@ local function said(ctx)
 end
 muster.action("who", { title = "Who asked", pane = "optional" }, said)
 muster.action("pick", { title = "Pick one", pane = "optional", interactive = true }, said)
+muster.action("tab", {
+  menus = { "tab" }, run_on = "workstation", when = { hidden = false, daemon = "local" },
+}, function(ctx)
+  return ctx.tab .. "@" .. ctx.daemon
+end)
+muster.action("unlisted", { menus = {} }, function() end)
 "#;
 
 fn run_action(
@@ -2052,6 +2058,28 @@ fn a_program_lists_the_action_catalog_and_runs_only_what_needs_no_window() {
     assert_eq!((entry("fixture.who").needs_window, entry("fixture.who").takes_pane), (false, true));
     assert_eq!(entry("fixture.who").title, "Who asked");
     assert!(entry("fixture.pick").needs_window);
+    assert_eq!(entry("fixture.who").menus.as_ref().unwrap().values, ["omni"]);
+    assert_eq!(entry("fixture.who").run_on.as_deref(), Some("pane"));
+    assert!(entry("fixture.unlisted").menus.as_ref().unwrap().values.is_empty());
+    let tab = entry("fixture.tab");
+    assert_eq!(tab.menus.as_ref().unwrap().values, ["tab"]);
+    assert_eq!(tab.run_on.as_deref(), Some("workstation"));
+    let predicate = tab.when.as_ref().unwrap();
+    assert_eq!(predicate.hidden, Some(false));
+    assert_eq!(predicate.daemon.as_deref(), Some("local"));
+
+    let run_tab = |id: &str| {
+        session(proto::session_request::Request::RunPluginAction(proto::RunPluginAction {
+            action: "fixture.tab".into(),
+            caller: proto::PluginCaller::Omni.into(),
+            tab: Some(proto::PluginActionTab { id: id.into(), daemon: "local".into() }),
+            ..Default::default()
+        }))
+    };
+    let answer = expect(&mut control, run_tab("t2"), proto::Outcome::Done);
+    assert!(matches!(answer.answer.detail,
+        Some(proto::answer::Detail::PluginActionOutcome(outcome)) if outcome.stdout == "t2@local"));
+    expect(&mut control, run_tab("missing"), proto::Outcome::NotThere);
 
     let ran = api.ask(run_action("fixture.who", Some("acted"), Some("asking")));
     assert_eq!(ran.outcome(), api::Outcome::Done, "{:?}", ran.answer);
@@ -2103,6 +2131,7 @@ fn an_action_carried_to_another_machine_keeps_who_called_it() {
             pane: Some("owned".to_string()),
             caller: proto::PluginCaller::Omni.into(),
             caller_pane: Some("owned".to_string()),
+            tab: None,
         };
         let asked = expect(
             &mut control,
@@ -2151,6 +2180,7 @@ fn run_from_omni(control: &mut Control, action: &str) -> proto::answer::Detail {
         pane: None,
         caller: proto::PluginCaller::Omni.into(),
         caller_pane: None,
+        tab: None,
     };
     let asked = expect(
         control,

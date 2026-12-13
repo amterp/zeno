@@ -20,6 +20,7 @@ pub mod making;
 pub mod messaging;
 mod pane_state;
 pub mod pane_text;
+mod plugin_action;
 pub mod reading;
 pub mod since;
 pub mod version;

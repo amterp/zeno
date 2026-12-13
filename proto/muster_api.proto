@@ -491,6 +491,26 @@ message PluginAction {
   // Only a person at a window can run it, as a `core.` action that opens a field or a dialog for
   // them and an interactive plugin action do: refused NEEDS_WINDOW from a program.
   bool needs_window = 5;
+  // A present empty list puts the plugin action in no menu. Absent for core actions.
+  PluginActionStrings menus = 6;
+  PluginActionWhen when = 7;
+  // "pane" or "workstation". Absent for core actions.
+  optional string run_on = 8;
+}
+
+message PluginActionStrings {
+  repeated string values = 1;
+}
+
+message PluginActionWhen {
+  optional string kind = 1;
+  PluginActionStrings harness = 2;
+  PluginActionStrings state = 3;
+  optional bool floating = 4;
+  optional bool hidden = 5;
+  optional bool quiet = 6;
+  optional string daemon = 7;
+  optional string has_decoration = 8;
 }
 
 message PluginActionArgument {

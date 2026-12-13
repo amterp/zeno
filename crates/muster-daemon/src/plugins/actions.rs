@@ -1,6 +1,7 @@
 //! Action calls from the control protocol and the public API.
 
 use muster_api as api;
+use muster_core::plugin_action::ActionTab;
 use muster_daemon_proto as proto;
 use muster_lua::command::{ActionSpec, PaneUse, Param};
 use muster_lua::runtime::{Call, Caller, Outcome};
@@ -17,6 +18,7 @@ pub(crate) struct Invocation {
     pub(crate) args_json: String,
     pub(crate) pane: Option<String>,
     pub(crate) caller_pane: Option<String>,
+    pub(crate) tab: Option<ActionTab>,
     pub(crate) caller: Caller,
     /// A person at a window asked, so the handler may ask them.
     pub(crate) interactive: bool,
@@ -34,6 +36,7 @@ impl From<proto::RunPluginAction> for Invocation {
             args_json: asked.args_json,
             pane: asked.pane,
             caller_pane: asked.caller_pane,
+            tab: asked.tab.map(Into::into),
             caller,
             interactive: person_at_window(caller),
             cause: None,
@@ -84,12 +87,21 @@ impl Invocation {
         }
         call.pane.clone_from(&self.pane);
         call.caller_pane.clone_from(&self.caller_pane);
+        call.tab.clone_from(&self.tab);
         call.interactive = self.interactive;
         Ok(call)
     }
 }
 
 pub(crate) fn control(shared: &Shared, mut asked: Invocation) -> Reply {
+    if let Some(tab) = &asked.tab {
+        if !asked.interactive || asked.pane.is_some() || tab.daemon.as_str().is_empty() {
+            return Reply::refused("a tab action needs a window and a tab with a daemon");
+        }
+        if !shared.lock().holds_tab(tab.id.as_str()) {
+            return Reply::not_there(format!("no tab {} on this daemon", tab.id));
+        }
+    }
     if let Some(pane) = &asked.pane {
         // A pane another machine runs is carried there, even where this daemon can name it.
         let name = {
@@ -198,6 +210,11 @@ pub(super) fn describe(spec: ActionSpec) -> proto::PluginActionSpec {
         pane: pane.into(),
         args,
         interactive: spec.interactive,
+        menus: Some(proto::PluginActionStrings {
+            values: spec.menus.into_iter().map(|menu| menu.as_str().to_owned()).collect(),
+        }),
+        when: spec.when.map(Into::into),
+        run_on: Some(spec.run_on.as_str().to_owned()),
     }
 }
 

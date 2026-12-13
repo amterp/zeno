@@ -2250,6 +2250,14 @@ message RunPluginAction {
   PluginCaller caller = 4;
   // Since 1.20. The pane the caller sits in: the focused pane for the omni bar or a key.
   optional string caller_pane = 44;
+  // Since 1.23. The tab and daemon named by the window's menu.
+  PluginActionTab tab = 45;
+}
+
+// Since 1.23.
+message PluginActionTab {
+  string id = 1;
+  string daemon = 2;
 }
 
 enum PluginCaller {
@@ -2273,6 +2281,29 @@ message PluginActionSpec {
   repeated PluginParam args = 4;
   // Since 1.20. Its handler asks the person at a window, so only a person at a window runs it.
   bool interactive = 44;
+  // Since 1.23. Absent from an older daemon, where actions are omni-only.
+  PluginActionStrings menus = 45;
+  // Since 1.23.
+  PluginActionWhen when = 46;
+  // Since 1.23.
+  optional string run_on = 47;
+}
+
+// Since 1.23.
+message PluginActionStrings {
+  repeated string values = 1;
+}
+
+// Since 1.23.
+message PluginActionWhen {
+  optional string kind = 1;
+  PluginActionStrings harness = 2;
+  PluginActionStrings state = 3;
+  optional bool floating = 4;
+  optional bool hidden = 5;
+  optional bool quiet = 6;
+  optional string daemon = 7;
+  optional string has_decoration = 8;
 }
 
 enum PluginPaneUse {

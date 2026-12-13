@@ -335,6 +335,7 @@ pub(super) fn list_actions(
         arguments: Vec::new(),
         takes_pane: action.takes_pane,
         needs_window: action.needs_window,
+        ..api::PluginAction::default()
     });
     let listed = match plugin_actions(shared) {
         Ok(listed) => listed,
@@ -368,6 +369,18 @@ pub(super) fn list_actions(
                 .collect(),
             takes_pane: listed.takes_pane,
             needs_window: listed.needs_window,
+            menus: spec.menus.map(|list| api::PluginActionStrings { values: list.values }),
+            when: spec.when.map(|when| api::PluginActionWhen {
+                kind: when.kind,
+                harness: when.harness.map(|list| api::PluginActionStrings { values: list.values }),
+                state: when.state.map(|list| api::PluginActionStrings { values: list.values }),
+                floating: when.floating,
+                hidden: when.hidden,
+                quiet: when.quiet,
+                daemon: when.daemon,
+                has_decoration: when.has_decoration,
+            }),
+            run_on: spec.run_on,
         }
     });
     let answer = api::Answer {
@@ -463,6 +476,7 @@ pub(super) fn run_action(
             args_json: asked.args_json,
             pane,
             caller_pane,
+            tab: None,
             caller: who,
             interactive,
             connection: None,

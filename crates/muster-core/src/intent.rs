@@ -768,6 +768,7 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
         _pane: Option<&PaneId>,
         _caller_pane: Option<&PaneId>,
         _caller: ActionCaller,
+        _tab: Option<&crate::plugin_action::ActionTab>,
     ) -> Result<PluginActionStep, Refusal> {
         Err(Refusal::Declined("this backend does not run plugin actions".to_string()))
     }

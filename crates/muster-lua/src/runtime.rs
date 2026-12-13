@@ -13,6 +13,7 @@ use mlua::{Function, IntoLuaMulti, Lua, MultiValue, Table, Thread, Value};
 use crate::plugin::Suspending;
 use crate::prompt::{MOST_WAITING, Prompt};
 use muster_core::diagnostics::LogLevel;
+use muster_core::plugin_action::ActionTab;
 use muster_msg::GroupDefaults;
 
 use crate::breaker::{self, Breaker};
@@ -237,6 +238,7 @@ pub struct Call {
     pub pane: Option<String>,
     /// The pane the caller sits in, by its id.
     pub caller_pane: Option<String>,
+    pub tab: Option<ActionTab>,
     pub interactive: bool,
     pub caller: Caller,
     pub cwd: Option<String>,
@@ -250,6 +252,7 @@ impl Call {
             args: JsonMap::new(),
             pane: None,
             caller_pane: None,
+            tab: None,
             interactive: false,
             caller,
             cwd: None,
@@ -3417,6 +3420,10 @@ impl Runtime {
             context.set("args", map_to_lua(lua, args)?)?;
             context.set("pane", call.command_pane.as_deref().or(call.pane.as_deref()))?;
             context.set("caller_pane", call.caller_pane.as_deref())?;
+            if let Some(tab) = &call.tab {
+                context.set("tab", tab.id.as_str())?;
+                context.set("daemon", tab.daemon.as_str())?;
+            }
             context.set("interactive", call.interactive)?;
             context.set("caller", call.caller.as_str())?;
             if let Some((flags, json)) = command {
