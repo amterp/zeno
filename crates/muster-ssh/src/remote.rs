@@ -104,6 +104,17 @@ impl Remote {
         change_forward(&self.host, &self.control_path, reverse, adding, endpoints)
     }
 
+    /// An ssh to the far machine that still needs the command to run there.
+    pub(crate) fn command(&self) -> Command {
+        let mut command = crate::sealed_command("ssh");
+        command.args(if self.only_master {
+            master_client_arguments(&self.host, &self.control_path)
+        } else {
+            client_arguments(&self.host, &self.options, &self.control_path)
+        });
+        command
+    }
+
     /// Runs one command over the master and hands back what it printed.
     ///
     /// The arguments are joined with spaces by ssh and parsed again by the far shell, so
@@ -117,13 +128,8 @@ impl Remote {
 
     /// The same, with bytes on the command's standard input.
     fn run_on(&self, argv: &[&str], input: &[u8]) -> Result<String, String> {
-        let arguments = if self.only_master {
-            master_client_arguments(&self.host, &self.control_path)
-        } else {
-            client_arguments(&self.host, &self.options, &self.control_path)
-        };
-        let mut child = crate::sealed_command("ssh")
-            .args(arguments)
+        let mut child = self
+            .command()
             .args(argv)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())

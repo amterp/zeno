@@ -58,6 +58,9 @@ fn a_master_moves_to_the_interface_its_host_is_now_reached_by() {
     fake::until("the second master to be on the cable", &control, || {
         laptop.opened_on.lock().unwrap().values().any(|interface| interface == "en8")
     });
+    fake::until("the tunnel to say it is on the cable", &control, || {
+        tunnel.interfaces().is_some_and(|now| now.held == "en8" && now.preferred == "en8")
+    });
     let exits = fake::count(&control, "control exit");
     assert_eq!(exits, 1, "the first master was not asked to leave: {:?}", fake::asked(&control));
     drop(tunnel);
@@ -96,5 +99,7 @@ fn a_master_behind_a_proxy_stays_where_it_is() {
     fake::behind_a_proxy(&control);
     stays(&laptop, &control, "its config to be read", "config");
     assert_eq!(fake::count(&control, "run"), 0, "{:?}", fake::asked(&control));
+    let now = tunnel.interfaces().expect("the interfaces are known");
+    assert_eq!((now.held.as_str(), now.preferred.as_str()), ("en0", "en8"));
     drop(tunnel);
 }

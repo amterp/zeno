@@ -41,5 +41,11 @@ case "$mode" in
   config)
     if [ -e "$state/proxied" ]; then echo "proxyjump bastion"; fi ;;
   *)
-    if [ -e "$state/refused" ]; then echo "Permission denied (publickey)." >&2; exit 255; fi ;;
+    if [ -e "$state/refused" ]; then echo "Permission denied (publickey)." >&2; exit 255; fi
+    if [ "$2" = cat ]; then
+      if [ -e "$state/mute" ]; then exec sleep 600; fi
+      # A login script that prints, and leaves its last line open.
+      echo "Welcome to devenv"; printf 'last login: today '
+      while read -r line; do sleep 0.1; echo "$line"; done
+    fi ;;
 esac

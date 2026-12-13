@@ -399,6 +399,19 @@ fn a_command_rides_the_master_and_says_what_the_machine_is() {
 
 #[test]
 #[ignore = "needs the devenv container; run through ./dev --ssh"]
+fn the_connection_is_timed_by_what_comes_back_over_it() {
+    let tunnel = master("latency");
+    let timed = tunnel
+        .remote()
+        .only_master()
+        .round_trips(std::time::Duration::from_secs(30))
+        .expect("the far end echoes");
+    assert_eq!(timed.count, muster_ssh::RoundTrips::TAKEN, "{timed:?}");
+    assert!(timed.median > std::time::Duration::ZERO && timed.worst >= timed.median, "{timed:?}");
+}
+
+#[test]
+#[ignore = "needs the devenv container; run through ./dev --ssh"]
 fn a_file_arrives_whole_and_executable() {
     let tunnel = master("place");
     let far = tunnel.remote();

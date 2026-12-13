@@ -84,6 +84,11 @@ pub(crate) fn refuse_logins(control_path: &str) {
     mark(control_path, "refused");
 }
 
+/// Leaves every `cat` run over the master from here on without an answer.
+pub(crate) fn mute_echoes(control_path: &str) {
+    mark(control_path, "mute");
+}
+
 fn mark(control_path: &str, what: &str) {
     let state = format!("{control_path}.d");
     std::fs::create_dir_all(&state).expect("the fake's state directory should be makeable");

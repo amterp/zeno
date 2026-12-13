@@ -15,6 +15,13 @@ pub struct Connection {
     pub remote: SocketAddr,
 }
 
+/// The interface a master is on, and the one a new connection to its host would leave by.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Interfaces {
+    pub held: String,
+    pub preferred: String,
+}
+
 /// What this machine says about its routes. A trait, so a test can plug in a cable.
 pub trait Routes: Send + Sync {
     /// The connection the ssh process `master` holds to its host, or None when it cannot be told.
@@ -51,19 +58,13 @@ impl Routes for SystemRoutes {
 /// When a master should be replaced by one on the interface its host is now reached by.
 #[derive(Debug, Default)]
 pub(crate) struct Rerouting {
-    differing: Option<(Pair, u32)>,
+    differing: Option<(Interfaces, u32)>,
     tried_at: Option<Instant>,
     /// Tries in a row that did not end in a move, for the interfaces as they are.
     failed: u32,
     /// Moved for already. A master still on the old interface was pinned there, as by a
     /// `BindAddress`, so it is left alone until the interfaces change.
-    moved_for: Option<Pair>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-struct Pair {
-    held: String,
-    preferred: String,
+    moved_for: Option<Interfaces>,
 }
 
 impl Rerouting {
@@ -79,25 +80,24 @@ impl Rerouting {
     const DOUBLINGS: u32 = 6;
 
     /// Takes one poll's interfaces, and says whether to try moving the master now.
-    pub(crate) fn due(&mut self, held: &str, preferred: &str, now: Instant) -> bool {
-        if held == preferred {
+    pub(crate) fn due(&mut self, interfaces: &Interfaces, now: Instant) -> bool {
+        if interfaces.held == interfaces.preferred {
             self.differing = None;
             self.moved_for = None;
             self.failed = 0;
             return false;
         }
-        let pair = Pair { held: held.to_string(), preferred: preferred.to_string() };
-        if self.moved_for.as_ref() == Some(&pair) {
+        if self.moved_for.as_ref() == Some(interfaces) {
             return false;
         }
         let polls = match self.differing.take() {
-            Some((before, polls)) if before == pair => polls.saturating_add(1),
+            Some((before, polls)) if before == *interfaces => polls.saturating_add(1),
             _ => {
                 self.failed = 0;
                 1
             }
         };
-        self.differing = Some((pair, polls));
+        self.differing = Some((interfaces.clone(), polls));
         let wait = Self::APART * 2_u32.pow(self.failed.saturating_sub(1).min(Self::DOUBLINGS));
         let apart = self.tried_at.is_none_or(|tried| now.duration_since(tried) >= wait);
         let due = polls >= Self::SETTLED_POLLS && apart;
@@ -117,7 +117,7 @@ impl Rerouting {
 
     /// The master is being replaced for the interfaces last found due.
     pub(crate) fn moving(&mut self) {
-        self.moved_for = self.differing.take().map(|(pair, _)| pair);
+        self.moved_for = self.differing.take().map(|(interfaces, _)| interfaces);
         self.failed = 0;
     }
 }
@@ -271,7 +271,7 @@ mod tests {
     use std::sync::OnceLock;
     use std::time::{Duration, Instant};
 
-    use super::{Rerouting, Routes, SystemRoutes};
+    use super::{Interfaces, Rerouting, Routes, SystemRoutes};
 
     #[cfg(target_os = "macos")]
     const LOOPBACK: &str = "lo0";
@@ -287,8 +287,9 @@ mod tests {
         n: u64,
     ) -> Vec<u64> {
         let start = *START.get_or_init(Instant::now);
+        let interfaces = Interfaces { held: held.into(), preferred: preferred.into() };
         (from..from + n)
-            .filter(|at| rerouting.due(held, preferred, start + Duration::from_secs(*at)))
+            .filter(|at| rerouting.due(&interfaces, start + Duration::from_secs(*at)))
             .collect()
     }
 

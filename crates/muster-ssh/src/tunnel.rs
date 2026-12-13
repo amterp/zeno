@@ -15,7 +15,7 @@ use muster_core::fields;
 use muster_core::reconnect::Attempts;
 
 use crate::remote::{Remote, client_arguments, master_client_arguments, quoted};
-use crate::route::{Rerouting, Routes, SystemRoutes};
+use crate::route::{Interfaces, Rerouting, Routes, SystemRoutes};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailureKind {
@@ -244,6 +244,8 @@ pub fn reverse_arguments(forward: &Forward, reverse: &Reverse) -> Vec<String> {
 pub struct Tunnel {
     forward: Forward,
     child: Arc<Mutex<Master>>,
+    /// As the supervisor last read them.
+    interfaces: Arc<Mutex<Option<Interfaces>>>,
     stopping: Arc<AtomicBool>,
     supervisor: Option<JoinHandle<()>>,
 }
@@ -307,6 +309,7 @@ impl Tunnel {
         let mut tunnel = Tunnel {
             forward,
             child: Arc::new(Mutex::new(child)),
+            interfaces: Arc::default(),
             stopping: Arc::new(AtomicBool::new(false)),
             supervisor: None,
         };
@@ -345,6 +348,12 @@ impl Tunnel {
 
     pub fn host(&self) -> &str {
         &self.forward.host
+    }
+
+    /// The interfaces as of the last health check, or None while the master is down or they
+    /// cannot be told ([`Routes::held_by`]).
+    pub fn interfaces(&self) -> Option<Interfaces> {
+        poison::lock(&self.interfaces, "tunnel-interfaces").clone()
     }
 
     /// Waits for the forwarded socket and the master's control file, which is what every other
@@ -411,6 +420,7 @@ impl Tunnel {
     fn supervise(&self, report: Report, routes: Arc<dyn Routes>) -> JoinHandle<()> {
         let forward = self.forward.clone();
         let child = Arc::clone(&self.child);
+        let interfaces = Arc::clone(&self.interfaces);
         let stopping = Arc::clone(&self.stopping);
         std::thread::spawn(move || {
             let mut attempts = Attempts::new();
@@ -421,14 +431,18 @@ impl Tunnel {
                 if !sleep_unless_stopping(HEALTH_POLL, &stopping) {
                     return;
                 }
-                let down = match check_tunnel(&forward, &child) {
+                let checked = check_tunnel(&forward, &child);
+                let now = checked.is_ok().then(|| read_interfaces(&child, routes.as_ref()));
+                let now = now.flatten();
+                poison::lock(&interfaces, "tunnel-interfaces").clone_from(&now);
+                let down = match checked {
                     Ok(()) => {
                         silent = false;
                         if attempts.holding(clock::monotonic_now()) {
                             log::info("tunnel.settled", fields! { "host" => forward.host.clone() });
                             report(State::Reachable);
                         }
-                        if reroute(&forward, &child, &stopping, routes.as_ref(), &mut rerouting)
+                        if reroute(&forward, &stopping, now, &mut rerouting)
                             && !reopen(&forward, &child, &stopping)
                         {
                             return;
@@ -507,30 +521,30 @@ impl Tunnel {
     }
 }
 
+/// The interface the master is on and the one its host would be reached by now.
+fn read_interfaces(child: &Mutex<Master>, routes: &dyn Routes) -> Option<Interfaces> {
+    let held = routes.held_by(running(child)?)?;
+    let preferred = routes.preferred(held.remote)?;
+    Some(Interfaces { held: held.interface, preferred })
+}
+
 /// Whether to replace a working master with one on the interface its host is now reached by. A
 /// login is made there first, beside the master: the new interface can lead nowhere, and what the
 /// master was let in with may have expired since.
 fn reroute(
     forward: &Forward,
-    child: &Mutex<Master>,
     stopping: &AtomicBool,
-    routes: &dyn Routes,
+    interfaces: Option<Interfaces>,
     rerouting: &mut Rerouting,
 ) -> bool {
-    let Some(held) = running(child).and_then(|master| routes.held_by(master)) else {
+    let Some(interfaces) = interfaces else {
         rerouting.unknown();
         return false;
     };
-    let Some(preferred) = routes.preferred(held.remote) else {
-        rerouting.unknown();
-        return false;
-    };
-    if !rerouting.due(&held.interface, &preferred, Instant::now())
-        || !dials_its_host(forward, stopping)
-    {
+    if !rerouting.due(&interfaces, Instant::now()) || !dials_its_host(forward, stopping) {
         return false;
     }
-    let (host, from, to) = (forward.host.clone(), held.interface, preferred);
+    let (host, from, to) = (forward.host.clone(), interfaces.held, interfaces.preferred);
     if let Err(detail) = logs_in(forward, stopping) {
         log::info(
             "tunnel.not_rerouted",
