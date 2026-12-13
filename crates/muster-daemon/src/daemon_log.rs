@@ -828,6 +828,20 @@ mod tests {
     }
 
     #[test]
+    fn the_daemons_log_can_hold_more_than_four_mib() {
+        let scratch = Scratch::new("log-budget");
+        let path = scratch.0.join("daemon.log");
+        let four_mib = 4 << 20;
+        File::create(&path).unwrap().set_len(four_mib).unwrap();
+
+        let log = DaemonLog::new(Rotating::open(path.clone(), FILE_BYTES));
+        log.write(&record("test.after_four_mib"));
+
+        assert!(path.metadata().unwrap().len() > four_mib);
+        assert!(!rotated_path(&path).exists());
+    }
+
+    #[test]
     fn the_file_is_rotated_before_it_passes_its_limit_and_keeps_the_newest_records() {
         let scratch = Scratch::new("rotate");
         let path = scratch.0.join("daemon.log");
