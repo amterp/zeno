@@ -747,6 +747,34 @@ fn a_post_while_a_ring_is_on_its_way_rings_nothing_more() {
     assert_eq!(agent.heard_to_here(), [RING]);
 }
 
+/// Two wakes that wait for one pane, in two groups, are rung one at a time. What is typed reaches
+/// the pane a moment after it is queued, so a second ring typed in the same look would find the
+/// prompt as empty as the first did, and land behind it in a prompt whose agent the first has
+/// already put to work.
+#[test]
+fn two_wakes_waiting_for_one_pane_are_rung_one_at_a_time() {
+    let mut agent = Agent::in_a_pane();
+    // As a harness that draws its own prompt: what is typed shows once the agent paints it, not
+    // as the terminal's echo, which is there before a second ring could be typed.
+    agent.daemon.type_into("p1", "unechoed");
+    agent.until_heard("unechoed");
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    agent.post("p1", "a brief");
+    agent.posting_as("critic", "p1", "a review", false);
+
+    agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    let idle = agent.daemon.advance(QUIET);
+    assert_eq!(agent.rings(idle), 1, "both rung in one look");
+    agent.until_rung(1);
+    agent.until_painted();
+
+    let taken = agent.daemon.advance(ANSWER);
+    assert_eq!(agent.rings(taken), 2, "the second waits for the first to be taken");
+    let rung = agent.until_rung(2);
+    let about = |sender: &str| rung.iter().filter(|line| line.contains(sender)).count();
+    assert_eq!((about("integrator"), about("critic")), (1, 1), "{rung:?}");
+}
+
 /// `muster pane new --run claude` and then a post to the pane it printed: the post comes before
 /// detection has found the agent, and is rung once it has and the agent is idle (MIP-4, section
 /// 14).

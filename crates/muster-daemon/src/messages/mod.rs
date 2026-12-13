@@ -229,6 +229,10 @@ pub(crate) struct Messages {
     /// does so without this lock: on their way, though nothing else records them until each is
     /// rung or put back.
     in_hand: HashSet<(String, String)>,
+    /// The panes a ring is being typed into right now, by the doorbell's thread or a post's own:
+    /// between its prompt being read as empty and the ring being kept in `rung`, when nothing else
+    /// says the prompt is about to be filled.
+    ringing: HashSet<String>,
     /// Lines the doorbell's thread typed with their Return and possibly left unsent in a prompt,
     /// by pane: sent while the prompt holds exactly that, unless a ring's messages have been read
     /// since, when it is taken back.
@@ -318,6 +322,7 @@ impl Messages {
             untried: BTreeSet::new(),
             rung: Vec::new(),
             in_hand: HashSet::new(),
+            ringing: HashSet::new(),
             left: HashMap::new(),
             carried: HashMap::new(),
             held: HashMap::new(),
@@ -3803,6 +3808,23 @@ mod tests {
                 again: false,
             },
         }
+    }
+
+    /// A pane is rung by one caller at a time, and not again while it holds a ring not yet taken,
+    /// whichever group that ring was for.
+    #[test]
+    fn a_pane_being_rung_or_holding_an_untaken_ring_is_not_rung_again() {
+        let mut messages = scratch("claim");
+        assert!(doorbell::claim(&mut messages, "p3"));
+        assert!(!doorbell::claim(&mut messages, "p3"), "two callers ringing one pane");
+        assert!(doorbell::claim(&mut messages, "p4"), "another pane");
+
+        messages.ringing.clear();
+        messages.rung.push(doorbell::Rung::typed_now(pane_wake("heron", "p3", "g")));
+        assert!(!doorbell::claim(&mut messages, "p3"), "a ring for another group is untaken");
+        assert!(messages.ringing.is_empty(), "a pane that was not claimed is marked as rung");
+        messages.rung.clear();
+        assert!(doorbell::claim(&mut messages, "p3"));
     }
 
     /// A post that lands while a doorbell look has the agent's earlier wake in hand is reported

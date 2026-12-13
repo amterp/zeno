@@ -255,7 +255,8 @@ nor drawn there for half a second, the agent must still be running there, and it
 its prompt with nothing typed in it. A screen that never stops moving, such as an animated
 statusline, is rung five seconds after the pane was first found otherwise ready. So a dialog, a menu, a prompt holding a draft, or a screen detection does not recognize is
 never rung. Until then the wake waits in the daemon, and is rung as soon as the pane
-allows.
+allows. A pane is rung one wake at a time: while it holds a ring its agent has not yet taken, a
+wake for it waits, whichever group each is for.
 
 **Only Claude Code, Codex and OpenCode are rung.** Reading an empty prompt needs a rule for it in
 the harness's manifest, and so far only theirs have one; `muster docs harnesses` says what Muster

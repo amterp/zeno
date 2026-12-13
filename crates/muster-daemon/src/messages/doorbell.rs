@@ -11,6 +11,11 @@
 //! waits here, and this thread rings it when the pane allows. The same thread wakes an agent
 //! once more when it goes idle with what it was woken for still unread (section 5).
 //!
+//! A pane is rung one wake at a time. A post's own thread rings as well as this one, and what
+//! either types is written by a third and drawn later still, so a pane just rung reads as quiet
+//! and its prompt as empty for a moment. A wake for a pane that holds a ring not yet taken, or
+//! that is being rung now, waits for that ring ([`ring_all`]).
+//!
 //! A wake for messages any of which was posted urgently may also ring an agent at work, at a
 //! prompt read as empty while it works ([`super::prompt`]): Claude Code queues what is typed
 //! there and takes it into the turn it is running. Everything else above holds for it. An agent
@@ -162,6 +167,25 @@ impl Rung {
     /// Whether this is a ring for `name` about `group`.
     pub(crate) fn is_for(&self, name: &str, group: &str) -> bool {
         self.wake.name == name && self.wake.notice.group == group
+    }
+
+    /// A ring for `wake` typed just now with its Return.
+    #[cfg(test)]
+    pub(crate) fn typed_now(wake: Wake) -> Rung {
+        let at = clock::now();
+        Rung {
+            text: String::new(),
+            wake,
+            wait: None,
+            typed: at,
+            at,
+            presses: 0,
+            at_work: false,
+            returned: true,
+            covered: false,
+            blank: 0,
+            unread: 0,
+        }
     }
 }
 
@@ -421,89 +445,114 @@ pub(crate) enum Came {
 /// Return; keeps what it rang, to press Return for again if the ring is not taken, and puts
 /// back what it could not ring yet. Called with no lock held. Says what came of each wake, in
 /// the order given; the caller sees that the doorbell looks again when it should.
+///
+/// A pane is rung one wake at a time: a wake for a pane that holds a ring not yet taken, or that
+/// another caller is ringing now, waits. What is typed is written by another thread, and shown
+/// once the pane's program has drawn it, so until then the pane reads as quiet and its prompt as
+/// empty, to a second wake in the same call and to a post made a moment later alike. A ring
+/// typed then lands behind the first, in a prompt whose agent the first has put to work.
 pub(crate) fn ring_all(shared: &Shared, ringing: Vec<(Wake, Seen)>) -> Vec<Came> {
-    let mut rung = Vec::new();
-    let mut waiting = Vec::new();
-    let mut held = Vec::new();
     let mut came = Vec::new();
     for (wake, seen) in ringing {
-        match prompt::look(&seen.io, &seen.agent, &shared.detecting, is_urgent(&wake)) {
-            AtPrompt::Empty { at_work } => {
-                let (line, carried) = ring_line(shared, &wake, &seen, at_work);
-                let text = prompt::as_typed(&line);
-                // Kept before the wake is typed: its harness can report taking it at once. A wake
-                // typed into a running turn leaves an earlier wake's record alone, since that
-                // turn may be the earlier wake's and not yet have reported it accepted.
-                if !at_work {
-                    expect_carried(shared, &wake, carried, &line);
-                }
-                let wait = waits::MessageWait::for_notice(
-                    shared,
-                    &wake.name,
-                    &wake.notice.group,
-                    wake.notice.first,
-                    wake.notice.last,
-                );
-                let took = seen.io.queue(Input::Ring { text, enter: !at_work });
-                rang(&wake, took);
-                if took {
-                    let at = clock::now();
-                    let mut messages = shared.messages();
-                    messages.left.remove(pane_of(&wake));
-                    messages.held.remove(pane_of(&wake));
-                    drop(messages);
-                    rung.push(Rung {
-                        wake,
-                        text: line,
-                        wait: Some(wait),
-                        typed: at,
-                        at,
-                        presses: 0,
-                        at_work,
-                        returned: !at_work,
-                        covered: false,
-                        blank: 0,
-                        unread: 0,
-                    });
-                    came.push(Came::Rang);
-                } else {
-                    forget_carried(shared, &wake, &line);
-                    came.push(Came::Refused);
-                }
+        let pane = pane_of(&wake).to_string();
+        let free = claim(&mut shared.messages(), &pane);
+        if !free {
+            waits(&wake, "a ring typed into its pane is not yet taken");
+            put_back(&mut shared.messages().pending, vec![wake]);
+            came.push(Came::Waits(None));
+            continue;
+        }
+        let tried = ring_one(shared, wake, &seen);
+        let mut messages = shared.messages();
+        messages.ringing.remove(&pane);
+        match tried {
+            Tried::Rang(rung) => {
+                // A later ring for the same group stands for any earlier one.
+                messages
+                    .rung
+                    .retain(|earlier| !earlier.is_for(&rung.wake.name, &rung.wake.notice.group));
+                messages.rung.push(rung);
+                came.push(Came::Rang);
             }
-            AtPrompt::Holds(draft) => {
-                rearm_left(shared, &wake, &draft);
-                waits(&wake, "its prompt is not empty");
-                held.push((pane_of(&wake).to_string(), Held::Draft));
-                waiting.push(wake);
-                came.push(Came::Waits(Some(Held::Draft)));
+            Tried::Waits(wake, held) => {
+                put_back(&mut messages.pending, vec![wake]);
+                messages.held.insert(pane, held.clone());
+                came.push(Came::Waits(Some(held)));
             }
-            AtPrompt::Not(unseen, judged) => {
-                waits_unseen(&wake, &unseen, &judged);
-                let unseen = Held::Unseen(unseen, judged);
-                held.push((pane_of(&wake).to_string(), unseen.clone()));
-                waiting.push(wake);
-                came.push(Came::Waits(Some(unseen)));
-            }
+            Tried::Refused => came.push(Came::Refused),
         }
     }
-    if rung.is_empty() && waiting.is_empty() {
-        return came;
-    }
-    {
-        let mut messages = shared.messages();
-        // A later ring for the same group stands for any earlier one.
-        messages.rung.retain(|earlier| {
-            !rung.iter().any(|later| {
-                later.wake.name == earlier.wake.name
-                    && later.wake.notice.group == earlier.wake.notice.group
-            })
-        });
-        messages.rung.extend(rung);
-        put_back(&mut messages.pending, waiting);
-        messages.held.extend(held);
-    }
     came
+}
+
+/// Whether a ring may be typed into `pane` now, which marks the pane as being rung: not while it
+/// holds a ring not yet taken, for any group, nor while another caller is ringing it.
+pub(super) fn claim(messages: &mut Messages, pane: &str) -> bool {
+    let rung = messages.rung.iter().any(|rung| pane_of(&rung.wake) == pane);
+    !rung && messages.ringing.insert(pane.to_string())
+}
+
+/// What came of ringing one pane, with what is to be kept of it.
+enum Tried {
+    Rang(Rung),
+    Waits(Wake, Held),
+    Refused,
+}
+
+/// Rings one pane if its agent is at an empty prompt.
+fn ring_one(shared: &Shared, wake: Wake, seen: &Seen) -> Tried {
+    match prompt::look(&seen.io, &seen.agent, &shared.detecting, is_urgent(&wake)) {
+        AtPrompt::Empty { at_work } => {
+            let (line, carried) = ring_line(shared, &wake, seen, at_work);
+            let text = prompt::as_typed(&line);
+            // Kept before the wake is typed: its harness can report taking it at once. A wake
+            // typed into a running turn leaves an earlier wake's record alone, since that
+            // turn may be the earlier wake's and not yet have reported it accepted.
+            if !at_work {
+                expect_carried(shared, &wake, carried, &line);
+            }
+            let wait = waits::MessageWait::for_notice(
+                shared,
+                &wake.name,
+                &wake.notice.group,
+                wake.notice.first,
+                wake.notice.last,
+            );
+            let took = seen.io.queue(Input::Ring { text, enter: !at_work });
+            rang(&wake, took);
+            if !took {
+                forget_carried(shared, &wake, &line);
+                return Tried::Refused;
+            }
+            let at = clock::now();
+            let mut messages = shared.messages();
+            messages.left.remove(pane_of(&wake));
+            messages.held.remove(pane_of(&wake));
+            drop(messages);
+            Tried::Rang(Rung {
+                wake,
+                text: line,
+                wait: Some(wait),
+                typed: at,
+                at,
+                presses: 0,
+                at_work,
+                returned: !at_work,
+                covered: false,
+                blank: 0,
+                unread: 0,
+            })
+        }
+        AtPrompt::Holds(draft) => {
+            rearm_left(shared, &wake, &draft);
+            waits(&wake, "its prompt is not empty");
+            Tried::Waits(wake, Held::Draft)
+        }
+        AtPrompt::Not(unseen, judged) => {
+            waits_unseen(&wake, &unseen, &judged);
+            Tried::Waits(wake, Held::Unseen(unseen, judged))
+        }
+    }
 }
 
 /// Puts wakes that were to be rung and were not back among those `pending`, where a post may have
@@ -1353,6 +1402,11 @@ fn deliver(
         put_back(&mut shared.messages().pending, later);
         sooner(next, clock::now() + QUIET);
     }
+    // Before anything is rung: a ring it keeps is back among those not yet taken, which hold
+    // their panes' wakes, and one it finds taken no longer does.
+    if press_again(shared, pressing) {
+        sooner(next, clock::now() + ANSWER);
+    }
     let came = ring_all(shared, ringing);
     shared.messages().in_hand.clear();
     // A ring is looked at again once it is due its Return, or a Return pressed again; nothing
@@ -1362,9 +1416,6 @@ fn deliver(
     }
     if came.iter().any(|came| matches!(came, Came::Waits(_))) {
         sooner(next, clock::now() + LOOK_AGAIN);
-    }
-    if press_again(shared, pressing) {
-        sooner(next, clock::now() + ANSWER);
     }
 }
 
