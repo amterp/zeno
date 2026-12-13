@@ -239,7 +239,7 @@ impl Target for Live {
     }
 
     fn type_line(&self, line: &str) -> bool {
-        self.io.queue_restart_line(Input::Chore { text: line.to_string(), enter: true })
+        self.io.queue_restart_line(Input::RestartLine(line.to_string()))
     }
 }
 

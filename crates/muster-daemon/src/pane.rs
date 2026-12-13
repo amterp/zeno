@@ -832,6 +832,12 @@ impl PaneIo {
     /// that is worth saying. Pointer input for a program that has stopped reading is taken and
     /// dropped ([`Discards::went_stuck`]).
     pub(crate) fn queue(&self, input: Input) -> bool {
+        if matches!(input, Input::Reply(_) | Input::Focus(_))
+            && self.discards.is_restarting()
+            && self.shell().is_some_and(|shell| self.foreground_group() == Some(shell))
+        {
+            return true;
+        }
         match self.discards.admit(&input) {
             Admitted::Stamped(seq) => self.send(Stamped::new(seq, input)),
             Admitted::Counted(seq) => {

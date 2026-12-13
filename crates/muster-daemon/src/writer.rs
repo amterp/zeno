@@ -85,6 +85,7 @@ pub(crate) enum Input {
         text: String,
         enter: bool,
     },
+    RestartLine(String),
     Focus(bool),
     /// A full reset of the terminal, as Ghostty's `reset` does: the surface and the daemon's
     /// copy are reset, and the program is not told.
@@ -125,6 +126,7 @@ impl Input {
                 | Input::Ring { .. }
                 | Input::TakeBack { .. }
                 | Input::Chore { .. }
+                | Input::RestartLine(_)
         )
     }
 
@@ -132,7 +134,7 @@ impl Input {
     fn typed_by(&self) -> Option<TypedBy> {
         match self {
             _ if self.is_pointer() => None,
-            Input::Chore { .. } => Some(TypedBy::Chore),
+            Input::Chore { .. } | Input::RestartLine(_) => Some(TypedBy::Chore),
             Input::Ring { .. } | Input::TakeBack { .. } => Some(TypedBy::Doorbell),
             _ => Some(TypedBy::Someone),
         }
@@ -790,6 +792,14 @@ impl Writer {
                 if enter {
                     bytes.extend(self.enter(&mut encoding));
                 }
+                bytes
+            }
+            Input::RestartLine(text) => {
+                // Readline may already have read bytes that the terminal flush cannot remove.
+                // End of line and kill line go outside the command's bracketed paste.
+                let mut bytes = b"\x05\x15".to_vec();
+                bytes.extend(sent_text(text, modes.bracketed_paste));
+                bytes.push(b'\r');
                 bytes
             }
             Input::TakeBack { chars } => {
