@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use crate::persistence::{record, state_file};
+use crate::persistence::{record, state_file, until_saved};
 use crate::support::*;
 use proto::pane_request;
 
@@ -137,6 +137,43 @@ fn restarting_a_crashed_pane_resumes_the_session_its_agent_reported() {
     let pane = record(&snapshot(&mut control), "p1").clone();
     assert_eq!(pane.crash, None);
     assert_eq!(pane.session.as_deref(), Some("s-1"));
+}
+
+#[test]
+fn restarting_a_crashed_pane_clears_bashs_editable_line() {
+    let daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    let shell = proto::Shell { command: Some("/bin/bash".to_string()), ..Default::default() };
+    expect(
+        &mut control,
+        session(proto::session_request::Request::SetShell(proto::SetShell { shell: Some(shell) })),
+        proto::Outcome::Done,
+    );
+    std::fs::write(
+        daemon.root().join("home/.bash_profile"),
+        r#"
+. "$HOME/.profile"
+bind '"\e[0n": ";30R"'
+PROMPT_COMMAND='unset PROMPT_COMMAND; printf "\033[5n"'
+"#,
+    )
+    .unwrap();
+    let (daemon, mut control) = running_its_agent_on(daemon, "--model opus");
+    report_session(&mut control, "s-readline");
+    until_saved(&daemon, "s-readline");
+    daemon.type_into("p1", "crash");
+    assert!(until_agent_left(&mut control).crash.is_some());
+    until_text(&mut control, "p1", "$ ;30R");
+
+    expect(&mut control, restart(), proto::Outcome::Done);
+    until(
+        "the resumed agent to replace the stray Bash input",
+        || {
+            std::fs::read_to_string(daemon.root().join("home/fake-agent-args"))
+                .is_ok_and(|args| args.trim() == "--model opus --resume s-readline")
+        },
+        || screen_text(&mut control, "p1"),
+    );
 }
 
 #[test]
