@@ -84,9 +84,14 @@ impl Bench {
 /// Opens a canvas of `kind` beside `p1`, as `opener` when it names a pane and as the person
 /// otherwise, and waits for the window to hold it.
 fn open_from(opener: &str, kind: CanvasKind) -> Made {
+    open_on(opener, "", kind)
+}
+
+fn open_on(opener: &str, daemon: &str, kind: CanvasKind) -> Made {
     let mut request = Request::new(request::Payload::OpenCanvas(OpenCanvas {
         placement: Some(open_canvas::Placement::Beside(open_canvas::Beside {
             pane_id: "p1".into(),
+            new_pane_daemon_id: daemon.into(),
             side: "right".into(),
             ratio: 0.5,
             ..open_canvas::Beside::default()
@@ -108,9 +113,16 @@ fn open_from(opener: &str, kind: CanvasKind) -> Made {
     let Some(response::Payload::Made(made)) = answered.payload else {
         panic!("open returned {answered:?}")
     };
+    let daemon = if daemon.is_empty() { "local" } else { daemon };
     until(
         "the window to hold the canvas",
-        || !reason_of(&acting(&made.pane_id, "fixture.none", None, "")).starts_with("no pane"),
+        || {
+            let page = dispatch(request::Payload::CanvasPage(CanvasPage {
+                pane_id: made.pane_id.clone(),
+                daemon_id: daemon.into(),
+            }));
+            matches!(page.payload, Some(response::Payload::CanvasRendered(_)))
+        },
         || "the canvas never reached the window".into(),
     );
     made
@@ -214,11 +226,15 @@ fn decoded(reply: &[u8]) -> Response {
 /// The posts kept in the group `p1` alone is in, where a canvas it opened posts, as (author,
 /// whether a canvas wrote it, body). None when there is no such group yet.
 fn kept(daemon: &Daemon) -> Vec<(String, bool, String)> {
+    kept_in(daemon, &until_callsign(daemon, "p1"))
+}
+
+fn kept_in(daemon: &Daemon, group: &str) -> Vec<(String, bool, String)> {
     use daemon_proto::msg_answer::{Answer, AuthorKind, entry::What};
     use daemon_proto::msg_request::{Caller, Log, Request as Asked};
     let log = daemon_proto::request::Service::Msg(daemon_proto::MsgRequest {
         caller: Some(Caller::default()),
-        request: Some(Asked::Log(Log { group: until_callsign(daemon, "p1"), ..Log::default() })),
+        request: Some(Asked::Log(Log { group: group.into(), ..Log::default() })),
     });
     let asked = daemon.connect().ask(log);
     if asked.outcome() != daemon_proto::Outcome::Done {
@@ -261,6 +277,64 @@ fn a_page_posts_as_its_canvas_to_the_pane_that_opened_it() {
     };
     assert_eq!((posted.group.as_str(), posted.seq > 0), (opener.as_str(), true));
     assert_eq!(kept(&bench.daemon), [(canvas.pane_id.clone(), true, "picked: blue".to_string())]);
+}
+
+#[test]
+fn a_page_reaches_its_opener_on_another_machine() {
+    let _turn = muster::testing::fresh_session();
+    let files: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", INIT)];
+    let opener = Daemon::start_with_plugins(muster_harness::built_daemon(), &[("fixture", files)]);
+    let other = Daemon::start_built();
+    make(&mut opener.connect(), create("p1", in_new_tab("t1")));
+    let config = opener.muster_config_naming("local", &[("devenv", &other)]);
+    assert_ok(&dispatch(request::Payload::Startup(Startup {
+        config_path: config.to_string_lossy().into_owned(),
+        ..Startup::default()
+    })));
+    assert_ok(&dispatch(request::Payload::OpenWindow(OpenWindow::default())));
+    until(
+        "the other daemon to connect",
+        || {
+            let view = dispatch(request::Payload::ReadWindow(muster::proto::ReadWindow::default()));
+            matches!(view.payload, Some(response::Payload::Window(window))
+                if window.daemons.iter().any(|machine|
+                    machine.daemon_id == "devenv" && machine.state == "connected"))
+        },
+        || "the other daemon has not attached".into(),
+    );
+    let canvas = open_on("p1", "devenv", CanvasKind::Html);
+    let bridge = |payload| {
+        let request::Payload::CanvasBridgeCall(mut call) = payload else { unreachable!() };
+        call.daemon_id = "devenv".into();
+        dispatch(request::Payload::CanvasBridgeCall(call))
+    };
+    let posted = bridge(post(&canvas.pane_id, "picked: blue", None, None));
+    let Some(response::Payload::CanvasBridgePosted(posted)) = posted.payload else {
+        panic!("the post answered {posted:?}")
+    };
+    assert_eq!(posted.group, until_callsign(&opener, "p1"));
+    assert!(kept(&opener).iter().any(|(_, is_canvas, body)| *is_canvas && body == "picked: blue"));
+    assert!(matches!(
+        bridge(post(&canvas.pane_id, "in the opener's group", Some(&posted.group), None)).payload,
+        Some(response::Payload::CanvasBridgePosted(_))
+    ));
+    let refused = bridge(post(&canvas.pane_id, "outside", Some("strangers"), None));
+    assert!(reason_of(&refused).starts_with("strangers is not a group "));
+
+    let told = dispatch(request::Payload::CanvasPage(CanvasPage {
+        pane_id: canvas.pane_id.clone(),
+        daemon_id: "devenv".into(),
+    }));
+    assert!(matches!(told.payload, Some(response::Payload::CanvasRendered(rendered))
+        if rendered.opener == until_callsign(&opener, "p1")));
+    let acted = result(bridge(action(&canvas.pane_id, "fixture.who", None, r#"{"word":"hi"}"#)));
+    assert_eq!(
+        acted,
+        json!({
+            "caller": "canvas", "interactive": true, "pane": "p1", "caller_pane": canvas.pane_id,
+            "args": { "word": "hi" },
+        })
+    );
 }
 
 /// A page's action runs as the canvas, about the pane that opened it unless the page names
