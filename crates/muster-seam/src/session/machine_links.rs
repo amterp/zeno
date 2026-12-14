@@ -572,9 +572,8 @@ fn released(
     in_a_browser: &BTreeSet<String>,
     uses: &[ForwardUse],
 ) -> Vec<String> {
-    let used_by = |entry: &proto::ForwardEntry| match in_a_browser.contains(&entry.id) {
-        true => ForwardUse::Browser,
-        false => ForwardUse::Page,
+    let used_by = |entry: &proto::ForwardEntry| {
+        if in_a_browser.contains(&entry.id) { ForwardUse::Browser } else { ForwardUse::Page }
     };
     entries
         .iter()

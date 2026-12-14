@@ -12,7 +12,7 @@ use crate::group_messages::{
 use crate::unreachable::until_heard;
 use muster::proto::{
     CloseConversation, CloseWindow, ConversationChanged, ConversationMembersChanged, Event,
-    FocusPane, LoadEarlier, MessageBoxChanged, MoveTab, OpenWindow, PauseGroup,
+    FocusPane, LoadEarlier, MessageBoxChanged, MoveTab, OpenPaneLink, OpenWindow, PauseGroup,
     PickConversationAnswer, PostFromConversation, Quitting, ReopenPane, Request, Response,
     SaveDraft, SetPaneColor, ShowConversation, Startup, ViewChanged, WindowFocus, conversation_row,
     event, post_outcome, request, response,
@@ -335,6 +335,22 @@ fn a_closed_conversation_cannot_reopen_beside_its_replacement() {
         panic!("the original pane could not reopen after the replacement closed");
     };
     assert_eq!(reopened.pane_id, original.pane_id);
+}
+
+/// A conversation's messages do not say which machine their links are about.
+#[test]
+fn a_link_is_not_opened_for_a_conversation_pane() {
+    let _open = Open::built();
+    let shown = open_group("window-1", "g");
+    let answered = answer(request::Payload::OpenPaneLink(OpenPaneLink {
+        daemon_id: "local".into(),
+        pane_id: shown.pane_id,
+        url: "http://localhost:3000/app".into(),
+    }));
+    let Some(response::Payload::Failure(refused)) = &answered.payload else {
+        panic!("a conversation pane's link was taken: {answered:?}");
+    };
+    assert!(refused.reason.contains("conversation"), "{refused:?}");
 }
 
 #[test]

@@ -818,6 +818,29 @@ fn clicking_a_loopback_link_and_muster_open_in_a_devenv_pane_share_a_forward() {
     muster::ffi::muster_set_event_callback(None);
 }
 
+/// Clicks a link in `pane`, on the devenv, to a port of its own there, and returns the port of the
+/// forward's end on the Mac.
+fn click_to_another_server(pane: &str) -> u16 {
+    let other = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let linked = format!("http://localhost:{}/docs", other.local_addr().unwrap().port());
+    *FORWARDED.lock().unwrap() = None;
+    let clicked = answer(request::Payload::OpenPaneLink(muster::proto::OpenPaneLink {
+        daemon_id: "devenv".into(),
+        pane_id: pane.into(),
+        url: linked.clone(),
+    }));
+    assert!(
+        matches!(clicked.payload, Some(response::Payload::PaneLinkOpening(ref opening))
+            if opening.forwarding),
+        "{clicked:?}"
+    );
+    let in_browser = until_some("the link's forward", || FORWARDED.lock().unwrap().clone());
+    assert!(in_browser.error.is_empty(), "{in_browser:?}");
+    assert_ne!(in_browser.url, linked, "the Mac's own port of that number is taken");
+    let in_browser = in_browser.url.strip_prefix("http://localhost:").expect("the host is kept");
+    in_browser.strip_suffix("/docs").unwrap().parse().unwrap()
+}
+
 #[test]
 #[ignore = "needs the devenv container; run through ./dev --ssh"]
 fn a_url_canvas_on_the_devenv_reaches_its_loopback_page_through_a_forward() {
@@ -899,24 +922,7 @@ fn a_url_canvas_on_the_devenv_reaches_its_loopback_page_through_a_forward() {
 
     // A link from the canvas, to a second server, is open in the browser for as long as the canvas
     // is, whatever page the canvas goes on to show.
-    let other = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
-    let linked = format!("http://localhost:{}/docs", other.local_addr().unwrap().port());
-    *FORWARDED.lock().unwrap() = None;
-    let clicked = answer(request::Payload::OpenPaneLink(muster::proto::OpenPaneLink {
-        daemon_id: "devenv".into(),
-        pane_id: canvas.pane_id.clone(),
-        url: linked.clone(),
-    }));
-    assert!(
-        matches!(clicked.payload, Some(response::Payload::PaneLinkOpening(ref opening))
-            if opening.forwarding),
-        "{clicked:?}"
-    );
-    let in_browser = until_some("the link's forward", || FORWARDED.lock().unwrap().clone());
-    assert!(in_browser.error.is_empty(), "{in_browser:?}");
-    assert_ne!(in_browser.url, linked, "the Mac's own port of that number is taken");
-    let in_browser = in_browser.url.strip_prefix("http://localhost:").expect("the host is kept");
-    let in_browser: u16 = in_browser.strip_suffix("/docs").unwrap().parse().unwrap();
+    let in_browser = click_to_another_server(&canvas.pane_id);
 
     // A page somewhere else needs no forward, and asking about it gives the page's back.
     let elsewhere = ask("https://example.com/");
