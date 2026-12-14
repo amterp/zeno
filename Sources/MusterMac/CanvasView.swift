@@ -249,6 +249,12 @@ final class CanvasView: NSView, PaneContent {
   private var forwards: [CanvasAuthority: CanvasAuthority] = [:]
   /// The address whose forward is being made, which the page goes to once it is.
   private var awaitingForward: URL?
+  /// The address whose forward was not made, which Reload asks for again: the web view never
+  /// went there, so its own reload would not.
+  private var unforwarded: URL?
+  /// The forwards this canvas gave back, by their end on this Mac, with the address each stood
+  /// for. The web view's history still holds those ends, and Back to one means that address.
+  private var released: [CanvasAuthority: CanvasAuthority] = [:]
   /// Set once the core has said this canvas's loopback addresses are this Mac's own.
   private var loadsLoopbackDirectly = false
   private var stopObserving: (@MainActor () -> Void)?
@@ -556,7 +562,13 @@ final class CanvasView: NSView, PaneContent {
       var titled = page
       titled.title = title(for: page)
       let showsWeb = page.url != nil && page.policy.allowNavigation
-      if showsWeb { startWebPage(at: page.url.flatMap(URL.init(string:))) }
+      if showsWeb {
+        startWebPage(at: page.url.flatMap(URL.init(string:)))
+      } else {
+        // The core let go of the forwards when the canvas stopped being a URL canvas.
+        forwards = [:]
+        released = [:]
+      }
       setStrip(shown: showsWeb)
       try await browser.load(titled, for: pane, generation: generation)
     } catch {
@@ -641,11 +653,21 @@ final class CanvasView: NSView, PaneContent {
   /// A step asked of this canvas, from wherever it was asked.
   func perform(step: CanvasStep) {
     guard !closed, showsWebPage else { return }
-    if step == .focusURL {
+    switch step {
+    case .focusURL:
       if let window { strip.focusField(in: window) }
-    } else {
+    case .reload:
+      if let unforwarded { browser.open(unforwarded) } else { browser.step(.reload) }
+    case .back, .forward:
       browser.step(step)
     }
+  }
+
+  /// Loads the page again from its address, whatever it was doing: the reload step stops a
+  /// page that is still loading.
+  func reloadPage() {
+    guard !closed, showsWebPage, let url = unforwarded ?? web.url ?? address else { return }
+    browser.open(url)
   }
 
   private func ask(_ step: CanvasStep) {
@@ -690,10 +712,11 @@ final class CanvasView: NSView, PaneContent {
     web = CanvasWebState()
     address = url
     awaitingForward = nil
+    unforwarded = nil
     show(notice: nil)
     if let url, !forwards.isEmpty, CanvasAuthority(url)?.isLoopback != true {
       // Asking about an address that needs no forward is how a canvas gives its forwards back.
-      forwards = [:]
+      forgetForwards()
       forward?(url) { _ in }
     }
     showWeb()
@@ -747,11 +770,21 @@ final class CanvasView: NSView, PaneContent {
   /// forwarded and the page sent to the forward's end here instead.
   private func redirect(_ url: URL) -> CanvasRedirect {
     address = url
+    // The page is going somewhere, so a forward still being made for another address no
+    // longer decides where.
+    if awaitingForward != nil || unforwarded != nil {
+      awaitingForward = nil
+      unforwarded = nil
+      show(notice: nil)
+    }
     guard let forward, !loadsLoopbackDirectly, let authority = CanvasAuthority(url),
       authority.isLoopback, !forwards.values.contains(authority)
     else { return .go }
     if let here = forwards[authority], let there = here.replacing(authorityOf: url) {
       return .to(there)
+    }
+    if let meant = released[authority], let asked = meant.replacing(authorityOf: url) {
+      return .to(asked)
     }
     awaitingForward = url
     show(notice: "Forwarding \(authority.description)…")
@@ -767,10 +800,16 @@ final class CanvasView: NSView, PaneContent {
         self.browser.open(url)
       case .refused(let why):
         self.awaitingForward = nil
+        self.unforwarded = url
         self.show(notice: why)
       }
     }
     return .wait
+  }
+
+  private func forgetForwards() {
+    for (meant, here) in forwards { released[here] = meant }
+    forwards = [:]
   }
 
   /// How a forward this canvas asked for went: `asked` is the address it asked about, and
@@ -782,10 +821,14 @@ final class CanvasView: NSView, PaneContent {
     guard error.isEmpty, let reached = URL(string: reached),
       let there = CanvasAuthority(asked), let here = CanvasAuthority(reached)
     else {
-      if waiting { show(notice: error.isEmpty ? "The page's port was not forwarded." : error) }
+      if waiting {
+        unforwarded = asked
+        show(notice: error.isEmpty ? "The page's port was not forwarded." : error)
+      }
       return
     }
     forwards[there] = here
+    released[here] = nil
     guard waiting, showsWebPage else { return }
     show(notice: nil)
     browser.open(reached)

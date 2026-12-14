@@ -6,8 +6,8 @@ use std::sync::Mutex;
 
 use muster::proto::{
     CanvasDocument, CanvasForward, CanvasKeyTarget, CanvasKind, CanvasNavigate, CanvasStep,
-    CanvasStepRequested, Event, KeyDown, KeyEvent, OpenCanvas, ReloadConfig, Request, Response,
-    RunAction, WriteCanvas, event, request, response,
+    CanvasStepRequested, Event, KeyDown, KeyEvent, OpenCanvas, OpenWindow, ReloadConfig, Request,
+    Response, RunAction, Startup, WriteCanvas, event, request, response,
 };
 use muster_harness::Daemon;
 use muster_harness::until_some;
@@ -221,6 +221,22 @@ fn a_step_reaches_the_window_drawing_the_url_canvas_and_no_other_pane() {
     assert!(!command_l(&web), "the core takes the chord, so the page never sees it");
     assert_eq!(steps(), [(web.clone(), CanvasStep::FocusUrl)]);
 
+    // A URL canvas without the keyboard is stepped, and its address field left alone: taking
+    // the keyboard there would take it from whatever somebody is typing into.
+    let other = made(answer(open_url(&opener, DOCS, false), "")).pane_id;
+    let elsewhere = refusal(answer(navigate(&other, CanvasStep::FocusUrl), ""));
+    assert!(elsewhere.starts_with("the address field takes the keyboard only"), "{elsewhere}");
+    let run = RunAction {
+        action: "core.canvas_focus_url".into(),
+        pane: other.clone(),
+        ..RunAction::default()
+    };
+    let ran = from_socket(request::Payload::RunAction(run), &opener);
+    assert!(matches!(ran, response::Payload::Failure(_)), "{ran:?}");
+    assert_eq!(steps(), []);
+    assert!(matches!(answer(navigate(&other, CanvasStep::Reload), ""), response::Payload::Ok(_)));
+    assert_eq!(steps(), [(other.clone(), CanvasStep::Reload)]);
+
     for pane in [&notes, &opener] {
         let refused = refusal(answer(navigate(pane, CanvasStep::Reload), ""));
         assert!(refused.ends_with("is not a URL canvas"), "{refused}");
@@ -254,8 +270,60 @@ fn a_canvas_on_this_machine_forwards_nothing() {
         assert!(!answered.forwarding);
         assert_eq!(answered.url, url);
     }
+    // Refused rather than answered "no forward", which would say its loopback is this machine's.
+    let unusable = refusal(answer(forward(&web, "http://somebody@localhost:3000/"), ""));
+    assert!(unusable.starts_with("a URL canvas takes an http:// or https:// URL"), "{unusable}");
     let not_one = refusal(answer(forward(&opener, "http://localhost:3000/"), ""));
     assert!(not_one.ends_with("is not a URL canvas"), "{not_one}");
     let program = refusal(from_socket(forward(&web, "http://localhost:3000/"), &opener));
     assert!(program.contains("window"), "{program}");
+}
+
+/// The run log says a URL canvas was asked for and by which origin, as it does for `muster
+/// open`, and never holds the URL: a path or a query can carry a secret.
+#[test]
+fn the_run_log_holds_a_url_canvass_origin_and_never_its_url() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let config = daemon.muster_config();
+    let base = std::fs::read_to_string(&config).unwrap();
+    let log = config.with_file_name("canvas-url.jsonl");
+    for request in [
+        request::Payload::Startup(Startup {
+            config_path: config.to_string_lossy().into_owned(),
+            log_path: log.to_string_lossy().into_owned(),
+            ..Startup::default()
+        }),
+        request::Payload::OpenWindow(OpenWindow::default()),
+    ] {
+        let response = answer(request, "");
+        assert!(
+            matches!(response, response::Payload::Ok(_) | response::Payload::Opened(_)),
+            "{response:?}"
+        );
+    }
+    let opener = until_some("the window's first pane", || {
+        let pane = keyboard();
+        (!pane.is_empty()).then_some(pane)
+    });
+    let web = made(from_socket(open_url(&opener, DOCS, false), &opener)).pane_id;
+    let written = answer(write_url(&web, b"https://example.org/private/path?key=hidden"), &opener);
+    assert!(matches!(written, response::Payload::CanvasWritten(_)), "{written:?}");
+    assert!(matches!(answer(navigate(&web, CanvasStep::Reload), ""), response::Payload::Ok(_)));
+    reload(&config, format!("open_urls = \"deny\"\n{base}"));
+    refusal(from_socket(write_url(&web, b"https://example.net/denied?key=hidden"), &opener));
+    reload(&config, format!("canvas_policy = \"offline\"\n{base}"));
+    refusal(answer(write_url(&web, b"https://example.net/offline?key=hidden"), &opener));
+
+    let text = until_some("the URL canvas's lines in the run log", || {
+        let text = std::fs::read_to_string(&log).ok()?;
+        (text.contains("\"canvas_url.requested\"")
+            && text.matches("\"canvas_url.refused\"").count() >= 2)
+            .then_some(text)
+    });
+    assert!(text.contains("\"origin\":\"https://example.com\""), "{text}");
+    assert!(text.contains("\"host\":\"example.org\""), "{text}");
+    for secret in ["token=abc", "/docs", "/private/path", "key=hidden", "/denied", "/offline"] {
+        assert!(!text.contains(secret), "the run log holds {secret}: {text}");
+    }
 }

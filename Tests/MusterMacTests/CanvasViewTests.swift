@@ -890,6 +890,21 @@ struct CanvasViewTests {
     #expect(canvas.strip.notice.stringValue == "could not forward port 4000: refused")
     #expect(browser.opened.count == 3)
 
+    // Reload asks again for a forward that was not made: the web view never went there.
+    canvas.perform(step: .reload)
+    #expect(asked.count == 3)
+    #expect(asked.last == "http://127.0.0.1:4000/")
+    #expect(browser.steps.isEmpty)
+
+    // A forward that lands after the page has gone elsewhere takes it nowhere.
+    browser.open(try address("https://example.invalid/away"))
+    #expect(canvas.strip.notice.isHidden)
+    canvas.forwarded(
+      asked: "http://127.0.0.1:4000/", reached: "http://127.0.0.1:52000/", error: "")
+    #expect(browser.opened.last?.absoluteString == "https://example.invalid/away")
+    canvas.perform(step: .reload)
+    #expect(browser.steps == [.reload])
+
     // A document somewhere else gives the forwards back, by asking about an address that
     // needs none.
     source.notify(2)
@@ -898,6 +913,13 @@ struct CanvasViewTests {
     await until("the next page") { browser.loads.count == 2 }
     #expect(asked.last == "https://example.invalid/")
     #expect(browser.opened.last?.absoluteString == "https://example.invalid/")
+
+    // Back to a page that was reached through a forward since given back asks for the address
+    // it stood for, not for that local port on the other machine.
+    let before = asked.count
+    browser.open(try address("http://localhost:51234/app"))
+    #expect(asked.count == before + 1)
+    #expect(asked.last == "http://localhost:3000/app")
   }
 
   @Test("a canvas on this machine is told so once and loads its loopback addresses as they are")

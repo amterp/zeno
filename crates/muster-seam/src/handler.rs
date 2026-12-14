@@ -4127,9 +4127,14 @@ fn write_canvas(window: WindowId, write: proto::WriteCanvas, from: &str) -> Resp
     };
     let pane = target.pane.as_ref().expect("a canvas target always resolves a pane");
     let note = canvas_note(&document);
+    let leaves_the_web = document.kind != CanvasDocumentKind::Url;
     let written = session::write_canvas(&target.daemon, pane, document).map(|revision| Response {
         payload: Some(response::Payload::CanvasWritten(proto::CanvasWritten { revision, note })),
     });
+    // A canvas that stops being a URL canvas has no page to ask for its forwards back.
+    if leaves_the_web && written.is_ok() {
+        session::canvas_navigation::release_forwards(&target.daemon, pane);
+    }
     placed(written, &target)
 }
 
@@ -4155,6 +4160,17 @@ fn canvas_navigate(window: WindowId, navigate: &proto::CanvasNavigate, from: &st
     let pane = found.pane.as_ref().expect("a canvas target always resolves a pane");
     if let Err(refusal) = session::canvas_navigation::require_url_canvas(&found.daemon, pane) {
         return Response::failure(refusal);
+    }
+    // Focusing the field moves the keyboard inside the window, so it is only for the canvas
+    // that already has it: any pane can ask, and one asking for another would take the keys
+    // from whatever somebody is typing into.
+    if navigate.step() == proto::CanvasStep::FocusUrl
+        && !session::canvas_has_keyboard(window, &found.daemon, pane)
+    {
+        return Response::failure(
+            "the address field takes the keyboard only in the canvas that already has it; \
+             go to the canvas first with `muster focus`",
+        );
     }
     // For no window by name: the shell hands it to whichever window draws the canvas, which is
     // not the asking pane's window when the canvas was moved to another.
@@ -4186,6 +4202,11 @@ fn canvas_forward(forward: proto::CanvasForward) -> Response {
             url,
         })),
     };
+    // Said apart from a URL that needs no forward: the shell takes that answer to mean the
+    // canvas's loopback is this machine's own.
+    if let Err(refusal) = canvas::validate_url(forward.url.as_bytes()) {
+        return Response::failure(refusal);
+    }
     let link =
         muster_core::open_url::loopback_link(&forward.url).filter(|_| session::is_remote(&daemon));
     let Some(link) = link else {

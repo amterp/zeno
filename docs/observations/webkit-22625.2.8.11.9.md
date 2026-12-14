@@ -144,6 +144,10 @@ listener the test starts, in a web view whose configuration has
   needs a key window, and the tests have none.
 - DNS, as in the earlier file: a loopback listener cannot see a lookup.
 - A Mac in system-wide Lockdown Mode, where a page allowed the network would still run under it.
-- A URL canvas in a real window: a Cmd-click, a certificate error, WebKit's own context menu on
-  a web page (its Download Linked File item included), and where the store lands for the bundled
-  app, which is inferred from the path measured under `swift test`.
+- A URL canvas in a real window: a Cmd-click, a certificate error, and where the store lands
+  for the bundled app, which is inferred from the path measured under `swift test`.
+- WebKit's own context menu on a web page. The shell removes the items whose identifier starts
+  `WKMenuItemIdentifierDownload` as the menu opens; whether those are all of the menu's ways to
+  download, and whether one would pass a navigation decision, was not measured.
+- Whether a script's `a.click()` on a link arrives as `linkActivated`. The shell does not rely
+  on it: a URL canvas's page opens no link of another scheme, whoever clicked.

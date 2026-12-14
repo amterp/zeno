@@ -72,6 +72,16 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     // WebKit handles key equivalents before AppKit tries the main menu. Decline them here so
     // the menu gets its shortcuts and any remaining key reaches KeyboardWindow.sendEvent.
     override func performKeyEquivalent(with event: NSEvent) -> Bool { false }
+
+    /// WebKit's own menu, which a page allowed the network gets, offers downloads that pass
+    /// through no navigation decision. A canvas keeps no downloads, so the items go.
+    override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {
+      super.willOpenMenu(menu, with: event)
+      for item in menu.items
+      where item.identifier?.rawValue.hasPrefix("WKMenuItemIdentifierDownload") == true {
+        menu.removeItem(item)
+      }
+    }
   }
 
   private enum Failure: Error {
@@ -792,11 +802,9 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     guard Self.isWeb(url) else {
       // `about:blank` is where a web view starts, and a page may go back to it.
       if url.scheme?.lowercased() == "about" { return .allow }
-      if action.navigationType == .linkActivated, let displayed {
-        onLink?(displayed.version.revision, url)
-      } else {
-        onBlockedNavigation?(url)
-      }
+      // Not handed to the system, as a local page's mail link is: a site's script can click
+      // its own link, and nothing here tells that from a person's click.
+      onBlockedNavigation?(url)
       return .cancel
     }
     if action.navigationType == .linkActivated, action.modifierFlags.contains(.command),
@@ -809,7 +817,10 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     case .go:
       return .allow
     case .to(let elsewhere):
-      webView.load(URLRequest(url: elsewhere))
+      // The same request at another address, so a form's method and body go with it.
+      var request = action.request
+      request.url = elsewhere
+      webView.load(request)
       return .cancel
     case .wait:
       return .cancel
@@ -969,13 +980,19 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     webView === self.webView && policy?.allowNetwork == true
   }
 
+  /// What a dialog says, led by the site saying it for a URL canvas's page: the sheet is on
+  /// Muster's window, and a site's words must not read as Muster's.
+  private func said(_ message: String, by frame: WKFrameInfo) -> String {
+    showsWeb ? "\(frame.securityOrigin.host) says:\n\n\(message)" : message
+  }
+
   func webView(
     _ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
     initiatedByFrame frame: WKFrameInfo,
     completionHandler: @escaping @MainActor @Sendable () -> Void
   ) {
     guard asksThePerson(webView) else { return completionHandler() }
-    dialogs.alert(message, in: webView.window, done: completionHandler)
+    dialogs.alert(said(message, by: frame), in: webView.window, done: completionHandler)
   }
 
   func webView(
@@ -984,7 +1001,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     completionHandler: @escaping @MainActor @Sendable (Bool) -> Void
   ) {
     guard asksThePerson(webView) else { return completionHandler(false) }
-    dialogs.confirm(message, in: webView.window, done: completionHandler)
+    dialogs.confirm(said(message, by: frame), in: webView.window, done: completionHandler)
   }
 
   func webView(
@@ -993,7 +1010,9 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     completionHandler: @escaping @MainActor @Sendable (String?) -> Void
   ) {
     guard asksThePerson(webView) else { return completionHandler(nil) }
-    dialogs.prompt(prompt, defaultText: defaultText, in: webView.window, done: completionHandler)
+    dialogs.prompt(
+      said(prompt, by: frame), defaultText: defaultText, in: webView.window,
+      done: completionHandler)
   }
 
   func webView(

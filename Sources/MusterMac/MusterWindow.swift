@@ -1175,7 +1175,7 @@ extension MusterWindow: CanvasWindow {
   /// page as the person its cookies named.
   func reloadWebCanvases() {
     for pane in roster.panes + roster.hiddenPanes where pane.canvas?.kind == .url {
-      webCanvas(pane.key)?.perform(step: .reload)
+      webCanvas(pane.key)?.reloadPage()
     }
   }
 }

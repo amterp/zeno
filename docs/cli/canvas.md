@@ -109,10 +109,13 @@ window, since the window holds the settings that decide whether a URL may load.
 
 A strip above the page has Back, Forward, Reload (Stop while the page loads), the address, and
 Open in Browser. Links load in the canvas. A link that asks for a new tab or window loads in the
-canvas too, because a canvas has neither, and Cmd-click opens a link in your browser. Typing an
+canvas too, because a canvas has neither, and Cmd-click opens a link in your browser. A link of
+any other scheme, `mailto:` included, opens nothing. Typing an
 address and pressing Return goes there without changing the stored URL, so `read` still prints
 what was last written; Esc puts the address back. Four actions drive the strip from the keyboard,
-the Pane menu and the omni bar, and act only while a URL canvas has the keyboard:
+the Pane menu and the omni bar, and act only while a URL canvas has the keyboard. A program
+can run the last three on a URL canvas it names, and `canvas_focus_url` only on the canvas that
+already has the keyboard:
 
 | Action | Default chord | Does |
 |---|---|---|
@@ -126,8 +129,10 @@ URL's host until the page has one.
 
 A URL canvas is a page beside a terminal, not a browser. It has no bookmarks, history list,
 password manager, extensions or tabs, and it downloads nothing: a download, or a file the web
-view cannot draw, is refused with a line under the strip that offers Open in Browser. A
-certificate error fails the load, and nothing offers to continue past it.
+view cannot draw, is refused with a line under the strip that offers Open in Browser, and the
+page's right-click menu has no download items. A certificate error fails the load, and nothing
+offers to continue past it. An `alert`, `confirm` or `prompt` from the page is a sheet on the
+window that starts with the site's host.
 
 **What the page gets.** A URL canvas's page is somebody else's site, so it gets none of what
 Muster gives a document an agent wrote: no `window.muster`, no `muster-canvas://` origin, and
@@ -153,9 +158,11 @@ window that holds the setting.
 `127.0.0.1` and `[::1]` mean that machine. Muster forwards the port to the Mac and loads the
 page through the forward, with "Forwarding localhost:5173…" under the strip while it is made.
 The address field keeps showing the address you gave. The forward lasts until the canvas closes
-or is written a URL that is not a loopback one. Only the page's own address, and addresses it
+or is written anything but a loopback URL. When a forward cannot be made, the line under the
+strip says why and Reload tries again. Only the page's own address, and addresses it
 navigates to, are forwarded: a page that fetches from a second port on that machine does not
-reach it, and `muster forward` is how to forward that port yourself.
+reach it, and `muster forward` is how to forward that port yourself. A form posted to a
+loopback address whose forward is not made yet arrives without its body.
 
 ## `window.muster`: a page that reaches Muster
 

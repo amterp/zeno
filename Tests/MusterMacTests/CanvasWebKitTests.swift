@@ -941,7 +941,7 @@ private struct LoadedCanvas {
 
 /// Answers each dialog at once, as a person agreeing would, and keeps what was asked.
 @MainActor
-private final class RecordingDialogs: CanvasDialogs {
+final class RecordingDialogs: CanvasDialogs {
   var calls: [String] = []
 
   func alert(_ message: String, in window: NSWindow?, done: @escaping @MainActor () -> Void) {

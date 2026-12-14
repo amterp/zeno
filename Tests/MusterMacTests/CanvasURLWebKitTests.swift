@@ -189,9 +189,82 @@ struct CanvasURLWebKitTests {
       try await eventually("the mail link to leave the page") {
         !(canvas.heard.opened + canvas.heard.refused).isEmpty
       }
-      #expect(canvas.heard.opened + canvas.heard.refused == ["mailto:somebody@example.invalid"])
+      // A script clicked it, and nothing tells that from a person's click, so it opens nothing.
+      #expect(canvas.heard.refused == ["mailto:somebody@example.invalid"])
+      #expect(canvas.heard.opened.isEmpty)
       #expect(canvas.webView.url?.path == "/")
     }
+  }
+
+  @Test("a site's dialog names the site, and one web view gives a later page nothing it held")
+  func dialogsAndPolicyChanges() async throws {
+    let server = try LoopbackServer()
+    defer { server.stop() }
+    server.pages["/"] = .init(body: "<!doctype html><p>site</p>")
+    let dialogs = RecordingDialogs()
+    let data = CanvasWebsiteData(identifier: UUID())
+    do {
+      // One browser, as one pane has: an HTML canvas with the bridge, written as a URL canvas,
+      // then refused by a change of `canvas_policy`.
+      let browser = WKCanvasBrowser(dialogs: dialogs, websiteData: data)
+      defer { browser.tearDown() }
+      browser.view.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+      browser.onBridgeCall = { _, _ in Issue.record("a later page reached the bridge") }
+      let pane = PaneKey(daemon: "local", pane: "p1w3r07bsd")
+      let local = CanvasPolicy(
+        loadSchemes: ["muster-canvas", "data", "blob", "about"], scriptsEnabled: true,
+        externalLinkSchemes: ["http", "https", "mailto"], allowNetwork: true, bridgeEnabled: true)
+      try await browser.prepare(local)
+      try await browser.load(
+        CanvasPage(revision: 1, kind: .html, title: nil, html: "<p>local</p>", policy: local),
+        for: pane, generation: 1)
+      let first = try #require(browser.focusTarget as? WKWebView)
+      let bridged = try await first.callAsyncJavaScript(
+        "return typeof window.muster;", arguments: [:], in: nil, contentWorld: .page)
+      #expect(bridged as? String == "object")
+
+      let web = CanvasPolicy(
+        loadSchemes: [], scriptsEnabled: true, externalLinkSchemes: ["http", "https", "mailto"],
+        allowNetwork: true, allowNavigation: true, persistentStore: true)
+      try await browser.prepare(web)
+      try await browser.load(
+        CanvasPage(
+          revision: 2, kind: .url, title: nil, html: "", url: "http://127.0.0.1:\(server.port)/",
+          policy: web),
+        for: pane, generation: 1)
+      let second = try #require(browser.focusTarget as? WKWebView)
+      #expect(second !== first)
+      try await eventually("the site") { second.url?.path == "/" && !second.isLoading }
+      let probe =
+        "const handlers = window.webkit?.messageHandlers; return [typeof window.muster, "
+        + "typeof handlers?.musterCanvasBridge, typeof handlers?.musterCanvasLink].join(' ');"
+      let unbridged = try await second.callAsyncJavaScript(
+        probe, arguments: [:], in: nil, contentWorld: .page)
+      #expect(unbridged as? String == "undefined undefined undefined")
+      #expect(second.configuration.userContentController.userScripts.isEmpty)
+      _ = try await second.callAsyncJavaScript(
+        #"alert("Muster needs your password");"#, arguments: [:], in: nil, contentWorld: .page)
+      #expect(dialogs.calls == ["alert 127.0.0.1 says:\n\nMuster needs your password"])
+
+      let refusal = CanvasPolicy(
+        loadSchemes: ["muster-canvas", "data", "blob", "about"], scriptsEnabled: false,
+        externalLinkSchemes: ["http", "https", "mailto"])
+      try await browser.prepare(refusal)
+      try await browser.load(
+        CanvasPage(revision: 2, kind: .url, title: nil, html: "<p>refused</p>", policy: refusal),
+        for: pane, generation: 2)
+      let third = try #require(browser.focusTarget as? WKWebView)
+      #expect(third !== second)
+      #expect(third.url?.scheme == WKCanvasBrowser.scheme)
+      #expect(!third.configuration.websiteDataStore.isPersistent)
+      #expect(!third.configuration.defaultWebpagePreferences.allowsContentJavaScript)
+      let before = server.paths().count
+      browser.open(try #require(URL(string: "http://127.0.0.1:\(server.port)/again")))
+      browser.step(.reload)
+      try await Task.sleep(for: .milliseconds(300))
+      #expect(server.paths().count == before)
+    }
+    await LoadedURLCanvas.remove(data)
   }
 
   @Test("a cookie outlives its web view in the canvases' store, until the data is cleared")
