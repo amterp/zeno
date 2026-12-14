@@ -54,6 +54,7 @@ pub struct Mirror {
     plugin_link_rules: Option<PluginLinkRules>,
     /// What the windows hold, as this daemon last said, if it is the one that keeps that.
     workspace: Option<Workspace>,
+    home: Option<String>,
     health: Health,
     /// Why the health is what it is, for anyone who has to say so out loud. Empty when
     /// connected, because a live connection needs no excuse.
@@ -91,6 +92,7 @@ impl Mirror {
         let previous_progress = std::mem::take(&mut self.progress);
         let previous_human = std::mem::replace(&mut self.human, snapshot.human);
         self.workspace = snapshot.workspace;
+        self.home = snapshot.home;
         self.closed = Closed { panes: snapshot.closed, trimmed: false };
         let new_run = self.instance.is_some_and(|held| held != snapshot.instance);
         self.instance = Some(snapshot.instance);
@@ -235,6 +237,11 @@ impl Mirror {
     /// while the daemon is away, as the rest of the mirror is.
     pub fn workspace(&self) -> Option<&Workspace> {
         self.workspace.as_ref()
+    }
+
+    /// The home directory on the daemon's machine, once a snapshot has said.
+    pub fn home(&self) -> Option<&str> {
+        self.home.as_deref()
     }
 
     pub fn plugin_link_rules(&self) -> Option<&PluginLinkRules> {

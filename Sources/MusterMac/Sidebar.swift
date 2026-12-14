@@ -70,6 +70,10 @@ public struct Roster: Equatable {
     /// Apart from `label`, which names a renamed pane by its name and says nothing of where it is.
     public let directory: String
 
+    /// The home directory on its machine, which its paths show as `~`; empty when its daemon has
+    /// not said.
+    public let home: String
+
     /// The id of the pane that made it as its helper, empty for a pane nobody made (MIP-7).
     public let parent: String
 
@@ -91,7 +95,7 @@ public struct Roster: Equatable {
       subtitle: String = "", givenName: String = "", onScreen: Bool, compactable: Bool = false,
       clearable: Bool = false, agent: String = "", resumesAs: String = "", quiet: Bool = false,
       callsign: String = "",
-      besideCallsign: String? = nil, directory: String = "",
+      besideCallsign: String? = nil, directory: String = "", home: String = "",
       parent: String = "", under: String = "", helperOrder: UInt32 = 0, helpersOpen: Bool = false,
       canvas: CanvasInfo? = nil,
       conversationBody: ConversationGroup? = nil, color: String = "",
@@ -113,6 +117,7 @@ public struct Roster: Equatable {
       self.callsign = callsign
       self.besideCallsign = besideCallsign ?? label
       self.directory = directory
+      self.home = home
       self.parent = parent
       self.under = under
       self.helperOrder = helperOrder
@@ -440,6 +445,8 @@ public enum SidebarModel {
     /// Whether `stateLine` says how long the state has held, so a minute passing can change it.
     public let timed: Bool
     public let directory: String
+    /// The home directory on its machine (`Roster.Pane.home`).
+    public let home: String
     /// The name of the pane that made it, which for a helper of a helper is not the entry's pane.
     public let madeBy: String
   }
@@ -591,6 +598,8 @@ public enum SidebarModel {
     /// the rows that are not panes, and on a pane whose daemon reported none.
     public var directory = ""
     public var directoryName = ""
+    /// The home directory on the pane's machine (`Roster.Pane.home`).
+    public var home = ""
 
     /// The directory's last part as a pane's header draws it beside the label: only for a pane
     /// somebody named. An unnamed pane's label is already its directory and harness, which the core
@@ -794,7 +803,7 @@ public enum SidebarModel {
         return HelperPill(
           key: helper.pane.key, name: name(helper.pane), state: agent.displayState,
           stateLine: stateLine(for: agent, now: now), timed: showsTime(of: agent),
-          directory: helper.pane.directory,
+          directory: helper.pane.directory, home: helper.pane.home,
           madeBy: madeBy)
       }
       rows[rows.count - 1].helpersOpen = open
@@ -938,7 +947,8 @@ public enum SidebarModel {
       hasKeyboard: hasKeyboard, reservedPresses: reservedPresses, machine: machine,
       isSecondPress: isSecondPress, quiet: pane.quiet, hidden: hidden, callsign: pane.callsign,
       besideCallsign: pane.besideCallsign, depth: depth, member: member,
-      directory: pane.directory, directoryName: directoryName(pane.directory),
+      directory: pane.directory, directoryName: directoryName(pane.directory, home: pane.home),
+      home: pane.home,
       tier: Tier(state: group == nil ? agent.displayState : ""),
       stateLine: group == nil ? stateLine(for: agent, now: now) : "")
     row.title = titled
@@ -1006,8 +1016,8 @@ public enum SidebarModel {
 
   /// The last component of a directory, which is what a row has room for: `muster` for
   /// `/Users/a/src/muster`, `~` for the home directory itself, `/` for the root, and nothing for no
-  /// directory.
-  public static func directoryName(_ path: String, home: String = NSHomeDirectory()) -> String {
+  /// directory. `home` is the home directory on the path's own machine.
+  public static func directoryName(_ path: String, home: String) -> String {
     guard !path.isEmpty else { return "" }
     let trimmed = trimmed(path)
     guard !trimmed.isEmpty else { return "/" }
@@ -1015,12 +1025,9 @@ public enum SidebarModel {
     return trimmed.split(separator: "/").last.map(String.init) ?? "/"
   }
 
-  /// A directory as hovering a row says it: the whole path, with `~` for the home directory.
-  ///
-  /// Home is this machine's, so a pane on another machine whose path happens to start with it is
-  /// shortened too. That needs the same user name on a machine with the same home layout, and the
-  /// alternative is the shell guessing which machine is the local one.
-  public static func abbreviated(_ path: String, home: String = NSHomeDirectory()) -> String {
+  /// A directory as hovering a row says it: the whole path, with `~` for the home directory on the
+  /// path's own machine, or none when `home` is empty.
+  public static func abbreviated(_ path: String, home: String) -> String {
     let home = trimmed(home)
     guard !home.isEmpty else { return path }
     if trimmed(path) == home { return "~" }
@@ -1047,7 +1054,7 @@ public enum SidebarModel {
   public static func details(of helper: HelperPill) -> String {
     // A working or idle helper's row would say nothing of its state, so the pill says the word.
     var lines = ["\(helper.name): \(helper.stateLine.isEmpty ? helper.state : helper.stateLine)"]
-    if !helper.directory.isEmpty { lines.append(abbreviated(helper.directory)) }
+    if !helper.directory.isEmpty { lines.append(abbreviated(helper.directory, home: helper.home)) }
     lines.append("made by \(helper.madeBy)")
     return lines.joined(separator: "\n")
   }
@@ -1206,7 +1213,7 @@ public enum SidebarModel {
     if !row.callsign.isEmpty, !row.givenName.isEmpty {
       lines.append("callsign \(row.callsign)")
     }
-    if !row.directory.isEmpty { lines.append(abbreviated(row.directory)) }
+    if !row.directory.isEmpty { lines.append(abbreviated(row.directory, home: row.home)) }
     if let machine = row.machine { lines.append("on \(machine.daemon)") }
     guard let agent = row.agent else { return lines.joined(separator: "\n") }
     var state = agent.state

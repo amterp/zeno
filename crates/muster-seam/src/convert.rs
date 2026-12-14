@@ -306,6 +306,7 @@ pub(crate) fn roster(
                 panes: u32::try_from(machine.panes).unwrap_or(u32::MAX),
                 color: machine_color(&machine.id, chosen).to_string(),
                 restarted: machine.restarted.clone().unwrap_or_default(),
+                home: machine.home.clone().unwrap_or_default(),
             })
             .collect(),
         tabs: roster.tabs.iter().map(|tab| roster_tab(tab, Some(numbering))).collect(),

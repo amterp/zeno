@@ -20,10 +20,10 @@ use std::time::{Duration, Instant};
 
 use muster::proto::{
     AdjustFontSize, AdoptHelpers, ArrangePane, ClosePane, CreateTab, EqualizePanes, Event,
-    FocusPane, OmniBarAction, OpenWindow, PaneText, ReadPane, ReadWindow, RemoveFromTab,
-    RenamePane, RenameTab, Request, ResizePane, Response, RosterChanged, SearchOmniBar, SendToPane,
-    SetFloatingPane, SetPaneColor, SetSplitRatio, SetTabColor, SplitPane, Startup, ZoomPane, event,
-    omni_bar_item, request, response, set_floating_pane,
+    FocusPane, OmniBarAction, OpenWindow, PaneText, ReadClosedPanes, ReadPane, ReadWindow,
+    RemoveFromTab, RenamePane, RenameTab, Request, ResizePane, Response, RosterChanged,
+    SearchOmniBar, SendToPane, SetFloatingPane, SetPaneColor, SetSplitRatio, SetTabColor,
+    SplitPane, Startup, ZoomPane, event, omni_bar_item, request, response, set_floating_pane,
 };
 use muster::testing::assert_ok;
 use muster_daemon_proto as daemon_proto;
@@ -97,6 +97,65 @@ fn the_omni_bar_finds_splits_on_attached_machines_by_side_and_name() {
         &results.items[0].item,
         Some(omni_bar_item::Item::Action(name)) if name == "core.split_down@devenv"
     ));
+}
+
+/// A path shows `~` for its own machine's home, so each answer naming a path carries that
+/// machine's, and never the other's.
+#[test]
+fn every_path_comes_with_the_home_of_the_machine_it_is_on() {
+    let _turn = muster::testing::fresh_session();
+    let TwoMachines { laptop, devenv } = a_window_showing_two_machines();
+    let homes = |daemon: &Daemon| daemon.root().join("home").to_string_lossy().into_owned();
+    let expected = [("devenv", homes(&devenv)), ("laptop", homes(&laptop))]
+        .map(|(id, home)| (id.to_string(), home));
+
+    let roster = ROSTER.lock().expect("a panicking reader poisoned the roster").clone();
+    let listed: Vec<_> = roster
+        .expect("the window listed its machines")
+        .machines
+        .into_iter()
+        .map(|machine| (machine.daemon_id, machine.home))
+        .collect();
+    assert_eq!(listed, expected);
+
+    let found = answer(request::Payload::SearchOmniBar(SearchOmniBar::default()));
+    let Some(response::Payload::OmniBarResults(results)) = found.payload else {
+        panic!("expected search results, got {found:?}");
+    };
+    let mut found: Vec<_> = results
+        .items
+        .into_iter()
+        .filter_map(|item| match item.item {
+            Some(omni_bar_item::Item::Pane(pane)) => Some((pane.daemon_id, pane.home)),
+            _ => None,
+        })
+        .collect();
+    found.sort();
+    assert_eq!(found, expected);
+
+    // A tab of its own on each machine, so that closing it leaves the machine's other pane.
+    for (daemon, tab, pane) in
+        [(&laptop, "t3laptop00", "p3laptop00"), (&devenv, "t3devenv00", "p3devenv00")]
+    {
+        a_tab_holding_one_named_pane(daemon, tab, pane, "closing");
+        expect(&mut daemon.connect(), close_request(pane), daemon_proto::Outcome::Done);
+    }
+    let closed = || {
+        let read = answer(request::Payload::ReadClosedPanes(ReadClosedPanes {}));
+        let Some(response::Payload::ClosedPanes(closed)) = read.payload else {
+            panic!("expected the closed panes, got {read:?}");
+        };
+        let mut closed: Vec<_> =
+            closed.panes.into_iter().map(|pane| (pane.daemon_id, pane.home)).collect();
+        closed.sort();
+        closed
+    };
+    until(
+        "both machines' closed panes to be listed",
+        || closed().len() == 2,
+        || format!("{:?}", closed()),
+    );
+    assert_eq!(closed(), expected);
 }
 
 /// The same window with a devenv that has never held anything, which is what a machine named

@@ -57,6 +57,7 @@ fn mirror_conformance() {
             ("progress", progress(&mirror)),
             ("human", human(&mirror)),
             ("closed", closed(&mirror)),
+            ("home", mirror.home().map(|home| json!(home))),
             ("changes", Some(json!(changes.iter().map(describe).collect::<Vec<_>>()))),
         ]))
     });

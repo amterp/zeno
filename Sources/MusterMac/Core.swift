@@ -978,7 +978,8 @@ public enum Core {
     guard case .closedPanes(let answer) = send(request) else { return [] }
     return answer.panes.map {
       ClosedPane(
-        id: $0.paneID, callsign: $0.callsign, label: $0.label, agent: $0.agent, cwd: $0.cwd)
+        id: $0.paneID, callsign: $0.callsign, label: $0.label, agent: $0.agent, cwd: $0.cwd,
+        home: $0.home)
     }
   }
 
@@ -1005,7 +1006,7 @@ public enum Core {
           OmniBarPane(
             daemonID: pane.daemonID, paneID: pane.paneID, callsign: pane.callsign,
             title: pane.title, place: pane.place, state: pane.state, subtitle: pane.subtitle,
-            agent: pane.agent, directory: pane.directory))
+            agent: pane.agent, directory: pane.directory, home: pane.home))
       case .action(let name):
         return .action(name)
       case .pluginAction(let action):
@@ -1183,6 +1184,8 @@ public enum Core {
     public var subtitle: String
     public var agent: String
     public var directory: String
+    /// The home directory on its machine; empty when its daemon has not said.
+    public var home: String
   }
 
   /// A closed pane its machine remembers for a reopen.
@@ -1194,12 +1197,14 @@ public enum Core {
     /// The agent it ran; empty for none.
     public let agent: String
     public let cwd: String
+    /// The home directory on its machine; empty when its daemon has not said.
+    public let home: String
 
     /// How a menu says it: by its name and callsign, then what it ran and where.
     public var title: String {
       let called = label.isEmpty ? callsign : "\(label) (\(callsign))"
       let ran = agent.isEmpty ? "shell" : agent
-      return "\(called) - \(ran) in \((cwd as NSString).abbreviatingWithTildeInPath)"
+      return "\(called) - \(ran) in \(SidebarModel.abbreviated(cwd, home: home))"
     }
   }
 

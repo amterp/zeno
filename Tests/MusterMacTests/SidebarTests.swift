@@ -86,7 +86,7 @@ struct SidebarTests {
     var pane = Muster_RosterPane()
     pane.color = "#315864"
     tab.panes = [pane]
-    let read = Roster.Tab(tab)
+    let read = Roster.Tab(tab, homes: [:])
     #expect(read.folded)
     #expect(read.color == "blue")
     #expect(read.panes.first?.color == "#315864")
@@ -202,12 +202,12 @@ struct SidebarTests {
   private func pane(
     _ daemon: String, _ id: String, place: Int = 1, tabPress: Int = 0, press: Int? = nil,
     label: String? = nil, subtitle: String = "", givenName: String = "", onScreen: Bool = false,
-    callsign: String = "", directory: String = "", color: String = ""
+    callsign: String = "", directory: String = "", home: String = "", color: String = ""
   ) -> Roster.Pane {
     Roster.Pane(
       key: PaneKey(daemon: daemon, pane: id), place: place, tabPress: tabPress,
       press: press ?? place, label: label ?? id, subtitle: subtitle, givenName: givenName,
-      onScreen: onScreen, callsign: callsign, directory: directory, color: color)
+      onScreen: onScreen, callsign: callsign, directory: directory, home: home, color: color)
   }
 
   /// One tab, numbered as the core would have numbered it.
@@ -2550,7 +2550,8 @@ struct SidebarTests {
   @Test("a header does not say the home directory as ~ when the label says it as the user's name")
   func theHomeDirectoryIsNotRepeated() throws {
     let row = SidebarModel.paneRow(
-      pane("local", "w1:p1", directory: NSHomeDirectory()), in: "w1:t1", agent: agent("idle"),
+      pane("local", "w1:p1", directory: "/Users/a", home: "/Users/a"), in: "w1:t1",
+      agent: agent("idle"),
       now: Date(), presses: (0, 1), onScreen: false)
     #expect(row.directoryName == "~")
     #expect(row.namedDirectory == "")
@@ -2662,6 +2663,55 @@ struct SidebarTests {
     #expect(full("/Users/a") == "~")
     #expect(full("/Users/ab/src") == "/Users/ab/src")
     #expect(full("/srv/work") == "/srv/work")
+
+    for unsaid in ["", "/"] {
+      #expect(SidebarModel.abbreviated("/Users/a/src", home: unsaid) == "/Users/a/src")
+      #expect(SidebarModel.directoryName("/Users/a", home: unsaid) == "a")
+    }
+  }
+
+  @Test("a path shows ~ for the home directory on its own machine, and only that one")
+  func eachMachineHasItsOwnHome() throws {
+    func shown(on daemon: String, _ directory: String) throws -> [String] {
+      var pane = Muster_RosterPane()
+      pane.daemonID = daemon
+      pane.paneID = "p1"
+      pane.directory = directory
+      var helper = pane
+      helper.paneID = "p2"
+      helper.parent = "p1"
+      helper.under = "p1"
+      var tab = Muster_RosterTab()
+      tab.tabID = "t1"
+      tab.panes = [pane]
+      var helpers = Muster_RosterTab()
+      helpers.tabID = "t2"
+      helpers.panes = [helper]
+      var changed = Muster_RosterChanged()
+      changed.machines = [("local", "/Users/a"), ("devenv", "/home/me"), ("older", "")].map {
+        var machine = Muster_RosterMachine()
+        machine.daemonID = $0.0
+        machine.home = $0.1
+        return machine
+      }
+      changed.tabs = [tab]
+      changed.hidden = [helpers]
+      changed.quickTerminal = pane
+      let roster = Roster(changed)
+      #expect(roster.quickTerminal?.home == roster.tabs[0].panes[0].home)
+      let row = try #require(
+        SidebarModel.rows(roster: roster, agents: [:]).first { $0.pane?.pane == "p1" })
+      let pill = try #require(row.helpers.first)
+      return [
+        row.directoryName, SidebarModel.details(of: row), SidebarModel.details(of: pill),
+      ].map { $0.components(separatedBy: "\n").first { $0.contains("/") || $0 == "~" } ?? $0 }
+    }
+
+    #expect(try shown(on: "devenv", "/home/me/src") == ["src", "~/src", "~/src"])
+    #expect(try shown(on: "devenv", "/home/me") == ["~", "~", "~"])
+    #expect(try shown(on: "devenv", "/Users/a") == ["a", "/Users/a", "/Users/a"])
+    #expect(try shown(on: "local", "/home/me") == ["me", "/home/me", "/home/me"])
+    #expect(try shown(on: "older", NSHomeDirectory())[1] == NSHomeDirectory())
   }
 
   @Test("a pane row carries its directory, tier and state line, hidden panes included")

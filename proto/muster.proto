@@ -895,6 +895,9 @@ message OmniBarPane {
   // The harness running in it (`claude`), empty for none, and its whole directory.
   string agent = 8;
   string directory = 9;
+
+  // Its machine's home directory, as RosterMachine.home.
+  string home = 10;
 }
 
 // Every closed pane a ReopenPane can bring back, on every machine this window is attached to.
@@ -924,6 +927,9 @@ message ClosedPane {
   // When it closed, and the latest it can be reopened: milliseconds since 1970.
   uint64 closed_at_ms = 8;
   uint64 until_ms = 9;
+
+  // Its machine's home directory, as RosterMachine.home.
+  string home = 10;
 }
 
 // Takes a pane out of every window, its agent still running, into the list of hidden panes.
@@ -4534,6 +4540,10 @@ message RosterMachine {
   // pane is still open, or it came back holding nothing. Empty otherwise. A machine with this
   // gets a row of its own, as one holding nothing does; the problem list has the whole sentence.
   string restarted = 5;
+
+  // The home directory on this machine, shown as `~` in its panes' paths. Empty when its daemon
+  // has not said, as one from before 1.23 does not, and then its paths are shown whole.
+  string home = 6;
 }
 
 message RosterTab {

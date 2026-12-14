@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use muster_core::composition::DaemonId;
 use muster_core::input::Action;
 use muster_core::omni_bar::{self, ActionCandidate, Hit, PaneCandidate};
 use muster_core::{AgentState, PaneKey, RosterPane};
@@ -92,6 +93,12 @@ pub(crate) fn search(window: WindowId, search: &proto::SearchOmniBar) -> Respons
         })
         .collect();
 
+    let homes: BTreeMap<&DaemonId, &str> = now
+        .roster
+        .machines
+        .iter()
+        .filter_map(|machine| Some((&machine.id, machine.home.as_deref()?)))
+        .collect();
     let built_in = actions.len();
     let plugin_actions = session::plugin_actions(window);
     actions.extend(
@@ -117,6 +124,7 @@ pub(crate) fn search(window: WindowId, search: &proto::SearchOmniBar) -> Respons
                         subtitle: candidate.subtitle.clone(),
                         agent: candidate.agent.clone(),
                         directory: candidate.directory.clone(),
+                        home: homes.get(&pane.key.daemon).copied().unwrap_or_default().to_owned(),
                     })
                 }
                 Hit::Action(index) if index < built_in => {

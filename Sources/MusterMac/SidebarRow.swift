@@ -596,7 +596,7 @@ final class SidebarRowView: NSView {
     if !row.directoryName.isEmpty {
       directoryField.stringValue = row.directoryName
       directoryField.textColor = dim
-      directoryField.toolTip = SidebarModel.abbreviated(row.directory)
+      directoryField.toolTip = SidebarModel.abbreviated(row.directory, home: row.home)
       addSubview(directoryField)
     }
   }

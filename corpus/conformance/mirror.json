@@ -2921,6 +2921,46 @@
           "paneRemoved:p4"
         ]
       }
+    },
+    {
+      "name": "a daemon's home directory is held from its snapshot",
+      "why": "A pane's path shows `~` for the home directory on its own machine, which only its daemon knows.",
+      "given": {
+        "snapshot": {
+          "home": "/home/me"
+        }
+      },
+      "expect": {
+        "panes": [],
+        "tabs": [],
+        "paneTabs": {},
+        "agentStates": {},
+        "layouts": {},
+        "health": "connected",
+        "restoring": false,
+        "home": "/home/me",
+        "changes": []
+      }
+    },
+    {
+      "name": "a snapshot that says no home clears the one held",
+      "why": "A daemon replaced by one that does not say its home must show whole paths rather than a `~` nothing vouches for.",
+      "given": {
+        "snapshot": {
+          "home": "/home/me"
+        },
+        "resnapshot": {}
+      },
+      "expect": {
+        "panes": [],
+        "tabs": [],
+        "paneTabs": {},
+        "agentStates": {},
+        "layouts": {},
+        "health": "connected",
+        "restoring": false,
+        "changes": []
+      }
     }
   ]
 }

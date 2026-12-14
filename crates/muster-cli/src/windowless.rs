@@ -950,6 +950,7 @@ fn closed_panes(snapshot: &daemon_proto::Snapshot) -> Response {
             resumes: closed.resumes,
             closed_at_ms: closed.closed_at_ms,
             until_ms: closed.until_ms,
+            home: snapshot.home.clone().unwrap_or_default(),
         })
         .collect();
     Response { payload: Some(response::Payload::ClosedPanes(muster_proto::ClosedPanes { panes })) }

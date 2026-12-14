@@ -500,6 +500,7 @@ fn full_window(panes: usize) -> (Composition, Mirror) {
         plugin_link_rules: None,
         closed: Vec::new(),
         workspace: None,
+        home: None,
     });
 
     let daemon = DaemonId::new("local");

@@ -28,6 +28,14 @@ fn a_subscription_starts_from_its_snapshot_and_hears_only_what_follows() {
     assert_eq!(heard[1].seq, snapshot.seq + 2);
 }
 
+/// Every window shortens this daemon's paths with the home it says, never with its own.
+#[test]
+fn a_snapshot_says_the_home_directory_the_daemon_was_started_with() {
+    let daemon = daemon();
+    let home = daemon.root().join("home");
+    assert_eq!(snapshot(&mut daemon.connect()).home.as_deref(), home.to_str());
+}
+
 /// A subscription made while another connection is changing things still starts from its
 /// snapshot: no event reaches it before the answer, and the first one after is the next in
 /// sequence. An event queued between taking the snapshot and queueing its answer would arrive

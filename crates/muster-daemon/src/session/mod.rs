@@ -1102,6 +1102,7 @@ impl Session {
                 || self.plugin_actions.link_rules.is_some())
             .then(|| self.plugin_actions.clone()),
             workspace: self.workspace.clone(),
+            home: self.home.to_str().filter(|home| !matches!(*home, "" | "/")).map(Into::into),
             asking,
             presence: Some(presence),
             human: self

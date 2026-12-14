@@ -144,12 +144,20 @@ struct OmniBarTests {
   func paneRow() {
     let pane = Core.OmniBarPane(
       daemonID: "local", paneID: "p1", callsign: "otter", title: "reviewer", place: "Tab 2",
-      state: "blocked", subtitle: "", agent: "claude", directory: "/tmp/muster")
+      state: "blocked", subtitle: "", agent: "claude", directory: "/tmp/muster", home: "/home/me")
     let row = OmniBar.row(for: .pane(pane), offered: [:])
     #expect(row.lead == "otter")
     #expect(row.title == "reviewer")
     #expect(row.detail == "/tmp/muster · Tab 2")
     #expect(row.accessory == .state("blocked"))
+
+    var atHome = pane
+    atHome.directory = "/home/me/src"
+    #expect(OmniBar.row(for: .pane(atHome), offered: [:]).detail == "~/src · Tab 2")
+    atHome.directory = NSHomeDirectory()
+    #expect(
+      OmniBar.row(for: .pane(atHome), offered: [:]).detail == "\(NSHomeDirectory()) · Tab 2",
+      "this Mac's home is not the home of a pane on another machine")
 
     var working = pane
     working.subtitle = "Running the gate"
@@ -162,6 +170,17 @@ struct OmniBarTests {
     #expect(
       OmniBar.row(for: .pane(canvas), offered: [:]).accessory == PickerRow.Accessory.none,
       "a canvas runs no agent, so its row draws no state")
+  }
+
+  @Test("a closed pane's title shows ~ for its own machine's home")
+  func closedPaneTitle() {
+    func title(_ cwd: String) -> String {
+      Core.ClosedPane(
+        id: "p1", callsign: "otter", label: "", agent: "", cwd: cwd, home: "/home/me"
+      ).title
+    }
+    #expect(title("/home/me/src") == "otter - shell in ~/src")
+    #expect(title(NSHomeDirectory()) == "otter - shell in \(NSHomeDirectory())")
   }
 
   @MainActor

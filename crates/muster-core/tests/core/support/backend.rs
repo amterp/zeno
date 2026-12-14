@@ -70,6 +70,7 @@ pub(crate) fn read_snapshot(given: &Value) -> Snapshot {
         plugin_actions: Vec::new(),
         plugin_link_rules: None,
         workspace: None,
+        home: given.get("home").and_then(Value::as_str).map(str::to_string),
     }
 }
 

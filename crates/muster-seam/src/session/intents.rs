@@ -1399,6 +1399,13 @@ pub(crate) fn closed_panes(window: WindowId) -> Vec<(DaemonId, ClosedPane)> {
     closed
 }
 
+/// The home directory on `daemon`'s machine, once it has said.
+pub(crate) fn home(daemon: &DaemonId) -> Option<String> {
+    let session = poison::lock(&SESSION, "session");
+    let backend = session.backends.get(daemon)?;
+    poison::lock(&backend.mirror, "mirror").home().map(str::to_string)
+}
+
 /// The closed pane a reopen naming none brings back in `window`: the newest closed while this
 /// window showed it, or else the newest any machine it shows remembers. A helper its daemon
 /// closed with its parent is passed over while anything else is remembered: it closed after its

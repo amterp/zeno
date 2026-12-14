@@ -3280,6 +3280,9 @@ message Snapshot {
   // Since 1.23. What this workstation's windows hold. Absent from a daemon that keeps none,
   // which is every daemon no app has given its SSH configuration to.
   WorkspaceSnapshot workspace = 20;
+  // Since 1.23. The home directory on this daemon's machine, which a client shows as `~` in this
+  // daemon's paths. Absent when the daemon's HOME is unset, `/` or not UTF-8.
+  optional string home = 21;
 }
 
 // A closed pane the daemon remembers, so that a Reopen can bring it back (`PaneRequest.Reopen`).

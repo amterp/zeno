@@ -69,9 +69,9 @@ mod intents;
 
 pub(crate) use intents::{
     Adoptees, Beside, Keyboard, NotAdopted, adopt_helpers, arrange_pane, close_tab, closed_panes,
-    equalize, hide_helpers, hide_pane, hide_tab, is_hidden, move_pane_to_new_tab, move_pane_to_tab,
-    move_tab, newest_closed, rename_tab, set_split_ratio, set_tab_color, show_helpers, show_pane,
-    submit, submit_from, tab_is_hidden,
+    equalize, hide_helpers, hide_pane, hide_tab, home, is_hidden, move_pane_to_new_tab,
+    move_pane_to_tab, move_tab, newest_closed, rename_tab, set_split_ratio, set_tab_color,
+    show_helpers, show_pane, submit, submit_from, tab_is_hidden,
 };
 use intents::{bring_back_tab_of, submit_on};
 

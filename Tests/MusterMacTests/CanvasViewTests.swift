@@ -163,7 +163,7 @@ struct CanvasViewTests {
     restored.canvas.revision = 2
     restored.canvas.kind = .markdown
     restored.canvas.title = "Restored"
-    let info = try #require(Roster.Pane(restored).canvas)
+    let info = try #require(Roster.Pane(restored, homes: [:]).canvas)
     canvas.apply(canvas: info)
     #expect(canvas.title == "Restored")
   }

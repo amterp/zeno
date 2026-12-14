@@ -121,7 +121,7 @@ final class OmniBar {
     case .pane(let pane):
       let doing =
         pane.subtitle.isEmpty
-        ? (pane.directory as NSString).abbreviatingWithTildeInPath : pane.subtitle
+        ? SidebarModel.abbreviated(pane.directory, home: pane.home) : pane.subtitle
       let detail = [doing, pane.place].filter { !$0.isEmpty }.joined(separator: " · ")
       return PickerRow(
         lead: pane.callsign, title: pane.title, detail: detail,

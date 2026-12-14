@@ -52,6 +52,7 @@ pub fn snapshot(snapshot: proto::Snapshot) -> (Snapshot, usize) {
         plugin_actions: plugin_actions(plugins.actions),
         plugin_link_rules: plugins.link_rules.map(|rules| plugin_link_rules(*rules)),
         workspace: snapshot.workspace.map(workspace::read),
+        home: snapshot.home,
     };
     (converted, unreadable)
 }

@@ -79,6 +79,9 @@ pub struct RosterMachine {
     /// What its last restart cost, in a few words, while that restart still needs somebody
     /// ([`crate::mirror::Restart::outstanding`]). The other state worth a row of its own.
     pub restarted: Option<String>,
+
+    /// Its home directory, which its panes' paths show as `~`. None until its daemon has said.
+    pub home: Option<String>,
 }
 
 /// The color that marks a machine's rows in the agent list.
@@ -675,6 +678,7 @@ impl Roster {
                         .filter(|held| held.restart_outstanding())
                         .and_then(Mirror::last_restart)
                         .map(crate::mirror::Restart::summary),
+                    home: held.and_then(Mirror::home).map(str::to_string),
                 }
             })
             .collect();

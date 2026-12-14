@@ -117,22 +117,26 @@ public struct FloatingPane: Equatable {
 extension Roster {
   /// The seam's roster, in the shell's own words.
   init(_ changed: Muster_RosterChanged) {
+    let homes = Dictionary(
+      changed.machines.map { ($0.daemonID, $0.home) }, uniquingKeysWith: { first, _ in first })
     self.init(
-      tabs: changed.tabs.map(Roster.Tab.init),
+      tabs: changed.tabs.map { Roster.Tab($0, homes: homes) },
       machines: changed.machines.map { machine in
         Roster.Machine(
           id: machine.daemonID, state: machine.state, panes: Int(machine.panes),
           color: machine.color, restarted: machine.restarted)
       },
       numbering: Roster.Numbering(changed.counting),
-      hidden: changed.hidden.map(Roster.Tab.init),
-      quickTerminal: changed.hasQuickTerminal ? Roster.Pane(changed.quickTerminal) : nil,
-      windowFloating: changed.windowFloating.map(Roster.Pane.init))
+      hidden: changed.hidden.map { Roster.Tab($0, homes: homes) },
+      quickTerminal: changed.hasQuickTerminal
+        ? Roster.Pane(changed.quickTerminal, homes: homes) : nil,
+      windowFloating: changed.windowFloating.map { Roster.Pane($0, homes: homes) })
   }
 }
 
 extension Roster.Tab {
-  init(_ tab: Muster_RosterTab) {
+  /// `homes` is each machine's home directory, by its daemon's id.
+  init(_ tab: Muster_RosterTab, homes: [String: String]) {
     self.init(
       id: tab.tabID,
       daemons: tab.daemonIds,
@@ -145,14 +149,14 @@ extension Roster.Tab {
       folded: tab.folded,
       color: tab.color,
       nestedHelpers: tab.nestedHelpers,
-      panes: tab.panes.map(Roster.Pane.init),
+      panes: tab.panes.map { Roster.Pane($0, homes: homes) },
       zoomedPaneIDs: Set(tab.zoomedPaneIds),
       tabTileCount: Int(tab.tabTileCount))
   }
 }
 
 extension Roster.Pane {
-  init(_ pane: Muster_RosterPane) {
+  init(_ pane: Muster_RosterPane, homes: [String: String]) {
     let canvas: CanvasInfo?
     let conversation: ConversationGroup?
     switch pane.kind {
@@ -183,6 +187,7 @@ extension Roster.Pane {
       callsign: pane.callsign,
       besideCallsign: pane.besideCallsign,
       directory: pane.directory,
+      home: homes[pane.daemonID] ?? "",
       parent: pane.parent,
       under: pane.under,
       helperOrder: pane.helperOrder,

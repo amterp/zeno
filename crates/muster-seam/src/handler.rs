@@ -1270,6 +1270,7 @@ fn read_closed_panes(window: WindowId) -> Response {
             resumes: pane.resumes,
             closed_at_ms: pane.closed_at_ms,
             until_ms: pane.until_ms,
+            home: session::home(&daemon).unwrap_or_default(),
         })
         .collect();
     Response { payload: Some(response::Payload::ClosedPanes(proto::ClosedPanes { panes })) }

@@ -820,6 +820,8 @@ pub struct Snapshot {
     /// What every window of the install holds, from the daemon that keeps that: the
     /// workstation's. Absent from every other daemon.
     pub workspace: Option<crate::composition::workspace::Workspace>,
+    /// The home directory on the daemon's machine. None from a daemon that does not say.
+    pub home: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
