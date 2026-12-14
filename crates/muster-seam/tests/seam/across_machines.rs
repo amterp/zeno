@@ -1269,6 +1269,63 @@ fn a_closed_pane_reopens_in_its_spanning_tab() {
     );
 }
 
+#[test]
+fn a_closed_pane_reopens_alone_when_its_spanning_tab_has_an_unreachable_machine() {
+    use muster::proto::ReopenPane;
+
+    let _turn = muster::testing::fresh_session();
+    let TwoMachines { laptop, mut devenv } = a_window_showing_two_machines();
+    let local = pane_on("laptop").expect("the laptop pane");
+    let tab = tab_holding(&local).expect("the laptop pane's tab");
+    let remote = made(answer(request::Payload::SplitPane(SplitPane {
+        pane_id: local.clone(),
+        new_pane_daemon_id: "devenv".into(),
+        side: "down".into(),
+        ..SplitPane::default()
+    })));
+    let both = format!("rows({local}@laptop, {remote}@devenv)");
+    until(
+        "the two panes to share a tab",
+        || drawn(&tab).as_ref() == Some(&both),
+        || format!("{tab} holds {:?}", drawn(&tab)),
+    );
+    assert_ok(&answer(request::Payload::ClosePane(ClosePane {
+        pane_id: local.clone(),
+        daemon_id: "laptop".into(),
+    })));
+    let alone = format!("{remote}@devenv");
+    until(
+        "the remote machine alone to hold the old tab",
+        || drawn(&tab).as_ref() == Some(&alone),
+        || format!("{tab} holds {:?}", drawn(&tab)),
+    );
+    devenv.kill();
+    until(
+        "the remote machine to become unreachable",
+        || {
+            let reply = answer(request::Payload::ReadWindow(ReadWindow::default()));
+            matches!(reply.payload, Some(response::Payload::Window(window))
+                if window.daemons.iter().any(|machine|
+                    machine.daemon_id == "devenv" && machine.state == "stale"))
+        },
+        || "the window still has a connection to the stopped daemon".into(),
+    );
+    let reopened = answer(request::Payload::ReopenPane(ReopenPane {
+        pane: local.clone(),
+        ..ReopenPane::default()
+    }));
+    assert!(matches!(reopened.payload, Some(response::Payload::Reopened(_))), "{reopened:?}");
+    let fresh = tab_holding(&local).expect("the reopened pane has a tab");
+    assert_ne!(fresh, tab);
+    assert_eq!(copy_of(&laptop, &fresh).as_deref(), Some(local.as_str()));
+    let problems = PROBLEMS.lock().unwrap();
+    let notice = problems
+        .as_ref()
+        .and_then(|list| list.problems.iter().find(|problem| problem.key == "pane.reopen"))
+        .expect("a notice explains where the pane reopened");
+    assert!(notice.detail.contains("devenv is unreachable"), "{notice:?}");
+}
+
 /// A machine on a daemon from before a tab could span machines keeps a tab the old way: a pane
 /// made there joins the tab as that machine's part, beside the others, and a pane cannot be
 /// dropped beside another machine's.

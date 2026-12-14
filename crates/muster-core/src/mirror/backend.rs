@@ -847,7 +847,7 @@ pub const CLOSED_PANES_KEPT: usize = 64;
 
 /// A closed pane its daemon remembers, so that a reopen can bring it back under its id, its
 /// callsign and its name.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ClosedPane {
     pub id: PaneId,
     /// The tab it was in as it closed, which may be gone.
@@ -868,6 +868,13 @@ pub struct ClosedPane {
     /// Its daemon closed it with its parent, so a reopen that names no pane passes over it.
     pub closed_with_parent: bool,
     pub conversation: Option<crate::attention::ConversationTarget>,
+    pub former_placement: Option<ClosedPlacement>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum ClosedPlacement {
+    Tiled(crate::floating::TileLocation),
+    Floating { pane: crate::floating::FloatingPane<()>, index: usize },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

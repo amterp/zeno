@@ -710,15 +710,31 @@ impl BackendChannel for DaemonBackend {
                 };
                 Ok(Outcome { restarted, ..Outcome::default() })
             }
-            BackendIntent::ReopenPane { pane, tab } => {
+            BackendIntent::ReopenPane { pane, tab, at } => {
                 self.speaks_since(
                     muster_daemon_proto::version::REOPENS_PANES,
                     "reopen a closed pane",
                 )?;
-                let reopen = pane_request::Reopen { pane, tab: tab.to_string() };
-                let service = Service::Pane(proto::PaneRequest {
-                    request: Some(pane_request::Request::Reopen(reopen)),
-                });
+                let spanning = at.is_some();
+                let service = if let Some(at) = at {
+                    self.speaks_since(
+                        proto::version::REOPEN_IN_TREE,
+                        "reopen into a spanning tab",
+                    )?;
+                    let layout = Some(convert::floating_record(&at.layout));
+                    let placement::Where::InTree(at) = in_tree(&at, layout) else { unreachable!() };
+                    Service::Session(proto::SessionRequest {
+                        request: Some(session_request::Request::ReopenAt(proto::ReopenAt {
+                            pane,
+                            at: Some(at),
+                        })),
+                    })
+                } else {
+                    let reopen = pane_request::Reopen { pane, tab: tab.to_string() };
+                    Service::Pane(proto::PaneRequest {
+                        request: Some(pane_request::Request::Reopen(reopen)),
+                    })
+                };
                 // Seconds, at most: the pane starts once what ran in it has ended.
                 let answer = self.ask_within(service, self.restart_patience())?;
                 let Some(answer::Detail::Reopened(reopened)) = answer.detail else {
@@ -726,7 +742,7 @@ impl BackendChannel for DaemonBackend {
                 };
                 let tab = TabId::new(reopened.tab);
                 // A tab it made that no window shows, as a helper's, is no window's to take.
-                let shown = reopened.made_tab && !self.is_hidden_tab(&tab);
+                let shown = !spanning && reopened.made_tab && !self.is_hidden_tab(&tab);
                 Ok(Outcome {
                     created: Some(PaneId::new(reopened.pane)),
                     callsign: Some(reopened.callsign),

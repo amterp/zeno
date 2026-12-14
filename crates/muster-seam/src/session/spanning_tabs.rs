@@ -13,7 +13,8 @@ use muster_core::intent::{
     PanePlacement, Refusal, Side,
 };
 use muster_core::mirror::Health;
-use muster_core::mirror::backend::{LayoutNode, PaneId, SplitAxis, Tab, TabId};
+use muster_core::mirror::backend::{ClosedPane, LayoutNode, PaneId, SplitAxis, Tab, TabId};
+use muster_core::problems::Severity;
 use muster_core::spanning;
 
 use super::intents::submit_on;
@@ -1164,6 +1165,77 @@ fn record_tree_refusal(refused: &mut Option<Refusal>, refusal: Refusal) {
 pub(crate) enum Arriving<'a> {
     Made { new: NewPane, keyboard: Keyboard, split: Option<&'a Beside> },
     Moved { pane: PaneId },
+    Reopened { pane: PaneId },
+}
+
+pub(crate) fn reopen_pane(
+    window: WindowId,
+    daemon: &DaemonId,
+    pane: &ClosedPane,
+    keyboard: Keyboard,
+) -> Result<Outcome, Refusal> {
+    let spanning = {
+        let session = poison::lock(&SESSION, "session");
+        session.window_holding(&pane.tab).and_then(|owner| {
+            let held = session.windows[owner].composition.tab(&pane.tab)?;
+            if !held.daemons().any(|machine| machine != daemon) {
+                return None;
+            }
+            let missing = held.daemons().find(|machine| {
+                session.backends.get(machine).is_none_or(|backend| {
+                    backend.follower.connection().control().is_none()
+                        || !poison::lock(&backend.mirror, "mirror").is_complete()
+                })
+            });
+            let why = missing
+                .map(|machine| format!("{machine} is unreachable"))
+                .or_else(|| session.tree_cannot_place(owner, &pane.tab, daemon))
+                .or_else(|| {
+                    let protocol =
+                        session.backends.get(daemon)?.follower.connection().last_protocol();
+                    muster_daemon_proto::version::too_old(
+                        daemon.as_str(),
+                        protocol.as_ref(),
+                        muster_daemon_proto::version::REOPEN_IN_TREE,
+                        "reopen into a spanning tab",
+                        "reopened",
+                    )
+                });
+            Some((owner, why))
+        })
+    };
+    let warning = match spanning {
+        Some((owner, None)) => {
+            let spot = pane
+                .former_placement
+                .clone()
+                .map_or(spanning::Spot::Column, spanning::Spot::Reopened);
+            let outcome = arrive(
+                owner,
+                daemon,
+                &pane.tab,
+                spot,
+                &Arriving::Reopened { pane: pane.id.clone() },
+            )?;
+            super::clear_problem("pane.reopen", "the pane reopened in its spanning tab");
+            return Ok(outcome);
+        }
+        Some((_, why)) => why,
+        None => None,
+    };
+
+    let intent = BackendIntent::ReopenPane { pane: pane.id.to_string(), tab: mint_tab(), at: None };
+    let outcome = submit(window, daemon, &intent, keyboard)?;
+    if let Some(why) = warning {
+        super::raise_problem(
+            "pane.reopen",
+            Severity::Warning,
+            &format!("Reopened {} in a tab of its own because {why}.", pane.callsign),
+        );
+    } else {
+        super::clear_problem("pane.reopen", "the pane reopened");
+    }
+    Ok(outcome)
 }
 
 /// Puts a pane `daemon` runs into `tab` at `spot`, worked out on the tab's whole tree: the pane's
@@ -1184,7 +1256,7 @@ pub(crate) fn arrive(
         Arriving::Made { .. } => {
             poison::lock(&poison::lock(&SESSION, "session").minter, "minter").pane()
         }
-        Arriving::Moved { pane } => pane.clone(),
+        Arriving::Moved { pane } | Arriving::Reopened { pane } => pane.clone(),
     };
     if let spanning::Spot::Beside { pane: near, .. } = &spot {
         take_in_the_part_holding(window, tab, near);
@@ -1391,6 +1463,14 @@ fn place(
         Arriving::Moved { .. } => {
             let intent =
                 BackendIntent::MovePane { pane: pane.clone(), to: MoveDestination::InTree(at) };
+            submit(window, daemon, &intent, Keyboard::StaysPut)
+        }
+        Arriving::Reopened { .. } => {
+            let intent = BackendIntent::ReopenPane {
+                pane: pane.to_string(),
+                tab: at.tab.clone(),
+                at: Some(Box::new(at)),
+            };
             submit(window, daemon, &intent, Keyboard::StaysPut)
         }
     }

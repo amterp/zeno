@@ -362,7 +362,7 @@ fn made_tab(intent: &BackendIntent) -> Option<&TabId> {
             placement: PanePlacement::NewTab { tab, hidden: false },
             ..
         }
-        | BackendIntent::ReopenPane { tab, .. }
+        | BackendIntent::ReopenPane { tab, at: None, .. }
         | BackendIntent::MovePane {
             to: MoveDestination::NewTab { tab, hidden: false, .. }, ..
         } => Some(tab),

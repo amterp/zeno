@@ -567,6 +567,7 @@ pub enum Spot {
     /// columns: where a pane dropped on a tab with nothing to go beside lands.
     Column,
     Floating(Bounds),
+    Reopened(crate::mirror::backend::ClosedPlacement),
 }
 
 /// Whether a tab's arrangement is the window's to write as one tree, so every change to it goes
@@ -777,6 +778,23 @@ fn apply_change(
             minimized: false,
             tiled,
         });
+        return Ok(());
+    }
+    if let Change::Place { pane, daemon, at: Spot::Reopened(place), .. } = change {
+        use crate::mirror::backend::ClosedPlacement;
+
+        remove_tile(layout, pane);
+        layout.floating.retain(|float| &float.pane != pane);
+        match place {
+            ClosedPlacement::Tiled(place) => {
+                let leaf = SpanNode::Pane { pane: pane.clone(), daemon: daemon.clone() };
+                layout.tree = Some(put_back(layout.tree.take(), leaf, Some(place)));
+            }
+            ClosedPlacement::Floating { pane, index } => {
+                let index = (*index).min(layout.floating.len());
+                layout.floating.insert(index, pane.with_daemon(daemon.clone()));
+            }
+        }
         return Ok(());
     }
     if let Change::Remove { pane } = change {
@@ -1041,7 +1059,9 @@ fn changed(
                     sharing(rest, near, &leaf, axis, first, if first { 1.0 - kept } else { kept })
                 }
                 Spot::Column => with_column(rest, leaf),
-                Spot::Floating(_) => unreachable!("handled at the layout level"),
+                Spot::Floating(_) | Spot::Reopened(_) => {
+                    unreachable!("handled at the layout level")
+                }
             };
             Ok((placed, zoomed))
         }

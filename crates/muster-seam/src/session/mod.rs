@@ -138,7 +138,7 @@ mod tree_writes;
 mod unconfirmed_panes;
 
 pub(crate) use spanning_tabs::{
-    Arriving, arrive, floating_tab, remove_from_tab, set_floating, tree_cannot_place,
+    Arriving, arrive, floating_tab, remove_from_tab, reopen_pane, set_floating, tree_cannot_place,
 };
 use spanning_tabs::{
     Departure, catch_up_tab_color, catch_up_tab_colors, catch_up_tab_names, catch_up_tab_trees,

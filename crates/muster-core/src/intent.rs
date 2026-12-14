@@ -369,6 +369,8 @@ pub enum BackendIntent {
         /// A tab to make when it needs one, which the window mints and takes before it asks, as
         /// for [`PanePlacement::NewTab`].
         tab: TabId,
+        /// The whole tree a window worked out when the previous tab spans machines.
+        at: Option<Box<InTree>>,
     },
 
     /// Restarts the agent in a pane, in the session it reported: the daemon ends it and types the

@@ -69,6 +69,15 @@ const _: () = assert!(
 
 /// A closed pane its daemon remembers for a reopen.
 pub fn closed(record: proto::ClosedPane) -> ClosedPane {
+    use muster_core::mirror::backend::ClosedPlacement;
+    let former_placement = record
+        .former_float
+        .and_then(floating_pane)
+        .map(|pane| ClosedPlacement::Floating {
+            pane: pane.with_daemon(()),
+            index: record.former_float_index as usize,
+        })
+        .or_else(|| record.former_tile.and_then(tile_location).map(ClosedPlacement::Tiled));
     ClosedPane {
         id: PaneId::new(record.pane),
         tab: TabId::new(record.tab),
@@ -82,6 +91,7 @@ pub fn closed(record: proto::ClosedPane) -> ClosedPane {
         until_ms: record.until_ms,
         closed_with_parent: record.closed_with_parent,
         conversation: record.conversation.map(read_conversation),
+        former_placement,
     }
 }
 
@@ -435,7 +445,7 @@ pub fn tab(record: proto::Tab) -> Option<Tab> {
 pub(crate) fn floating_pane(
     record: proto::FloatingPane,
 ) -> Option<muster_core::floating::FloatingPane<Option<String>>> {
-    use muster_core::floating::{FloatingPane, TileLocation};
+    use muster_core::floating::FloatingPane;
     use proto::floating_pane::Member;
 
     let (pane, daemon) = match record.member? {
@@ -444,11 +454,7 @@ pub(crate) fn floating_pane(
     };
     let bounds = floating_bounds(record.bounds?)?;
     let tiled = match record.tiled {
-        Some(tiled) => Some(TileLocation {
-            side: floating_side(tiled.side())?,
-            neighbours: tiled.leaves.into_iter().map(PaneId::new).collect(),
-            ratio: tiled.ratio,
-        }),
+        Some(tiled) => Some(tile_location(tiled)?),
         None => None,
     };
     Some(FloatingPane {
@@ -457,6 +463,14 @@ pub(crate) fn floating_pane(
         bounds,
         minimized: record.minimized,
         tiled,
+    })
+}
+
+fn tile_location(record: proto::TileLocation) -> Option<muster_core::floating::TileLocation> {
+    Some(muster_core::floating::TileLocation {
+        side: floating_side(record.side())?,
+        neighbours: record.leaves.into_iter().map(PaneId::new).collect(),
+        ratio: record.ratio,
     })
 }
 

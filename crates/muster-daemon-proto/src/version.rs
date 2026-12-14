@@ -275,6 +275,8 @@ pub const PULL_TELEMETRY: u32 = 23;
 /// one does not know the request, and reads the caller as a command's.
 pub const CANVAS_BRIDGE: u32 = 23;
 
+pub const REOPEN_IN_TREE: u32 = 23;
+
 /// The first minor whose daemon keeps what a window reports of an HTML canvas page's script
 /// errors (`ReportCanvasScriptErrors`) and returns it in `CanvasRead`. An older one does not
 /// know the request.

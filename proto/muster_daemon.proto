@@ -266,6 +266,8 @@ message SessionRequest {
     // Since 1.23. Has a pane float over a workstation's window, or stop. Refused by a daemon
     // that does not run the pane.
     WindowFloatRequest window_float = 215;
+    // Since 1.23. Reopen into an agreed spanning tree. Answered with Reopened.
+    ReopenAt reopen_at = 260;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -3307,6 +3309,16 @@ message ClosedPane {
   // Since 1.20. The target of a closed conversation pane.
   ConversationTarget conversation = 12;
   optional uint64 closing = 13;
+  // Since 1.23. Placement saved at close, for a window reopening into a spanning tab.
+  TileLocation former_tile = 14;
+  FloatingPane former_float = 15;
+  uint32 former_float_index = 16;
+}
+
+// Since 1.23.
+message ReopenAt {
+  string pane = 1;
+  Placement.InTree at = 2;
 }
 
 // A pane's screen as its agent detection reads it (PaneRequest.Capture). Since 1.20.

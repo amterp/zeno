@@ -120,12 +120,32 @@ impl Session {
         }
     }
 
+    pub(crate) fn reopen_at(&mut self, asked: proto::ReopenAt) -> Handled {
+        let Some(at) = asked.at else {
+            return Handled::Reply(Reply::refused("the reopen has no spanning layout"));
+        };
+        let reopen = pane_request::Reopen { pane: asked.pane, tab: at.tab.clone() };
+        match self.prepare_reopen_at(reopen, false, Some(at)) {
+            Ok(starting) => starting,
+            Err(reply) => Handled::Reply(reply),
+        }
+    }
+
     /// `with_parent` when the daemon reopens a helper because its parent was reopened, rather than
     /// somebody asking for the helper.
     pub(crate) fn prepare_reopen(
         &mut self,
         reopen: pane_request::Reopen,
         with_parent: bool,
+    ) -> Result<Handled, Reply> {
+        self.prepare_reopen_at(reopen, with_parent, None)
+    }
+
+    fn prepare_reopen_at(
+        &mut self,
+        reopen: pane_request::Reopen,
+        with_parent: bool,
+        at: Option<proto::placement::InTree>,
     ) -> Result<Handled, Reply> {
         if self.stopping {
             return Err(Reply::refused("the daemon is stopping"));
@@ -144,11 +164,21 @@ impl Session {
             )));
         };
         self.check_reopenable(&self.closed[index], with_parent)?;
-        self.free_tab(&reopen.tab)?;
-        self.closed[index].reopening = true;
         let closed = self.closed[index].clone();
         let saved = closed.pane.clone();
         let pane = saved.name.clone();
+        let target = if let Some(mut at) = at {
+            if at.tab != closed.tab.name {
+                return Err(Reply::refused(format!("pane {pane} did not close in tab {}", at.tab)));
+            }
+            at.label = Some(closed.tab.label.clone());
+            let placement = proto::Placement { r#where: Some(proto::placement::Where::InTree(at)) };
+            self.target(Some(placement), &pane, saved.parent.as_deref())?
+        } else {
+            self.free_tab(&reopen.tab)?;
+            Target::Reopened { tab: closed.tab.clone(), fresh: reopen.tab }
+        };
+        self.closed[index].reopening = true;
 
         let name_taken = given_name(saved.label.as_deref())
             .filter(|given| self.name_taken(given, &pane).is_some())
@@ -164,7 +194,6 @@ impl Session {
                 &[],
             ),
         };
-        let target = Target::Reopened { tab: closed.tab.clone(), fresh: reopen.tab };
         self.reserve_pane(&pane, &target, &callsign);
         if saved.grid.is_none() {
             let reopening =
@@ -299,10 +328,7 @@ impl Session {
         self.open_document(record, closed.pane.hidden_from);
         self.closed.retain(|closed| closed.pane.name != name);
         self.rejoin_helpers(&name, reopened_after);
-        let Target::Reopened { tab, fresh } = target else {
-            unreachable!("a pane is reopened where it was placed")
-        };
-        let (tab, made_tab) = self.place_reopened(&name, &tab, fresh);
+        let (tab, made_tab) = self.place_reopen_target(&name, target);
         self.record_pane(&name, PaneEvent::Reopened);
         let reopened = proto::Reopened {
             pane: name,
@@ -421,10 +447,7 @@ impl Session {
             terminal.restart_env.clone_from(&resume.env);
             terminal.resume = Some(resume.clone());
         }
-        let Target::Reopened { tab, fresh } = target else {
-            unreachable!("a reopen is placed where the pane was")
-        };
-        let (tab, made_tab) = self.place_reopened(&record.pane, &tab, fresh);
+        let (tab, made_tab) = self.place_reopen_target(&record.pane, target);
         self.record_pane(&record.pane, PaneEvent::Reopened);
         self.rejoin_helpers(&record.pane, saved.episodes.reopened_after());
         let resumed = reopening.resume.is_some();
@@ -453,6 +476,18 @@ impl Session {
             name_taken: reopening.name_taken,
         };
         Reply { detail: Some(Box::new(Detail::Reopened(reopened))), ..Reply::done() }
+    }
+
+    fn place_reopen_target(&mut self, pane: &str, target: Target) -> (String, bool) {
+        match target {
+            Target::Reopened { tab, fresh } => self.place_reopened(pane, &tab, fresh),
+            Target::InTree { ref tab, makes, .. } => {
+                let tab = tab.clone();
+                self.place(pane, target);
+                (tab, makes)
+            }
+            _ => unreachable!("a reopened pane needs its former tab or a tab of its own"),
+        }
     }
 
     /// Puts a reopened pane back in the tab it closed out of: where it was when that is

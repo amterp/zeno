@@ -284,6 +284,15 @@ pub(crate) struct ClosedPane {
 impl ClosedPane {
     /// The pane as a client is told of it.
     pub(crate) fn record(&self) -> proto::ClosedPane {
+        let (former_float, former_float_index) = self
+            .tab
+            .floating
+            .as_ref()
+            .map(|floating| {
+                let (record, index) = floating.record(&self.pane.name);
+                (Some(record), index)
+            })
+            .unwrap_or_default();
         proto::ClosedPane {
             closing: Some(self.pane.episodes.last_closing()).filter(|number| *number != 0),
             pane: self.pane.name.clone(),
@@ -298,6 +307,9 @@ impl ClosedPane {
             tab: self.tab.name.clone(),
             closed_with_parent: self.with_parent,
             conversation: self.pane.conversation.clone(),
+            former_tile: self.tab.neighbours.as_ref().map(crate::tab_layout::tile_record),
+            former_float,
+            former_float_index,
         }
     }
 }

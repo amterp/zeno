@@ -1207,8 +1207,7 @@ fn reopen_pane(window: WindowId, reopen: &proto::ReopenPane) -> Response {
         ));
     }
     let keyboard = if reopen.take_focus { Keyboard::Follows } else { Keyboard::StaysPut };
-    let intent = BackendIntent::ReopenPane { pane: pane.id.to_string(), tab: session::mint_tab() };
-    let outcome = match session::submit(window, &daemon, &intent, keyboard) {
+    let outcome = match session::reopen_pane(window, &daemon, &pane, keyboard) {
         Ok(outcome) => outcome,
         Err(refusal) => return relayed(Err(refusal)),
     };

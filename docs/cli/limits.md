@@ -456,8 +456,10 @@ allow the saved command and its directory is available. In other cases a pane st
 are the operations that use OSC 7577. A live daemon replacement keeps the existing program and
 its resume registration on the same PTY.
 
-A pane that closed out of a tab spanning machines comes back in a tab of its own: the window
-arranges such a tab, and the pane's daemon cannot put it back into the window's tree. A parent
+A pane that closed out of a tab spanning machines comes back in the original tab when the window
+still holds it and its machines answer. If a machine is unreachable, the pane opens in a tab of
+its own and Muster names the machine in its notice. Reopening with no window also uses a tab of
+its own when the pane's daemon cannot put it back into the shared tree. A parent
 reopened takes back only its helpers on its own machine; a helper on another machine stays listed
 as its parent's and goes on asking for you, as it did once its parent closed.
 

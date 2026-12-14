@@ -42,6 +42,32 @@ pub(crate) struct FloatingLocation {
     index: usize,
 }
 
+impl FloatingLocation {
+    pub(crate) fn record(&self, pane: &str) -> (proto::FloatingPane, u32) {
+        let float = FloatingPane {
+            pane: pane.to_string(),
+            daemon: None,
+            placement: self.placement.clone(),
+        };
+        (float.record(), u32::try_from(self.index).unwrap_or(u32::MAX))
+    }
+}
+
+pub(crate) fn tile_record(tiled: &Neighbours) -> proto::TileLocation {
+    use crate::tree::Side;
+    proto::TileLocation {
+        leaves: tiled.leaves.clone(),
+        side: match tiled.side {
+            Side::Left => proto::Side::Left,
+            Side::Right => proto::Side::Right,
+            Side::Up => proto::Side::Up,
+            Side::Down => proto::Side::Down,
+        }
+        .into(),
+        ratio: tiled.ratio,
+    }
+}
+
 impl Layout {
     pub(crate) fn from_record(
         root: Option<&proto::Node>,
@@ -235,17 +261,7 @@ impl FloatingPane {
                 Member::Foreign(proto::Foreign { pane: self.pane.clone(), daemon: daemon.clone() })
             },
         );
-        let tiled = self.placement.tiled.as_ref().map(|tiled| proto::TileLocation {
-            leaves: tiled.leaves.clone(),
-            side: match tiled.side {
-                crate::tree::Side::Left => proto::Side::Left,
-                crate::tree::Side::Right => proto::Side::Right,
-                crate::tree::Side::Up => proto::Side::Up,
-                crate::tree::Side::Down => proto::Side::Down,
-            }
-            .into(),
-            ratio: tiled.ratio,
-        });
+        let tiled = self.placement.tiled.as_ref().map(tile_record);
         let Bounds { x_fraction, y_fraction, width_fraction, height_fraction } =
             self.placement.bounds;
         proto::FloatingPane {
