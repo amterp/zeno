@@ -120,6 +120,11 @@ impl Spawns {
         }
     }
 
+    pub(super) fn set_limit(&self, max_spawns: u32) -> bool {
+        let mut state = poison::lock(&self.state, "plugin.spawn");
+        std::mem::replace(&mut state.max_spawns, max_spawns) != max_spawns
+    }
+
     pub(super) fn take(&self, id: ProcessId) -> Vec<ProcessEvent> {
         let mut state = poison::lock(&self.state, "plugin.spawn");
         let Some(job) = state.jobs.get(&id) else { return Vec::new() };

@@ -13,8 +13,8 @@ use muster_core::fields;
 use muster_daemon_proto as proto;
 use muster_lua::command::RunsOn;
 use muster_lua::host::{
-    ExecId, ExecResult, Kind, Machine, Observation, PluginId, PluginIdentity, ProcessId, Settings,
-    Subject,
+    DEFAULT_MAX_SPAWNS, ExecId, ExecResult, Kind, Machine, Observation, PluginId, PluginIdentity,
+    ProcessId, Settings, Subject,
 };
 use muster_lua::loader::{Layer, Manifest, PluginSource};
 use muster_lua::runtime::{Health, LoadOutcome, PluginStatus, Stopped};
@@ -490,6 +490,11 @@ impl Worker {
         }
         let settings = self.settings();
         let limits = self.pushed.as_ref().map(|push| push.settings.limits()).unwrap_or_default();
+        let max_spawns =
+            self.pushed.as_ref().map_or(DEFAULT_MAX_SPAWNS, |push| push.settings.max_spawns());
+        if self.spawns.as_ref().is_some_and(|spawns| spawns.set_limit(max_spawns)) {
+            self.runtime.stop_spawns("runtime_limits_changed");
+        }
         self.runtime.set_limits(limits);
         self.runtime.adopt(&heirs);
         self.runtime.load(&sources, &settings);

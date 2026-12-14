@@ -3122,3 +3122,73 @@ fn spawn_stop_reaps_the_process_group_and_suppresses_exit() {
     });
     assert!(fixture_action(&mut control, "status")["ended"].is_null());
 }
+
+fn push_spawn_settings(control: &mut Control, settings_json: &str) {
+    expect(
+        control,
+        session(S::SetPlugins(proto::session_request::SetPlugins {
+            settings_json: settings_json.into(),
+            ..Default::default()
+        })),
+        proto::Outcome::Done,
+    );
+}
+
+#[test]
+fn spawn_survives_a_push_that_changes_only_its_plugin_settings() {
+    let daemon = with_spawn_plugin(&[]);
+    let home = daemon.root().join("home");
+    std::fs::write(
+        home.join("spawn-long"),
+        r#"
+printf 'ok before %s\n' "$$"
+while [ ! -f spawn-finish ]; do /bin/sleep 0.05; done
+printf 'ok after %s\n' "$$"
+"#,
+    )
+    .unwrap();
+    let mut control = daemon.connect();
+    assert_eq!(fixture_action(&mut control, "long")["started"], true);
+
+    let before = until_some("the child to report its PID", || {
+        let status = fixture_action(&mut control, "status");
+        status["lines"][0].as_str().map(str::to_owned)
+    });
+    push_spawn_settings(&mut control, r#"{"plugins":{"fixture":{"marker":"new"}}}"#);
+    let configured = fixture_action(&mut control, "status");
+    assert_eq!(configured["marker"], "new");
+    assert_eq!(configured["lines"][0], before);
+    std::fs::write(home.join("spawn-finish"), []).unwrap();
+    let status = until_some("the same child to finish", || {
+        let status = fixture_action(&mut control, "status");
+        (!status["ended"].is_null()).then_some(status)
+    });
+    assert_eq!(status["ended"]["exit_code"], 0);
+    assert_eq!(status["lines"][1], before.replace("before", "after"));
+}
+
+#[test]
+fn spawn_limit_change_reaps_running_children_and_sets_admission() {
+    let daemon = with_spawn_plugin(&[]);
+    let mut control = daemon.connect();
+    push_spawn_settings(&mut control, r#"{"max_spawns":1}"#);
+    let (leader, child) = start_long_spawn(&daemon, &mut control);
+    assert_eq!(fixture_action(&mut control, "long")["reason"], "spawn_limit");
+    push_spawn_settings(&mut control, r#"{"max_spawns":0}"#);
+    until_some("the old limit's process group to be terminated", || {
+        (process_exiting(leader) && process_exiting(child)).then_some(())
+    });
+    assert_eq!(fixture_action(&mut control, "long")["reason"], "spawn_limit");
+    assert!(fixture_action(&mut control, "status")["ended"].is_null());
+}
+
+#[test]
+fn spawn_handoff_reaps_the_old_process_group() {
+    let mut daemon = with_spawn_plugin(&[]);
+    let (leader, child) = start_long_spawn(&daemon, &mut daemon.connect());
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    until_some("the handed-off daemon's process group to be terminated", || {
+        (process_exiting(leader) && process_exiting(child)).then_some(())
+    });
+}

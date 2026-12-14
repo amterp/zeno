@@ -1140,8 +1140,8 @@ impl Runtime {
         slot.report.clone()
     }
 
-    /// Takes new settings. A plugin whose settings changed is told with `config.changed` if it
-    /// listens for that, and is reloaded otherwise.
+    /// Takes new settings. Plugins with config listeners, watches or subprocess callbacks
+    /// take valid settings in place.
     pub fn configure(&mut self, settings: &Settings) {
         let before = std::mem::replace(&mut self.settings, settings.clone());
         for index in 0..self.slots.len() {
@@ -1159,15 +1159,17 @@ impl Runtime {
             }
             let settled = settle(&self.slots[index].source, settings);
             // A watch runs again for a change of settings, so a plugin with one is told.
-            let listens = self.slots[index].loaded.as_ref().is_some_and(|loaded| {
+            let reconfigure = self.slots[index].loaded.as_ref().is_some_and(|loaded| {
                 let state = loaded.shared.state();
                 let hears = |listener: &plugin::Listener| {
                     listener.pattern.matches(Kind::ConfigChanged.name())
                 };
                 loaded.stopped.is_none()
-                    && (!state.watches.is_empty() || state.listeners.iter().any(hears))
+                    && (!state.watches.is_empty()
+                        || state.listeners.iter().any(hears)
+                        || !state.spawns.is_empty())
             });
-            match (settled, listens) {
+            match (settled, reconfigure) {
                 (Ok(settled), true) if settled.enabled_for(None) => {
                     if let Some(loaded) = &mut self.slots[index].loaded {
                         loaded.shared.state().settings = settled;
@@ -2837,6 +2839,12 @@ impl Runtime {
     pub fn stop_execs(&mut self) {
         for index in 0..self.slots.len() {
             self.cancel_execs(index, "cancelled");
+        }
+    }
+
+    pub fn stop_spawns(&self, reason: &'static str) {
+        for loaded in self.slots.iter().filter_map(|slot| slot.loaded.as_ref()) {
+            loaded.shared.cancel_spawns(reason);
         }
     }
 

@@ -409,7 +409,16 @@ impl Control {
         code: &muster_core::plugin_code::PluginCode,
         settings_json: &str,
     ) -> Pending {
-        self.ask(session(crate::config::set_plugins(code, settings_json)))
+        let minor = self.welcome().protocol.unwrap_or_default().minor;
+        let mut request = crate::config::set_plugins(code, settings_json);
+        if minor < proto::version::PLUGIN_SPAWN
+            && let session_request::Request::SetPlugins(plugins) = &mut request
+            && let Ok(serde_json::Value::Object(mut settings)) = serde_json::from_str(settings_json)
+            && settings.remove(muster_core::config::MAX_SPAWNS_KEY).is_some()
+        {
+            plugins.settings_json = serde_json::Value::Object(settings).to_string();
+        }
+        self.ask(session(request))
     }
 
     pub fn set_config_schedules(

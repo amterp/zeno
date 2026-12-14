@@ -941,6 +941,19 @@ fn root_scoped_plugin_settings_are_refused_per_harness_and_per_directory() {
     assert!(per_dir.contains("[plugins.stalls] after"), "{per_dir}");
 }
 
+#[test]
+fn spawn_cap_applies_globally_and_travels_with_plugin_settings() {
+    let parsed =
+        config::parse("[plugins]\nmax_spawns = 5\n[plugins.fixture]\nenabled = true\n").unwrap();
+    let pushed: Value = serde_json::from_str(&parsed.panes.plugin_settings).unwrap();
+    assert_eq!(pushed, json!({"max_spawns": 5, "plugins": {"fixture": {"enabled": true}}}));
+    for value in ["-1", "4294967296", "'8'"] {
+        let error = config::parse(&format!("[plugins]\nmax_spawns = {value}\n")).unwrap_err();
+        assert!(error.contains("max_spawns"), "{error}");
+    }
+    assert!(config::parse("[harness.claude.plugins]\nmax_spawns = 5\n").is_err());
+}
+
 /// The app reads a `plugin.toml` as the daemon does. A plugin whose manifest the daemon will not
 /// load is kept as unreadable, with the daemon's words, and a setting for it does not refuse the
 /// rest of the file: the plugin is not loaded either way, and `muster plugin list` says why.

@@ -1229,15 +1229,29 @@ fn directory_path(path: &str) -> &str {
     if trimmed.is_empty() { "/" } else { trimmed }
 }
 
-/// Every plugin's settings wherever the file sets them, as [`Panes::plugin_settings`] holds
-/// them. What a plugin's settings mean is the plugin's to say, so only their shape is checked
-/// here: a table for each plugin, under a plugin's name.
+pub const MAX_SPAWNS_KEY: &str = "max_spawns";
+
+/// The plugin settings and spawn cap as [`Panes::plugin_settings`] holds them.
 fn read_plugin_settings(root: &toml::Table) -> Result<String, String> {
     let mut placed = serde_json::Map::new();
     if let Some(lua) = read_lua(root)? {
         placed.insert("lua".to_string(), lua);
     }
-    if let Some(tables) = plugin_tables(root, "the config file")? {
+    if let Some(value) = root
+        .get("plugins")
+        .and_then(Value::as_table)
+        .and_then(|plugins| plugins.get(MAX_SPAWNS_KEY))
+        .filter(|value| !value.is_table())
+    {
+        let cap = value.as_integer().and_then(|value| u32::try_from(value).ok()).ok_or_else(|| {
+            format!(
+                "`plugins.max_spawns` is {}, and has to be an integer from 0 to {}. None of the file was applied.",
+                described(value), u32::MAX,
+            )
+        })?;
+        placed.insert(MAX_SPAWNS_KEY.to_string(), serde_json::Value::from(cap));
+    }
+    if let Some(tables) = plugin_tables(root, "the config file", true)? {
         placed.insert("plugins".to_string(), tables);
     }
     let mut harnesses = serde_json::Map::new();
@@ -1245,7 +1259,7 @@ fn read_plugin_settings(root: &toml::Table) -> Result<String, String> {
         for (name, block) in blocks {
             let Value::Table(block) = block else { continue };
             if let Some(tables) =
-                plugin_tables(block, &format!("the config file's [harness.{name}]"))?
+                plugin_tables(block, &format!("the config file's [harness.{name}]"), false)?
             {
                 harnesses.insert(name.clone(), tables);
             }
@@ -1257,7 +1271,7 @@ fn read_plugin_settings(root: &toml::Table) -> Result<String, String> {
     let mut directories = Vec::new();
     for (index, block) in directory_blocks(root)?.iter().enumerate() {
         let where_ = format!("the {} `[[directory]]` block", ordinal(index));
-        let Some(tables) = plugin_tables(block, &where_)? else { continue };
+        let Some(tables) = plugin_tables(block, &where_, false)? else { continue };
         // `check_harness_and_directory_blocks` has checked the path.
         let path = string(block, "path", &where_)?.unwrap_or_default();
         directories.push(serde_json::json!({ "path": directory_path(&path), "plugins": tables }));
@@ -1411,7 +1425,11 @@ fn plugin_tables_in(
 }
 
 /// The `plugins` table of `block`, as JSON, or none when it has none.
-fn plugin_tables(block: &toml::Table, where_: &str) -> Result<Option<serde_json::Value>, String> {
+fn plugin_tables(
+    block: &toml::Table,
+    where_: &str,
+    root: bool,
+) -> Result<Option<serde_json::Value>, String> {
     let Some(value) = block.get("plugins") else { return Ok(None) };
     let not_tables = || {
         format!(
@@ -1424,6 +1442,9 @@ fn plugin_tables(block: &toml::Table, where_: &str) -> Result<Option<serde_json:
     let Value::Table(tables) = value else { return Err(not_tables()) };
     let mut plugins = serde_json::Map::new();
     for (name, table) in tables {
+        if root && name == MAX_SPAWNS_KEY && !table.is_table() {
+            continue;
+        }
         if !is_plugin_name(name) {
             return Err(format!(
                 "`plugins` in {where_} names `{name}`, which is not a plugin's name: a name \

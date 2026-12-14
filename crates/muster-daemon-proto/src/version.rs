@@ -20,6 +20,9 @@ pub const GUARDED_SENDS: u32 = 23;
 /// The first minor to pass the clicked tab to an action's Lua handler.
 pub const PLUGIN_ACTION_TABS: u32 = 23;
 
+/// The first minor that reads the global `max_spawns` in pushed plugin settings.
+pub const PLUGIN_SPAWN: u32 = 23;
+
 /// The first minor that can receive a live OSC 7577 credential and a pending launch descriptor.
 pub const PROGRAM_RESUME: u32 = 20;
 

@@ -15,7 +15,7 @@ use muster_core::compaction::Source;
 use muster_daemon_proto as proto;
 use muster_detect::{Agent, Manifests};
 use muster_lua::Limits;
-use muster_lua::host::{JsonMap, PanePlacement, Settings};
+use muster_lua::host::{DEFAULT_MAX_SPAWNS, JsonMap, PanePlacement, Settings};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 
@@ -28,6 +28,8 @@ type Tables = BTreeMap<String, JsonMap>;
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Pushed {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    max_spawns: Option<u32>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     plugins: Tables,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -114,6 +116,10 @@ impl Pushed {
             limits.handler_instructions = instructions.clamp(1_000_000, 1_000_000_000);
         }
         limits
+    }
+
+    pub(crate) fn max_spawns(&self) -> u32 {
+        self.max_spawns.unwrap_or(DEFAULT_MAX_SPAWNS)
     }
 
     pub(crate) fn to_json(&self) -> Json {
