@@ -17,6 +17,10 @@ pub const PROTOCOL: Version = Version { major: 1, minor: 23 };
 /// The first minor that checks a pane's canonical input limit on an answered send.
 pub const GUARDED_SENDS: u32 = 23;
 
+/// The first minor whose daemon runs a chunk of Lua once (`RunLua`), loads an ephemeral plugin
+/// (`WatchLua`) and stops one (`StopPlugin`). An older one refuses each as unknown.
+pub const LUA_SCRIPTS: u32 = 23;
+
 /// The first minor to pass the clicked tab to an action's Lua handler.
 pub const PLUGIN_ACTION_TABS: u32 = 23;
 

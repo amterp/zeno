@@ -13,6 +13,7 @@ pub(crate) mod commands;
 mod exec;
 mod files;
 mod host;
+pub(crate) mod lua;
 pub(crate) use host::banner_answer;
 mod observe;
 mod pid;
@@ -133,6 +134,12 @@ pub(crate) enum Asked {
     },
     Enable(String),
     Forget(String),
+    RunLua(lua::Script),
+    WatchLua(lua::Watch),
+    StopPlugin {
+        name: String,
+        all_ephemeral: bool,
+    },
 }
 
 impl Asked {
@@ -141,6 +148,7 @@ impl Asked {
         match &mut self {
             Asked::RunAction(asked) => asked.connection = Some(connection),
             Asked::AnswerPrompt { connection: over, .. } => *over = connection,
+            Asked::RunLua(script) => script.connection = Some(connection),
             _ => {}
         }
         self
@@ -167,6 +175,11 @@ impl Asked {
             }
             S::EnablePlugin(asked) => Asked::Enable(asked.name),
             S::ForgetPlugin(asked) => Asked::Forget(asked.name),
+            S::RunLua(asked) => Asked::RunLua(asked.into()),
+            S::WatchLua(asked) => Asked::WatchLua(asked.into()),
+            S::StopPlugin(asked) => {
+                Asked::StopPlugin { name: asked.name, all_ephemeral: asked.all_ephemeral }
+            }
             _ => return None,
         })
     }
@@ -415,18 +428,19 @@ impl Plugins {
         Box::new(move || self.round.came_round(asked))
     }
 
-    /// A control connection closed: the questions it was shown are answered with nothing.
+    /// A control connection closed: the questions it was shown are answered with nothing, and
+    /// the scripts it waits on are ended.
     pub(crate) fn connection_closed(&self, connection: u64) {
-        // Most connections ran no such action, and the plugins' thread is not woken for those.
+        // Most connections ran neither, and the plugins' thread is not woken for those.
         let shown = poison::lock(&self.asked_over, "daemon.plugins.asked_over").remove(&connection);
         if shown {
             let _ = self.sender.send(ToWorker::ConnectionClosed(connection));
         }
     }
 
-    /// Control connection `connection` is about to run an action whose handler may ask. Said
-    /// before the run is sent rather than once a question is shown: a run can outlast the
-    /// connection that waited on it, and its question would then wait forever.
+    /// Control connection `connection` is about to run an action whose handler may ask, or a
+    /// script. Said before the run is sent rather than once a question is shown: a run can
+    /// outlast the connection that waited on it, and its question would then wait forever.
     pub(super) fn may_ask_over(&self, connection: u64) {
         poison::lock(&self.asked_over, "daemon.plugins.asked_over").insert(connection);
     }
@@ -531,6 +545,11 @@ impl Plugins {
         };
         let interrupting = Interrupting::of(&asked);
         interrupting.stop(&self.interrupts);
+        // The worker ends a script at its own time, so the wait for its answer outlasts that.
+        let patience = match &asked {
+            Asked::RunLua(script) => ASKING.saturating_add(script.timeout()),
+            _ => ASKING,
+        };
         let (reply, answer) = mpsc::channel();
         let waits_exec = Arc::new(AtomicBool::new(false));
         if let Err(unsent) = self.sender.send(ToWorker::Ask {
@@ -544,7 +563,7 @@ impl Plugins {
             }
             return Reply::refused(STOPPED);
         }
-        match answer.recv_timeout(ASKING) {
+        match answer.recv_timeout(patience) {
             Ok(answer) => answer,
             Err(mpsc::RecvTimeoutError::Timeout) if waits_exec.load(Ordering::Acquire) => answer
                 .recv_timeout(ASKING_EXEC.saturating_sub(ASKING))
@@ -802,7 +821,8 @@ impl Interrupting {
     fn of(asked: &Asked) -> Interrupting {
         match asked {
             Asked::Disable { all_user: true, .. } => Interrupting::NotBuiltIn,
-            Asked::Disable { name, all_user: false } => {
+            Asked::Disable { name, all_user: false }
+            | Asked::StopPlugin { name, all_ephemeral: false } => {
                 PluginId::new(name).map_or(Interrupting::Nothing, Interrupting::Plugin)
             }
             _ => Interrupting::Nothing,

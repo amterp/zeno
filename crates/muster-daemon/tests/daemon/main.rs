@@ -46,6 +46,7 @@ mod harness_hooks;
 mod lifecycle;
 mod linked;
 mod log;
+mod lua_scripts;
 mod machine_links;
 mod messaging;
 mod migration;

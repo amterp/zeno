@@ -38,6 +38,13 @@ pub const CANCEL_ALREADY_TYPED: &str = "already_typed";
 /// A control refusal carrying an action result that could not be learned.
 pub const PLUGIN_ACTION_UNKNOWN: &str = "plugin action outcome unknown: ";
 
+/// The exit of a `RunLua` outcome whose chunk was ended for outlasting its timeout.
+pub const LUA_TIMED_OUT_EXIT: i32 = 5;
+
+/// How long a `RunLua` chunk may take when its request names no time, and the most it may name.
+pub const LUA_TIMEOUT_DEFAULT_MS: u64 = 30_000;
+pub const LUA_TIMEOUT_MOST_MS: u64 = 300_000;
+
 /// A slow plugin run can wait up to five minutes for a subprocess.
 pub const PLUGIN_RUN_PATIENCE: std::time::Duration = std::time::Duration::from_secs(340);
 
@@ -228,6 +235,9 @@ pub fn service_name(service: &request::Service) -> &'static str {
             Some(session_request::Request::EnablePlugin(_)) => "session.enable_plugin",
             Some(session_request::Request::ForgetPlugin(_)) => "session.forget_plugin",
             Some(session_request::Request::SetPlugins(_)) => "session.set_plugins",
+            Some(session_request::Request::RunLua(_)) => "session.run_lua",
+            Some(session_request::Request::WatchLua(_)) => "session.watch_lua",
+            Some(session_request::Request::StopPlugin(_)) => "session.stop_plugin",
             Some(session_request::Request::SetConfigSchedules(_)) => "session.set_config_schedules",
             Some(session_request::Request::Forward(_)) => "session.forward",
             Some(session_request::Request::ForwardLease(_)) => "session.forward_lease",

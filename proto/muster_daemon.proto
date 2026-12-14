@@ -247,6 +247,12 @@ message SessionRequest {
     SetConfigSchedules set_config_schedules = 112;
     // Since 1.23.
     SetTelemetry set_telemetry = 113;
+    // Since 1.23.
+    RunLua run_lua = 114;
+    // Since 1.23.
+    WatchLua watch_lua = 115;
+    // Since 1.23.
+    StopPlugin stop_plugin = 116;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -281,6 +287,48 @@ message SessionRequest {
   // left state, since what remains is what the installed copy runs on.
   message ForgetPlugin {
     string name = 1;
+  }
+
+  // Runs a chunk of Lua once, as a plugin of its own that no list shows and that is gone when
+  // the chunk ends. The chunk may call what an action's handler may, and waits as one does on
+  // `muster.exec` and on a verb called with `await = true`; it registers nothing. Answered with
+  // `lua_ran` once the chunk has ended: what it printed is the outcome's `stdout`, its first
+  // return value the outcome's `json`, and an error its `stderr` with a nonzero `exit`. A chunk
+  // that outlasts `timeout_ms`, or whose caller's connection closes, is ended with the process it
+  // waits on, and one that timed out answers with exit LUA_TIMED_OUT_EXIT. Since 1.23.
+  message RunLua {
+    string source = 1;
+    // What an error calls the chunk: a file's name, or a word for code given another way.
+    string chunk_name = 2;
+    // The pane the chunk's caller means, which the chunk reads as an action reads its pane.
+    optional string pane = 3;
+    // How long the chunk may take, waits included. 0 means 30 s, and more than 300 s is 300 s.
+    uint64 timeout_ms = 4;
+    // The caller asked for JSON, which the chunk can read as a command's handler does.
+    bool json = 5;
+  }
+
+  // Loads `source` as the `init.lua` of an ephemeral plugin called `name`: one kept in memory
+  // only, that a SetPlugins leaves running and that ends when it is stopped, when `owner_pane`
+  // is closed for good, when `ttl_ms` has passed, or with the daemon, a handoff included.
+  // Answered with PluginReport. REFUSED when a plugin of any source has the name, when the
+  // daemon already runs 16 ephemeral plugins, when it does not know `owner_pane`, or when the
+  // code does not load, with the error. Since 1.23.
+  message WatchLua {
+    string name = 1;
+    string source = 2;
+    // A pane this daemon runs, by id, callsign or name, or one it mirrors, by id.
+    optional string owner_pane = 3;
+    optional uint64 ttl_ms = 4;
+  }
+
+  // Stops the ephemeral plugin `name`, or with `all_ephemeral` every one. Answered with Plugins,
+  // as they stand after. NOT_THERE when no plugin has the name, REFUSED when the one that has it
+  // is not ephemeral. Since 1.23.
+  message StopPlugin {
+    // Empty with all_ephemeral.
+    string name = 1;
+    bool all_ephemeral = 2;
   }
 
   // Answered with PluginLog. REFUSED when the daemon's log is off (`MUSTER_LOG=0`).
@@ -2151,6 +2199,8 @@ message Answer {
     Schedules schedules = 59;
     // Since 1.23.
     MachineLinks machine_links = 65;
+    // Since 1.23. What a RunLua's chunk printed and returned.
+    PluginActionOutcome lua_ran = 66;
   }
 }
 
@@ -2271,6 +2321,12 @@ message PluginReport {
   uint64 intents_refused = 63;
   // At most ten errors, oldest first. Since 1.23.
   repeated PluginRecentError recent_errors = 64;
+  // For an EPHEMERAL plugin, the pane whose closing for good ends it, by id; empty for one tied
+  // to no pane. Since 1.23.
+  string owner_pane = 45;
+  // For an EPHEMERAL plugin, when it ends, in milliseconds since the Unix epoch on the daemon's
+  // clock; absent for one with no such time. Since 1.23.
+  optional uint64 expires_at_ms = 46;
 }
 
 // Since 1.23.

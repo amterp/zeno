@@ -700,11 +700,15 @@ pub(crate) fn serve(
                     crate::plugins::Asked::RunAction(_)
                         | crate::plugins::Asked::RunCommand(_)
                         | crate::plugins::Asked::AnswerPrompt { .. }
+                        | crate::plugins::Asked::RunLua(_)
                 ) =>
             {
                 let answered = Answered::after(request.id, name, received, lock);
                 run_plugin_later(shared, &outbox, asked.over(outbox.id), &reader_ended, answered);
                 continue;
+            }
+            Handled::Plugin(crate::plugins::Asked::WatchLua(watch)) => {
+                crate::plugins::lua::watch(shared, watch)
             }
             Handled::Plugin(asked) => shared.plugins.ask(asked),
             Handled::PushPlugins(set) => shared.plugins.push(*set),
@@ -1185,7 +1189,7 @@ fn run_plugin_later(
     reader_ended: &Arc<AtomicBool>,
     answered: Answered,
 ) {
-    use crate::plugins::{Asked, actions, commands};
+    use crate::plugins::{Asked, actions, commands, lua};
 
     let started = std::thread::Builder::new().name("plugin-call".to_string()).spawn({
         let (shared, outbox) = (Arc::clone(shared), outbox.clone());
@@ -1194,6 +1198,7 @@ fn run_plugin_later(
             let reply = match asked {
                 Asked::RunAction(asked) => actions::control(&shared, asked),
                 Asked::RunCommand(asked) => commands::control(&shared, asked),
+                Asked::RunLua(script) => lua::run(&shared, script),
                 asked => actions::ask(&shared, asked),
             };
             if reader_ended.load(Ordering::Acquire) {

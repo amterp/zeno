@@ -18,7 +18,7 @@ use muster_lua::host::{
     ProcessEvent, ProcessId, Settings, Subject,
 };
 use muster_lua::loader::{Layer, Manifest, PluginSource};
-use muster_lua::runtime::{Health, LoadOutcome, PluginStatus, Stopped};
+use muster_lua::runtime::{Ephemeral, Health, LoadOutcome, PluginStatus, Stopped};
 use muster_lua::{Limits, Runtime};
 
 use super::host::{DaemonHost, PluginClock};
@@ -155,12 +155,24 @@ impl Unreadable {
 struct Asker {
     reply: Sender<Reply>,
     waits_exec: Arc<AtomicBool>,
-    /// The control connection that shows the person a question, if one asked.
+    /// The control connection that shows the person a question, if one asked. A script's is
+    /// the one whose closing ends it.
     connection: Option<u64>,
-    /// Whether a command was run, which answers under its own detail.
-    command: bool,
+    /// What was run, which says the detail it answers under.
+    ran: Asking,
     /// What to record once the run ends.
     used: Option<Used>,
+}
+
+/// What an [`Asker`] asked to run.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Asking {
+    Action,
+    Command,
+    /// A `RunLua` chunk, ended if it still waits at `until`.
+    Script {
+        until: Instant,
+    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -681,7 +693,7 @@ impl Worker {
         }
         let next = self.runtime.run_timers();
         self.answer_waiting();
-        next
+        self.end_overdue_scripts(next)
     }
 
     fn retry_unwritten(&self) {
@@ -927,23 +939,7 @@ impl Worker {
                     crate::messages::carry_banner_answer(&shared, *answer);
                 }
             }
-            ToWorker::ConnectionClosed(connection) => {
-                let shown: Vec<u64> = self
-                    .prompts
-                    .iter()
-                    .filter(|(_, shown_to)| **shown_to == connection)
-                    .map(|(prompt, _)| *prompt)
-                    .collect();
-                for prompt in shown {
-                    self.abandon_prompt(prompt);
-                }
-                // Nobody is left to show a question from a handler this connection waits on.
-                for asker in self.waiting.values_mut() {
-                    if asker.connection == Some(connection) {
-                        asker.connection = None;
-                    }
-                }
-            }
+            ToWorker::ConnectionClosed(connection) => self.connection_closed(connection),
             ToWorker::Stop { save } => {
                 self.runtime.stop_io();
                 if save {
@@ -1001,10 +997,10 @@ impl Worker {
             (Ran::Done(outcome), _) => {
                 self.record(asker.used.take(), outcome.exit);
                 let outcome = super::actions::outcome(outcome);
-                if asker.command {
-                    proto::answer::Detail::PluginCommandOutcome(outcome)
-                } else {
-                    proto::answer::Detail::PluginActionOutcome(outcome)
+                match asker.ran {
+                    Asking::Action => proto::answer::Detail::PluginActionOutcome(outcome),
+                    Asking::Command => proto::answer::Detail::PluginCommandOutcome(outcome),
+                    Asking::Script { .. } => proto::answer::Detail::LuaRan(outcome),
                 }
             }
             (Ran::Asks(prompt), Some(connection)) => {
@@ -1078,7 +1074,7 @@ impl Worker {
                 reply: reply.clone(),
                 waits_exec,
                 connection: Some(connection),
-                command: false,
+                ran: Asking::Action,
                 used: None,
             },
         )
@@ -1108,7 +1104,13 @@ impl Worker {
                 let connection = asked.connection;
                 self.ran(
                     ran,
-                    Asker { reply: reply.clone(), waits_exec, connection, command: false, used },
+                    Asker {
+                        reply: reply.clone(),
+                        waits_exec,
+                        connection,
+                        ran: Asking::Action,
+                        used,
+                    },
                 )
             }
             Asked::AnswerPrompt { id, answer, window_closed, connection } => {
@@ -1128,10 +1130,18 @@ impl Worker {
                         reply: reply.clone(),
                         waits_exec,
                         connection: None,
-                        command: true,
+                        ran: Asking::Command,
                         used,
                     },
                 )
+            }
+            Asked::RunLua(script) => {
+                let ran = self.runtime.start_eval(&script.eval());
+                let until = clock::machine_now() + script.timeout();
+                let (connection, ran_as) = (script.connection, Asking::Script { until });
+                let asker =
+                    Asker { reply: reply.clone(), waits_exec, connection, ran: ran_as, used: None };
+                self.ran(ran, asker)
             }
             other => Some(self.answer_now(other)),
         }
@@ -1140,14 +1150,22 @@ impl Worker {
     /// Answers a request that runs no action and no command.
     fn answer_now(&mut self, asked: Asked) -> Reply {
         let named = |name: &str| PluginId::new(name).map_err(Reply::refused);
+        if let Some(refused) = self.refused_for_ephemeral(&asked) {
+            return refused;
+        }
         match asked {
+            Asked::WatchLua(watch) => self.watch_lua(watch),
+            Asked::StopPlugin { name, all_ephemeral } => self.stop_plugin(&name, all_ephemeral),
             Asked::List => self.plugins(),
             Asked::PublicationsReady => Reply::done(),
             Asked::ListActions => Reply {
                 detail: Some(Box::new(proto::answer::Detail::PluginActions(self.actions()))),
                 ..Reply::done()
             },
-            Asked::RunAction(_) | Asked::AnswerPrompt { .. } | Asked::RunCommand(_) => {
+            Asked::RunAction(_)
+            | Asked::AnswerPrompt { .. }
+            | Asked::RunCommand(_)
+            | Asked::RunLua(_) => {
                 Reply::refused("a request that runs a handler was answered as one that runs none")
             }
 
@@ -1222,6 +1240,155 @@ impl Worker {
                     Ok(()) => Reply::done(),
                     Err(why) => Reply::refused(why),
                 }
+            }
+        }
+    }
+
+    /// Why a request that turns a plugin off or on, or forgets its state, is not carried out
+    /// for an ephemeral one: it is not kept, so it has nothing to turn back on or to forget.
+    fn refused_for_ephemeral(&self, asked: &Asked) -> Option<Reply> {
+        let name = match asked {
+            Asked::Disable { name, all_user: false }
+            | Asked::Enable(name)
+            | Asked::Forget(name) => name,
+            _ => return None,
+        };
+        let id = PluginId::new(name).ok()?;
+        self.runtime.is_ephemeral(&id).then(|| {
+            Reply::refused(format!(
+                "`{id}` is an ephemeral plugin, which is stopped rather than turned off or                  forgotten: stop it with `muster plugin stop {id}`"
+            ))
+        })
+    }
+
+    /// Loads an ephemeral plugin, and answers with its report.
+    fn watch_lua(&mut self, watch: super::lua::Watch) -> Reply {
+        let id = match PluginId::new(&watch.name) {
+            Ok(id) => id,
+            Err(why) => return Reply::refused(why),
+        };
+        if self.phase != Phase::Serving {
+            return Reply::refused(crate::session::HANDING_OVER);
+        }
+        let manifest = format!("name = \"{id}\"\napi = \"{}\"\n", muster_lua::PLUGIN_API);
+        let files = [("init.lua", watch.source.as_str())];
+        let source = match PluginSource::in_memory(&manifest, &files, Layer::Ephemeral) {
+            Ok(source) => source,
+            Err(why) => return Reply::refused(why.to_string()),
+        };
+        self.reconfigure();
+        let loaded = self.runtime.load_ephemeral(Ephemeral {
+            source,
+            owner_pane: watch.owner_pane,
+            expires_at_ms: watch.ttl_ms.map(|ttl_ms| clock::now_ms().saturating_add(ttl_ms)),
+        });
+        if let Err(refused) = loaded {
+            return Reply::refused(refused.explained(&id));
+        }
+        self.listened();
+        if self.restoring() {
+            self.enabled_during_restore.insert(id.clone());
+        } else {
+            self.resync(0, Some(&id));
+        }
+        match self.reports().into_iter().rev().find(|report| report.name == id.as_str()) {
+            Some(report) => Reply {
+                detail: Some(Box::new(proto::answer::Detail::PluginStatus(report))),
+                ..Reply::done()
+            },
+            None => no_plugin(id.as_str()),
+        }
+    }
+
+    /// Stops one ephemeral plugin, or all of them.
+    fn stop_plugin(&mut self, name: &str, all_ephemeral: bool) -> Reply {
+        if all_ephemeral {
+            self.runtime.stop_all_ephemeral();
+        } else {
+            let id = match PluginId::new(name) {
+                Ok(id) => id,
+                Err(why) => return Reply::refused(why),
+            };
+            if !self.runtime.stop_ephemeral(&id) {
+                let listed = self.reports().iter().any(|report| report.name == id.as_str());
+                return if listed {
+                    Reply::refused(format!(
+                        "`{id}` is not an ephemeral plugin, so it is not stopped:                          `muster plugin disable {id}` turns it off"
+                    ))
+                } else {
+                    no_plugin(name)
+                };
+            }
+        }
+        self.feed.set_wanted(self.runtime.wanted());
+        self.plugins()
+    }
+
+    /// Ends each script that still waits past its time, and says how long until the next would
+    /// be, or `next` when that is sooner.
+    fn end_overdue_scripts(&mut self, next: Option<Duration>) -> Option<Duration> {
+        let now = clock::machine_now();
+        let due = |asker: &Asker| match asker.ran {
+            Asking::Script { until } => Some(until),
+            _ => None,
+        };
+        let overdue: Vec<u64> = self
+            .waiting
+            .iter()
+            .filter(|(_, asker)| due(asker).is_some_and(|until| until <= now))
+            .map(|(run, _)| *run)
+            .collect();
+        for run in overdue {
+            self.end_script(run, proto::LUA_TIMED_OUT_EXIT, "The script timed out.");
+        }
+        let soonest = self
+            .waiting
+            .values()
+            .filter_map(due)
+            .min()
+            .map(|until| until.saturating_duration_since(now));
+        match (next, soonest) {
+            (Some(next), Some(soonest)) => Some(next.min(soonest)),
+            (next, soonest) => next.or(soonest),
+        }
+    }
+
+    /// Ends a script that waits, and answers whoever asked for it with what it printed.
+    fn end_script(&mut self, run: u64, exit: i32, why: &str) {
+        let Some(asker) = self.waiting.remove(&run) else { return };
+        if let Some(mut outcome) = self.runtime.cancel_run(run, why) {
+            outcome.exit = exit;
+            let detail = proto::answer::Detail::LuaRan(super::actions::outcome(outcome));
+            let _ = asker.reply.send(Reply { detail: Some(Box::new(detail)), ..Reply::done() });
+        }
+    }
+
+    /// Control connection `connection` closed: its questions are abandoned and its scripts ended.
+    fn connection_closed(&mut self, connection: u64) {
+        let shown: Vec<u64> = self
+            .prompts
+            .iter()
+            .filter(|(_, shown_to)| **shown_to == connection)
+            .map(|(prompt, _)| *prompt)
+            .collect();
+        for prompt in shown {
+            self.abandon_prompt(prompt);
+        }
+        let scripts: Vec<u64> = self
+            .waiting
+            .iter()
+            .filter(|(_, asker)| {
+                asker.connection == Some(connection) && matches!(asker.ran, Asking::Script { .. })
+            })
+            .map(|(run, _)| *run)
+            .collect();
+        for run in scripts {
+            self.end_script(run, 1, "The script's caller went away.");
+        }
+        // Nobody is left to show a question from a handler this connection waits on.
+        for asker in self.waiting.values_mut() {
+            if asker.connection == Some(connection) {
+                asker.connection = None;
             }
         }
     }
@@ -1500,6 +1667,8 @@ fn report(status: &PluginStatus, replaced: bool) -> proto::PluginReport {
                 traceback: error.traceback.clone(),
             })
             .collect(),
+        owner_pane: status.owner_pane.clone().unwrap_or_default(),
+        expires_at_ms: status.expires_at_ms,
         package: String::new(),
         disabled: status
             .disabled
