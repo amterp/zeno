@@ -692,24 +692,28 @@ mod tests {
         lock.try_lock().unwrap();
 
         let stderr_path = installed.stderr();
+        let (launch_running, launch_finished) = std::sync::mpsc::channel::<()>();
         let holder = std::thread::spawn(move || {
-            let deadline = Instant::now() + muster_harness::PATIENCE;
-            while Instant::now() < deadline {
+            let _lock = lock;
+            loop {
                 if std::fs::read_to_string(&stderr_path)
                     .is_ok_and(|text| text.contains(install::ANOTHER_SERVES))
                 {
-                    drop(lock);
                     return true;
                 }
-                std::thread::sleep(Duration::from_millis(10));
+                if launch_finished.recv_timeout(Duration::from_millis(10))
+                    == Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+                {
+                    return false;
+                }
             }
-            drop(lock);
-            false
         });
 
-        let (reached, _) =
-            ensure_running(&Here, &installed, &carried, &installed.socket, &given).unwrap();
-        assert!(holder.join().unwrap(), "first attempt never hit the held lock");
+        let result = ensure_running(&Here, &installed, &carried, &installed.socket, &given);
+        drop(launch_running);
+        let hit_held_lock = holder.join().unwrap();
+        let (reached, _) = result.unwrap();
+        assert!(hit_held_lock, "first attempt never hit the held lock");
         assert_eq!(reached, Reached::Started);
 
         crate::launch::stop(&installed.socket, muster_harness::PATIENCE).unwrap();
