@@ -4169,7 +4169,7 @@ fn apply_config(path: &str) {
     let Some(config) = read_config(path, Reading::Launch) else {
         // Nobody can say what a file that did not read asked for, and it may have asked for a
         // page that runs nothing, so until it reads a canvas gets the row that allows nothing.
-        session::set_canvas_policy(muster_core::canvas::CanvasPolicyMode::NoScripts);
+        session::set_canvas_policy(canvas::CanvasPolicyMode::NoScripts);
         return;
     };
     log::info(
