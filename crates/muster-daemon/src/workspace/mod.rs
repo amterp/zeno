@@ -245,13 +245,20 @@ impl Workspace {
         }
     }
 
+    /// Whether there is anything to keep: a state something changed, or a file from before. A
+    /// daemon that keeps no workspace has neither, and so leaves no file and sends nothing.
+    fn kept(&self, state: &WorkspaceState) -> bool {
+        *state != WorkspaceState::default() || self.path.exists()
+    }
+
     /// Stops changes for a handoff and gives the state to send, or nothing when there is none
-    /// this daemon could read. The file is written too, for a daemon too old to be sent it.
+    /// this daemon could read or none to keep. The file is written too, for a daemon too old to
+    /// be sent it.
     pub(crate) fn freeze(&self) -> Option<proto::WorkspaceSnapshot> {
         let sent = {
             let held = self.held();
             self.frozen.store(true, Ordering::SeqCst);
-            held.off.is_none().then(|| snapshot(&held.state))
+            (held.off.is_none() && self.kept(&held.state)).then(|| snapshot(&held.state))
         };
         self.save();
         sent
@@ -273,6 +280,9 @@ impl Workspace {
             }
             held.state.clone()
         };
+        if !self.kept(&state) {
+            return true;
+        }
         let saved = store::encode(&state).and_then(|bytes| {
             if written.as_ref() != Some(&bytes) {
                 store::save(&self.path, &bytes)?;
@@ -291,7 +301,7 @@ impl Workspace {
                         "workspace_rev" => state.workspace_rev(),
                         "impact" => "the windows are as they should be while this daemon runs, \
                                      and a restart would bring back an older arrangement; the \
-                                     next change writes again",
+                                     next change writes again, and so does a handoff or a stop",
                         "check" => "the disk the file is on and the directory's permissions",
                     },
                 );
@@ -400,6 +410,17 @@ mod tests {
         assert!(workspace.now().is_err());
         assert!(workspace.save());
         assert_eq!(std::fs::read(&path).expect("read"), newer);
+    }
+
+    #[test]
+    fn a_workspace_nothing_changed_sends_nothing_and_leaves_no_file() {
+        let socket = scratch("untouched");
+        let workspace = started(&socket);
+
+        assert_eq!(workspace.freeze(), None);
+        assert!(workspace.save());
+
+        assert!(!store::path_for(&socket).exists());
     }
 
     #[test]

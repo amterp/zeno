@@ -425,6 +425,8 @@ fn wait(shared: &Shared, stop: &Receiver<Stop>, persister: &Persister) {
     shared.machine_links.pause();
     shared.plugins.stop(true);
     shared.schedules.stop();
+    // For a change whose own write failed.
+    shared.workspace.save();
     // Closing every pane ended every API connection, saying why; this lets that be read.
     shared.api.flush(API_FLUSH);
     persister.wait_until_stopped(LAST_WRITE);

@@ -469,7 +469,9 @@ message WorkspaceEvent {
 // Since 0.11. Every window of one install, whole.
 message WorkspaceSnapshot {
   // Rises by one with each change. Two snapshots from one daemon instance with the same number
-  // are the same state, and it survives a restart and a handoff.
+  // are the same state, and it survives a restart and a handoff. A daemon that lost its file
+  // starts again from an older number, so the snapshot of a new connection replaces what its
+  // client held, whatever the number.
   uint64 workspace_rev = 1;
   // The daemons the windows were attached to, as they were asked for.
   repeated Daemon daemons = 2;

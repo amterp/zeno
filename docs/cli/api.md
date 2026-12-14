@@ -617,8 +617,10 @@ An older record whose store did not save `set_at_ms` uses the time it was restor
 and its floating panes, then the window the keyboard is in, the daemons the windows were attached
 to, and the screens the shell last reported. A tab is in at most one window. Each change sends a
 `workspace_changed` event carrying the whole snapshot again, and `workspace_rev` rises by one with
-each, through a daemon restart and a handoff, so a client keeps the snapshot with the highest
-`workspace_rev` it has seen.
+each, through a daemon restart and a handoff, so within one connection a client keeps the snapshot
+with the highest `workspace_rev` it has seen. The snapshot of a new connection replaces whatever
+the client held, whatever its `workspace_rev`: a daemon that lost its file, or could not write its
+last change before it was killed, starts from an older state and counts from there.
 
 Only one daemon keeps a workspace: the one on the machine the windows are on, which the app gave
 its list of SSH machines, even an empty list. Every daemon lists the topic. Any other daemon,

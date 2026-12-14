@@ -1875,7 +1875,10 @@ with no machines too, so a workstation that uses no SSH still has an owner. A da
 one, so it keeps none: it refuses every workspace request and its snapshot carries no workspace.
 
 The state is written to `<install>.workspace.json` beside the daemon's socket before a change is answered, so a
-killed daemon comes back with the last change it acknowledged. A live handoff carries it in the handoff itself, with
+killed daemon comes back with the last change it acknowledged. The exception is a write that failed, on a full disk
+say: the change is answered and kept in memory, the daemon logs it, and the next change, a handoff or a stop writes
+again. A daemon that starts from an older or a damaged file can therefore report a lower `workspace_rev` than a
+client last saw, which is why a client takes the snapshot of each new connection as the state. A live handoff carries it in the handoff itself, with
 the screens the shell last reported, which are never written to the file because they describe hardware that may be
 gone at the next start. A file from a newer Muster is left alone and the store refuses requests; one that does not
 parse is moved aside with `corrupt` in its name and the daemon starts with no windows.
