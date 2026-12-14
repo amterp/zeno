@@ -15,7 +15,7 @@ use crate::Trouble;
 
 /// What `MUSTER_CONFIG` is called: a config file named outright, as the app honors it
 /// (`ConfigLocation.swift`).
-pub(crate) const CONFIG: &str = "MUSTER_CONFIG";
+const CONFIG: &str = "MUSTER_CONFIG";
 
 pub(crate) fn run(
     named: Option<&Path>,

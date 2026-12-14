@@ -181,6 +181,13 @@ fn a_headless_reload_pushes_plugins_and_reconciles_included_schedules() {
     assert_eq!(reload_all.status.code(), Some(1));
     assert!(complained(&reload_all).contains("away"));
     assert_eq!(list()["schedules"][0]["when"]["cron"], "0 6 * * *");
+
+    std::fs::rename(home.join("config.toml"), home.join("saved.toml")).unwrap();
+    let missing = reload();
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(complained(&missing).contains("config.toml"));
+    assert!(ok(&muster(&daemon, &["plugin", "list"])).contains("user"));
+    assert_eq!(list()["schedules"][0]["when"]["cron"], "0 6 * * *");
 }
 
 /// What the daemon refuses reaches the person in its words, with exit 1; what cannot be a

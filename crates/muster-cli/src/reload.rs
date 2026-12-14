@@ -1,5 +1,4 @@
 use std::collections::BTreeMap;
-use std::io::ErrorKind;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -98,12 +97,6 @@ fn read_config(
             config.refused_sections[0].detail
         ))),
         Err(ReadError::Refused(why)) => Err(Trouble::Refused(why)),
-        Err(ReadError::Root(error))
-            if error.kind() == ErrorKind::NotFound
-                && environment.get(config_check::CONFIG).is_none_or(String::is_empty) =>
-        {
-            Ok(Config::default())
-        }
         Err(ReadError::Root(error)) => {
             Err(Trouble::Refused(format!("Could not read config at {}: {error}", path.display())))
         }

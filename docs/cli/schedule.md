@@ -140,15 +140,17 @@ to run a copy on each. A config schedule runs directly with each element of `com
 argument. Its `cwd` defaults to the target daemon's home directory. A leading `~/` in `cwd`
 expands on that machine. `catch_up` defaults to `"0s"` and `enabled` to true.
 
-`muster schedule run` works on config schedules. A runtime schedule with the same ID keeps
-its place and Muster warns that it skipped the config declaration. `add --replace` also
-refuses an ID already held by a config schedule. If two installs declare the same ID on one
+`muster schedule run` works on config schedules. If a runtime job with the same ID is pending
+or running, Muster keeps it and warns that it skipped the declaration. A finished one-time job
+keeps its history in the list, and the bare ID selects the config schedule. `add --replace`
+also refuses an ID already held by a config schedule. If two installs declare the same ID on one
 daemon, `list` shows each as `ID (source_install)`. Pass the displayed value in quotes to
 `show` or `run` to select one.
 
 Muster sends config schedules on connect and reload. A daemon keeps the declarations it received
-and runs them even if Muster is closed. With no window, `muster reload` pushes to the local
-daemon and `muster reload --all` also pushes to reachable configured SSH daemons.
+and runs them even if Muster is closed. With no window, `muster reload` reads the local config
+file and pushes to the local daemon. `muster reload --all` also pushes to reachable configured
+SSH daemons.
 
 ## Limits
 
