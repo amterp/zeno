@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "small-url-canvas",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797232248154,
+  "creator": "Alexander Terp",
+  "description": "Found building C2 (a_3GonLOYYW), each a defect or a follow-up of it: (1) the agent list shows a URL canvas's stored title, not the page's live title; (2) a refused URL's sentence names muster open (\"muster open refuses 'ftp:' URLs\") because open_url::validate's wording is caller-specific; (3) a form posted to a loopback address whose forward is not made yet loses its body; (4) corpus/conformance/api-panes.json has no URL canvas case; (5) a certificate refusal has no test; (6) muster.canvas in Lua and the API's CanvasRead do not carry an HTML canvas's script errors or a URL kind beyond kind = url.",
+  "id": "a_3H4TzOcqd",
+  "position": "b6S",
+  "provenance": "agent-approved",
+  "title": "Small URL canvas gaps",
+  "type": "bug",
+  "updated_at_millis": 1797232248154,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797232248154}
+  ]
+}

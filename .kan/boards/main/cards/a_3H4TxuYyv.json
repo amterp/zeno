@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "open-urls-deny-does",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1797232247236,
+  "creator": "Alexander Terp",
+  "description": "muster canvas open with a URL is refused from the command socket under open_urls = \"deny\", but a program on the daemon's API can still create a URL canvas, because the daemon never learns open_urls (documented in docs/cli/canvas.md). Decide whether the app should refuse to load such a canvas, or the daemon should be told the setting. Found building C2 (a_3GonLOYYW). A gap in a setting the owner defined; closing it changes what the API accepts, so the owner decides which side enforces it.",
+  "id": "a_3H4TxuYyv",
+  "position": "b4F",
+  "provenance": "ai-proposed",
+  "title": "open_urls = deny does not cover a URL canvas made through the daemon's API",
+  "type": "bug",
+  "updated_at_millis": 1797232247236,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797232247236}
+  ]
+}

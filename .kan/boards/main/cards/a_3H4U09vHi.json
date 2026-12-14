@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "try-a-url-canvas-in",
+  "alias_explicit": false,
+  "column": "next",
+  "created_at_millis": 1797232248642,
+  "creator": "Alexander Terp",
+  "description": "C2 (a_3GonLOYYW) was tested in a windowless web view against a loopback listener. Never seen in a real window: the strip, a cmd-click on a link, a certificate error page, WebKit's context menu without its download items, and where the bundled app's website data store lands on disk (inferred as ~/Library/WebKit/dev.amterp.muster/WebsiteDataStore/\u003cuuid\u003e). The SSH-tier test a_url_canvas_on_the_devenv_reaches_its_loopback_page_through_a_forward in crates/muster-seam/tests/devenv_window.rs compiles and has never run: ./dev --ssh. Upkeep that verifies work the owner asked for.",
+  "id": "a_3H4U09vHi",
+  "position": "a0",
+  "provenance": "agent-approved",
+  "title": "Try a URL canvas in a real window and run its SSH forward test",
+  "type": "chore",
+  "updated_at_millis": 1797232248642,
+  "history": [
+    {"field":"column","value":"next","at":1797232248642}
+  ]
+}
