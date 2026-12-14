@@ -18,6 +18,12 @@ repo=$(cd "$(dirname "$0")/.." && pwd)
 app="$repo/.build/debug/muster"
 home="${MUSTER_DEV_HOME:-$HOME/.muster-dev}"
 
+disable_schedules=1
+if [[ "${1:-}" == "--with-schedules" ]]; then
+  disable_schedules=0
+  shift
+fi
+
 if [[ ! -x "$app" ]]; then
   echo "run-checkout: no build at $app. Run ./dev -b first." >&2
   exit 1
@@ -32,7 +38,7 @@ out="$home/run.out"
 env -i \
   HOME="$HOME" USER="$USER" LOGNAME="${LOGNAME:-$USER}" SHELL="${SHELL:-/bin/zsh}" \
   TMPDIR="${TMPDIR:-/tmp}" LANG="${LANG:-en_US.UTF-8}" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
-  MUSTER_HOME="$home" \
+  MUSTER_HOME="$home" MUSTER_DISABLE_CONFIG_SCHEDULES="$disable_schedules" \
   nohup "$app" "$@" >"$out" 2>&1 </dev/null &
 
 echo "pid $! · home $home · output $out"
