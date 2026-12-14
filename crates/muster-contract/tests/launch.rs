@@ -953,9 +953,13 @@ fn a_refused_config_opens_the_roster_it_would_have_had_nowhere_to_appear_in() {
     app.until_settled();
     let records = app.stop();
 
-    // The refusal is the fixture here, so it is declared. Anything else wrong is a real finding
-    // and still fails.
-    expect_nothing_wrong(&records, &["config.refused", "config.unreadable"]);
+    // The refusal is the fixture here, so it is declared, and so is the same refusal from the
+    // read that follows once the app watches the file. Anything else wrong is a real finding and
+    // still fails.
+    expect_nothing_wrong(
+        &records,
+        &["config.refused", "config.unreadable", "config.reload.refused"],
+    );
     let opened = expect_event(
         &records,
         "problems.sidebar.opened",
