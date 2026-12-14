@@ -47,22 +47,38 @@ pub(crate) fn action_for_key(key: &KeyEvent) -> Option<Action> {
     })
 }
 
-/// How many times each canvas has asked for a forward for its page.
+/// How many times each canvas has asked for a forward for its page, and whether it currently has
+/// an unreleased page forward ask.
 ///
 /// A release runs on a thread of its own, so a page that leaves its machine's loopback and comes
 /// straight back, as one signing in somewhere does, can ask before the release has run. Asking
 /// shares the forward that is still there, so the release must by then leave it alone.
-static PAGE_ASKS: Mutex<BTreeMap<PaneKey, u64>> = Mutex::new(BTreeMap::new());
+#[derive(Default)]
+struct PageForwardTrack {
+    asks: u64,
+    active: bool,
+}
+
+static PAGE_ASKS: Mutex<BTreeMap<PaneKey, PageForwardTrack>> = Mutex::new(BTreeMap::new());
 
 /// Notes that the canvas `pane` wants its page's port forwarded, which calls off a release asked
 /// for before this. Called before the forward is made or shared.
 pub(crate) fn page_forward_asked(daemon: &DaemonId, pane: &PaneId) {
     let mut asks = poison::lock(&PAGE_ASKS, "page forwards asked for");
-    *asks.entry(PaneKey::new(daemon, pane)).or_default() += 1;
+    let entry = asks.entry(PaneKey::new(daemon, pane)).or_default();
+    entry.asks += 1;
+    entry.active = true;
 }
 
 fn page_asks(canvas: &PaneKey) -> u64 {
-    poison::lock(&PAGE_ASKS, "page forwards asked for").get(canvas).copied().unwrap_or_default()
+    poison::lock(&PAGE_ASKS, "page forwards asked for").get(canvas).map_or(0, |entry| entry.asks)
+}
+
+/// Clears the active flag for `canvas` and returns whether it had an active page-forward ask.
+fn take_active_page_forward(canvas: &PaneKey) -> bool {
+    let mut asks = poison::lock(&PAGE_ASKS, "page forwards asked for");
+    let Some(entry) = asks.get_mut(canvas) else { return false };
+    std::mem::take(&mut entry.active)
 }
 
 /// Lets go of the forwards made for the page of the canvas `pane`, which no longer shows one on
@@ -72,7 +88,11 @@ pub(crate) fn release_page_forwards(daemon: &DaemonId, pane: &PaneId) {
     if !poison::lock(&SESSION, "session").remote(daemon) {
         return;
     }
-    machine_links::release_page_forwards(daemon, left_its_page(PaneKey::new(daemon, pane)));
+    let key = PaneKey::new(daemon, pane);
+    if !take_active_page_forward(&key) {
+        return;
+    }
+    machine_links::release_page_forwards(daemon, left_its_page(key));
 }
 
 /// Whether a pane is `canvas`, with no forward asked for its page since this was called.
@@ -98,5 +118,17 @@ mod tests {
         page_forward_asked(&daemon, &canvas.pane);
         assert!(!left(&canvas.pane));
         assert!(left_its_page(canvas.clone())(&canvas.pane), "it can leave again");
+    }
+
+    #[test]
+    fn release_skips_panes_with_no_active_page_forward_ask() {
+        let daemon = DaemonId::new("devenv");
+        let never_asked = PaneKey::new(&daemon, &PaneId::new("never-asked"));
+        assert!(!take_active_page_forward(&never_asked));
+
+        let asked = PaneKey::new(&daemon, &PaneId::new("asked-once"));
+        page_forward_asked(&daemon, &asked.pane);
+        assert!(take_active_page_forward(&asked));
+        assert!(!take_active_page_forward(&asked), "a second release is a no-op");
     }
 }

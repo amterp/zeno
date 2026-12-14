@@ -1551,7 +1551,7 @@ final class RecordingDialogs: CanvasDialogs {
 /// resource on a dead or stalled server.
 private final class HangingServer {
   let port: UInt16
-  private let descriptor: Int32
+  private var descriptor: Int32
   private var clients: [Int32] = []
 
   init() throws {
@@ -1589,7 +1589,10 @@ private final class HangingServer {
   func stop() {
     for client in clients { close(client) }
     clients.removeAll()
-    close(descriptor)
+    if descriptor >= 0 {
+      close(descriptor)
+      descriptor = -1
+    }
   }
 
   deinit { stop() }

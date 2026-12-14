@@ -300,6 +300,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   private var allowsDocumentLoad = false
   private var zoom: CGFloat = 1
   private var background: NSColor?
+  private var appearance: CanvasAppearance?
   private let websiteData: CanvasWebsiteData?
   private let readyTimeoutMs: Int
   /// Test hook called with the staging web view and its pre-swap snapshot just before swap.
@@ -1321,12 +1322,31 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     guard !pending.painting else { return }
     self.pending?.painting = true
     let staging = pending.webView
-    // Wait for WebKit to composite a painted frame in the staging view before swapping it in
-    // front, so replacements do not flash white.
-    staging.takeSnapshot(with: nil) { [weak self] image, _ in
-      MainActor.assumeIsolated {
-        self?.finishPendingLoad(token: token, snapshot: image)
+    let css = appearance?.css
+    // Apply the current theme variables before taking the snapshot so themed pages (such as
+    // Markdown) paint with the terminal's palette before swapping in front.
+    let capture: @MainActor () -> Void = { [weak self] in
+      guard let self, self.pending?.document.token == token else { return }
+      staging.takeSnapshot(with: nil) { [weak self] image, _ in
+        MainActor.assumeIsolated {
+          self?.finishPendingLoad(token: token, snapshot: image)
+        }
       }
+    }
+    if let css, !pending.policy.allowNavigation {
+      staging.callAsyncJavaScript(
+        """
+        if (globalThis.musterCanvasDocument !== token) return;
+        for (const [name, value] of Object.entries(css)) {
+          document.documentElement.style.setProperty(name, value);
+        }
+        """,
+        arguments: ["token": token, "css": css], in: nil, in: world
+      ) { _ in
+        MainActor.assumeIsolated { capture() }
+      }
+    } else {
+      capture()
     }
   }
 
@@ -1383,7 +1403,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       let interrupted = takePending()
       if let interrupted {
         tearDownWebView(interrupted.webView)
-        if self.webView == nil { onContentLost?(interrupted.document.version) }
+        onContentLost?(interrupted.document.version)
         interrupted.completion.resume(throwing: Failure.navigationFailed)
       }
       return
@@ -1526,6 +1546,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   }
 
   func update(appearance: CanvasAppearance, scrollTo: NSPoint?) {
+    self.appearance = appearance
     background = appearance.background.color
     // A site draws itself: none of Muster's colors or fonts are set on it.
     guard let webView, let displayed, !showsWeb else { return }
