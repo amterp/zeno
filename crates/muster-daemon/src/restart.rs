@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
+use muster_core::telemetry::event::PaneEvent;
 
 use crate::clock;
 use crate::pane::PaneIo;
@@ -272,7 +273,11 @@ impl Restarting {
         let Restarting { program, session, line, target, .. } = self;
         let outcome = restart(&target, &line, Timing::daemon());
         match resume_coming(&outcome) {
-            Coming::Typed => shared.lock().restarted_with(&pane, env),
+            Coming::Typed => {
+                let mut held = shared.lock();
+                held.restarted_with(&pane, env);
+                held.record_pane(&pane, PaneEvent::Restarted);
+            }
             Coming::EndedUntyped => {
                 let mut held = shared.lock();
                 held.restarted_with(&pane, env);

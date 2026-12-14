@@ -66,7 +66,6 @@ pub enum TelemetryEvent {
         pane_kind: PaneKind,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         harness: Option<HarnessName>,
-        remote: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         duration_ms: Option<u64>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -399,12 +398,11 @@ mod tests {
                     pane_id: pane(),
                     pane_kind: PaneKind::Terminal,
                     harness: None,
-                    remote: false,
                     duration_ms: Some(5),
                     exit_code: None,
                     signal: Some(11),
                 },
-                r#"{"kind":"pane_lifecycle","event":"crashed","pane_id":"p1w3r07bsd","pane_kind":"terminal","remote":false,"duration_ms":5,"signal":11}"#,
+                r#"{"kind":"pane_lifecycle","event":"crashed","pane_id":"p1w3r07bsd","pane_kind":"terminal","duration_ms":5,"signal":11}"#,
             ),
             (
                 TelemetryEvent::FeatureError {

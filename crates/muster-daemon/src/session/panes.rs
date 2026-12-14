@@ -6,6 +6,7 @@ use std::sync::{Arc, RwLockWriteGuard};
 use muster_core::color::parse_color;
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
+use muster_core::telemetry::event::PaneEvent;
 use muster_daemon_proto::{self as proto, compaction as thresholds};
 use muster_verbs::{Expect, GuardWord};
 use proto::answer::Detail;
@@ -23,6 +24,7 @@ use crate::ready_line;
 use crate::screen::Screen;
 use crate::spawn;
 
+use super::lifecycle::End;
 use super::{
     Deferred, Handled, Launched, Locked, ProgramLaunch, Reopening, Replacing, Reply, Session,
     Shared, Started, StartedPane, Target, applying, close_facts, grid, sync_episodes,
@@ -427,6 +429,7 @@ impl Session {
         let created = proto::Created { callsign: record.callsign.clone().unwrap_or_default() };
         self.open_document(record, None);
         self.place(&name, target);
+        self.record_pane(&name, PaneEvent::Created);
         Ok(Reply { detail: Some(Box::new(Detail::Created(created))), ..Reply::done() })
     }
 
@@ -462,6 +465,7 @@ impl Session {
         };
         self.open_document(record, None);
         self.place(&pane, target);
+        self.record_pane(&pane, PaneEvent::Created);
         Reply {
             detail: Some(Box::new(Detail::Created(proto::Created { callsign }))),
             ..Reply::done()
@@ -728,6 +732,7 @@ impl Session {
                 return reply;
             }
             self.place(&starting.pane, starting.target);
+            self.record_pane(&starting.pane, PaneEvent::Created);
             if let Some(prompt) = starting.prompt {
                 self.hold_first_prompt(&starting.pane, prompt);
             }
@@ -1012,6 +1017,9 @@ impl Session {
             if !ending || reopenable {
                 terminal.last_save = self.scrollback.closing(pane);
             }
+        }
+        if ending {
+            self.record_pane_end(pane, PaneEvent::Closed, End::exited(exit_status));
         }
         self.emit(Payload::PaneClosed(proto::PaneClosed {
             pane: pane.to_string(),

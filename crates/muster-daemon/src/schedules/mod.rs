@@ -31,6 +31,7 @@ use std::time::Duration;
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_core::schedule::{self as rules, Cron, Due};
+use muster_core::telemetry::event::{ErrorCode, Subsystem};
 use muster_daemon_proto as proto;
 use muster_lua::host::system_utc_offset_s;
 use proto::schedule_request::{self, Ask};
@@ -385,7 +386,7 @@ impl Schedules {
                 Standing::Lost(why) => lost(running, now_ms, why),
             };
             collected.push(files);
-            told.extend(finish(record, ran));
+            told.extend(ended(shared, record, ran));
             changed = true;
         }
 
@@ -545,7 +546,7 @@ impl Schedules {
                 }
                 Some(failure) => {
                     let ran = failed_to_start(&records[index], now_ms, failure);
-                    told.extend(finish(&mut records[index], ran));
+                    told.extend(ended(shared, &mut records[index], ran));
                     let _ = self.save(&held);
                 }
             }
@@ -864,7 +865,7 @@ impl Schedules {
         if let Err(failure) = self.launch(&records[at], &places, &standings, children) {
             let ran = failed_to_start(&records[at], now_ms, failure.clone());
             // Asked for by hand, and answered: the refusal says what a banner would.
-            let _ = finish(&mut records[at], ran);
+            let _ = ended(shared, &mut records[at], ran);
             let _ = self.save(&held);
             return Reply::refused(format!("schedule {id} {failure}"));
         }
@@ -924,6 +925,14 @@ fn begin(record: &mut Record, trigger: Trigger, now_ms: u64) {
     // its id starts counting from nothing while the run it left may still hold its files.
     let run = std::collections::hash_map::RandomState::new().build_hasher().finish();
     record.running = Some(Running { run, started_at_ms: now_ms, trigger });
+}
+
+/// [`finish`], with a failure recorded for the usage records.
+fn ended(shared: &Shared, record: &mut Record, ran: Ran) -> Option<Told> {
+    if !ran.succeeded() {
+        shared.telemetry.failed(Subsystem::ScheduleRun, ErrorCode::Failed);
+    }
+    finish(record, ran)
 }
 
 /// Takes down how a run ended. Returns what to tell the person, when it failed and the run

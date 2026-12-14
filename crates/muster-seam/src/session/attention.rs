@@ -16,6 +16,7 @@ use muster_core::intent::Refusal;
 use muster_core::message_groups::{self, MessageGroup};
 use muster_core::mirror::backend::{AgentFacts, PaneId, Progress};
 use muster_core::mirror::{Change, Health};
+use muster_core::telemetry::event::{ErrorCode, Subsystem};
 
 use crate::proto::{
     AskingChanged, AttentionChanged, Event, GroupsChanged, MessageGroup as GroupMessage, event,
@@ -1135,6 +1136,10 @@ pub(super) fn health(daemon: &DaemonId, health: Health, detail: &str) {
     ffi::emit(&Event::new(event::Payload::BackendHealth(convert::backend_health(&heard))));
     watch::publish(&Seen::Health(heard));
     if let Some(panes) = crossed {
+        // One that was never reached reads disconnected instead.
+        if health == Health::Stale && super::pane_io::is_remote(daemon) {
+            super::telemetry::failed(Subsystem::SshTunnel, ErrorCode::Unreachable);
+        }
         for pane in &panes {
             announce_state(pane);
         }

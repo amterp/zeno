@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
+use muster_core::telemetry::event::PaneEvent;
 use muster_daemon_proto as proto;
 use proto::answer::Detail;
 use proto::event::Event as Payload;
@@ -285,6 +286,7 @@ impl Session {
             unreachable!("a pane is reopened where it was placed")
         };
         let (tab, made_tab) = self.place_reopened(&name, &tab, fresh);
+        self.record_pane(&name, PaneEvent::Reopened);
         let reopened = proto::Reopened {
             pane: name,
             callsign,
@@ -406,6 +408,7 @@ impl Session {
             unreachable!("a reopen is placed where the pane was")
         };
         let (tab, made_tab) = self.place_reopened(&record.pane, &tab, fresh);
+        self.record_pane(&record.pane, PaneEvent::Reopened);
         self.rejoin_helpers(&record.pane, saved.episodes.reopened_after());
         let resumed = reopening.resume.is_some();
         log::info(

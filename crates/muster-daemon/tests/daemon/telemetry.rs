@@ -8,12 +8,14 @@ use std::path::{Path, PathBuf};
 use crate::persistence::stop;
 use crate::support::*;
 use muster_core::telemetry::event::{
-    ActionRef, ActionSource, CommandRef, ConfigSnapshot, FlagName, MintedPaneId, Outcome,
-    SnapshotTrigger,
+    ActionRef, ActionSource, CommandRef, ConfigSnapshot, ErrorCode, FlagName, MintedPaneId,
+    Outcome, PaneEvent, PaneKind, SnapshotTrigger, Subsystem,
 };
 use muster_core::telemetry::{Contents, Role, Skipped, TelemetryEvent, read};
 use proto::CoreActionEnding as Ending;
+use proto::pane_request::{self, Request as P};
 use proto::session_request::{self, Request as S};
+use proto::tab_request;
 
 fn directory(daemon: &Daemon) -> PathBuf {
     daemon.root().join("daemon.telemetry")
@@ -283,7 +285,6 @@ fn a_programs_core_action_is_recorded_with_what_its_window_said() {
 
 #[test]
 fn a_plugins_command_is_recorded_by_its_declared_names_and_only_for_the_command_line() {
-    const PANE: &str = "p1w3r07bsd";
     let daemon = recording_with_the_fixture();
     let mut control = daemon.connect();
     make(&mut control, create(PANE, in_new_tab("t1")));
@@ -337,4 +338,200 @@ fn a_plugins_command_is_recorded_by_its_declared_names_and_only_for_the_command_
     );
     let text = fs::read_to_string(file(&daemon).unwrap()).unwrap();
     assert!(!text.contains("hunter2"), "{text}");
+}
+
+const PANE: &str = "p1w3r07bsd";
+
+/// Each event of a pane's life recorded: what happened, to which pane, and of what kind.
+fn lives(daemon: &Daemon) -> Vec<(PaneEvent, String, PaneKind)> {
+    let events = contents(daemon).events.into_iter();
+    events
+        .filter_map(|envelope| match envelope.event {
+            TelemetryEvent::PaneLifecycle { event, pane_id, pane_kind, .. } => {
+                Some((event, pane_id.to_string(), pane_kind))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn expect_lives(daemon: &Daemon, wanted: &[(PaneEvent, &str, PaneKind)]) {
+    let wanted: Vec<_> = wanted.iter().map(|(e, pane, k)| (*e, (*pane).to_string(), *k)).collect();
+    until(
+        "the panes' events to be recorded",
+        || lives(daemon).len() >= wanted.len(),
+        || format!("{wanted:?} wanted, and these are there: {:?}", lives(daemon)),
+    );
+    assert_eq!(lives(daemon), wanted);
+}
+
+fn failures(daemon: &Daemon) -> Vec<(Subsystem, ErrorCode)> {
+    let events = contents(daemon).events.into_iter();
+    events
+        .filter_map(|envelope| match envelope.event {
+            TelemetryEvent::FeatureError { subsystem, code } => Some((subsystem, code)),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Waits for as many failures as `wanted` names, then checks they are the ones it names and that
+/// the file says nothing of where anything is.
+fn expect_failures(daemon: &Daemon, wanted: &[(Subsystem, ErrorCode)]) {
+    until(
+        "the failures to be recorded",
+        || failures(daemon).len() >= wanted.len(),
+        || format!("{wanted:?} wanted, and these are there: {:?}", failures(daemon)),
+    );
+    assert_eq!(failures(daemon), wanted);
+    let text = fs::read_to_string(file(daemon).unwrap()).unwrap();
+    assert!(!text.contains(&*daemon.root().to_string_lossy()), "{text}");
+}
+
+fn canvas(name: &str, placement: proto::Placement) -> proto::request::Service {
+    pane(P::CreateCanvas(pane_request::CreateCanvas {
+        pane: name.to_string(),
+        placement: Some(placement),
+        document: Some(proto::CanvasDocument {
+            kind: proto::CanvasKind::Markdown.into(),
+            title: "Plan".to_string(),
+            body: b"hunter2".to_vec(),
+            ..proto::CanvasDocument::default()
+        }),
+        ..pane_request::CreateCanvas::default()
+    }))
+}
+
+#[test]
+fn what_happens_to_a_pane_is_recorded_once_each() {
+    use PaneEvent::{Closed, Created, Hidden, Reopened, Shown, Zoomed};
+    use PaneKind::{Canvas, Terminal};
+
+    const CANVAS: &str = "p1w3r07bsf";
+    let daemon = recording();
+    let mut control = daemon.connect();
+    let mut done = |request| {
+        expect(&mut control, request, proto::Outcome::Done);
+    };
+    done(pane(P::Create(create(PANE, in_new_tab("t1")))));
+    done(canvas(CANVAS, in_new_tab("t2")));
+    for zoomed in [true, false] {
+        done(pane(P::Zoom(pane_request::Zoom { pane: PANE.to_string(), zoomed })));
+    }
+    for hidden in [true, false] {
+        let set = tab_request::SetHidden { tab: "t2".to_string(), hidden, label: None };
+        done(tab(tab_request::Request::SetHidden(set)));
+    }
+    done(close_request(PANE));
+    let reopen = pane_request::Reopen { pane: PANE.to_string(), tab: "t3".to_string() };
+    done(pane(P::Reopen(reopen)));
+
+    expect_lives(
+        &daemon,
+        &[
+            (Created, PANE, Terminal),
+            (Created, CANVAS, Canvas),
+            (Zoomed, PANE, Terminal),
+            (Hidden, CANVAS, Canvas),
+            (Shown, CANVAS, Canvas),
+            (Closed, PANE, Terminal),
+            (Reopened, PANE, Terminal),
+        ],
+    );
+}
+
+/// The pane comes back under a new daemon, so it was neither closed nor made again.
+#[test]
+fn a_pane_kept_through_a_handoff_and_a_restart_is_neither_closed_nor_created() {
+    let mut daemon = recording();
+    let mut control = daemon.connect();
+    make(&mut control, create(PANE, in_new_tab("t1")));
+    assert_eq!(daemon.replace(None).outcome(), proto::Outcome::Done);
+    let mut control = daemon.connect();
+    stop(&mut daemon, &mut control);
+    daemon.restart();
+    let mut control = daemon.connect();
+    crate::persistence::until_restored(&mut control, 1);
+    expect(&mut control, close_request(PANE), proto::Outcome::Done);
+
+    let kind = PaneKind::Terminal;
+    expect_lives(&daemon, &[(PaneEvent::Created, PANE, kind), (PaneEvent::Closed, PANE, kind)]);
+}
+
+#[test]
+fn a_canvas_that_cannot_be_saved_or_brought_back_is_a_failure() {
+    let mut daemon = recording();
+    let mut control = daemon.connect();
+    expect(&mut control, canvas(PANE, in_new_tab("t1")), proto::Outcome::Done);
+    make(&mut control, create("p1w3r07bsf", in_new_tab("t2")));
+    stop(&mut daemon, &mut control);
+    let held = daemon.root().join("daemon.sock.canvases").join(PANE);
+    fs::write(&held, "not a canvas").unwrap();
+    daemon.restart();
+    crate::persistence::until_restored(&mut daemon.connect(), 1);
+    expect_failures(&daemon, &[(Subsystem::Canvas, ErrorCode::Unreadable)]);
+
+    let daemon = daemon_with(&[("MUSTER_DAEMON_CANVAS_FAULT", "fail-before-rename")]);
+    let mut control = daemon.connect();
+    expect(&mut control, set(true), proto::Outcome::Done);
+    expect(&mut control, canvas(PANE, in_new_tab("t1")), proto::Outcome::Done);
+    let write = pane_request::WriteCanvas { pane: PANE.to_string(), ..Default::default() };
+    let document = proto::CanvasDocument {
+        kind: proto::CanvasKind::Markdown.into(),
+        title: "Plan".to_string(),
+        ..proto::CanvasDocument::default()
+    };
+    let write = pane_request::WriteCanvas { document: Some(document), ..write };
+    expect(&mut control, pane(P::WriteCanvas(write)), proto::Outcome::Refused);
+    expect_failures(&daemon, &[(Subsystem::Canvas, ErrorCode::Unwritable)]);
+}
+
+#[test]
+fn a_schedule_whose_command_fails_is_a_failure_and_one_that_works_is_not() {
+    use proto::schedule_request::{self, Ask, add};
+
+    let daemon = recording();
+    let mut control = daemon.connect();
+    for (id, script) in [("works", "exit 0"), ("fails", "echo hunter2 >&2; exit 3")] {
+        let argv = ["sh", "-c", script].map(String::from).to_vec();
+        for ask in [
+            Ask::Add(schedule_request::Add {
+                id: Some(id.to_string()),
+                when: Some(add::When::InMs(3_600_000)),
+                argv,
+                ..schedule_request::Add::default()
+            }),
+            Ask::Run(schedule_request::Run { id: id.to_string() }),
+        ] {
+            let request = session(S::Schedule(proto::ScheduleRequest { ask: Some(ask) }));
+            expect(&mut control, request, proto::Outcome::Done);
+        }
+    }
+    expect_failures(&daemon, &[(Subsystem::ScheduleRun, ErrorCode::Failed)]);
+}
+
+#[test]
+fn a_handoff_to_a_program_that_is_no_daemon_is_a_failure() {
+    let mut daemon = recording();
+    let answer = daemon.replace(Some(Path::new("/usr/bin/false")));
+    assert_eq!(answer.outcome(), proto::Outcome::Refused, "{answer:?}");
+    expect_failures(&daemon, &[(Subsystem::DaemonHandoff, ErrorCode::Failed)]);
+}
+
+/// Changing a setting looks at every plugin again, and the one that failed is still that failure.
+#[test]
+fn a_plugin_that_cannot_load_is_one_failure_however_often_plugins_are_looked_at() {
+    let files: &[(&str, &str)] = &[("plugin.toml", FIXTURE), ("init.lua", "error('hunter2')")];
+    let binary = env!("CARGO_BIN_EXE_muster-daemon");
+    let mut daemon = Daemon::start_with_plugins(binary, &[("fixture", files)]);
+    let mut control = daemon.connect();
+    expect(&mut control, set(true), proto::Outcome::Done);
+    stop(&mut daemon, &mut control);
+    daemon.restart();
+    let mut control = daemon.connect();
+    let disable = session_request::DisablePlugin { name: String::new(), all_user: true };
+    expect(&mut control, session(S::DisablePlugin(disable)), proto::Outcome::Done);
+    make(&mut control, create(PANE, in_new_tab("t1")));
+    expect_lives(&daemon, &[(PaneEvent::Created, PANE, PaneKind::Terminal)]);
+    expect_failures(&daemon, &[(Subsystem::PluginLoad, ErrorCode::Failed)]);
 }

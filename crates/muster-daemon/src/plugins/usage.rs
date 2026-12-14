@@ -12,6 +12,7 @@ use muster_lua::Runtime;
 use muster_lua::runtime::Caller;
 
 use super::commands::Invocation;
+use crate::clock;
 
 /// The status a plugin command exits with when its command line does not read.
 const UNREADABLE: i32 = 2;
@@ -78,7 +79,7 @@ impl Used {
             flag_names,
             in_pane: pane.is_some(),
             pane_id: pane.filter(|pane| runs_here(pane)).and_then(MintedPaneId::new),
-            started: Instant::now(),
+            started: clock::machine_now(),
         })
     }
 
@@ -103,7 +104,10 @@ impl Used {
                     caller: event::Caller::Unknown,
                     harness: None,
                     exit_code: exit,
-                    duration_ms: u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX),
+                    duration_ms: u64::try_from(
+                        clock::machine_now().duration_since(started).as_millis(),
+                    )
+                    .unwrap_or(u64::MAX),
                 }
             }
         }

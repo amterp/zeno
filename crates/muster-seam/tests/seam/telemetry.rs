@@ -10,7 +10,7 @@ use muster::proto::{
 };
 use muster::testing::assert_ok;
 use muster_core::telemetry::event::{
-    ActionRef, ActionSource, ConfigSnapshot, Outcome, Setup, SnapshotTrigger,
+    ActionRef, ActionSource, ConfigSnapshot, ErrorCode, Outcome, Setup, SnapshotTrigger, Subsystem,
 };
 use muster_core::telemetry::{DISABLED, Role, TelemetryEvent, read};
 use muster_harness::{Daemon, until};
@@ -179,7 +179,7 @@ fn a_reload_is_recorded_only_when_it_changes_the_setup() {
     let scratch = Scratch::new("reload");
     scratch.start("[keymap]\ncore.zoom = \"cmd+shift+z\"\n");
     scratch.reload("[keymap]\ncore.zoom = \"cmd+shift+z\"\n");
-    scratch.reload("resize_step = 3\n[keymap]\ncore.zoom = \"cmd+shift+z\"\n");
+    scratch.reload("resize_step = \"3c\"\n[keymap]\ncore.zoom = \"cmd+shift+z\"\n");
     scratch.reload(
         "open_urls = \"deny\"\n[keymap]\ncore.zoom = \"\"\ncore.close_pane = \"\"\n\
          [[schedule]]\nid = \"tidy\"\ncron = \"0 9 * * *\"\ncommand = [\"true\"]\n",
@@ -294,4 +294,39 @@ fn a_plugins_action_is_recorded_by_the_name_its_plugin_registered() {
 
     assert_ok(&answer(used("fixture.whoami", muster::proto::ActionSource::OmniBar)));
     until_actions(&scratch, &[("fixture.whoami", ActionSource::OmniBar, None)]);
+}
+
+#[test]
+fn a_reload_that_is_refused_is_a_failure() {
+    let _turn = muster::testing::fresh_session();
+    let scratch = Scratch::new("refused-reload");
+    scratch.start("");
+    until_recorded(&scratch, 1);
+    scratch.reload("resize_step = \"3c\"\n");
+    // The whole file refused, then one section of it.
+    for text in ["resize_step = [hunter2\n", "[keymap]\ncore.zoom = \"hunter2\"\n"] {
+        scratch.write(text);
+        answer(request::Payload::ReloadConfig(ReloadConfig {}));
+    }
+    fs::remove_file(scratch.config()).unwrap();
+    answer(request::Payload::ReloadConfig(ReloadConfig {}));
+
+    let failures = || {
+        let events = events(&scratch.directory()).into_iter();
+        events
+            .filter_map(|event| match event {
+                TelemetryEvent::FeatureError { subsystem, code } => Some((subsystem, code)),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+    };
+    until("each refusal", || failures().len() >= 3, || format!("{:?}", failures()));
+    assert_eq!(
+        failures(),
+        [
+            (Subsystem::ConfigReload, ErrorCode::Invalid),
+            (Subsystem::ConfigReload, ErrorCode::Invalid),
+            (Subsystem::ConfigReload, ErrorCode::Unreadable),
+        ]
+    );
 }

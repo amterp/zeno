@@ -25,6 +25,7 @@ mod events;
 mod handoff;
 mod helpers;
 mod layout;
+mod lifecycle;
 mod panes;
 mod plugins;
 mod reopen;

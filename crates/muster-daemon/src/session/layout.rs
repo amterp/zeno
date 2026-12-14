@@ -5,6 +5,7 @@ use muster_core::diagnostics::log;
 use muster_core::fields;
 use muster_core::floating::Bounds;
 use muster_core::names::{Mint, Minter};
+use muster_core::telemetry::event::PaneEvent;
 use muster_daemon_proto as proto;
 use proto::event::Event as Payload;
 use proto::{pane_request, tab_request};
@@ -615,6 +616,9 @@ impl Session {
         tab.zoomed = zoom.zoomed.then(|| zoom.pane.clone());
         let record = tab.record();
         self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));
+        if zoom.zoomed {
+            self.record_pane(&zoom.pane, PaneEvent::Zoomed);
+        }
         Reply::done()
     }
 

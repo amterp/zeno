@@ -23,6 +23,7 @@ use std::time::Duration;
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
+use muster_core::telemetry::event::{ErrorCode, Subsystem};
 use muster_daemon_proto::version::{
     CANVASES, CONVERSATION_PANES, FLOATING_PANES, PLUGINS, PROGRAM_RESUME, PROTOCOL, TRAILING_LOGS,
     compatible,
@@ -171,7 +172,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
     let faults = Faults::read();
     let patience = if faults.has("short-launch") { Duration::from_secs(1) } else { LAUNCH };
     if let Err(why) = launch(&replacement.program, patience) {
-        return failed(replacement, why.into());
+        return failed(shared, replacement, why.into());
     }
     faults.pause("after-launch", &shared.socket.path);
     // Refused as the request would have been had it come now: nothing failed, and whatever the
@@ -193,7 +194,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
     shared.machine_links.pause();
     if !shared.canvases.drain_for_handoff(STEP) {
         let why = "the daemon's canvas requests did not finish in time".to_string();
-        let reply = failed(replacement, Failure::ThisDaemon(why));
+        let reply = failed(shared, replacement, Failure::ThisDaemon(why));
         resume_after_failure(shared);
         return reply;
     }
@@ -263,7 +264,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
                     log::info("daemon.handoff.successor_log", fields! { "records" => records });
                 }
             }
-            let reply = failed(replacement, why);
+            let reply = failed(shared, replacement, why);
             resume_after_failure(shared);
             reply
         }
@@ -313,7 +314,7 @@ fn resume_after_failure(shared: &Arc<Shared>) {
     shared.doorbell.nudge();
 }
 
-fn failed(replacement: &Replacement, failure: Failure) -> Reply {
+fn failed(shared: &Shared, replacement: &Replacement, failure: Failure) -> Reply {
     let (why, check) = match failure {
         Failure::ThisDaemon(why) => (
             why,
@@ -326,6 +327,7 @@ fn failed(replacement: &Replacement, failure: Failure) -> Reply {
              stderr, and whether the program is a muster-daemon of the same protocol major",
         ),
     };
+    shared.telemetry.failed(Subsystem::DaemonHandoff, ErrorCode::Failed);
     log::error(
         "daemon.handoff.failed",
         fields! {
@@ -759,11 +761,11 @@ pub(crate) fn take_over(
     persister.arm();
     persister.changed();
     shared.start_doorbell();
+    shared.telemetry.start();
     // Here too: until Serving the daemon handing over may resume, and the plugins' files are
     // still its own.
     shared.plugins.start(Arc::downgrade(&shared), crate::plugins::Started::Handoff, plugin_states);
     shared.schedules.start(Arc::downgrade(&shared));
-    shared.telemetry.start();
     MachineLinks::start(&shared);
     #[cfg(debug_assertions)]
     crate::test_clock::serves(&shared);

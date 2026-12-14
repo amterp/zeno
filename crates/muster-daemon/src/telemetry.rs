@@ -8,7 +8,7 @@ use std::time::Duration;
 
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
-use muster_core::telemetry::event::Setup;
+use muster_core::telemetry::event::{ErrorCode, Setup, Subsystem};
 use muster_core::telemetry::{Files, Recorder, Role, TelemetryEvent, TelemetrySettings};
 use muster_daemon_proto as proto;
 use muster_daemon_proto::install;
@@ -87,6 +87,11 @@ impl Telemetry {
         if let Some(recorder) = self.recorder.get() {
             recorder.record(event);
         }
+    }
+
+    /// Records that something Muster does for a person failed.
+    pub(crate) fn failed(&self, subsystem: Subsystem, code: ErrorCode) {
+        self.record(TelemetryEvent::FeatureError { subsystem, code });
     }
 
     pub(crate) fn configure(&self, settings: TelemetrySettings) {

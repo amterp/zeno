@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
+use muster_core::telemetry::event::{ErrorCode, Subsystem};
 use muster_daemon_proto as proto;
 use proto::event::Event as Payload;
 
@@ -782,6 +783,7 @@ impl Session {
                 true
             }
             Err(error) => {
+                self.telemetry.failed(Subsystem::Canvas, ErrorCode::Unreadable);
                 log::warn(
                     "daemon.canvas.not_restored",
                     fields! { "pane" => saved.name, "error" => error },

@@ -3,6 +3,7 @@ use std::sync::TryLockError;
 
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
+use muster_core::telemetry::event::{ErrorCode, Subsystem};
 use muster_daemon_proto as proto;
 use proto::{answer::Detail, pane_request};
 
@@ -89,7 +90,7 @@ pub(crate) fn create<T>(
         shared
             .canvases
             .write(starting.name(), &starting.document, true, |stage| fault(shared, stage, true))
-            .map_err(|failed| write_refusal(starting.name(), &failed))
+            .map_err(|failed| write_refusal(shared, starting.name(), &failed))
     });
     let mut session = shared.lock();
     session.cause = cause.cloned();
@@ -206,7 +207,7 @@ fn written(
                     );
                 }
             }
-            return Err(write_refusal(name, &failed));
+            return Err(write_refusal(shared, name, &failed));
         }
     }
     Ok(Reply {
@@ -215,7 +216,8 @@ fn written(
     })
 }
 
-fn write_refusal(name: &str, failed: &WriteError) -> Failure {
+fn write_refusal(shared: &Shared, name: &str, failed: &WriteError) -> Failure {
+    shared.telemetry.failed(Subsystem::Canvas, ErrorCode::Unwritable);
     let error = &failed.error;
     match failed.stage {
         Stage::BeforeRename => Failure::io(format!("could not save canvas {name}: {error}")),

@@ -4317,6 +4317,14 @@ impl Reading {
         }
     }
 
+    /// Records a reload that was refused. Nothing records at a launch that cannot read its
+    /// config, since the file may be one that turns recording off.
+    fn failed(self, code: usage::ErrorCode) {
+        if self == Reading::Reload {
+            session::telemetry::failed(usage::Subsystem::ConfigReload, code);
+        }
+    }
+
     /// What the window is left doing, which is the line an investigator reads first.
     fn impact(self) -> &'static str {
         match self {
@@ -4368,6 +4376,7 @@ fn read_config(path: &str, reading: Reading) -> Option<config::Config> {
                 "Muster could not read its config file at {path}: {error}. \
                  Check that the path exists and is readable."
             );
+            reading.failed(usage::ErrorCode::Unreadable);
             log::warn(
                 &reading.event("unreadable"),
                 fields! {
@@ -4386,6 +4395,7 @@ fn read_config(path: &str, reading: Reading) -> Option<config::Config> {
                 session::problems::clear_problem(CONFIG_PROBLEM, "accepted");
             } else {
                 keep_refused_sections(&mut config, path, reading);
+                reading.failed(usage::ErrorCode::Invalid);
             }
             for given_up in &config.given_up {
                 let taken_by = match given_up.taken_by {
@@ -4408,6 +4418,7 @@ fn read_config(path: &str, reading: Reading) -> Option<config::Config> {
             Some(config)
         }
         Err(config::ReadError::Refused(refusal)) => {
+            reading.failed(usage::ErrorCode::Invalid);
             log::warn(
                 &reading.event("refused"),
                 fields! {

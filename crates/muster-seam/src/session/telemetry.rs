@@ -8,7 +8,9 @@ use muster_core::config::Config;
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_core::input::{Action, Bindings};
-use muster_core::telemetry::event::{ActionRef, ActionSource, CoreAction, Outcome, Setup};
+use muster_core::telemetry::event::{
+    ActionRef, ActionSource, CoreAction, ErrorCode, Outcome, Setup, Subsystem,
+};
 use muster_core::telemetry::{Files, Recorder, Role, TelemetryEvent};
 use muster_daemon_proto::install::INSTALL;
 
@@ -60,6 +62,11 @@ pub(crate) fn record(event: TelemetryEvent) {
     if let Some(recorder) = &poison::lock(&TELEMETRY, "telemetry").recorder {
         recorder.record(event);
     }
+}
+
+/// Records that something Muster does for a person failed.
+pub(crate) fn failed(subsystem: Subsystem, code: ErrorCode) {
+    record(TelemetryEvent::FeatureError { subsystem, code });
 }
 
 /// Records an action the person picked in a window, by the name its menu item carries. A name

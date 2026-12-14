@@ -315,11 +315,12 @@ fn run(
     // Before the restore, which brings the saved panes back on a thread of its own and is not
     // waited for: until it ends, a wake for a pane not yet back is held for it.
     shared.start_doorbell();
+    // Before the plugins load and the panes come back, either of which can fail.
+    shared.telemetry.start();
     // Before the restore too, so that a plugin is told of each pane as it comes back.
     let how = if state.is_some() { plugins::Started::Restored } else { plugins::Started::Fresh };
     shared.plugins.start(Arc::downgrade(&shared), how, Vec::new());
     shared.schedules.start(Arc::downgrade(&shared));
-    shared.telemetry.start();
     #[cfg(debug_assertions)]
     test_clock::serves(&shared);
     serve(&shared, signals, stopping).map_err(Failure::Other)?;
@@ -387,7 +388,10 @@ fn wait(shared: &Shared, stop: &Receiver<Stop>, persister: &Persister) {
     let socket = &shared.socket.path;
     // Panes closed before a handoff may still have processes to kill, and nothing would kill
     // them after this daemon exits. The new daemon serves meanwhile, so waiting costs nothing.
-    let handed_off = || pane::wait_for_kills(pane::KILL_GRACE + Duration::from_secs(1));
+    let handed_off = || {
+        pane::wait_for_kills(pane::KILL_GRACE + Duration::from_secs(1));
+        write_last_telemetry(shared);
+    };
     loop {
         match stop.recv() {
             Ok(Stop::HandedOff) => return handed_off(),
@@ -433,6 +437,13 @@ fn wait(shared: &Shared, stop: &Receiver<Stop>, persister: &Persister) {
             },
         );
     }
+    write_last_telemetry(shared);
+    pane::wait_for_kills(pane::KILL_GRACE + Duration::from_secs(1));
+    let _ = std::fs::remove_file(socket);
+    daemon_log::last("daemon.stopped", fields! { "socket" => socket.display() });
+}
+
+fn write_last_telemetry(shared: &Shared) {
     if !shared.telemetry.flush(telemetry::LAST_WRITE) {
         log::warn(
             "daemon.telemetry.stopped_unwritten",
@@ -443,9 +454,6 @@ fn wait(shared: &Shared, stop: &Receiver<Stop>, persister: &Persister) {
             },
         );
     }
-    pane::wait_for_kills(pane::KILL_GRACE + Duration::from_secs(1));
-    let _ = std::fs::remove_file(socket);
-    daemon_log::last("daemon.stopped", fields! { "socket" => socket.display() });
 }
 
 /// Finds the state a previous run of this daemon saved, and what to write this run's with.

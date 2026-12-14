@@ -12,8 +12,10 @@ use crate::clock;
 use crate::compaction::Pending;
 use crate::messages::AGENT_TO_COME;
 use crate::pane::{Pane, PaneIo, TerminalPane};
+use crate::telemetry::Telemetry;
 
 use super::Session;
+use super::lifecycle;
 use super::resume::forget_crash;
 
 /// Keeps `record` as the API describes it, and tells subscribers when it appears, or changes in
@@ -22,6 +24,7 @@ fn api_pane(
     held: &mut BTreeMap<String, muster_api::Pane>,
     plugins: &mut crate::plugins::PaneObserver,
     api: &Api,
+    telemetry: &Telemetry,
     cause: Option<&Cause>,
     record: &proto::Pane,
     hidden: bool,
@@ -30,6 +33,13 @@ fn api_pane(
     let before = held.insert(record.pane.clone(), now.clone());
     let news = before.as_ref().is_none_or(|before| crate::api::panes::news(before, &now));
     let appeared = before.is_none();
+    if let Some(before) = before.as_ref().filter(|_| news) {
+        for (event, end) in lifecycle::between(before, &now) {
+            if let Some(event) = lifecycle::record(&now, event, end) {
+                telemetry.record(event);
+            }
+        }
+    }
     if news {
         plugins.take(before, &now);
     }
@@ -372,6 +382,7 @@ impl Session {
                     &mut self.api_panes,
                     &mut self.plugins,
                     &self.api,
+                    &self.telemetry,
                     self.cause.as_ref(),
                     record,
                     hidden,
@@ -511,6 +522,7 @@ impl Session {
                     &mut self.api_panes,
                     &mut self.plugins,
                     &self.api,
+                    &self.telemetry,
                     self.cause.as_ref(),
                     &pane.record,
                     hidden,

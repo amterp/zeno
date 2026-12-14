@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
+use muster_core::telemetry::event::{ErrorCode, Subsystem};
 use muster_daemon_proto as proto;
 use muster_lua::command::RunsOn;
 use muster_lua::host::{
@@ -219,6 +220,8 @@ struct Worker {
     /// Pushed plugins left out so that the built-in one of the same name runs, while every
     /// plugin but the built-in ones is off.
     left_out: Vec<String>,
+    /// Those whose last load failed, so that each is recorded once for as long as it keeps failing.
+    failing: BTreeSet<PluginId>,
 }
 
 /// Beside the plugins' state: the plugins a disable the worker did not answer asked to turn off,
@@ -375,6 +378,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         code,
         pushed: None,
         left_out: Vec::new(),
+        failing: BTreeSet::new(),
     };
     worker.leave_turned_off(&state.with_file_name(TURNED_OFF), no_scripts);
     worker.pushed = worker.last_pushed();
@@ -499,7 +503,19 @@ impl Worker {
         }
         self.runtime.set_limits(limits);
         self.runtime.adopt(&heirs);
-        self.runtime.load(&sources, &settings);
+        let failing: BTreeSet<PluginId> = self
+            .runtime
+            .load(&sources, &settings)
+            .into_iter()
+            .filter(|report| matches!(report.outcome, LoadOutcome::Failed { .. }))
+            .map(|report| report.plugin)
+            .collect();
+        if let Some(shared) = self.shared.upgrade() {
+            for _ in failing.difference(&self.failing) {
+                shared.telemetry.failed(Subsystem::PluginLoad, ErrorCode::Failed);
+            }
+        }
+        self.failing = failing;
         self.listened();
     }
 
@@ -1591,6 +1607,7 @@ end)
             code: Code::new(code_dir),
             pushed: None,
             left_out: Vec::new(),
+            failing: BTreeSet::new(),
         };
         worker.load();
         // Stage the exact race: restore finished (shared is not restoring), while PaneOpened("late")
@@ -1672,6 +1689,7 @@ muster.watch_panes({ "pane.facts", "pane.session" }, {}, function() record("watc
             code: Code::new(code_dir),
             pushed: None,
             left_out: Vec::new(),
+            failing: BTreeSet::new(),
         };
         worker.load();
         feed.push_batch(vec![
