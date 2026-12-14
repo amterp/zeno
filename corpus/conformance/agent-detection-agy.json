@@ -794,6 +794,78 @@
         "state": "idle",
         "prompt": ""
       }
+    },
+    {
+      "expect": {
+        "state": "working",
+        "prompt": ""
+      },
+      "given": {
+        "agent": "agy",
+        "screen": "⣯  1/8 steps · Running command...\n  ⎿  ✓ Open the inventory\n     ● Count the boxes\n     ○ Record the total\n     ⋮ 5 more\n──────────────────────────────────────────────────────────────\n>\n──────────────────────────────────────────────────────────────\nesc to cancel\n"
+      },
+      "name": "agy 1.5.30: short active task list with the cancel footer",
+      "why": "A step count can follow the spinner instead of a verb. An empty working composer can take an urgent message."
+    },
+    {
+      "expect": {
+        "state": "working",
+        "prompt": "Leave the last box for me"
+      },
+      "given": {
+        "agent": "agy",
+        "screen": "⣯  1/8 steps · Running command...\n  ⎿  ✓ Open the inventory\n     ● Count the boxes\n     ○ Record the total\n     ○ Check the count\n     ○ Save the notes\n     ○ Mark the shelf\n     ⋮ 2 more\n──────────────────────────────────────────────────────────────\n> Leave the last box for me\n──────────────────────────────────────────────────────────────\nExample status · 12%\n"
+      },
+      "name": "agy 1.5.30: active task list under a custom status line",
+      "why": "A custom footer replaces the cancel hint, and the draft still holds the working composer."
+    },
+    {
+      "expect": {
+        "state": "working",
+        "prompt": ""
+      },
+      "given": {
+        "agent": "agy",
+        "screen": "⣷  1/12 steps · Running command...\n  ⎿  ✓ Open the inventory\n     ● Count the boxes\n     ○ Record the total\n     ○ Check the count\n     ○ Save the notes\n     ○ Mark the shelf\n     ○ Label the folders\n     ○ Sort the receipts\n     ○ Check the dates\n     ○ File the receipts\n     ⋮ 2 more\n──────────────────────────────────────────────────────────────\n>\n──────────────────────────────────────────────────────────────\nExample status · 12%\n"
+      },
+      "name": "agy 1.5.30: active task list beyond the bottom twelve nonempty rows",
+      "why": "The full list reaches the composer even when the spinner is above the ordinary spinner rule's window."
+    },
+    {
+      "expect": {
+        "state": "working",
+        "prompt": ""
+      },
+      "given": {
+        "agent": "agy",
+        "screen": "⣯  1/8 steps · Running comman...\n  ⎿  ✓ Open the inventory\n     ● Count the boxes in the...\n     ○ Record the total\n     ⋮ 5 more\n────────────────────────────────\n>\n────────────────────────────────\nExample status · 12%\n"
+      },
+      "name": "agy 1.5.30: active task list clipped at 32 columns",
+      "why": "A clipped step or spinner label can still leave an active task list and an empty composer."
+    },
+    {
+      "expect": {
+        "state": "idle",
+        "prompt": ""
+      },
+      "given": {
+        "agent": "agy",
+        "screen": "  ⎿  ✓ Open the inventory\n     ✓ Count the boxes\n     ✓ Record the total\n──────────────────────────────────────────────────────────────\n>\n──────────────────────────────────────────────────────────────\nExample status · 12%\n"
+      },
+      "name": "agy 1.5.30: finished task list above the idle composer",
+      "why": "Completed steps can stay on screen after the spinner disappears."
+    },
+    {
+      "expect": {
+        "state": "idle",
+        "prompt": ""
+      },
+      "given": {
+        "agent": "agy",
+        "screen": "  ⣯  1/8 steps · Running command...\n    ⎿  ✓ Open the inventory\n       ● Count the boxes\n       ○ Record the total\n       ⋮ 5 more\n──────────────────────────────────────────────────────────────\n>\n──────────────────────────────────────────────────────────────\nExample status · 12%\n"
+      },
+      "name": "agy 1.5.30: step spinner quoted in an answer",
+      "why": "Antigravity indents the answer, including an example of the spinner and task list in the answer's own text."
     }
   ]
 }

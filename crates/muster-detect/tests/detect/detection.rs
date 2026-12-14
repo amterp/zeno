@@ -77,12 +77,14 @@ fn recorded_antigravity_screens_and_prompts() {
             Input { screen: text("screen"), title: text("title"), progress: text("progress") };
         let typed = given["typed"].as_str().unwrap_or(input.screen);
         let detected = manifests.detect(Some(&agent), input);
-        let prompt = prompt_value(manifests.prompt(&agent, input, typed));
+        let prompt = manifests
+            .prompt(&agent, input, typed)
+            .or_else(|| manifests.prompt_at_work(&agent, input, typed));
         Ok(fields([
             ("state", Some(json!(detected.state.as_str()))),
             ("skipStateUpdate", detected.skip_state_update.then_some(json!(true))),
             ("waiting", detected.waiting.map(Value::String)),
-            ("prompt", Some(prompt)),
+            ("prompt", Some(prompt_value(prompt))),
         ]))
     });
     assert_eq!(ran, corpus.cases.len());
