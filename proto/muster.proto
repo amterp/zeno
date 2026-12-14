@@ -1125,11 +1125,16 @@ message MoveTab {
 
   // Where it goes: an open window's pid, as `muster window` heads it, or a window's name such as
   // `window-2`, which may be a window that is closed - the tab is there when it is reopened.
-  // Empty means this window, and then the tab comes on screen: whoever asked is looking here.
+  // Empty means this window, and then a tab arriving from another window comes on screen.
   // A tab moved to a window by name joins the end of its list without coming on screen - naming
   // this window too, since a CLI outside every pane reaches whichever window answers first. A
   // window that switched tabs on something done elsewhere is one that types into the wrong pane.
   string window = 2;
+
+  // Optional placement in the destination window. At most one may be set; when neither is set, a
+  // tab arriving from another window joins the end.
+  string before = 3;
+  string after = 4;
 }
 
 // Calls a tab what somebody wants to call it.
@@ -4075,6 +4080,7 @@ message Event {
     WindowFrameChanged window_frame_changed = 130;
     QuickTerminalChanged quick_terminal_changed = 170;
     QuickTerminalSettings quick_terminal_settings = 171;
+    WorkspaceChangeRefused workspace_change_refused = 230;
   }
 
   // The window this event is for, by its name, or empty for one about the whole app: what the
@@ -4095,6 +4101,14 @@ message PluginActionsChanged {}
 message WindowFrameChanged {
   WindowRect frame = 1;
   bool full_screen = 2;
+}
+
+// A workspace change applied optimistically in the app was refused by the workstation's daemon.
+// The window is restored to what the daemon holds, and this carries why so the shell can show a
+// notice.
+message WorkspaceChangeRefused {
+  string request = 1;
+  string reason = 2;
 }
 
 message QuickTerminalChanged {

@@ -332,7 +332,11 @@ fn panes_listed_in(tab: &str) -> Vec<String> {
 }
 
 fn move_tab(tab: &str, window: &str) -> request::Payload {
-    request::Payload::MoveTab(MoveTab { tab_id: tab.to_string(), window: window.to_string() })
+    request::Payload::MoveTab(MoveTab {
+        tab_id: tab.to_string(),
+        window: window.to_string(),
+        ..MoveTab::default()
+    })
 }
 
 fn holder(daemon: &Daemon, tab: &str) -> Option<String> {

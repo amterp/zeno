@@ -514,8 +514,9 @@ hands the click to. Questions are answered by whichever window was asked.
 
 `muster tab move --tab <TAB> --window <WINDOW>` hands a tab to another window with every pane in it
 still running, and without `--window` it brings the tab here. Move Tab to Window in the Tab menu does
-the same, and so does dragging a tab's caption into another window's agent list. Every tab has
-a caption, including when the window holds only one. Pane rows can be dragged within their window.
+the same. Dragging a tab's caption in the agent list reorders tabs within the window or moves the tab
+into another window at the dropped position, through the same path as `muster tab reorder`. Every tab
+has a caption, including when the window holds only one. Pane rows can be dragged within their window.
 
 So `muster window new` is not a way to look at the same agents twice: the window you ask for holds
 nothing until it makes a tab of its own.

@@ -1052,6 +1052,7 @@ fn a_conversation_carries_its_draft_and_pending_post_to_the_other_window() {
     assert_ok(&answer(request::Payload::MoveTab(MoveTab {
         tab_id: tab,
         window: "window-2".into(),
+        ..MoveTab::default()
     })));
     assert_eq!(open_group("window-2", "g").pane_id, pane.pane_id);
     until_sent("window-2", post_outcome::State::Pending);
@@ -1078,6 +1079,7 @@ fn a_replacement_pane_does_not_overwrite_the_closed_panes_draft() {
     assert_ok(&answer(request::Payload::MoveTab(MoveTab {
         tab_id: view("window-1").tab_id,
         window: "window-2".into(),
+        ..MoveTab::default()
     })));
     show("window-2");
     until_draft("window-2", "different words");
@@ -1098,7 +1100,11 @@ fn a_conversations_draft_survives_a_move_from_a_closed_window() {
     assert_ok(&answer_in("window-1", request::Payload::CloseWindow(CloseWindow {})));
     assert_ok(&answer_in(
         "window-2",
-        request::Payload::MoveTab(MoveTab { tab_id, window: "window-2".into() }),
+        request::Payload::MoveTab(MoveTab {
+            tab_id,
+            window: "window-2".into(),
+            ..MoveTab::default()
+        }),
     ));
 
     assert_eq!(open_group("window-2", "g").pane_id, opened.pane_id);
@@ -1117,6 +1123,7 @@ fn a_draft_in_a_tab_moved_to_a_closed_window_survives_app_relaunch() {
     assert_ok(&answer(request::Payload::MoveTab(MoveTab {
         tab_id: view("window-1").tab_id,
         window: "window-2".into(),
+        ..MoveTab::default()
     })));
     assert_ok(&answer(request::Payload::Quitting(Quitting { close_sessions: false })));
 

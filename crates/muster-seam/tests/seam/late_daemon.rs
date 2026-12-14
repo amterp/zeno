@@ -652,6 +652,7 @@ fn a_tab_moved_away_and_back_does_not_recover_its_fold_while_a_daemon_is_missing
         assert_ok(&send(request::Payload::MoveTab(MoveTab {
             tab_id: "t1".to_string(),
             window: to.to_string(),
+            ..MoveTab::default()
         })));
     }
     let Some(response::Payload::Window(window)) =

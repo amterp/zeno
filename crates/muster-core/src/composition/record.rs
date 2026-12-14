@@ -241,6 +241,12 @@ impl MusterTab {
 /// where every other tab strip puts one, unless it was held with a place beside another tab
 /// ([`Composition::hold_after`]). `cmd+1` to `cmd+9` and `next_tab` walk that list, and a tab on the
 /// list that no daemon still holds is not on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TabPlacement {
+    Before(TabId),
+    After(TabId),
+}
+
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Composition {
     pub zoom_selection: crate::zoom::ZoomSelection,
@@ -265,8 +271,8 @@ pub struct Composition {
     /// tab this window asked for: the answer naming it arrives before the event describing it,
     /// and the region opens at the reconcile that finally sees it.
     held: BTreeSet<TabId>,
-    /// Where a held tab's region is to open, by the tab it goes after, until it opens.
-    placed_after: BTreeMap<TabId, TabId>,
+    /// Where a held tab's region is to open, by the tab it goes before or after, until it opens.
+    placed: BTreeMap<TabId, TabPlacement>,
     /// Machines' parts of held tabs that are not to be taken into them: parts taken out of their
     /// tab while their machine was unreachable, on their way into a tab of their own
     /// (`crate::spanning::departed`). Each is forgotten once its machine no longer holds it.
@@ -377,7 +383,7 @@ impl Composition {
             held.settle_focus();
         } else {
             let at = self.opening_at(&tab);
-            self.placed_after.remove(&tab);
+            self.placed.remove(&tab);
             self.tabs.insert(
                 at,
                 MusterTab {
@@ -391,19 +397,24 @@ impl Composition {
         Some(id)
     }
 
-    /// Where a tab opening now goes in the list: after the tab it was held after, or on the end.
+    /// Where a tab opening now goes in the list: before or after the tab it was held beside, or
+    /// on the end.
     ///
-    /// A tab held after one that is itself still waiting to open goes where that one will, so
-    /// several tabs held one after another keep that order whichever of them opens first.
+    /// A tab held beside one that is itself still waiting to open goes where that one will, so
+    /// several tabs held in sequence keep that order whichever of them opens first.
     fn opening_at(&self, tab: &TabId) -> usize {
-        let mut after = self.placed_after.get(tab);
-        // Bounded by the hints there are, so that two tabs each held after the other end.
-        for _ in 0..=self.placed_after.len() {
-            let Some(anchor) = after else { break };
+        let mut next = self.placed.get(tab);
+        // Bounded by the hints there are, so that cyclic hints terminate.
+        for _ in 0..=self.placed.len() {
+            let Some(placement) = next else { break };
+            let (anchor, offset) = match placement {
+                TabPlacement::Before(anchor) => (anchor, 0),
+                TabPlacement::After(anchor) => (anchor, 1),
+            };
             if let Some(at) = self.tabs.iter().position(|held| &held.id == anchor) {
-                return at + 1;
+                return at + offset;
             }
-            after = self.placed_after.get(anchor);
+            next = self.placed.get(anchor);
         }
         self.tabs.len()
     }
@@ -471,6 +482,13 @@ impl Composition {
         self.held.insert(tab);
     }
 
+    /// Says this window holds a tab whose region is to open just before `before`, rather than on
+    /// the end where a tab opening goes.
+    pub fn hold_before(&mut self, tab: TabId, before: TabId) {
+        self.placed.insert(tab.clone(), TabPlacement::Before(before));
+        self.held.insert(tab);
+    }
+
     /// Says this window holds a tab whose region is to open just after `after`, rather than on
     /// the end where a tab opening goes.
     ///
@@ -480,8 +498,45 @@ impl Composition {
     /// `after` is not in the list by then, the tab goes on the end too. Nothing is brought on
     /// screen, for the reason [`Composition::open_region`] gives.
     pub fn hold_after(&mut self, tab: TabId, after: TabId) {
-        self.placed_after.insert(tab.clone(), after);
+        self.placed.insert(tab.clone(), TabPlacement::After(after));
         self.held.insert(tab);
+    }
+
+    /// Moves an already-open tab before `before`, after `after`, or to the end when neither is
+    /// given, keeping whichever tab is on screen. Returns whether the order changed.
+    pub fn reorder_tab(
+        &mut self,
+        tab: &TabId,
+        before: Option<&TabId>,
+        after: Option<&TabId>,
+    ) -> bool {
+        if before.is_some() && after.is_some() {
+            return false;
+        }
+        if before == Some(tab) || after == Some(tab) {
+            return false;
+        }
+        let Some(from) = self.tabs.iter().position(|held| &held.id == tab) else {
+            return false;
+        };
+        if let Some(anchor) = before.or(after)
+            && !self.tabs.iter().any(|held| &held.id == anchor)
+        {
+            return false;
+        }
+        let moved = self.tabs.remove(from);
+        let to = if let Some(anchor) = before {
+            self.tabs.iter().position(|held| &held.id == anchor).unwrap_or(self.tabs.len())
+        } else if let Some(anchor) = after {
+            self.tabs
+                .iter()
+                .position(|held| &held.id == anchor)
+                .map_or(self.tabs.len(), |at| at + 1)
+        } else {
+            self.tabs.len()
+        };
+        self.tabs.insert(to, moved);
+        from != to
     }
 
     /// Says this window no longer holds a tab, and takes it out of the list.
@@ -491,7 +546,7 @@ impl Composition {
     /// lands on whatever took its place, as it does when a tab closes.
     pub fn let_go(&mut self, tab: &TabId) {
         self.held.remove(tab);
-        self.placed_after.remove(tab);
+        self.placed.remove(tab);
         let was_at = self.showing_at();
         self.tabs.retain(|held| &held.id != tab);
         self.settle_showing(was_at);
@@ -843,4 +898,78 @@ fn panes_of(mirror: &Mirror, tab: &TabId) -> Vec<PaneId> {
         return mirror.panes_in_tab(tab).map(|pane| pane.id.clone()).collect();
     }
     ordered
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tab_ids(composition: &Composition) -> Vec<&str> {
+        composition.tabs().map(|tab| tab.id.as_str()).collect()
+    }
+
+    fn with_tabs(names: &[&str]) -> Composition {
+        let mut composition = Composition::new();
+        let local = DaemonId::new("local");
+        composition.attach_daemon(Daemon {
+            id: local.clone(),
+            endpoint: Endpoint::Local { socket_path: None },
+        });
+        for name in names {
+            composition.open_region(&local, TabId::new(*name));
+        }
+        composition
+    }
+
+    #[test]
+    fn reorder_tab_moves_before_after_and_to_end_without_changing_showing() {
+        let mut composition = with_tabs(&["t1", "t2", "t3"]);
+        composition.show(&TabId::new("t1"));
+
+        assert!(composition.reorder_tab(&TabId::new("t3"), Some(&TabId::new("t1")), None));
+        assert_eq!(tab_ids(&composition), ["t3", "t1", "t2"]);
+        assert_eq!(composition.showing().map(TabId::as_str), Some("t1"));
+
+        assert!(composition.reorder_tab(&TabId::new("t3"), None, Some(&TabId::new("t2"))));
+        assert_eq!(tab_ids(&composition), ["t1", "t2", "t3"]);
+        assert_eq!(composition.showing().map(TabId::as_str), Some("t1"));
+
+        assert!(composition.reorder_tab(&TabId::new("t1"), None, None));
+        assert_eq!(tab_ids(&composition), ["t2", "t3", "t1"]);
+        assert_eq!(composition.showing().map(TabId::as_str), Some("t1"));
+
+        assert!(!composition.reorder_tab(&TabId::new("t2"), Some(&TabId::new("t2")), None));
+        assert!(!composition.reorder_tab(&TabId::new("t2"), Some(&TabId::new("t3")), None));
+        assert!(!composition.reorder_tab(&TabId::new("t2"), Some(&TabId::new("missing")), None));
+        assert!(!composition.reorder_tab(
+            &TabId::new("t2"),
+            Some(&TabId::new("t3")),
+            Some(&TabId::new("t1")),
+        ));
+    }
+
+    #[test]
+    fn hold_before_and_hold_after_place_new_and_spanning_tabs() {
+        let mut composition = with_tabs(&["t1", "t2"]);
+        let local = DaemonId::new("local");
+        let devenv = DaemonId::new("devenv");
+        composition.attach_daemon(Daemon {
+            id: devenv.clone(),
+            endpoint: Endpoint::Local { socket_path: None },
+        });
+
+        composition.hold_before(TabId::new("t3"), TabId::new("t2"));
+        composition.open_region(&local, TabId::new("t3"));
+        composition.open_region(&devenv, TabId::new("t3"));
+        assert_eq!(tab_ids(&composition), ["t1", "t3", "t2"]);
+        assert_eq!(composition.tab(&TabId::new("t3")).expect("t3").regions.len(), 2);
+
+        assert!(composition.reorder_tab(&TabId::new("t3"), Some(&TabId::new("t1")), None));
+        assert_eq!(tab_ids(&composition), ["t3", "t1", "t2"]);
+        assert_eq!(composition.tab(&TabId::new("t3")).expect("t3").regions.len(), 2);
+
+        composition.hold_after(TabId::new("t4"), TabId::new("t1"));
+        composition.open_region(&local, TabId::new("t4"));
+        assert_eq!(tab_ids(&composition), ["t3", "t1", "t4", "t2"]);
+    }
 }

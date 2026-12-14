@@ -3463,6 +3463,7 @@ fn tab(
         WithTab::Move { tab, .. } => send(request::Payload::MoveTab(MoveTab {
             tab_id: tab.clone().unwrap_or_default(),
             window: window.unwrap_or_default().to_string(),
+            ..MoveTab::default()
         })),
         WithTab::Reorder { tab, before, after, .. } => {
             Asking::ReorderTab(Box::new(muster_api::workspace_request::TabReorder {

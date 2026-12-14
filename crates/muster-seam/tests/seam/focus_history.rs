@@ -137,6 +137,7 @@ fn a_pane_a_closed_window_holds_now_is_stepped_over() {
     assert_ok(&answer(request::Payload::MoveTab(MoveTab {
         tab_id: given,
         window: name.to_string(),
+        ..MoveTab::default()
     })));
     until(
         "the tab given to the closed window to leave this one",

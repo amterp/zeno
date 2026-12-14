@@ -1712,7 +1712,9 @@ struct SidebarTests {
 
     #expect(SidebarModel.drop(tab: "w1:t1", pane: key, fromThisWindow: true) == .pane(key))
     #expect(SidebarModel.drop(tab: "w1:t1", pane: key, fromThisWindow: false) == .tab("w1:t1"))
-    #expect(SidebarModel.drop(tab: "w1:t1", pane: nil, fromThisWindow: true) == nil)
+    #expect(SidebarModel.drop(tab: "w1:t1", pane: nil, fromThisWindow: true) == .tab("w1:t1"))
+    #expect(
+      SidebarModel.drop(tab: "w1:t1", pane: nil, fromThisWindow: false, fromThisApp: false) == nil)
     #expect(SidebarModel.drop(tab: nil, pane: key, fromThisWindow: false) == nil)
   }
 
@@ -2788,6 +2790,276 @@ struct SidebarTests {
     #expect(listed.directory == "/Users/a/src/muster")
     #expect(listed.label == "payments spike")
   }
+
+  @Test("tab drop snaps to tab boundaries, skips no-ops, and stops before non-tab sections")
+  func tabDropBoundariesAndNoOps() {
+    let r = Roster(
+      tabs: [
+        tab("local", "t1", place: 1, panes: [pane("local", "p1")]),
+        tab("local", "t2", place: 2, panes: [pane("local", "p2", place: 2)]),
+        tab("local", "t3", place: 3, panes: [pane("local", "p3", place: 3)]),
+      ],
+      machines: [
+        Roster.Machine(id: "local", state: "connected", panes: 3),
+        Roster.Machine(id: "devenv", state: "connected", panes: 0),
+      ],
+      hidden: [tab("local", "h1", place: 0, onScreen: false, panes: [pane("local", "hp1")])],
+      quickTerminal: pane("local", "qt1"))
+    let rows = SidebarModel.rows(roster: r, agents: [:])
+    // Tab rows: t1=[0,1], t2=[2,3], t3=[4,5], machine=6, hidden=7, hp1=8, quickTerminal=9.
+
+    // Dragging t1 to its own position (above t1 or between t1 and t2) is a no-op.
+    #expect(SidebarModel.tabDrop(tab: "t1", in: rows, proposedRow: 0, operation: .above) == nil)
+    #expect(SidebarModel.tabDrop(tab: "t1", in: rows, proposedRow: 1, operation: .on) == nil)
+    #expect(SidebarModel.tabDrop(tab: "t1", in: rows, proposedRow: 2, operation: .above) == nil)
+
+    // Dragging t1 into t2's lower half snaps before t3; past t3 or over machine/hidden snaps after t3.
+    #expect(
+      SidebarModel.tabDrop(tab: "t1", in: rows, proposedRow: 3, operation: .on)
+        == SidebarModel.TabDrop(dropRow: 4, dropOperation: .above, placement: .before("t3")))
+    #expect(
+      SidebarModel.tabDrop(tab: "t1", in: rows, proposedRow: 6, operation: .on)
+        == SidebarModel.TabDrop(dropRow: 6, dropOperation: .above, placement: .after("t3")))
+    #expect(
+      SidebarModel.tabDrop(tab: "t1", in: rows, proposedRow: 9, operation: .on)
+        == SidebarModel.TabDrop(dropRow: 6, dropOperation: .above, placement: .after("t3")))
+
+    // Dragging t3 up to the top snaps before t1; onto t2's caption snaps before t2.
+    #expect(
+      SidebarModel.tabDrop(tab: "t3", in: rows, proposedRow: 0, operation: .above)
+        == SidebarModel.TabDrop(dropRow: 0, dropOperation: .above, placement: .before("t1")))
+    #expect(
+      SidebarModel.tabDrop(tab: "t3", in: rows, proposedRow: 2, operation: .on)
+        == SidebarModel.TabDrop(dropRow: 2, dropOperation: .above, placement: .before("t2")))
+
+    // Cross-window tab can land before t1, between tabs, or after t3.
+    #expect(
+      SidebarModel.tabDrop(tab: "other", in: rows, proposedRow: 0, operation: .above)
+        == SidebarModel.TabDrop(dropRow: 0, dropOperation: .above, placement: .before("t1")))
+    #expect(
+      SidebarModel.tabDrop(tab: "other", in: rows, proposedRow: 2, operation: .above)
+        == SidebarModel.TabDrop(dropRow: 2, dropOperation: .above, placement: .before("t2")))
+    #expect(
+      SidebarModel.tabDrop(tab: "other", in: rows, proposedRow: -1, operation: .on)
+        == SidebarModel.TabDrop(dropRow: 6, dropOperation: .above, placement: .after("t3")))
+
+    // Empty window accepts a cross-window tab at the end.
+    #expect(
+      SidebarModel.tabDrop(tab: "other", in: [], proposedRow: 0, operation: .above)
+        == SidebarModel.TabDrop(dropRow: -1, dropOperation: .on, placement: .end))
+  }
+
+  @Test("folded tab captions move smoothly in both directions")
+  func foldedTabDropDirections() {
+    let rows = SidebarModel.rows(
+      roster: roster([
+        Roster.Tab(
+          id: "t1", daemons: ["local"], place: 1, label: "Tab 1", onScreen: true, folded: true,
+          panes: [pane("local", "p1")]),
+        Roster.Tab(
+          id: "t2", daemons: ["local"], place: 2, label: "Tab 2", onScreen: false, folded: true,
+          panes: [pane("local", "p2", place: 2)]),
+        Roster.Tab(
+          id: "t3", daemons: ["local"], place: 3, label: "Tab 3", onScreen: false, folded: true,
+          panes: [pane("local", "p3", place: 3)]),
+      ]), agents: [:])
+
+    #expect(
+      SidebarModel.tabDrop(tab: "t1", in: rows, proposedRow: 1, operation: .on)
+        == SidebarModel.TabDrop(dropRow: 2, dropOperation: .above, placement: .before("t3")))
+    #expect(
+      SidebarModel.tabDrop(tab: "t3", in: rows, proposedRow: 1, operation: .on)
+        == SidebarModel.TabDrop(dropRow: 1, dropOperation: .above, placement: .before("t2")))
+  }
+
+  @Test(
+    "spanning and standalone helper tabs can be picked up; hidden, machine and quick terminal rows cannot"
+  )
+  @MainActor func pickupRulesMatchTabReorderVerb() throws {
+    let sidebar = SidebarView(frame: NSRect(x: 0, y: 0, width: SidebarModel.width, height: 400))
+    let r = Roster(
+      tabs: [
+        Roster.Tab(
+          id: "spanning", daemons: ["local", "devenv"], place: 1, label: "Span", onScreen: true,
+          panes: [pane("local", "p1"), pane("devenv", "p2", place: 2)]),
+        Roster.Tab(
+          id: "nested-helpers", daemons: ["local"], place: 0, label: "Helpers", onScreen: false,
+          nestedHelpers: true, panes: [pane("local", "h1")]),
+        Roster.Tab(
+          id: "standalone-helpers", daemons: ["local"], place: 2, label: "Helpers", onScreen: false,
+          nestedHelpers: false, panes: [pane("local", "h2")]),
+      ],
+      machines: [
+        Roster.Machine(id: "local", state: "connected", panes: 3),
+        Roster.Machine(id: "devenv", state: "connected", panes: 0),
+      ],
+      hidden: [
+        tab("local", "hidden-tab", place: 0, onScreen: false, panes: [pane("local", "hp1")])
+      ],
+      quickTerminal: pane("local", "qt1"))
+    sidebar.apply(roster: r, agents: [:])
+    let table = try #require(tableView(in: sidebar))
+
+    // Nested helpers tab is not emitted as a caption row at all.
+    #expect(!sidebar.rows.contains { $0.isTab && $0.tab == "nested-helpers" })
+
+    let spanningRow = try #require(sidebar.rows.firstIndex { $0.isTab && $0.tab == "spanning" })
+    let standaloneRow = try #require(
+      sidebar.rows.firstIndex { $0.isTab && $0.tab == "standalone-helpers" })
+    let machineRow = try #require(sidebar.rows.firstIndex { $0.isMachine })
+    let hiddenCaptionRow = try #require(sidebar.rows.firstIndex { $0.isHiddenCaption })
+    let quickTerminalRow = try #require(sidebar.rows.firstIndex { $0.quickTerminal })
+
+    #expect(sidebar.tableView(table, pasteboardWriterForRow: spanningRow) != nil)
+    #expect(sidebar.tableView(table, pasteboardWriterForRow: standaloneRow) != nil)
+    #expect(sidebar.tableView(table, pasteboardWriterForRow: machineRow) == nil)
+    #expect(sidebar.tableView(table, pasteboardWriterForRow: hiddenCaptionRow) == nil)
+    #expect(sidebar.tableView(table, pasteboardWriterForRow: quickTerminalRow) == nil)
+  }
+
+  @Test("headless sidebar drag reorders tabs and keeps pane-onto-tab-caption drops working")
+  @MainActor func headlessTabAndPaneDrops() throws {
+    let window1 = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 300, height: 400), styleMask: [.titled],
+      backing: .buffered, defer: false)
+    let sidebar = SidebarView(frame: NSRect(x: 0, y: 0, width: SidebarModel.width, height: 400))
+    window1.contentView = sidebar
+
+    let p1 = pane("local", "p1")
+    let p2 = pane("local", "p2", place: 2)
+    sidebar.apply(
+      roster: roster([
+        tab("local", "t1", place: 1, panes: [p1]),
+        tab("local", "t2", place: 2, panes: [p2]),
+      ]), agents: [:])
+    let table = try #require(tableView(in: sidebar))
+
+    var droppedTabs: [(String, SidebarModel.TabPlacement)] = []
+    var groupedPanes: [(PaneKey, String)] = []
+    var arrangedPanes: [(PaneKey, PaneKey)] = []
+    sidebar.onTabDropped = { droppedTabs.append(($0, $1)) }
+    sidebar.onPaneGrouped = { groupedPanes.append(($0, $1)) }
+    sidebar.onPaneArranged = { arrangedPanes.append(($0, $1)) }
+
+    // Same-window tab drag: t2 before t1.
+    let sameWindowTab = FakeDraggingInfo(
+      source: table,
+      items: [(SidebarView.draggedTab, "t2")])
+    #expect(
+      sidebar.tableView(
+        table, validateDrop: sameWindowTab, proposedRow: 0, proposedDropOperation: .above)
+        == .move)
+    #expect(
+      sidebar.tableView(table, acceptDrop: sameWindowTab, row: 0, dropOperation: .above))
+    #expect(droppedTabs.count == 1)
+    #expect(droppedTabs[0].0 == "t2")
+    #expect(droppedTabs[0].1 == .before("t1"))
+
+    // No-op same-window tab drag: t1 above t1 is refused by validateDrop.
+    let noopTab = FakeDraggingInfo(
+      source: table,
+      items: [(SidebarView.draggedTab, "t1")])
+    #expect(
+      sidebar.tableView(table, validateDrop: noopTab, proposedRow: 0, proposedDropOperation: .above)
+        == [])
+
+    // Cross-window tab drag: t9 from another window of this app dropped after t2.
+    let window2 = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 300, height: 400), styleMask: [.titled],
+      backing: .buffered, defer: false)
+    let otherSource = NSView()
+    window2.contentView = otherSource
+    let crossWindowTab = FakeDraggingInfo(
+      source: otherSource,
+      items: [(SidebarView.draggedTab, "t9")])
+    #expect(
+      sidebar.tableView(
+        table, validateDrop: crossWindowTab, proposedRow: 4, proposedDropOperation: .above)
+        == .move)
+    #expect(
+      sidebar.tableView(table, acceptDrop: crossWindowTab, row: 4, dropOperation: .above))
+    #expect(droppedTabs.count == 2)
+    #expect(droppedTabs[1].0 == "t9")
+    #expect(droppedTabs[1].1 == .after("t2"))
+
+    // External-app tab drag (no NSView draggingSource) is refused.
+    let externalTab = FakeDraggingInfo(
+      source: nil,
+      items: [(SidebarView.draggedTab, "t9")])
+    #expect(
+      sidebar.tableView(
+        table, validateDrop: externalTab, proposedRow: 0, proposedDropOperation: .above)
+        == [])
+
+    // Pane row dropped on a tab caption still moves the pane into that tab.
+    let paneDrag = FakeDraggingInfo(
+      source: table,
+      items: [(SidebarView.draggedPane, PaneDrop.payload(p1.key))])
+    #expect(
+      sidebar.tableView(table, validateDrop: paneDrag, proposedRow: 2, proposedDropOperation: .on)
+        == .move)
+    #expect(sidebar.tableView(table, acceptDrop: paneDrag, row: 2, dropOperation: .on))
+    #expect(groupedPanes.count == 1)
+    #expect(groupedPanes[0].0 == p1.key)
+    #expect(groupedPanes[0].1 == "t2")
+
+    // Pane row dropped on another pane row still arranges the two panes.
+    #expect(
+      sidebar.tableView(table, validateDrop: paneDrag, proposedRow: 3, proposedDropOperation: .on)
+        == .move)
+    #expect(sidebar.tableView(table, acceptDrop: paneDrag, row: 3, dropOperation: .on))
+    #expect(arrangedPanes.count == 1)
+    #expect(arrangedPanes[0].0 == p1.key)
+    #expect(arrangedPanes[0].1 == p2.key)
+  }
+}
+
+private final class FakeDraggingInfo: NSObject, NSDraggingInfo {
+  private let source: Any?
+  private let pasteboard: NSPasteboard
+
+  init(source: Any?, items: [(NSPasteboard.PasteboardType, String)]) {
+    self.source = source
+    let pb = NSPasteboard.withUniqueName()
+    pb.clearContents()
+    let item = NSPasteboardItem()
+    for (type, value) in items {
+      item.setString(value, forType: type)
+    }
+    pb.writeObjects([item])
+    self.pasteboard = pb
+    super.init()
+  }
+
+  var draggingDestinationWindow: NSWindow? { nil }
+  var draggingSourceOperationMask: NSDragOperation { .move }
+  var draggingLocation: NSPoint { .zero }
+  var draggedImageLocation: NSPoint { .zero }
+  var draggedImage: NSImage? { nil }
+  var draggingPasteboard: NSPasteboard { pasteboard }
+  var draggingSource: Any? { source }
+  var draggingSequenceNumber: Int { 0 }
+  var draggingFormation: NSDraggingFormation {
+    get { .default }
+    set {}
+  }
+  var animatesToDestination: Bool {
+    get { false }
+    set {}
+  }
+  var numberOfValidItemsForDrop: Int {
+    get { 1 }
+    set {}
+  }
+  var springLoadingHighlight: NSSpringLoadingHighlight { .none }
+  func slideDraggedImage(to screenPoint: NSPoint) {}
+  func enumerateDraggingItems(
+    options enumOpts: NSDraggingItemEnumerationOptions, for view: NSView?,
+    classes classArray: [AnyClass],
+    searchOptions: [NSPasteboard.ReadingOptionKey: Any],
+    using block: (NSDraggingItem, Int, UnsafeMutablePointer<ObjCBool>) -> Void
+  ) {}
+  func resetSpringLoading() {}
 }
 
 /// Whether two colours paint the same under the current drawing appearance. Compared as sRGB

@@ -49,7 +49,9 @@ use super::{
 };
 use crate::ffi;
 use crate::holding::named_after_a_process;
-use crate::proto::{Event, RaiseWindow, ReopenWindow, WindowFrameChanged, WindowRect, event};
+use crate::proto::{
+    Event, RaiseWindow, ReopenWindow, WindowFrameChanged, WindowRect, WorkspaceChangeRefused, event,
+};
 
 /// How long a window's frame must go unchanged before the daemon is told it, so that a drag is
 /// one request and one write of the daemon's file.
@@ -523,6 +525,7 @@ fn send(queue: &Arc<Queue>, owed: &Owed) -> Sent {
         // one to ask. Dropping the request would undo the change at the next settle.
         return Sent::Unanswered { connected: true };
     }
+    let mut refused_event = None;
     if !taken {
         log::warn(
             "workspace.refused",
@@ -536,6 +539,16 @@ fn send(queue: &Arc<Queue>, owed: &Owed) -> Sent {
                             between this window and the daemon, and the daemon's log has its side",
             },
         );
+        if let Owed::Change(WorkspaceChange::MoveTab { window, .. }) = owed {
+            refused_event = Some(
+                Event::new(event::Payload::WorkspaceChangeRefused(WorkspaceChangeRefused {
+                    request: owed.kind().to_string(),
+                    reason: answer.reason.clone(),
+                }))
+                .for_window(window.as_str()),
+            );
+        }
+        session.workspace.queue.settle_later();
     }
     if let Some(daemon_proto::answer::Detail::Workspace(snapshot)) = answer.detail {
         let workspace = wire::read(snapshot);
@@ -544,6 +557,10 @@ fn send(queue: &Arc<Queue>, owed: &Owed) -> Sent {
         if sync.confirmed.as_ref().is_none_or(|confirmed| workspace.rev >= confirmed.rev) {
             sync.confirmed = Some(workspace);
         }
+    }
+    drop(session);
+    if let Some(event) = refused_event {
+        ffi::emit(&event);
     }
     Sent::Answered
 }

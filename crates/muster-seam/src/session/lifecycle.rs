@@ -101,7 +101,7 @@ pub(crate) fn open(window: WindowId) -> Result<(), String> {
     };
     // Before settling, so a window opened onto a tab is not empty and asks no machine for one.
     if let Some(tab) = brings
-        && let Err(refusal) = move_tab(window, Some(tab.clone()), "")
+        && let Err(refusal) = move_tab(window, Some(tab.clone()), "", None, None)
     {
         log::warn(
             "window.tab.failed",

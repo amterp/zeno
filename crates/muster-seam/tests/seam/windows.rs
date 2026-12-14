@@ -198,6 +198,7 @@ fn tab_folds_belong_to_the_window_and_focusing_unfolds() {
         request::Payload::MoveTab(MoveTab {
             tab_id: first.clone(),
             window: "window-2".to_string(),
+            ..MoveTab::default()
         }),
     )));
     assert_eq!(folded("window-2", &first), Some(false));
@@ -225,7 +226,11 @@ fn moving_one_of_two_tabs_preserves_the_remaining_tabs_fold() {
     )));
     assert_ok(&answer(&in_window(
         "window-1",
-        request::Payload::MoveTab(MoveTab { tab_id: second, window: "window-2".to_string() }),
+        request::Payload::MoveTab(MoveTab {
+            tab_id: second,
+            window: "window-2".to_string(),
+            ..MoveTab::default()
+        }),
     )));
     let roster = read_window("window-1").roster.expect("roster");
     assert_eq!(roster.tabs.len(), 1);
@@ -371,7 +376,11 @@ fn a_conversations_partner_stays_the_same_when_its_tab_moves() {
     let before = group("window-1");
     assert_ok(&answer(&in_window(
         "window-1",
-        request::Payload::MoveTab(MoveTab { tab_id: first.clone(), window: "window-2".into() }),
+        request::Payload::MoveTab(MoveTab {
+            tab_id: first.clone(),
+            window: "window-2".into(),
+            ..MoveTab::default()
+        }),
     )));
     assert!(!listed("window-1").contains(&first));
     assert!(listed("window-2").contains(&first));
@@ -393,6 +402,7 @@ fn a_tab_moves_between_two_windows_here() {
         request::Payload::MoveTab(MoveTab {
             tab_id: first.clone(),
             window: "window-2".to_string(),
+            ..MoveTab::default()
         }),
     )));
 
@@ -427,6 +437,7 @@ fn a_tab_moved_to_a_window_by_name_joins_its_list_without_coming_on_screen() {
         request::Payload::MoveTab(MoveTab {
             tab_id: second.clone(),
             window: "window-1".to_string(),
+            ..MoveTab::default()
         }),
     )));
 
@@ -454,6 +465,7 @@ fn a_tab_moved_to_the_apps_pid_goes_to_the_window_in_front() {
         request::Payload::MoveTab(MoveTab {
             tab_id: first.clone(),
             window: std::process::id().to_string(),
+            ..MoveTab::default()
         }),
     )));
 
@@ -570,6 +582,7 @@ fn a_moved_tabs_bridges_are_counted_from_zero_in_the_window_it_moved_to() {
         request::Payload::MoveTab(MoveTab {
             tab_id: first.clone(),
             window: "window-2".to_string(),
+            ..MoveTab::default()
         }),
     )));
     assert_ok(&answer(&in_window(
@@ -684,6 +697,7 @@ fn a_request_from_a_pane_whose_tab_moved_is_about_the_window_it_moved_to() {
         request::Payload::MoveTab(MoveTab {
             tab_id: first.clone(),
             window: "window-2".to_string(),
+            ..MoveTab::default()
         }),
     )));
     assert_ok(&answer(&in_window(
@@ -844,7 +858,11 @@ fn going_to_an_agent_asking_goes_to_the_window_holding_it() {
     assert_eq!(first, "t1", "the first window did not open onto the agent's tab");
     assert_ok(&answer(&in_window(
         "window-1",
-        request::Payload::MoveTab(MoveTab { tab_id: first, window: "window-2".to_string() }),
+        request::Payload::MoveTab(MoveTab {
+            tab_id: first,
+            window: "window-2".to_string(),
+            ..MoveTab::default()
+        }),
     )));
     focus_window("window-1");
     daemon.set_agent_state("p1", AgentState::Blocked);
@@ -882,7 +900,11 @@ fn what_going_to_an_agent_asking_would_do_names_the_other_windows_agent() {
     assert_eq!(first, "t1", "the first window did not open onto the agent's tab");
     assert_ok(&answer(&in_window(
         "window-1",
-        request::Payload::MoveTab(MoveTab { tab_id: first, window: "window-2".to_string() }),
+        request::Payload::MoveTab(MoveTab {
+            tab_id: first,
+            window: "window-2".to_string(),
+            ..MoveTab::default()
+        }),
     )));
     focus_window("window-1");
     daemon.type_into("p1", "title Run the tests?");
@@ -954,6 +976,7 @@ fn reattaching_the_other_windows_pane_reattaches_it_there() {
         request::Payload::MoveTab(MoveTab {
             tab_id: first.clone(),
             window: "window-2".to_string(),
+            ..MoveTab::default()
         }),
     )));
     assert_ok(&answer(&in_window(
@@ -1043,7 +1066,11 @@ fn back_steps_over_a_pane_moved_to_the_other_window() {
         .expect("the pane is in one of the first window's tabs");
     assert_ok(&answer(&in_window(
         "window-1",
-        request::Payload::MoveTab(MoveTab { tab_id: tab, window: "window-2".to_string() }),
+        request::Payload::MoveTab(MoveTab {
+            tab_id: tab,
+            window: "window-2".to_string(),
+            ..MoveTab::default()
+        }),
     )));
 
     match answer(&in_window(

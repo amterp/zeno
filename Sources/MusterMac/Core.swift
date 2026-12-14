@@ -241,16 +241,18 @@ public enum Core {
     }
   }
 
-  /// Hands a tab to another window. An empty tab means the one this window is showing, and an
-  /// empty window means this one.
+  /// Hands a tab to a window or reorders it within one. An empty tab means the one this window is
+  /// showing, and an empty window means this one.
   @MainActor
   public static func moveTab(
-    _ tab: String = "", to window: String,
+    _ tab: String = "", to window: String, before: String = "", after: String = "",
     then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
   ) {
     var moved = Muster_MoveTab()
     moved.tabID = tab
     moved.window = window
+    moved.before = before
+    moved.after = after
     var request = Muster_Request()
     request.moveTab = moved
     act(
@@ -3425,6 +3427,9 @@ public enum Core {
           "full_screen": String(changed.fullScreen),
         ])
       window.place(at: rect, fullScreen: changed.fullScreen)
+    case .workspaceChangeRefused(let refused):
+      (window(for: event) as? WorkspaceRefusalWindow)?.workspaceChangeRefused(
+        request: refused.request, reason: refused.reason)
     case .reopenWindow(let reopen):
       // Going to a tab a closed window holds is going to that window, and opening one is
       // starting an app.

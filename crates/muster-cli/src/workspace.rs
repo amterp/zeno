@@ -64,7 +64,9 @@ pub(crate) fn verb(request: &Request, headless: bool) -> Option<(&'static str, V
             Verb::TabReorder(wire::TabReorder {
                 tab: moved.tab_id.clone(),
                 window: nonempty(&moved.window),
-                ..Default::default()
+                before: nonempty(&moved.before),
+                after: nonempty(&moved.after),
+                index: None,
             }),
         ),
         Payload::FocusPane(focus) if focus.daemon_id.is_empty() && !focus.pane_id.is_empty() => {

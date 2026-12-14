@@ -1291,11 +1291,10 @@ public enum SidebarModel {
 
   /// Whether a tab dragged from somewhere may be dropped on this window's list.
   ///
-  /// Only from another window. A tab belongs to exactly one window (kan a_2Mhi0EZlv), so a tab
-  /// row dropped into another window's list is a move into that window - the same request as
-  /// `muster tab move` - and one dropped back into its own list is going nowhere.
-  public static func acceptsTab(fromThisWindow: Bool) -> Bool {
-    !fromThisWindow
+  /// Any window of this app: within the same window to reorder, or from another window to move
+  /// the tab here at the dropped place. A drag from another app is refused.
+  public static func acceptsTab(fromThisApp: Bool) -> Bool {
+    fromThisApp
   }
 
   /// Whether a pane dragged from somewhere may be dropped on this window's list.
@@ -1306,24 +1305,113 @@ public enum SidebarModel {
     fromThisWindow
   }
 
-  /// A tab's caption takes the tab with it into another window.
+  /// A tab's caption takes the tab with it to reorder or move to another window.
   public static func draggedTab(of row: Row) -> String? {
     row.isTab ? row.tab : nil
   }
 
+  /// Where a dragged tab is dropped in a window's tab list.
+  public enum TabPlacement: Equatable {
+    case before(String)
+    case after(String)
+    case end
+  }
+
+  /// The table insertion target and resulting placement for a dragged tab.
+  public struct TabDrop: Equatable {
+    public let dropRow: Int
+    public let dropOperation: NSTableView.DropOperation
+    public let placement: TabPlacement
+
+    public init(
+      dropRow: Int, dropOperation: NSTableView.DropOperation, placement: TabPlacement
+    ) {
+      self.dropRow = dropRow
+      self.dropOperation = dropOperation
+      self.placement = placement
+    }
+  }
+
+  /// Maps a table drop proposal for `tab` to the tab-boundary insertion line and placement, or
+  /// `nil` when dropping there would leave `tab` where it already sits.
+  public static func tabDrop(
+    tab: String, in rows: [Row], proposedRow: Int, operation: NSTableView.DropOperation
+  ) -> TabDrop? {
+    var blocks: [(tab: String, range: Range<Int>)] = []
+    var index = 0
+    while index < rows.count {
+      guard rows[index].isTab else {
+        index += 1
+        continue
+      }
+      let tabID = rows[index].tab
+      var end = index + 1
+      while end < rows.count, rows[end].isPane, !rows[end].hidden, !rows[end].quickTerminal,
+        rows[end].tab == tabID
+      {
+        end += 1
+      }
+      blocks.append((tab: tabID, range: index..<end))
+      index = end
+    }
+    guard let first = blocks.first, let last = blocks.last else {
+      return TabDrop(dropRow: -1, dropOperation: .on, placement: .end)
+    }
+
+    let draggedIndex = blocks.firstIndex { $0.tab == tab }
+    let slot: Int
+    if proposedRow < 0 || proposedRow >= last.range.upperBound {
+      slot = blocks.count
+    } else if proposedRow < first.range.lowerBound {
+      slot = 0
+    } else if let blockIndex = blocks.firstIndex(where: { $0.range.contains(proposedRow) }) {
+      let range = blocks[blockIndex].range
+      if proposedRow == range.lowerBound {
+        if operation == .above {
+          slot = blockIndex
+        } else if range.count == 1, let draggedIndex, draggedIndex < blockIndex {
+          slot = blockIndex + 1
+        } else {
+          slot = blockIndex
+        }
+      } else {
+        let mid = range.lowerBound + range.count / 2
+        if proposedRow < mid || (proposedRow == mid && operation == .above && range.count > 2) {
+          slot = blockIndex
+        } else {
+          slot = blockIndex + 1
+        }
+      }
+    } else {
+      slot = blocks.firstIndex { $0.range.lowerBound >= proposedRow } ?? blocks.count
+    }
+
+    if let draggedIndex, slot == draggedIndex || slot == draggedIndex + 1 {
+      return nil
+    }
+    if slot < blocks.count {
+      let target = blocks[slot]
+      return TabDrop(
+        dropRow: target.range.lowerBound, dropOperation: .above, placement: .before(target.tab))
+    }
+    return TabDrop(
+      dropRow: last.range.upperBound, dropOperation: .above, placement: .after(last.tab))
+  }
+
   /// What a drop onto this window's list is asking for.
   public enum Drop: Equatable {
-    /// A tab from another window, to move here.
+    /// A tab from this window or another, to reorder or move here.
     case tab(String)
     /// A pane from this window, to arrange onto the row it was dropped on.
     case pane(PaneKey)
   }
 
   /// Which of the things a drag carries a drop means, or nil for nothing.
-
-  public static func drop(tab: String?, pane: PaneKey?, fromThisWindow: Bool) -> Drop? {
+  public static func drop(
+    tab: String?, pane: PaneKey?, fromThisWindow: Bool, fromThisApp: Bool = true
+  ) -> Drop? {
     if let pane, acceptsPane(fromThisWindow: fromThisWindow) { return .pane(pane) }
-    if let tab, acceptsTab(fromThisWindow: fromThisWindow) { return .tab(tab) }
+    if let tab, acceptsTab(fromThisApp: fromThisApp) { return .tab(tab) }
     return nil
   }
 
@@ -1553,9 +1641,9 @@ public final class SidebarView: NSView {
   /// one: that names two panes and this names a tab, and only this one may cross machines.
   public var onPaneGrouped: ((PaneKey, String) -> Void)?
 
-  /// Called when somebody drops another window's tab row on this list, meaning they want that
-  /// tab in this window.
-  public var onTabReceived: ((String) -> Void)?
+  /// Called when somebody drops a tab caption on this list, to reorder within this window or
+  /// move a tab here from another window at the dropped position.
+  public var onTabDropped: ((String, SidebarModel.TabPlacement) -> Void)?
 
   /// Called when somebody clicks a problem's remedy, meaning they want it carried out.
   public var onProblemRemedied: ((Problem) -> Void)?
@@ -2012,10 +2100,14 @@ extension SidebarView: NSTableViewDataSource, NSTableViewDelegate {
     proposedDropOperation operation: NSTableView.DropOperation
   ) -> NSDragOperation {
     switch drop(info) {
-    case .tab:
-      // Onto the list as a whole: a tab joins the end of this window's list, whichever row the
-      // pointer happens to be over.
-      tableView.setDropRow(-1, dropOperation: .on)
+    case .tab(let tab):
+      guard
+        let target = SidebarModel.tabDrop(
+          tab: tab, in: rows, proposedRow: row, operation: operation)
+      else {
+        return []
+      }
+      tableView.setDropRow(target.dropRow, dropOperation: target.dropOperation)
       return .move
     case .pane(let pane):
       // On a row rather than between two. The card's rule is that a drag exchanges two panes,
@@ -2037,7 +2129,13 @@ extension SidebarView: NSTableViewDataSource, NSTableViewDelegate {
   ) -> Bool {
     switch drop(info) {
     case .tab(let tab):
-      onTabReceived?(tab)
+      guard
+        let target = SidebarModel.tabDrop(
+          tab: tab, in: rows, proposedRow: row, operation: operation)
+      else {
+        return false
+      }
+      onTabDropped?(tab, target.placement)
       return true
     case .pane(let pane):
       guard rows.indices.contains(row), SidebarModel.canArrange(pane, onto: rows[row]) else {
@@ -2055,11 +2153,11 @@ extension SidebarView: NSTableViewDataSource, NSTableViewDelegate {
     }
   }
 
-  /// What a drag means here, from what it carries and where it came from: this window, or another
-  /// (`cameFromThisWindow`).
+  /// What a drag means here, from what it carries and where it came from.
   private func drop(_ info: NSDraggingInfo) -> SidebarModel.Drop? {
     SidebarModel.drop(
-      tab: draggedTab(info), pane: dragged(info), fromThisWindow: cameFromThisWindow(info))
+      tab: draggedTab(info), pane: dragged(info), fromThisWindow: cameFromThisWindow(info),
+      fromThisApp: cameFromThisApp(info))
   }
 
   /// The tab a drag is carrying, or nil when it is carrying something else.

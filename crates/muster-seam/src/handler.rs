@@ -552,6 +552,8 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
                 window,
                 (!moved.tab_id.is_empty()).then(|| TabId::new(&moved.tab_id)),
                 &moved.window,
+                (!moved.before.is_empty()).then(|| TabId::new(&moved.before)).as_ref(),
+                (!moved.after.is_empty()).then(|| TabId::new(&moved.after)).as_ref(),
             )
             .map(|()| Response::ok()),
         ),

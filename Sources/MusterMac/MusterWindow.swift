@@ -362,14 +362,20 @@ public final class MusterWindow: NSObject {
         }
       }
     }
-    // The same request `muster tab move` and the menu send, naming this window by naming none -
-    // and so naming it outright here, since during a drag the window in front is the one the tab
-    // is leaving.
-    sidebar.onTabReceived = { [weak self] tab in
-      Core.info("tab.dropped", ["tab": tab])
+    // The same request `muster tab move` and `muster tab reorder` send, naming this window by
+    // naming none - and so naming it outright here, since during a cross-window drag the window
+    // in front is the one the tab is leaving.
+    sidebar.onTabDropped = { [weak self] tab, placement in
+      let (before, after): (String, String) =
+        switch placement {
+        case .before(let anchor): (anchor, "")
+        case .after(let anchor): ("", anchor)
+        case .end: ("", "")
+        }
+      Core.info("tab.dropped", ["tab": tab, "before": before, "after": after])
       guard let self else { return }
       speaking {
-        Core.moveTab(tab, to: "") { [weak self] why in
+        Core.moveTab(tab, to: "", before: before, after: after) { [weak self] why in
           if let why { self?.tell(TabRefusal.move, why) }
         }
       }
@@ -1398,6 +1404,14 @@ extension MusterWindow {
     placing = false
     placed = window.frame
     settledFrame = window.frame
+  }
+}
+
+extension MusterWindow: WorkspaceRefusalWindow {
+  func workspaceChangeRefused(request: String, reason: String) {
+    if request == "move_tab" {
+      tell(TabRefusal.move, reason)
+    }
   }
 }
 

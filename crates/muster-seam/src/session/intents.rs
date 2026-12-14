@@ -1489,9 +1489,32 @@ pub(crate) fn move_pane_to_tab(
 /// this window. Moved to a window by name - this one included - it joins the end of that window's
 /// list without coming on screen: a CLI outside every pane sends it to whichever window answers
 /// first, so what it does cannot depend on which window that was.
-pub(crate) fn move_tab(window: WindowId, tab: Option<TabId>, to: &str) -> Result<(), Refusal> {
+fn anchor_held_by(
+    session: &super::Session,
+    to: &muster_core::composition::WindowName,
+    anchor: &TabId,
+) -> bool {
+    if let Some(target) =
+        session.windows.values().find(|held| held.name == *to && !held.is_closed())
+    {
+        target.composition.tab(anchor).is_some()
+    } else {
+        session.holding.holders().holder(anchor) == Some(to)
+    }
+}
+
+pub(crate) fn move_tab(
+    window: WindowId,
+    tab: Option<TabId>,
+    to: &str,
+    before: Option<&TabId>,
+    after: Option<&TabId>,
+) -> Result<(), Refusal> {
+    if before.is_some() && after.is_some() {
+        return Err(Refusal::Declined("give at most one of before or after".to_string()));
+    }
     let bring_here = to.is_empty();
-    let tab = {
+    let (tab, within) = {
         let mut session = poison::lock(&SESSION, "session");
         let tab = match tab {
             Some(tab) => tab,
@@ -1522,12 +1545,34 @@ pub(crate) fn move_tab(window: WindowId, tab: Option<TabId>, to: &str) -> Result
                  the tabs there are."
             )));
         }
+        let hidden = described
+            && session.backends.values().all(|backend| {
+                poison::lock(&backend.mirror, "mirror").tab(&tab).is_none_or(|part| part.hidden)
+            });
+        if hidden && (before.is_some() || after.is_some()) {
+            return Err(Refusal::Declined(format!(
+                "tab {tab} is hidden, so it has no place in a window's tab order."
+            )));
+        }
         let to = session.holding.destination(
             &session.windows[window].name,
             &session.windows[session.front].name,
             to,
         )?;
         let from = session.holding.holders().holder(&tab).map(ToString::to_string);
+        let within = session.windows.values().any(|held| {
+            held.name == to && !held.is_closed() && held.composition.tab(&tab).is_some()
+        }) || from.as_deref() == Some(to.as_str());
+        if within && (before == Some(&tab) || after == Some(&tab)) {
+            return Ok(());
+        }
+        if let Some(anchor) = before.or(after)
+            && !anchor_held_by(&session, &to, anchor)
+        {
+            return Err(Refusal::NotThere(format!(
+                "window {to} does not hold tab {anchor}, so nothing was moved."
+            )));
+        }
         session.holding.give(&tab, &to);
         log::info(
             "tab.moved",
@@ -1535,20 +1580,30 @@ pub(crate) fn move_tab(window: WindowId, tab: Option<TabId>, to: &str) -> Result
                 "tab" => tab.to_string(),
                 "from" => from.unwrap_or_default(),
                 "to" => to.to_string(),
+                "before" => before.map_or_else(String::new, ToString::to_string),
+                "after" => after.map_or_else(String::new, ToString::to_string),
             },
         );
         // Every window here acts on its own half at once, since either end may be one of them.
         for held in session.windows.values_mut() {
             if held.name == to && !held.is_closed() {
-                held.composition.hold(tab.clone());
+                if held.composition.tab(&tab).is_some() {
+                    held.composition.reorder_tab(&tab, before, after);
+                } else if let Some(before) = before {
+                    held.composition.hold_before(tab.clone(), before.clone());
+                } else if let Some(after) = after {
+                    held.composition.hold_after(tab.clone(), after.clone());
+                } else {
+                    held.composition.hold(tab.clone());
+                }
             } else {
                 held.composition.let_go(&tab);
             }
         }
-        tab
+        (tab, within)
     };
     reconcile_every_daemon();
-    if bring_here {
+    if bring_here && !within {
         return focus_tab(window, &tab).map_err(Refusal::Declined);
     }
     publish("move_tab");

@@ -81,7 +81,11 @@ fn what_a_person_does_in_a_window_reaches_the_daemons_workspace() {
     // A tab moved to the other window.
     assert_ok(&answer(&in_window(
         "window-1",
-        request::Payload::MoveTab(MoveTab { tab_id: made.clone(), window: "window-2".to_string() }),
+        request::Payload::MoveTab(MoveTab {
+            tab_id: made.clone(),
+            window: "window-2".to_string(),
+            ..MoveTab::default()
+        }),
     )));
     until_workspace(&mut control, "the moved tab to be the second window's", |workspace| {
         tabs_of(workspace, "window-1") == [first.clone()]
@@ -740,7 +744,11 @@ fn a_tab_moved_between_windows_is_never_out_of_both_at_the_daemon() {
         let to = if turn % 2 == 0 { "window-2" } else { "window-1" };
         assert_ok(&answer(&in_window(
             "window-1",
-            request::Payload::MoveTab(MoveTab { tab_id: made.clone(), window: to.to_string() }),
+            request::Payload::MoveTab(MoveTab {
+                tab_id: made.clone(),
+                window: to.to_string(),
+                ..MoveTab::default()
+            }),
         )));
     }
     let settled = quiet(&mut control);
@@ -1331,4 +1339,226 @@ fn report_window_focus(window: &str, focused: bool, by_workspace: bool) {
         window,
         request::Payload::WindowFocus(muster::proto::WindowFocus { focused, by_workspace }),
     )));
+}
+
+#[test]
+fn a_dropped_tab_reorder_matches_the_cli_tab_reorder_verb() {
+    use muster_api::{self as api, workspace_request as api_wire};
+
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let (first, _second) = two_windows(&daemon, &daemon.muster_config());
+    let mut control = daemon.connect();
+
+    assert_ok(&answer(&in_window("window-1", request::Payload::CreateTab(CreateTab::default()))));
+    until("window-1 to list two tabs", || listed("window-1").len() == 2, String::new);
+    let second = listed("window-1").into_iter().find(|tab| tab != &first).expect("second tab");
+
+    assert_ok(&answer(&in_window("window-1", request::Payload::CreateTab(CreateTab::default()))));
+    until("window-1 to list three tabs", || listed("window-1").len() == 3, String::new);
+    let third = listed("window-1")
+        .into_iter()
+        .find(|tab| tab != &first && tab != &second)
+        .expect("third tab");
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::FocusTab(FocusTab { tab_id: first.clone(), ..FocusTab::default() }),
+    )));
+    until_workspace(&mut control, "window-1 to hold three tabs in order", |workspace| {
+        tabs_of(workspace, "window-1") == [first.clone(), second.clone(), third.clone()]
+    });
+
+    // Drop `third` before `first` within `window-1`: immediate roster change, showing unchanged.
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::MoveTab(MoveTab {
+            tab_id: third.clone(),
+            window: String::new(),
+            before: first.clone(),
+            after: String::new(),
+        }),
+    )));
+    let drop_before = listed("window-1");
+    assert_eq!(drop_before, [third.clone(), first.clone(), second.clone()]);
+    assert_eq!(showing_in("window-1").as_deref(), Some(first.as_str()));
+    until_workspace(&mut control, "daemon to record drop-before order", |workspace| {
+        tabs_of(workspace, "window-1") == drop_before
+    });
+
+    // Drop `third` after `second` within `window-1`: returns to [first, second, third].
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::MoveTab(MoveTab {
+            tab_id: third.clone(),
+            window: String::new(),
+            before: String::new(),
+            after: second.clone(),
+        }),
+    )));
+    let drop_after = listed("window-1");
+    assert_eq!(drop_after, [first.clone(), second.clone(), third.clone()]);
+    until_workspace(&mut control, "daemon to record drop-after order", |workspace| {
+        tabs_of(workspace, "window-1") == drop_after
+    });
+
+    // Run the CLI `tab.reorder` verb with the exact same `--before` and `--after` arguments and
+    // verify both paths produce the same order.
+    let cli_before = daemon.api().ask(api::request::Request::Workspace(api::WorkspaceRequest {
+        request: Some(api_wire::Request::Change(api_wire::Change {
+            guards: None,
+            request: Some(api_wire::change::Request::TabReorder(api_wire::TabReorder {
+                tab: third.clone(),
+                window: Some("window-1".into()),
+                before: Some(first.clone()),
+                after: None,
+                index: None,
+            })),
+        })),
+    }));
+    assert_eq!(cli_before.outcome(), api::Outcome::Done, "{:?}", cli_before.answer);
+    until("window-1 to match cli --before", || listed("window-1") == drop_before, String::new);
+
+    let cli_after = daemon.api().ask(api::request::Request::Workspace(api::WorkspaceRequest {
+        request: Some(api_wire::Request::Change(api_wire::Change {
+            guards: None,
+            request: Some(api_wire::change::Request::TabReorder(api_wire::TabReorder {
+                tab: third.clone(),
+                window: Some("window-1".into()),
+                before: None,
+                after: Some(second.clone()),
+                index: None,
+            })),
+        })),
+    }));
+    assert_eq!(cli_after.outcome(), api::Outcome::Done, "{:?}", cli_after.answer);
+    until("window-1 to match cli --after", || listed("window-1") == drop_after, String::new);
+}
+
+#[test]
+fn a_tab_dropped_from_another_window_lands_at_the_requested_position() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let (first, other) = two_windows(&daemon, &daemon.muster_config());
+    let mut control = daemon.connect();
+
+    assert_ok(&answer(&in_window("window-1", request::Payload::CreateTab(CreateTab::default()))));
+    until("window-1 to list two tabs", || listed("window-1").len() == 2, String::new);
+    let second = listed("window-1").into_iter().find(|tab| tab != &first).expect("second tab");
+    until_workspace(&mut control, "both windows settled", |workspace| {
+        tabs_of(workspace, "window-1") == [first.clone(), second.clone()]
+            && tabs_of(workspace, "window-2") == [other.clone()]
+    });
+
+    // Drop `other` from `window-2` into `window-1` before `second`.
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::MoveTab(MoveTab {
+            tab_id: other.clone(),
+            window: String::new(),
+            before: second.clone(),
+            after: String::new(),
+        }),
+    )));
+    assert_eq!(listed("window-1"), [first.clone(), other.clone(), second.clone()]);
+    assert_eq!(showing_in("window-1").as_deref(), Some(other.as_str()));
+    until_workspace(&mut control, "daemon to record cross-window placed drop", |workspace| {
+        tabs_of(workspace, "window-1") == [first.clone(), other.clone(), second.clone()]
+            && tabs_of(workspace, "window-2").is_empty()
+    });
+}
+
+#[test]
+fn a_tab_reorder_refusal_restores_the_order_and_emits_a_refusal_event() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let (relay, gate) = daemon.holding_requests_where(|request| {
+        matches!(&request.service,
+            Some(daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
+                request: Some(session_request::Request::Workspace(asked)),
+            })) if matches!(asked.ask, Some(Ask::MoveTab(_))))
+    });
+    let (first, _other) = two_windows(&daemon, &relay.muster_config());
+    let mut control = daemon.connect();
+
+    assert_ok(&answer(&in_window("window-1", request::Payload::CreateTab(CreateTab::default()))));
+    until("window-1 to list two tabs", || listed("window-1").len() == 2, String::new);
+    let second = listed("window-1").into_iter().find(|tab| tab != &first).expect("second tab");
+    assert_ok(&answer(&in_window("window-1", request::Payload::CreateTab(CreateTab::default()))));
+    until("window-1 to list three tabs", || listed("window-1").len() == 3, String::new);
+    let third = listed("window-1")
+        .into_iter()
+        .find(|tab| tab != &first && tab != &second)
+        .expect("third tab");
+    until_workspace(&mut control, "window-1 to hold three tabs", |workspace| {
+        tabs_of(workspace, "window-1") == [first.clone(), second.clone(), third.clone()]
+    });
+
+    // Synchronous refusals: both anchors set, or missing anchor.
+    let both = answer(&in_window(
+        "window-1",
+        request::Payload::MoveTab(MoveTab {
+            tab_id: second.clone(),
+            window: String::new(),
+            before: first.clone(),
+            after: first.clone(),
+        }),
+    ));
+    assert!(matches!(both.payload, Some(response::Payload::Failure(_))), "{both:?}");
+    let missing = answer(&in_window(
+        "window-1",
+        request::Payload::MoveTab(MoveTab {
+            tab_id: second.clone(),
+            window: String::new(),
+            before: "no-such-tab".into(),
+            after: String::new(),
+        }),
+    ));
+    assert!(matches!(missing.payload, Some(response::Payload::Failure(_))), "{missing:?}");
+
+    // Asynchronous daemon refusal: optimistic reorder moves `first` after `second` (which queues
+    // `MoveTab { tab: first, window_id: "window-1", before: Some(third) }`), then `third` moves to
+    // `window-2` on the daemon before the held request arrives, so the daemon refuses it with
+    // BeforeNotInWindow and window-1 puts `first` back before `second`.
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::MoveTab(MoveTab {
+            tab_id: first.clone(),
+            window: String::new(),
+            before: String::new(),
+            after: second.clone(),
+        }),
+    )));
+    assert_eq!(listed("window-1"), [second.clone(), first.clone(), third.clone()]);
+    until("the relay to hold the MoveTab request", || gate.held() > 0, String::new);
+
+    change(
+        &mut control,
+        Ask::MoveTab(ask::MoveTab {
+            tab: third.clone(),
+            window_id: "window-2".into(),
+            before: None,
+        }),
+    );
+    gate.release_all();
+
+    until(
+        "the shell to receive WorkspaceChangeRefused for window-1",
+        || {
+            let events = EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            events.iter().any(|event| {
+                event.window == "window-1"
+                    && matches!(
+                        &event.payload,
+                        Some(event::Payload::WorkspaceChangeRefused(refused))
+                            if refused.request == "move_tab" && !refused.reason.is_empty()
+                    )
+            })
+        },
+        String::new,
+    );
+    until(
+        "window-1 to put first back before second",
+        || listed("window-1") == [first.clone(), second.clone()],
+        String::new,
+    );
 }
