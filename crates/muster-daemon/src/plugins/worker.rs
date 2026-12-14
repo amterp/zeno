@@ -373,20 +373,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         pushed: None,
         left_out: Vec::new(),
     };
-    let turned_off = state.with_file_name(TURNED_OFF);
-    for plugin in std::fs::read_to_string(&turned_off).unwrap_or_default().lines() {
-        if plugin == ALL_USER {
-            worker.runtime.disable_all_user();
-            worker.user_disabled = true;
-        } else if let Ok(plugin) = PluginId::new(plugin) {
-            worker.runtime.leave_turned_off(plugin);
-        }
-    }
-    let _ = std::fs::remove_file(&turned_off);
-    if no_scripts {
-        worker.runtime.disable_all_user();
-        worker.user_disabled = true;
-    }
+    worker.leave_turned_off(&state.with_file_name(TURNED_OFF), no_scripts);
     worker.pushed = worker.last_pushed();
     worker.load();
     worker.publish();
@@ -829,6 +816,22 @@ impl Worker {
             .find(|spec| spec.name == *name)
             .and_then(|spec| spec.runs_on(words, caller_pane).ok())
             .unwrap_or(RunsOn::Receiver)
+    }
+
+    fn leave_turned_off(&mut self, turned_off: &Path, no_scripts: bool) {
+        for plugin in std::fs::read_to_string(turned_off).unwrap_or_default().lines() {
+            if plugin == ALL_USER {
+                self.runtime.disable_all_user();
+                self.user_disabled = true;
+            } else if let Ok(plugin) = PluginId::new(plugin) {
+                self.runtime.leave_turned_off(plugin);
+            }
+        }
+        let _ = std::fs::remove_file(turned_off);
+        if no_scripts {
+            self.runtime.disable_all_user();
+            self.user_disabled = true;
+        }
     }
 
     fn take(&mut self, message: ToWorker) {
