@@ -189,16 +189,20 @@ pub(crate) fn set_daemon_settings(
     // reached in between is told either by the loop here or by the value it reads.
     let mut session = poison::lock(&SESSION, "session");
     let mut previous = poison::lock(&SETTINGS, "daemon-settings");
-    settings.link_rules_generation = previous
-        .as_ref()
-        .filter(|previous| {
-            previous.plugin_code == settings.plugin_code
-                && previous.plugin_settings == settings.plugin_settings
-        })
-        .map_or_else(
-            || poison::lock(&session.minter, "names").plugin_push(),
-            |previous| previous.link_rules_generation.clone(),
-        );
+    settings.link_rules_generation = if settings.plugin_code.plugins.is_empty() {
+        String::new()
+    } else {
+        previous
+            .as_ref()
+            .filter(|previous| {
+                previous.plugin_code == settings.plugin_code
+                    && previous.plugin_settings == settings.plugin_settings
+            })
+            .map_or_else(
+                || poison::lock(&session.minter, "names").plugin_push(),
+                |previous| previous.link_rules_generation.clone(),
+            )
+    };
     session.link_rules = links;
     for backend in session.backends.values() {
         backend.follower.configure(&settings);
@@ -303,7 +307,7 @@ struct Backend {
 pub(crate) struct Session {
     backends: BTreeMap<DaemonId, Backend>,
     link_rules: Vec<muster_core::link_rules::ConfigLinkRule>,
-    link_rules_revision: u64,
+    link_rules_candidate: Option<crate::proto::TerminalLinkRules>,
     tab_color_generation: u64,
     pending_tab_metadata: spanning_tabs::PendingTabMetadata,
 

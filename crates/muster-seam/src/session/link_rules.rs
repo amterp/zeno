@@ -27,7 +27,9 @@ pub(crate) fn candidate(bootstrap: bool) -> Option<proto::TerminalLinkRules> {
     if let Some(settings) = settings.as_ref() {
         if !settings.plugin_code.unread.is_empty() {
             refusal = "Some plugin files could not be read. See the configuration log.".into();
-        } else if let Some((_, backend)) = workstation(&session) {
+        } else if !settings.link_rules_generation.is_empty()
+            && let Some((_, backend)) = workstation(&session)
+        {
             let supports_rules = backend.follower.connection().control().is_none_or(|control| {
                 control.welcome().protocol.unwrap_or_default().minor
                     >= muster_daemon_proto::version::PLUGIN_LINK_RULES
@@ -51,6 +53,9 @@ pub(crate) fn candidate(bootstrap: bool) -> Option<proto::TerminalLinkRules> {
                         }));
                     }
                     None if !bootstrap => return None,
+                    None if session.link_rules_candidate.is_some() => {
+                        return session.link_rules_candidate.clone();
+                    }
                     None => {}
                 }
             }
@@ -67,13 +72,18 @@ pub(crate) fn candidate(bootstrap: bool) -> Option<proto::TerminalLinkRules> {
     } else {
         Vec::new()
     };
-    session.link_rules_revision += 1;
-    Some(proto::TerminalLinkRules {
-        revision: session.link_rules_revision,
+    let previous = session.link_rules_candidate.as_ref();
+    let mut candidate = proto::TerminalLinkRules {
+        revision: previous.map_or(0, |rules| rules.revision),
         rules,
         failures,
         refusal,
-    })
+    };
+    if previous != Some(&candidate) {
+        candidate.revision += 1;
+        session.link_rules_candidate = Some(candidate.clone());
+    }
+    Some(candidate)
 }
 
 fn write_rule(rule: &OrderedRule<'_>) -> proto::TerminalLinkRule {
