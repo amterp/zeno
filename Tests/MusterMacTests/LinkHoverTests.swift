@@ -71,4 +71,84 @@ struct LinkHoverTests {
     recording.onHoverLink?(nil)
     #expect(chrome.shownLink == nil)
   }
+
+  /// A pane in a key window with Cmd held and the pointer at (10, 10).
+  private func pointedAt() -> (SurfaceView, RecordingSurface) {
+    let surface = RecordingSurface()
+    let view = SurfaceView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
+    view.attach(surface, typeable: true)
+    view.apply(windowIsKey: true)
+    view.mouseMoved(with: event(.mouseMoved))
+    return (view, surface)
+  }
+
+  private func event(_ type: NSEvent.EventType) -> NSEvent {
+    NSEvent.mouseEvent(
+      with: type, location: NSPoint(x: 10, y: 90), modifierFlags: .command, timestamp: 0,
+      windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+  }
+
+  private let lookedAgain = RecordingSurface.PointerRefresh(
+    point: NSPoint(x: 10, y: 10), modifiers: .command)
+
+  @Test("new link rules are looked up once under a still pointer, as nobody's use of the pane")
+  func newRulesReachAStillPointer() {
+    let core = recorder()
+    let (view, surface) = pointedAt()
+    var reports: [Core.Pointer] = []
+    view.onPointer = { reports.append($0) }
+    let asked = core.requests.count
+
+    surface.onLinkRulesChanged?()
+
+    #expect(surface.pointerRefreshes == [lookedAgain])
+    view.mouseMoved(with: event(.mouseMoved))
+    #expect(surface.pointerRefreshes == [lookedAgain], "one change is looked up once")
+    #expect(reports.count == 1, "only the move is the person's")
+    #expect(core.requests.count == asked)
+  }
+
+  @Test("new link rules show nothing in a window that is not key until it is")
+  func newRulesWaitForTheWindow() {
+    _ = recorder()
+    let (view, surface) = pointedAt()
+    view.apply(windowIsKey: false)
+
+    surface.onLinkRulesChanged?()
+    surface.onLinkRulesChanged?()
+    #expect(surface.pointerRefreshes.isEmpty)
+
+    view.apply(windowIsKey: true)
+    view.apply(windowIsKey: true)
+    #expect(surface.pointerRefreshes == [lookedAgain])
+  }
+
+  @Test("new link rules leave a pointer that has gone alone, and one hidden by typing hidden")
+  func newRulesNeedAPointer() {
+    _ = recorder()
+    let (view, surface) = pointedAt()
+    surface.onPointerVisibility?(false)
+    surface.onLinkRulesChanged?()
+    #expect(surface.pointerRefreshes.isEmpty)
+    surface.onPointerVisibility?(true)
+    view.mouseMoved(with: event(.mouseMoved))
+    #expect(surface.pointerRefreshes == [lookedAgain])
+
+    view.mouseExited(with: event(.mouseMoved))
+    surface.onLinkRulesChanged?()
+    #expect(surface.pointerRefreshes == [lookedAgain])
+  }
+
+  @Test("new link rules wait for a drag to end")
+  func newRulesWaitForADrag() {
+    _ = recorder()
+    let (view, surface) = pointedAt()
+    view.mouseDown(with: event(.leftMouseDown))
+    surface.onLinkRulesChanged?()
+    view.mouseDragged(with: event(.leftMouseDragged))
+    #expect(surface.pointerRefreshes.isEmpty)
+
+    view.mouseUp(with: event(.leftMouseUp))
+    #expect(surface.pointerRefreshes == [lookedAgain])
+  }
 }

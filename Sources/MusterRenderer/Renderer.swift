@@ -418,8 +418,9 @@ public final class Renderer {
       patterns = customLinkPatterns
     }
 
-    if customLinkPatterns != patterns || (linkRegistrationProblem == nil && linkRuleTargetsChanged)
-    {
+    let rulesChanged =
+      customLinkPatterns != patterns || (linkRegistrationProblem == nil && linkRuleTargetsChanged)
+    if rulesChanged {
       linkRulesRevision.withLock { $0 &+= 1 }
       Surface.clearCustomLinkHovers()
     }
@@ -428,6 +429,10 @@ public final class Renderer {
     ghostty_config_free(config)
     config = updated
     padding = surfacePadding(appearance)
+    if rulesChanged {
+      // Once the caller is done, because it keeps what each rule opens and has not replaced it yet.
+      Task { @MainActor in Surface.reportLinkRulesChanged() }
+    }
     return linkRegistrationProblem == nil
   }
 
@@ -511,6 +516,9 @@ public final class Surface {
   public var onCustomLinkClick: (@MainActor (CustomLinkMatch) -> Void)?
   /// Nil when the pointer leaves a custom link.
   public var onCustomLinkHover: (@MainActor (CustomLinkMatch?) -> Void)?
+  /// Called when the custom link rules have been replaced, so what is under the pointer may have
+  /// become a link, stopped being one, or open something else.
+  public var onLinkRulesChanged: (@MainActor () -> Void)?
   private var customLinkHoverRevision: UInt64?
   private var pressedLinkRevision: UInt64?
   public var linkRuleRevision: UInt64 { linkRulesRevision.withLock { $0 } }
@@ -625,6 +633,10 @@ public final class Surface {
     for entry in living.values {
       entry.surface?.onCustomLinkHover?(nil)
     }
+  }
+
+  fileprivate static func reportLinkRulesChanged() {
+    for entry in living.values { entry.surface?.onLinkRulesChanged?() }
   }
 
   private var hasStaleLinkHover: Bool {
@@ -824,6 +836,15 @@ public final class Surface {
   public func mouseMoved(to point: NSPoint, modifiers: NSEvent.ModifierFlags) {
     ghostty_surface_mouse_pos(
       surface, Double(point.x), Double(point.y), ghosttyMods(modifiers))
+  }
+
+  /// Looks again for the link under a pointer that has not moved.
+  ///
+  /// By way of a position outside the surface, because libghostty ignores one less than a pixel
+  /// from the last. It also shows a pointer hidden by typing, and would extend a drag.
+  public func refreshPointer(at point: NSPoint, modifiers: NSEvent.ModifierFlags) {
+    mouseMoved(to: NSPoint(x: -1, y: -1), modifiers: modifiers)
+    mouseMoved(to: point, modifiers: modifiers)
   }
 
   public func link(at point: NSPoint) -> OpenedLink? {

@@ -64,6 +64,9 @@ public protocol PaneSurface: AnyObject {
   var onCustomLinkHover: (@MainActor (CustomLinkMatch?) -> Void)? { get set }
   var onCustomLinkClick: (@MainActor (CustomLinkMatch) -> Void)? { get set }
 
+  /// Called when the custom link rules have been replaced.
+  var onLinkRulesChanged: (@MainActor () -> Void)? { get set }
+
   /// Called with false when the pointer should hide because somebody typed, and true when it
   /// should show again.
   var onPointerVisibility: (@MainActor (Bool) -> Void)? { get set }
@@ -85,6 +88,9 @@ public protocol PaneSurface: AnyObject {
   /// Where the pointer is, in the surface's own coordinates - measured from its top left,
   /// which is not where AppKit measures from. The caller converts.
   func mouseMoved(to point: NSPoint, modifiers: NSEvent.ModifierFlags)
+
+  /// Looks again for the link under a pointer that has not moved, and reports it as a hover.
+  func refreshPointer(at point: NSPoint, modifiers: NSEvent.ModifierFlags)
 
   /// A raw link at surface points, without mouse capture or modifier policy.
   func linkMatch(at point: NSPoint) -> SurfaceLink?

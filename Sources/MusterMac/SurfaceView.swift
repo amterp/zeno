@@ -115,6 +115,10 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     }
   }
   private var pointerPosition: NSPoint?
+  private var pointerModifiers: NSEvent.ModifierFlags = []
+  private var leftButtonIsDown = false
+  /// Whether the link rules changed and what is under the pointer has not been looked at since.
+  private var linkRefreshOwed = false
   private var pressedLink: CapturedLink?
   private var pressedLinkCell: NSPoint?
   private var linkPressDragged = false
@@ -202,6 +206,8 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     if isCopyModeActive { exitCopyMode() }
     pressedLink = nil
     pointerPosition = nil
+    leftButtonIsDown = false
+    linkRefreshOwed = false
     surfacePointerShape = .text
     surfaceHoverLink = nil
     hoveringCustomLink = false
@@ -240,6 +246,10 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     }
     surface.onCustomLinkClick = { [weak self] match in
       self?.onCustomLinkClick?(match)
+    }
+    surface.onLinkRulesChanged = { [weak self] in
+      self?.linkRefreshOwed = true
+      self?.refreshLinkIfOwed()
     }
     surface.onPointerVisibility = { [weak self] visible in
       self?.pointerHidden = !visible
@@ -522,6 +532,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   public override func mouseUp(with event: NSEvent) {
     if let pressedLink {
       self.pressedLink = nil
+      defer { refreshLinkIfOwed() }
       let point = flipped(event)
       refreshCapturedLink(at: point, modifiers: event.modifierFlags)
       if !linkPressDragged, event.modifierFlags.contains(.command),
@@ -628,7 +639,9 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
       surface?.mouseButton(
         number, pressed: pressed, modifiers: event.modifierFlags,
         at: flipped(event)) ?? false
+    if number == 0 { leftButtonIsDown = pressed }
     report(event, pressed ? .press : .release)
+    refreshLinkIfOwed()
     return consumed
   }
 
@@ -647,10 +660,30 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
       return
     }
     report(event, .motion)
+    refreshLinkIfOwed()
+  }
+
+  /// Shows what the new link rules make of the text under a still pointer, so that the next click
+  /// opens it.
+  ///
+  /// Never through `report`: a config reload is not the person using the pane. Left owed while
+  /// this window is not key, since the config is usually edited in another app and a preview there
+  /// would show behind it, and while looking would show a hidden pointer or extend a drag.
+  private func refreshLinkIfOwed() {
+    guard linkRefreshOwed, windowIsKey, seen, !pointerHidden, !leftButtonIsDown,
+      pressedLink == nil, let pointerPosition, let surface
+    else { return }
+    linkRefreshOwed = false
+    if surface.mouseCaptured {
+      refreshCapturedLink(at: pointerPosition, modifiers: pointerModifiers)
+    } else {
+      surface.refreshPointer(at: pointerPosition, modifiers: pointerModifiers)
+    }
   }
 
   private func refreshCapturedLink(at point: NSPoint, modifiers: NSEvent.ModifierFlags) {
     pointerPosition = point
+    pointerModifiers = modifiers
     guard modifiers.contains(.command), let surface, surface.mouseCaptured,
       let match = surface.linkMatch(at: point)
     else {
@@ -885,6 +918,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   public func apply(windowIsKey key: Bool) {
     windowIsKey = key
     surface?.setFocus(key && window?.firstResponder === self)
+    refreshLinkIfOwed()
   }
 
   /// libghostty stops drawing a surface only when told it cannot be seen.

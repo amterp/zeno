@@ -739,6 +739,82 @@ extension SurfaceGUITests {
     #expect(forwarded.openPaneLink.daemonID == pane.daemon)
     #expect(forwarded.openPaneLink.paneID == pane.pane)
   }
+
+  @MainActor
+  @Test("the first cmd-click after a link edit opens the new target without a move", .ownsTheSeam)
+  func customLinkClickAfterAnEdit() async throws {
+    let renderer = try sharedRenderer()
+    let revision = Core.linkRulesRevision
+    seam(
+      RecordingDispatcher { request in
+        guard case .expandLinkPreview(let preview) = request.payload else { return nil }
+        var shown = Muster_TerminalLinkPreview()
+        shown.text = preview.template
+        return .terminalLinkPreview(shown)
+      })
+    func apply(_ revision: UInt64, _ urls: [String]) {
+      var candidate = Muster_TerminalLinkRules()
+      candidate.revision = revision
+      candidate.rules = urls.map { url in
+        .with {
+          $0.pattern = "REF-([0-9]+)"
+          $0.url = url
+        }
+      }
+      Core.applyTerminalAppearance(
+        Core.Appearance(pane: Appearance(), chrome: .none, linkRules: candidate), to: renderer)
+    }
+    let first = "https://example.com/first"
+    let second = "https://example.com/second"
+    apply(revision + 1, [first])
+    defer { apply(revision + 3, []) }
+
+    let frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+    let view = SurfaceView(frame: frame)
+    let chrome = PaneChrome(frame: frame, content: view)
+    let surface = try renderer.makeSurface(
+      in: view, command: "/bin/sh -c 'printf \"\\033[H\\033[2JREF-42\"; sleep 10'")
+    view.attach(surface, typeable: false)
+    view.apply(windowIsKey: true)
+    surface.setSize(width: 800, height: 600)
+    var clicked: [CustomLinkMatch] = []
+    view.onCustomLinkClick = { clicked.append($0) }
+
+    let scale = NSScreen.main?.backingScaleFactor ?? 2
+    var issue = NSPoint.zero
+    try await answered("the issue to reach the real surface") {
+      guard let cell = surface.cellPixelSize else { return false }
+      issue = NSPoint(
+        x: surface.padding + 2.5 * Double(cell.width) / scale,
+        y: surface.padding + 0.5 * Double(cell.height) / scale)
+      guard case .custom? = surface.linkMatch(at: issue) else { return false }
+      return true
+    }
+    func send(_ type: NSEvent.EventType) throws {
+      let event = try #require(
+        NSEvent.mouseEvent(
+          with: type,
+          location: view.convert(NSPoint(x: issue.x, y: view.bounds.height - issue.y), to: nil),
+          modifierFlags: .command, timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0,
+          clickCount: 1, pressure: 1))
+      switch type {
+      case .leftMouseDown: view.mouseDown(with: event)
+      case .leftMouseUp: view.mouseUp(with: event)
+      default: view.mouseMoved(with: event)
+      }
+    }
+    try send(.mouseMoved)
+    try await answered("the old target to be previewed") { chrome.shownLink == first }
+
+    apply(revision + 2, [second])
+    try await answered("the new target to be previewed under a still pointer") {
+      chrome.shownLink == second
+    }
+    try send(.leftMouseDown)
+    try send(.leftMouseUp)
+    try await answered("the first click to be taken") { !clicked.isEmpty }
+    #expect(clicked.map(\.text) == ["REF-42"])
+  }
 }
 
 extension SurfaceGUITests {

@@ -21,6 +21,7 @@ private final class CopyFakeSurface: PaneSurface {
   var onHoverLink: (@MainActor (String?) -> Void)?
   var onCustomLinkHover: (@MainActor (CustomLinkMatch?) -> Void)?
   var onCustomLinkClick: (@MainActor (CustomLinkMatch) -> Void)?
+  var onLinkRulesChanged: (@MainActor () -> Void)?
   var onPointerVisibility: (@MainActor (Bool) -> Void)?
   var onProcessExited: (@MainActor (Bool) -> Void)?
   var onCopyModeScrollbar: (@MainActor () -> Void)?
@@ -111,6 +112,7 @@ private final class CopyFakeSurface: PaneSurface {
   func releaseKey(_ event: NSEvent) { releasedKeys.append(event.keyCode) }
   func changeModifiers(_ event: NSEvent) {}
   func mouseMoved(to point: NSPoint, modifiers: NSEvent.ModifierFlags) {}
+  func refreshPointer(at point: NSPoint, modifiers: NSEvent.ModifierFlags) {}
   func linkMatch(at point: NSPoint) -> SurfaceLink? { nil }
   var linkRuleRevision: UInt64 { 0 }
   @discardableResult

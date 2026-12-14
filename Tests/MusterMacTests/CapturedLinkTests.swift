@@ -171,4 +171,30 @@ struct CapturedLinkTests {
     }
     #expect(surface.buttons.isEmpty)
   }
+
+  @Test("the first cmd-click after the rules change opens what the new rules show")
+  func customLinkClickAfterTheRulesChange() {
+    let (view, surface) = pane()
+    view.apply(windowIsKey: true)
+    let matched = CustomLinkMatch(
+      ruleIndex: 0, textBytes: Data("REF-42".utf8), captureBytes: [Data("42".utf8)])
+    surface.customLinkAtPoint = { _ in matched }
+    var clicked: [CustomLinkMatch] = []
+    var reports: [Core.Pointer] = []
+    view.onCustomLinkClick = { clicked.append($0) }
+    view.mouseMoved(with: event(.mouseMoved))
+    view.onPointer = { reports.append($0) }
+
+    surface.linkRuleRevision += 1
+    surface.onCustomLinkHover?(nil)
+    #expect(view.cursor == .iBeam)
+    surface.onLinkRulesChanged?()
+    #expect(view.cursor == .pointingHand)
+    view.mouseDown(with: event(.leftMouseDown))
+    view.mouseUp(with: event(.leftMouseUp))
+
+    #expect(clicked == [matched])
+    #expect(reports.isEmpty)
+    #expect(surface.pointerRefreshes.isEmpty, "the program has the mouse, so only Muster looks")
+  }
 }
