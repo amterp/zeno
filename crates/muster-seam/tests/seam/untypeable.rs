@@ -327,6 +327,7 @@ fn zoom(control: &mut Control, pane_name: &str, zoomed: bool) {
         pane(pane_request::Request::Zoom(pane_request::Zoom {
             pane: pane_name.to_string(),
             zoomed,
+            panes: Vec::new(),
         })),
         daemon_proto::Outcome::Done,
     );

@@ -942,7 +942,7 @@ impl Session {
             lost.tabs.push(tab.name);
             return;
         }
-        tab.zoomed = tab.zoomed.filter(|pane| tab.layout.has_tile(pane));
+        tab.normalize_zoom();
         let record = tab.record();
         self.tabs.push(tab);
         self.emit(Payload::TabOpened(proto::TabOpened { tab: Some(record) }));

@@ -157,6 +157,7 @@ fn a_spanning_write_cannot_drop_a_float_or_count_it_twice() {
             tab: "work".to_string(),
             root,
             zoomed: None,
+            zoomed_panes: Vec::new(),
             floating,
             generation,
             based_on,

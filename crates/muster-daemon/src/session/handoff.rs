@@ -573,6 +573,7 @@ mod tests {
             label: proto::Label::default(),
             color: None,
             zoomed: None,
+            zoomed_panes: Vec::new(),
             layout: Layout {
                 root: Some(Node::Split {
                     axis: tree::Axis::Columns,

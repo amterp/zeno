@@ -57,6 +57,7 @@ pub mod spanning;
 pub mod telemetry;
 pub mod typeable;
 pub mod unconfirmed;
+pub mod zoom;
 
 pub use agent_state::{AgentState, Until};
 pub use attention::{Alert, Asker, Attend, Attention, GroupKey, Noticed, Notifications};

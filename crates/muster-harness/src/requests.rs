@@ -321,6 +321,7 @@ pub fn set_zoomed_tree_request(
         tab: tab.to_string(),
         root: Some(tree(text)),
         zoomed: zoomed.map(str::to_string),
+        zoomed_panes: Vec::new(),
         generation,
         based_on,
     }))

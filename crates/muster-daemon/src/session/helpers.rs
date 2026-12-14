@@ -491,6 +491,7 @@ mod tests {
             label: proto::Label::default(),
             color: None,
             zoomed: None,
+            zoomed_panes: Vec::new(),
             layout: Layout { root: Some(Node::Pane("h1".into())), ..Layout::default() },
             hidden: false,
             helpers_of: Some("m1".into()),

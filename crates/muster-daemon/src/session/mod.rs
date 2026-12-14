@@ -647,6 +647,7 @@ impl Tab {
             root: self.layout.root_record(),
             floating: self.layout.floating_record(),
             zoomed: self.zoomed.clone(),
+            zoomed_panes: self.zoomed_panes.clone(),
             hidden: self.hidden,
             layout_generation: self.layout_generation,
             local_float_revision: self.local_float_revision,
@@ -1161,8 +1162,13 @@ impl Session {
     pub(crate) fn zoomed_away(&self) -> Vec<(String, String)> {
         let mut hidden = Vec::new();
         for tab in &self.tabs {
-            let Some(zoomed) = &tab.zoomed else { continue };
-            for pane in tab.layout.local_tiles().into_iter().filter(|pane| pane != zoomed) {
+            let Some(zoomed) = tab.zoomed().first() else { continue };
+            for pane in tab
+                .layout
+                .local_tiles()
+                .into_iter()
+                .filter(|pane| tab.zoomed().iter().all(|zoomed| zoomed != pane))
+            {
                 hidden.push((pane.to_string(), zoomed.clone()));
             }
         }
@@ -1619,6 +1625,7 @@ pub(crate) mod tests {
             label: proto::Label::default(),
             color: None,
             zoomed: None,
+            zoomed_panes: Vec::new(),
             layout: Layout { root: Some(Node::Pane(pane.into())), ..Layout::default() },
             hidden: false,
             helpers_of: None,

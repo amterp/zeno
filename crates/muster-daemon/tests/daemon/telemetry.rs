@@ -417,9 +417,21 @@ fn what_happens_to_a_pane_is_recorded_once_each() {
     };
     done(pane(P::Create(create(PANE, in_new_tab("t1")))));
     done(canvas(CANVAS, in_new_tab("t2")));
+    done(pane(P::Move(pane_request::Move {
+        pane: CANVAS.to_string(),
+        placement: Some(beside(PANE, proto::Side::Right)),
+    })));
     for zoomed in [true, false] {
-        done(pane(P::Zoom(pane_request::Zoom { pane: PANE.to_string(), zoomed })));
+        done(pane(P::Zoom(pane_request::Zoom {
+            pane: PANE.to_string(),
+            zoomed,
+            panes: Vec::new(),
+        })));
     }
+    done(pane(P::Move(pane_request::Move {
+        pane: CANVAS.to_string(),
+        placement: Some(in_new_tab("t2")),
+    })));
     for hidden in [true, false] {
         let set = tab_request::SetHidden { tab: "t2".to_string(), hidden, label: None };
         done(tab(tab_request::Request::SetHidden(set)));

@@ -159,6 +159,7 @@ fn somebody_elses_session(daemon: &Daemon) -> Vec<String> {
         pane(pane_request::Request::Zoom(pane_request::Zoom {
             pane: "p2".to_string(),
             zoomed: true,
+            panes: Vec::new(),
         })),
         daemon_proto::Outcome::Done,
     );

@@ -33,6 +33,7 @@
 //!   Version 4 also holds the targets of live and remembered conversation panes.
 //!   Version 5 holds floating panes and the saved placements they can return to.
 //!   Version 6 can point to a committed prefix of a pane's work history, kept beside the state file.
+//!   Version 7 can zoom a tab on more than one tile.
 //! - A fixture is frozen once written. A new version gets a fixture of its own, and so does a
 //!   setting added since the last fixture: the tests' `FIXTURES` says which fixture holds which
 //!   setting, and fails until every setting is held by one.
@@ -66,7 +67,8 @@ pub(crate) const CANVAS_VERSION: u32 = 3;
 pub(crate) const CONVERSATION_VERSION: u32 = 4;
 pub(crate) const FLOATING_VERSION: u32 = 5;
 const WORK_HISTORY_VERSION: u32 = 6;
-pub(crate) const VERSION: u32 = WORK_HISTORY_VERSION;
+const MULTI_PANE_ZOOM_VERSION: u32 = 7;
+pub(crate) const VERSION: u32 = MULTI_PANE_ZOOM_VERSION;
 
 /// How long after a change the state is written. Later changes do not push it back, so a pane
 /// retitling itself every second cannot put the write off forever.
@@ -123,7 +125,9 @@ pub(crate) struct State {
 
 impl State {
     pub(crate) fn version_for_contents(&self) -> u32 {
-        if self.has_work_history() {
+        if self.tabs.iter().any(|tab| !tab.zoomed_panes.is_empty()) {
+            MULTI_PANE_ZOOM_VERSION
+        } else if self.has_work_history() {
             WORK_HISTORY_VERSION
         } else if self.has_floats() {
             FLOATING_VERSION
@@ -329,6 +333,8 @@ pub(crate) struct Tab {
     pub(crate) color: Option<proto::TabColor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) zoomed: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) zoomed_panes: Vec<String>,
     #[serde(flatten)]
     pub(crate) layout: Layout,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -341,6 +347,27 @@ pub(crate) struct Tab {
     pub(crate) layout_generation: u64,
     #[serde(default, skip_serializing_if = "is_zero")]
     pub(crate) local_float_revision: u64,
+}
+
+impl Tab {
+    pub(crate) fn zoomed(&self) -> &[String] {
+        if self.zoomed_panes.is_empty() { self.zoomed.as_slice() } else { &self.zoomed_panes }
+    }
+
+    pub(crate) fn normalize_zoom(&mut self) {
+        let mut zoomed = std::mem::take(&mut self.zoomed_panes);
+        zoomed.extend(self.zoomed.take());
+        self.set_zoom(zoomed);
+    }
+
+    pub(crate) fn set_zoom(&mut self, zoomed: Vec<String>) {
+        let mut zoomed = muster_core::zoom::normalize_zoom(
+            zoomed,
+            self.layout.root.iter().flat_map(Node::leaves),
+        );
+        self.zoomed = if zoomed.len() == 1 { zoomed.pop() } else { None };
+        self.zoomed_panes = zoomed;
+    }
 }
 
 #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde passes a field by reference")]
@@ -658,6 +685,21 @@ fn validate(state: &State) -> Result<(), String> {
             && !tab.layout.has_tile(zoomed)
         {
             return Err(format!("tab {} zooms {zoomed}, which it does not hold", tab.name));
+        }
+        if !tab.zoomed_panes.is_empty() {
+            if state.version < MULTI_PANE_ZOOM_VERSION {
+                return Err(format!(
+                    "multi-pane zoom requires state format {MULTI_PANE_ZOOM_VERSION}"
+                ));
+            }
+            let tiles = tab.layout.root.iter().flat_map(Node::leaves);
+            if tab.zoomed.is_some()
+                || tab.zoomed_panes.len() < 2
+                || muster_core::zoom::normalize_zoom(tab.zoomed_panes.clone(), tiles)
+                    != tab.zoomed_panes
+            {
+                return Err(format!("tab {} has an invalid multi-pane zoom", tab.name));
+            }
         }
     }
     let mut recorded = HashSet::new();
@@ -1505,6 +1547,7 @@ mod tests {
                 label: proto::Label { text: Some("work".to_string()), generation: 2 },
                 color: None,
                 zoomed: Some("p2".to_string()),
+                zoomed_panes: Vec::new(),
                 layout: Layout {
                     root: Some(Node::Split {
                         axis: Axis::Columns,
@@ -1584,9 +1627,13 @@ mod tests {
     #[test]
     fn a_newer_daemons_file_is_told_apart_from_a_damaged_one() {
         let scratch = Scratch::new("newer");
-        std::fs::write(scratch.file(), b"{\"version\": 7, \"something\": \"else entirely\"}")
-            .unwrap();
-        assert_eq!(load(&scratch.file()), Loaded::Newer(7));
+        let newer = VERSION + 1;
+        std::fs::write(
+            scratch.file(),
+            format!(r#"{{"version": {newer}, "something": "else entirely"}}"#),
+        )
+        .unwrap();
+        assert_eq!(load(&scratch.file()), Loaded::Newer(newer));
         std::fs::write(scratch.file(), b"{\"version\": 1, \"tabs\": 3").unwrap();
         assert!(matches!(load(&scratch.file()), Loaded::Corrupt(_)));
         std::fs::write(scratch.file(), b"not json").unwrap();
@@ -1690,7 +1737,7 @@ mod tests {
 
     /// Every fixture, and the settings it holds at something other than their defaults. Each
     /// setting is held by exactly one, the first written after it was added.
-    const FIXTURES: [(&str, &[&str]); 20] = [
+    const FIXTURES: [(&str, &[&str]); 21] = [
         ("state-v1.json", &["shell", "scrollback_bytes", "palette", "clipboard_write", "cursor"]),
         ("state-v1-scroll-multiplier.json", &["scroll_multiplier"]),
         ("state-v1-name-sessions.json", &["name_sessions"]),
@@ -1723,7 +1770,35 @@ mod tests {
         ("state-v1-program-resume.json", &[]),
         ("state-v6-persist-scrollback.json", &["persist_scrollback"]),
         ("state-v6-telemetry.json", &["telemetry"]),
+        ("state-v7-multi-pane-zoom.json", &[]),
     ];
+
+    #[test]
+    fn multi_pane_zoom_uses_version_seven_only_while_it_needs_it() {
+        let loaded = load(&fixture("state-v7-multi-pane-zoom.json"));
+        let Loaded::State(mut state) = loaded else {
+            panic!("version 7 fixture does not load: {loaded:?}");
+        };
+        assert_eq!(state.version_for_contents(), 7);
+        assert_eq!(state.tabs[0].zoomed(), ["p2", "p1"]);
+
+        state.version = 6;
+        assert!(validate(&state).is_err());
+        state.version = 7;
+        state.tabs[0].zoomed = Some("p2".to_string());
+        assert!(validate(&state).is_err());
+        state.tabs[0].zoomed = None;
+        for invalid in [&["p1", "p1"][..], &["p1", "missing"], &["p1"], &["p1", "p2", "p3"]] {
+            state.tabs[0].zoomed_panes = invalid.iter().map(|pane| pane.to_string()).collect();
+            assert!(validate(&state).is_err(), "{invalid:?} was accepted");
+        }
+
+        state.tabs[0].set_zoom(vec!["p2".to_string()]);
+        assert_eq!(state.version_for_contents(), 1);
+        let encoded = serde_json::to_value(&state.tabs[0]).unwrap();
+        assert_eq!(encoded["zoomed"], "p2");
+        assert!(encoded.get("zoomed_panes").is_none());
+    }
 
     fn fixture(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
@@ -1801,6 +1876,7 @@ mod tests {
                     label: proto::Label { text: Some("work".to_string()), generation: 2 },
                     color: None,
                     zoomed: Some("p2".to_string()),
+                    zoomed_panes: Vec::new(),
                     layout: Layout {
                         root: Some(split(Axis::Columns, 0.3, "p1", "p2")),
                         ..Layout::default()
@@ -1815,6 +1891,7 @@ mod tests {
                     label: proto::Label { text: None, generation: 1 },
                     color: None,
                     zoomed: None,
+                    zoomed_panes: Vec::new(),
                     layout: Layout {
                         root: Some(split(Axis::Rows, 0.6, "p3", "p4")),
                         ..Layout::default()

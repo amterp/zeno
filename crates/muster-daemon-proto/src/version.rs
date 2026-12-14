@@ -39,6 +39,9 @@ pub const PANE_KINDS: u32 = 20;
 /// The first protocol to carry floating panes as part of a tab's layout.
 pub const FLOATING_PANES: u32 = 20;
 
+/// The first daemon protocol that can keep a zoom on more than one tile.
+pub const MULTI_PANE_ZOOM: u32 = 23;
+
 /// The first minor whose daemon says which detection manifests it has in use and which it ignored
 /// (`SessionRequest.ReadHarnesses`). An older one refuses the request as unknown.
 pub const HARNESS_LIST: u32 = 20;

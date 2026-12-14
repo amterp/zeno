@@ -25,7 +25,11 @@ fn layout_events(asked: Asked) -> Vec<proto::Event> {
 }
 
 fn zoom(name: &str, zoomed: bool) -> proto::request::Service {
-    pane(pane_request::Request::Zoom(pane_request::Zoom { pane: name.to_string(), zoomed }))
+    pane(pane_request::Request::Zoom(pane_request::Zoom {
+        pane: name.to_string(),
+        zoomed,
+        panes: Vec::new(),
+    }))
 }
 
 fn swap(one: &str, with: &str) -> proto::request::Service {
@@ -86,6 +90,34 @@ fn a_zoomed_pane_leaving_its_tab_unzooms_it() {
     expect(&mut control, zoom("b", true), proto::Outcome::Done);
     expect(&mut control, close_request("b"), proto::Outcome::Done);
     assert_eq!(snapshot(&mut control).tabs[0].zoomed, None);
+}
+
+#[test]
+fn a_multi_pane_zoom_follows_swaps_and_clears_when_all_remaining_tiles_show() {
+    let (_daemon, mut control) = two_panes();
+    make(&mut control, create("c", beside("b", Side::Down)));
+    let set = pane(pane_request::Request::Zoom(pane_request::Zoom {
+        pane: "a".to_string(),
+        zoomed: false,
+        panes: ["b", "missing", "a", "b"].map(str::to_string).to_vec(),
+    }));
+    expect(&mut control, set.clone(), proto::Outcome::Done);
+    expect(&mut control, set.clone(), proto::Outcome::AlreadySo);
+    let tab = &snapshot(&mut control).tabs[0];
+    assert_eq!(tab.zoomed, None);
+    assert_eq!(tab.zoomed_panes, ["b", "a"]);
+
+    expect(&mut control, zoom("b", false), proto::Outcome::Done);
+    assert!(snapshot(&mut control).tabs[0].zoomed_panes.is_empty());
+    expect(&mut control, set, proto::Outcome::Done);
+    expect(&mut control, swap("b", "c"), proto::Outcome::Done);
+    assert_eq!(snapshot(&mut control).tabs[0].zoomed_panes, ["c", "a"]);
+    expect(&mut control, moved("c", beside("b", Side::Right)), proto::Outcome::Done);
+    assert_eq!(snapshot(&mut control).tabs[0].zoomed_panes, ["c", "a"]);
+    expect(&mut control, close_request("b"), proto::Outcome::Done);
+    let tab = &snapshot(&mut control).tabs[0];
+    assert_eq!(tab.zoomed, None);
+    assert!(tab.zoomed_panes.is_empty());
 }
 
 #[test]

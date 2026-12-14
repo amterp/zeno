@@ -2537,7 +2537,8 @@ fn a_disabled_stall_plugin_leaves_normal_doorbell_delivery_running() {
 fn a_group_held_up_on_a_wake_a_menu_holds_is_told_so() {
     let mut agent = Agent::in_a_pane();
     make(&mut agent.control, create("p2", beside("p1", proto::Side::Right)));
-    let zoom = proto::pane_request::Zoom { pane: "p2".to_string(), zoomed: true };
+    let zoom =
+        proto::pane_request::Zoom { pane: "p2".to_string(), zoomed: true, panes: Vec::new() };
     expect(
         &mut agent.control,
         pane(proto::pane_request::Request::Zoom(zoom)),

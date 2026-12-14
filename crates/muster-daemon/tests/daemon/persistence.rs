@@ -167,7 +167,7 @@ fn a_restart_brings_back_every_tab_its_names_and_directories_and_nothing_else() 
             ..helper("p3", "p1", among_helpers("t2", "🤖 A's helpers"))
         },
     );
-    let zoom = pane_request::Zoom { pane: "p2".to_string(), zoomed: true };
+    let zoom = pane_request::Zoom { pane: "p2".to_string(), zoomed: true, panes: Vec::new() };
     expect(&mut control, pane(pane_request::Request::Zoom(zoom)), proto::Outcome::Done);
     let label = proto::Label { text: Some("work".to_string()), generation: 2 };
     let rename = tab_request::Rename { tab: "t1".to_string(), label: Some(label) };

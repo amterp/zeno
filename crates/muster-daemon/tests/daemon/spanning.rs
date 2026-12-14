@@ -71,6 +71,7 @@ fn a_tree_that_would_lose_or_invent_a_pane_or_undo_a_newer_one_is_refused() {
             tab: "t1".to_string(),
             root: Some(tree(SPANNING)),
             zoomed: Some(on.to_string()),
+            zoomed_panes: Vec::new(),
             generation: 2,
             based_on: 1,
         }))
@@ -102,6 +103,7 @@ fn a_spanning_tab_is_rearranged_only_by_a_window_writing_its_tree() {
         pane(pane_request::Request::Zoom(pane_request::Zoom {
             pane: name.to_string(),
             zoomed: true,
+            panes: Vec::new(),
         }))
     };
     let swap = |one: &str, with: &str| {

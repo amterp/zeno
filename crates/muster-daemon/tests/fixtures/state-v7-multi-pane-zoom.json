@@ -1,0 +1,32 @@
+{
+  "version": 7,
+  "daemon": "0.33.0",
+  "settings": {},
+  "tabs": [
+    {
+      "tab": "t1",
+      "label": {"generation": 1},
+      "zoomed_panes": ["p2", "p1"],
+      "root": {
+        "split": {
+          "axis": "columns",
+          "ratio": 0.65,
+          "first": {
+            "split": {
+              "axis": "rows",
+              "ratio": 0.5,
+              "first": {"pane": "p1"},
+              "second": {"pane": "p2"}
+            }
+          },
+          "second": {"pane": "p3"}
+        }
+      }
+    }
+  ],
+  "panes": [
+    {"pane": "p1", "cwd": "/tmp", "grid": {"cols": 80, "rows": 24, "width_px": 800, "height_px": 480}},
+    {"pane": "p2", "cwd": "/tmp", "grid": {"cols": 80, "rows": 24, "width_px": 800, "height_px": 480}},
+    {"pane": "p3", "cwd": "/tmp", "grid": {"cols": 80, "rows": 24, "width_px": 800, "height_px": 480}}
+  ]
+}

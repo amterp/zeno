@@ -6,6 +6,7 @@ use muster_core::fields;
 use muster_core::floating::Bounds;
 use muster_core::names::{Mint, Minter};
 use muster_core::telemetry::event::PaneEvent;
+use muster_core::zoom::{normalize_zoom, swap_zoomed};
 use muster_daemon_proto as proto;
 use proto::event::Event as Payload;
 use proto::{pane_request, tab_request};
@@ -498,6 +499,7 @@ impl Session {
                     color: None,
                     layout,
                     zoomed: None,
+                    zoomed_panes: Vec::new(),
                     hidden,
                     helpers_of: None,
                     layout_generation: 0,
@@ -525,9 +527,7 @@ impl Session {
                     let tab = &mut self.tabs[index];
                     tab.layout = layout;
                     tab.layout_generation = generation;
-                    if tab.zoomed.as_ref().is_some_and(|zoomed| !tab.layout.has_tile(zoomed)) {
-                        tab.zoomed = None;
-                    }
+                    tab.normalize_zoom();
                     let record = tab.record();
                     self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));
                 } else {
@@ -537,6 +537,7 @@ impl Session {
                         color,
                         layout,
                         zoomed: None,
+                        zoomed_panes: Vec::new(),
                         hidden,
                         helpers_of: None,
                         layout_generation: generation,
@@ -558,9 +559,7 @@ impl Session {
         let index = self.tab_of(pane).expect("every pane is in a tab");
         let tab = &mut self.tabs[index];
         tab.layout.remove(pane);
-        if tab.zoomed.as_deref() == Some(pane) {
-            tab.zoomed = None;
-        }
+        tab.normalize_zoom();
         if !tab.layout.local_members().is_empty() {
             return Payload::TabChanged(proto::TabChanged { tab: Some(tab.record()) });
         }
@@ -609,15 +608,27 @@ impl Session {
         if !tab.layout.has_local_tile(&zoom.pane) {
             return Reply::refused("split zoom applies to tiled panes");
         }
-        let is_zoomed = tab.zoomed.as_deref() == Some(zoom.pane.as_str());
-        if is_zoomed == zoom.zoomed {
+        if zoom.panes.is_empty()
+            && !zoom.zoomed
+            && tab.zoomed.as_ref().is_some_and(|current| current != &zoom.pane)
+        {
             return Reply::already();
         }
-        tab.zoomed = zoom.zoomed.then(|| zoom.pane.clone());
+        let zoomed = if zoom.panes.is_empty() && zoom.zoomed {
+            vec![zoom.pane.clone()]
+        } else {
+            zoom.panes.clone()
+        };
+        let before = tab.zoomed().to_vec();
+        tab.set_zoom(zoomed);
+        if before == tab.zoomed() {
+            return Reply::already();
+        }
+        let first = tab.zoomed().first().cloned();
         let record = tab.record();
         self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));
-        if zoom.zoomed {
-            self.record_pane(&zoom.pane, PaneEvent::Zoomed);
+        if let Some(first) = first {
+            self.record_pane(&first, PaneEvent::Zoomed);
         }
         Reply::done()
     }
@@ -647,6 +658,9 @@ impl Session {
             return Reply::refused("only tiled panes can swap split positions");
         };
         root.swap(&swap.pane, &swap.with);
+        let mut zoomed = self.tabs[index].zoomed().to_vec();
+        swap_zoomed(&mut zoomed, &swap.pane, &swap.with);
+        self.tabs[index].set_zoom(zoomed);
         let record = self.tabs[index].record();
         self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));
         Reply::done()
@@ -682,9 +696,7 @@ impl Session {
                 let tiled = layout.neighbours(&set.pane);
                 layout.remove(&set.pane);
                 layout.float(&set.pane, bounds, tiled);
-                if tab.zoomed.as_deref() == Some(&set.pane) {
-                    tab.zoomed = None;
-                }
+                tab.normalize_zoom();
             }
             Change::Tile(_) => {
                 let Some(floating) = floating else { return Reply::already() };
@@ -794,8 +806,10 @@ impl Session {
         let hiding = matches!(&target, Target::NewTab { hidden: true, .. });
         let hidden_from = (hiding && !self.tabs[source].hidden)
             .then(|| place_in(&self.tabs[source], &moved.pane));
-        let source_event = self.lift(&moved.pane);
-        if !staying {
+        if staying {
+            self.tabs[source].layout.remove(&moved.pane);
+        } else {
+            let source_event = self.lift(&moved.pane);
             self.emit(source_event);
         }
         if from_float {
@@ -1040,9 +1054,22 @@ impl Session {
             Ok(layout) => layout,
             Err(why) => return Reply::refused(why),
         };
+        if !set.zoomed_panes.is_empty() && (set.zoomed.is_some() || set.zoomed_panes.len() < 2) {
+            return Reply::refused("use zoomed_panes for two or more tiles and zoomed for one");
+        }
+        if let Some(zoomed) = &set.zoomed
+            && !layout.has_tile(zoomed)
+        {
+            return Reply::refused(format!(
+                "the tree is zoomed on {zoomed}, which it does not name"
+            ));
+        }
+        let mut zoomed = set.zoomed_panes;
+        zoomed.extend(set.zoomed);
+        let zoomed = normalize_zoom(zoomed, layout.root.iter().flat_map(Node::leaves));
         let held = &self.tabs[index];
         if held.layout == layout
-            && held.zoomed == set.zoomed
+            && held.zoomed() == zoomed
             && held.layout_generation == set.generation
         {
             return Reply::already();
@@ -1056,16 +1083,9 @@ impl Session {
         ) {
             return refused;
         }
-        if let Some(zoomed) = &set.zoomed
-            && !layout.has_tile(zoomed)
-        {
-            return Reply::refused(format!(
-                "the tree is zoomed on {zoomed}, which it does not name"
-            ));
-        }
         let tab = &mut self.tabs[index];
         tab.layout = layout;
-        tab.zoomed = set.zoomed;
+        tab.set_zoom(zoomed);
         tab.layout_generation = set.generation;
         let record = tab.record();
         self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));

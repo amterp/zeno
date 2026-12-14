@@ -509,6 +509,8 @@ message TabRequest {
     FloatingPanes floating = 6;
     // This part's local floating revision when the window read its layout.
     uint64 based_on_local_float_revision = 7;
+    // Since 1.23. Ordered zoom set for two or more tiles. Omit zoomed when present.
+    repeated string zoomed_panes = 8;
   }
 }
 
@@ -955,6 +957,9 @@ message PaneRequest {
   message Zoom {
     string pane = 1;
     bool zoomed = 2;
+    // Since 1.23. A nonempty list replaces the zoom with these tiled panes. With no list,
+    // zoomed selects the original single-pane operation or clears zoom.
+    repeated string panes = 3;
   }
 
   // Exchanges two panes' places. Both are in one tab. REFUSED, since 1.7, in a tab spanning
@@ -3964,6 +3969,8 @@ message Tab {
   FloatingPanes floating = 8;
   // Advances for targeted local float edits. Independent of the replicated layout generation.
   uint64 local_float_revision = 9;
+  // Since 1.23. Ordered zoom set for two or more tiles. Omit zoomed when present.
+  repeated string zoomed_panes = 10;
 }
 
 message FloatingPanes {

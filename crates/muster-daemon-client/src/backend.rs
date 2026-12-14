@@ -521,6 +521,7 @@ impl BackendChannel for DaemonBackend {
                 self.pane_request(pane_request::Request::Zoom(pane_request::Zoom {
                     pane: pane.to_string(),
                     zoomed,
+                    panes: Vec::new(),
                 }))?;
                 done
             }
@@ -720,6 +721,7 @@ impl BackendChannel for DaemonBackend {
                     tab: tab.to_string(),
                     root: layout.root.as_ref().map(convert::copy_record),
                     zoomed: zoomed.map(|pane| pane.to_string()),
+                    zoomed_panes: Vec::new(),
                     generation,
                     based_on,
                     based_on_local_float_revision,

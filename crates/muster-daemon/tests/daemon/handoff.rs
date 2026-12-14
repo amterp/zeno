@@ -33,7 +33,7 @@ fn two_panes(daemon: &Daemon) -> (Control, Input) {
     expect(&mut control, tab(tab_request::Request::Rename(rename)), proto::Outcome::Done);
     let label = pane_request::Rename { pane: "p2".to_string(), name: Some("B".to_string()) };
     expect(&mut control, pane(pane_request::Request::Rename(label)), proto::Outcome::Done);
-    let zoom = pane_request::Zoom { pane: "p2".to_string(), zoomed: true };
+    let zoom = pane_request::Zoom { pane: "p2".to_string(), zoomed: true, panes: Vec::new() };
     expect(&mut control, pane(pane_request::Request::Zoom(zoom)), proto::Outcome::Done);
     let mut input = Input::connect(daemon.socket_path());
     for name in ["p1", "p2"] {

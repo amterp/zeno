@@ -465,6 +465,7 @@ impl Session {
             color: closed.color.clone(),
             layout,
             zoomed: None,
+            zoomed_panes: Vec::new(),
             hidden: closed.hidden,
             helpers_of: closed.helpers_of.clone(),
             layout_generation: 0,
