@@ -61,6 +61,7 @@ public protocol PaneSurface: AnyObject {
 
   /// Called with the link under the pointer as it arrives over one, and nil as it leaves.
   var onHoverLink: (@MainActor (String?) -> Void)? { get set }
+  var onCustomLinkHover: (@MainActor (CustomLinkMatch?) -> Void)? { get set }
 
   /// Called with false when the pointer should hide because somebody typed, and true when it
   /// should show again.

@@ -210,6 +210,7 @@ fn main() {
     }
     // A handoff's pane dwarfs every other message it sends.
     config.boxed(".muster.daemon.Handoff.message.pane");
+    config.boxed(".muster.daemon.PluginActions.link_rules");
     config.skip_debug([".muster.daemon.Handoff.ProgramResume"]);
     config.enum_attribute(".muster.daemon.Handoff.ProgramResume.Framing.State", "#[derive(Debug)]");
     // Mirrors the detector's own flags, which are herdr's.

@@ -558,6 +558,66 @@ extension SurfaceGUITests {
     renderer.apply(appearance: Appearance())
     #expect(surface.linkMatch(at: plain) == .url(OpenedLink(kind: .text, url: text)))
   }
+
+  @MainActor
+  @Test("shows the accepted custom link preview in the pane")
+  func customLinkHoverPreview() async throws {
+    let renderer = try sharedRenderer()
+    func apply(_ revision: UInt64, _ rules: [Muster_TerminalLinkRule]) {
+      var candidate = Muster_TerminalLinkRules()
+      candidate.revision = revision
+      candidate.rules = rules
+      Core.applyTerminalAppearance(
+        Core.Appearance(pane: Appearance(), chrome: .none, linkRules: candidate), to: renderer)
+    }
+    var rule = Muster_TerminalLinkRule()
+    rule.pattern = "REF-([0-9]+)"
+    rule.label = "[[links]] rule 1"
+    rule.url = "https://docs.example/$0"
+    rule.preview = "Open issue $1"
+    apply(1, [rule])
+    defer { apply(3, []) }
+
+    let frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+    let view = SurfaceView(frame: frame)
+    let chrome = PaneChrome(frame: frame, content: view)
+    let surface = try renderer.makeSurface(
+      in: view, command: "/bin/sh -c 'printf \"\\033[H\\033[2JREF-42\"; sleep 10'")
+    let scale = NSScreen.main?.backingScaleFactor ?? 2
+    view.attach(surface, typeable: false)
+    surface.setSize(width: 800, height: 600)
+    func point(cell: Double) -> NSPoint? {
+      surface.cellPixelSize.map {
+        NSPoint(
+          x: surface.padding + cell * Double($0.width) / scale,
+          y: surface.padding + 0.5 * Double($0.height) / scale)
+      }
+    }
+    try await answered("the issue to be available at its cell") {
+      guard let point = point(cell: 2.5) else { return false }
+      guard case .custom? = surface.linkMatch(at: point) else { return false }
+      return true
+    }
+    let issue = try #require(point(cell: 2.5))
+    let blank = try #require(point(cell: 12.5))
+    surface.mouseMoved(to: issue, modifiers: .command)
+    try await answered("the link banner to show the preview") {
+      chrome.shownLink == "Open issue 42"
+    }
+
+    var bad = rule
+    bad.label = "[[links]] rule 2"
+    bad.pattern = "("
+    rule.preview = "Unaccepted preview"
+    apply(2, [rule, bad])
+    #expect(renderer.linkRegistrationProblem?.contains("[[links]] rule 2") == true)
+    surface.mouseMoved(to: blank, modifiers: .command)
+    try await answered("the link banner to clear off the link") { chrome.shownLink == nil }
+    surface.mouseMoved(to: issue, modifiers: .command)
+    try await answered("the accepted preview after a refused edit") {
+      chrome.shownLink == "Open issue 42"
+    }
+  }
 }
 
 extension SurfaceGUITests {

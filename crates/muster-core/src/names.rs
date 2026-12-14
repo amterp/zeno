@@ -105,6 +105,10 @@ impl Minter {
         self.draw('d')
     }
 
+    pub fn plugin_push(&mut self) -> String {
+        self.draw('c')
+    }
+
     /// A name this has never handed out. Re-drawn on a collision rather than accepted, which is
     /// what "never reused" costs.
     fn draw(&mut self, prefix: char) -> String {

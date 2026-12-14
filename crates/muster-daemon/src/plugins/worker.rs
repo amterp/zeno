@@ -1455,7 +1455,7 @@ impl Worker {
         if publish_actions {
             self.action_revision = actions;
             let mut actions = self.actions();
-            actions.link_rules = self.link_rules();
+            actions.link_rules = self.link_rules().map(Box::new);
             shared.lock().set_plugin_actions(actions);
         }
         if self.group_defaults_revision != defaults {

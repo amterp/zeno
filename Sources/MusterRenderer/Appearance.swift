@@ -53,6 +53,7 @@ public struct Appearance: Equatable, Sendable {
   public var scrollbackBytes: UInt64?
 
   public var customLinkPatterns: [String]
+  public var customLinkLabels: [String] = []
 
   public init(
     fontFamily: String? = nil, fontSize: Float? = nil,

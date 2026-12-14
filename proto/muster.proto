@@ -152,6 +152,8 @@ message Request {
     ZoomSelection zoom_selection = 200;
     CanvasNavigate canvas_navigate = 210;
     CanvasForward canvas_forward = 211;
+    ExpandLinkPreview expand_link_preview = 250;
+    ReportLinkRules report_link_rules = 251;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -1206,6 +1208,48 @@ message Appearance {
   // file names none, so the core always sets it. Not appearance, but carried here as `scroll_multiplier` is: the renderer
   // gives each surface it makes this limit, which is the one the pane's daemon keeps to.
   optional uint64 scrollback_bytes = 26;
+  // Absent while a plugin push is pending. An empty list replaces the active rules.
+  TerminalLinkRules link_rules = 27;
+}
+
+message TerminalLinkRules {
+  uint64 revision = 1;
+  repeated TerminalLinkRule rules = 2;
+  repeated TerminalLinkFailure failures = 3;
+  string refusal = 4;
+}
+
+message TerminalLinkRule {
+  string label = 1;
+  string pattern = 2;
+  optional string preview = 3;
+  optional string url = 4;
+  optional string action = 5;
+  string plugin = 6;
+}
+
+message TerminalLinkFailure {
+  string plugin = 1;
+  string detail = 2;
+}
+
+// The app expands a hover in-process with the template that its renderer accepted.
+message ExpandLinkPreview {
+  message Capture {
+    optional bytes value = 1;
+  }
+  string template = 1;
+  bool url = 2;
+  bytes text = 3;
+  repeated Capture captures = 4;
+}
+
+message TerminalLinkPreview {
+  optional string text = 1;
+}
+
+message ReportLinkRules {
+  string problem = 1;
 }
 
 message ChromeSurface {
@@ -2690,6 +2734,7 @@ message Response {
     TelemetrySynced telemetry_synced = 105;
     CanvasBridgePosted canvas_bridge_posted = 100;
     CanvasForwarding canvas_forwarding = 115;
+    TerminalLinkPreview terminal_link_preview = 135;
   }
 
   // What a find and a viewport read answered, which the renderer now answers for itself.

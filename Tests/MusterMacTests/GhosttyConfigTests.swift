@@ -52,6 +52,9 @@ import Testing
     #expect(registerCustomLinkPatterns(["(é)", "REF-[0-9]+"], in: config) == nil)
     let message = try #require(registerCustomLinkPatterns(["(ok)", "("], in: config))
     #expect(message.contains("rule 2"))
+    let named = registerCustomLinkPatterns(
+      ["(ok)", "("], labels: ["[[links]] rule 1", "plugin `issues` link rule `id`"], in: config)
+    #expect(named?.contains("plugin `issues` link rule `id`") == true)
     #expect(registerCustomLinkPatterns(Array(repeating: "REF", count: 64), in: config) == nil)
     #expect(registerCustomLinkPatterns(Array(repeating: "REF", count: 65), in: config) != nil)
     #expect(registerCustomLinkPatterns([], in: config) == nil)
@@ -78,6 +81,7 @@ import Testing
     #expect(match.ruleIndex == 1)
     #expect(match.text == "é\0!")
     #expect(match.captures == ["é", nil, ""])
+    #expect(Array(match.textBytes) == [0xc3, 0xa9, 0, 0x21])
   }
 
   @Test func aFileMusterWroteDecidesWhatASurfaceLooksLike() throws {

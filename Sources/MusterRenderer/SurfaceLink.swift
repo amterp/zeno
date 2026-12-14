@@ -1,3 +1,4 @@
+import Foundation
 import GhosttyKit
 
 public enum SurfaceLink: Equatable, Sendable {
@@ -8,17 +9,27 @@ public enum SurfaceLink: Equatable, Sendable {
 public struct CustomLinkMatch: Equatable, Sendable {
   /// Zero-based position in the ordered pattern list.
   public let ruleIndex: Int
-  public let text: String
+  public let textBytes: Data
+  public let captureBytes: [Data?]
+
+  public var text: String { String(decoding: textBytes, as: UTF8.self) }
   /// Starts at capture one. An unmatched group is nil.
-  public let captures: [String?]
+  public var captures: [String?] {
+    captureBytes.map { $0.map { String(decoding: $0, as: UTF8.self) } }
+  }
 
   init(_ match: ghostty_link_match_s) {
     self.ruleIndex = Int(match.rule_index)
-    self.text = linkText(match.text) ?? ""
-    self.captures = UnsafeBufferPointer(
+    self.textBytes = linkBytes(match.text) ?? Data()
+    self.captureBytes = UnsafeBufferPointer(
       start: match.captures, count: Int(match.capture_count)
-    ).map(linkText)
+    ).map(linkBytes)
   }
+}
+
+private func linkBytes(_ bytes: ghostty_link_bytes_s) -> Data? {
+  guard let pointer = bytes.ptr else { return nil }
+  return Data(bytes: pointer, count: Int(bytes.len_bytes))
 }
 
 func linkText(_ bytes: ghostty_link_bytes_s) -> String? {
@@ -28,7 +39,9 @@ func linkText(_ bytes: ghostty_link_bytes_s) -> String? {
 }
 
 @MainActor
-func registerCustomLinkPatterns(_ patterns: [String], in config: ghostty_config_t) -> String? {
+func registerCustomLinkPatterns(
+  _ patterns: [String], labels: [String] = [], in config: ghostty_config_t
+) -> String? {
   var storage: [UInt8] = []
   let ranges = patterns.map { pattern in
     let start = storage.count
@@ -47,8 +60,10 @@ func registerCustomLinkPatterns(_ patterns: [String], in config: ghostty_config_
           config, buffer.baseAddress, buffer.count, &ruleIndex)
       else { return nil }
       let reason = String(cString: message)
-      return ruleIndex < 0
-        ? reason : "Custom link rule \(ruleIndex + 1) failed to register (\(reason))"
+      let index = Int(ruleIndex)
+      guard index >= 0 else { return reason }
+      let label = labels.indices.contains(index) ? labels[index] : "Custom link rule \(index + 1)"
+      return "\(label) failed to register (\(reason))"
     }
   }
 }

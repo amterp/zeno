@@ -62,6 +62,7 @@ struct LinkHoverTests {
     #expect(chrome.shownLink == nil)
 
     recording.onHoverLink?("https://example.com/a")
+    recording.onCustomLinkHover?(nil)
     chrome.layoutSubtreeIfNeeded()
     #expect(chrome.shownLink == "https://example.com/a")
     // Over the terminal, and never in the way of a click on it.

@@ -288,6 +288,8 @@ fn about_the_whole_app(payload: &request::Payload) -> bool {
             | request::Payload::SyncTelemetry(_)
             | request::Payload::ReadBindings(_)
             | request::Payload::ReadAppearance(_)
+            | request::Payload::ExpandLinkPreview(_)
+            | request::Payload::ReportLinkRules(_)
             | request::Payload::ReportFontFamily(_)
             | request::Payload::AttentionShown(_)
             | request::Payload::ReloadConfig(_)
@@ -442,6 +444,15 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::ReadDaemons(_) => read_daemons(),
         request::Payload::WatchPanes(_) => watch_without_a_socket(),
         request::Payload::ReadAppearance(_) => read_appearance(),
+        request::Payload::ExpandLinkPreview(preview) => Response {
+            payload: Some(response::Payload::TerminalLinkPreview(session::link_rules::expand(
+                preview,
+            ))),
+        },
+        request::Payload::ReportLinkRules(report) => {
+            session::link_rules::report(report);
+            Response::ok()
+        }
         request::Payload::ReadWindowFrame(read) => read_window_frame(window, &read.screens),
         request::Payload::ReportFontFamily(report) => report_font_family(&report),
         request::Payload::SetWindowFrame(set) => {
@@ -2250,7 +2261,7 @@ fn resolve_daemon(window: WindowId, daemon_id: &str) -> Result<DaemonId, Box<Res
 /// OS, only the machine knows what monospace fonts it has, and a palette written down in the
 /// core would be a transcription of somebody else's rather than a decision.
 fn read_appearance() -> Response {
-    Response { payload: Some(response::Payload::Appearance(Box::new(appearance_message()))) }
+    Response { payload: Some(response::Payload::Appearance(Box::new(appearance_message(true)))) }
 }
 
 /// Where the window should open, given the screens the shell found.
@@ -2324,7 +2335,7 @@ fn report_font_family(report: &proto::ReportFontFamily) -> Response {
 /// What Muster should look like, as the config file left it.
 ///
 /// One builder for the read and the event, on the same terms as `bindings_message`.
-fn appearance_message() -> proto::Appearance {
+fn appearance_message(bootstrap: bool) -> proto::Appearance {
     let appearance = session::startup::appearance();
     let color = |value: Option<config::Rgb>| value.map(|c| c.to_string()).unwrap_or_default();
     let chrome = |surface: config::ChromeSurface| {
@@ -2383,6 +2394,7 @@ fn appearance_message() -> proto::Appearance {
         surface_colors: chrome(appearance.chrome.surface),
         themed_sidebar: appearance.themed_sidebar,
         dark: appearance.dark,
+        link_rules: session::link_rules::candidate(bootstrap),
     }
 }
 
@@ -3548,9 +3560,9 @@ fn announce_bindings() {
 }
 
 /// Tells the shell what the window should look like now.
-fn announce_appearance() {
+pub(crate) fn announce_appearance() {
     crate::ffi::emit(&proto::Event::new(event::Payload::AppearanceChanged(Box::new(
-        proto::AppearanceChanged { appearance: Some(appearance_message()) },
+        proto::AppearanceChanged { appearance: Some(appearance_message(false)) },
     ))));
 }
 
@@ -4641,7 +4653,7 @@ fn apply_config(path: &str) {
     if path.is_empty() {
         // No file reads as an empty one, which names the default theme's colors: without
         // this, the daemons answer a program with libghostty's while the window draws those.
-        session::set_daemon_settings(daemon_settings(&config::Config::default(), ""));
+        session::set_daemon_settings(daemon_settings(&config::Config::default(), ""), Vec::new());
         session::telemetry::configured(&config::Config::default());
         return;
     }
@@ -4671,7 +4683,7 @@ fn apply_config(path: &str) {
     session::set_canvas_policy(config.canvas_policy);
     // Before following, so each daemon is told these the moment it is reached. Set after, a
     // pane opened in that moment would run last launch's shell.
-    session::set_daemon_settings(daemon_settings(&config, path));
+    session::set_daemon_settings(daemon_settings(&config, path), config.links.clone());
     session::startup::set_configured_daemons(&config.daemons);
     session::telemetry::configured(&config);
     session::attaching::follow_configured(&config);
@@ -4970,7 +4982,7 @@ fn reload_config() -> Response {
         return Response::ok();
     };
 
-    session::set_daemon_settings(daemon_settings(&config, &path));
+    session::set_daemon_settings(daemon_settings(&config, &path), config.links.clone());
     // Only attached local daemons may wait for a relaunch.
     let waiting = session::attaching::follow_changed(&config);
     if waiting.is_empty() {

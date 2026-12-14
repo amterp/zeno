@@ -91,6 +91,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
 
   private var surfacePointerShape: PointerShape = .text
   private var surfaceHoverLink: String?
+  private var hoveringCustomLink = false
   private var capturedWebLink: OpenedLink? {
     didSet {
       pointerShape = capturedWebLink == nil ? surfacePointerShape : .link
@@ -186,6 +187,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     pointerPosition = nil
     surfacePointerShape = .text
     surfaceHoverLink = nil
+    hoveringCustomLink = false
     capturedWebLink = nil
     self.surface = surface
     if !seen {
@@ -209,8 +211,15 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     surface.onHoverLink = { [weak self] url in
       guard let self else { return }
       surfaceHoverLink = url
+      hoveringCustomLink = false
       if self.surface?.mouseCaptured != true { capturedWebLink = nil }
       onHoverLink?(capturedWebLink?.url ?? url)
+    }
+    surface.onCustomLinkHover = { [weak self] match in
+      guard let self, match != nil || hoveringCustomLink else { return }
+      hoveringCustomLink = match != nil
+      surfaceHoverLink = match.flatMap(Core.linkPreview)
+      onHoverLink?(capturedWebLink?.url ?? surfaceHoverLink)
     }
     surface.onPointerVisibility = { [weak self] visible in
       self?.pointerHidden = !visible

@@ -49,7 +49,7 @@ pub fn snapshot(snapshot: proto::Snapshot) -> (Snapshot, usize) {
             .collect(),
         closed: snapshot.closed.into_iter().map(closed).collect(),
         plugin_actions: plugin_actions(plugins.actions),
-        plugin_link_rules: plugins.link_rules.map(plugin_link_rules),
+        plugin_link_rules: plugins.link_rules.map(|rules| plugin_link_rules(*rules)),
     };
     (converted, unreadable)
 }
@@ -93,7 +93,7 @@ pub fn event(event: proto::Event) -> Option<BackendEvent> {
         event::Event::MessagingChanged(_) => BackendEvent::MessagingChanged,
         event::Event::PluginActionsChanged(plugins) => BackendEvent::PluginActionsChanged {
             actions: plugin_actions(plugins.actions),
-            link_rules: plugins.link_rules.map(plugin_link_rules),
+            link_rules: plugins.link_rules.map(|rules| plugin_link_rules(*rules)),
         },
         event::Event::PaneOpened(opened) => BackendEvent::PaneOpened(pane(opened.pane?)),
         event::Event::PaneChanged(changed) => BackendEvent::PaneChanged(pane(changed.pane?)),

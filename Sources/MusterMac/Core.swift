@@ -1447,6 +1447,100 @@ public enum Core {
     public let pane: MusterRenderer.Appearance
     /// What Muster paints around a pane rather than inside it.
     public let chrome: Chrome
+    var linkRules: Muster_TerminalLinkRules? = nil
+  }
+
+  @MainActor private static var activeLinkRules: [Muster_TerminalLinkRule] = []
+  @MainActor private static var linkRulesRevision: UInt64 = 0
+
+  @MainActor
+  public static func startRenderer(appearance: Appearance, configPath: String) throws -> Renderer {
+    activeLinkRules = []
+    linkRulesRevision = 0
+    let proposed = proposedLinkRules(appearance.linkRules)
+    let renderer = try Renderer(
+      appearance: rendererAppearance(appearance.pane, rules: proposed ?? []),
+      configPath: configPath)
+    if let proposed {
+      finishLinkRegistration(proposed, problem: renderer.linkRegistrationProblem)
+    }
+    return renderer
+  }
+
+  @MainActor
+  static func applyTerminalAppearance(_ appearance: Appearance, to renderer: Renderer) {
+    let proposed = proposedLinkRules(appearance.linkRules)
+    let applied = renderer.apply(
+      appearance: rendererAppearance(appearance.pane, rules: proposed ?? activeLinkRules))
+    if let proposed, applied || renderer.linkRegistrationProblem != nil {
+      finishLinkRegistration(proposed, problem: renderer.linkRegistrationProblem)
+    }
+  }
+
+  @MainActor
+  private static func proposedLinkRules(_ candidate: Muster_TerminalLinkRules?)
+    -> [Muster_TerminalLinkRule]?
+  {
+    guard let candidate, candidate.revision > linkRulesRevision else { return nil }
+    linkRulesRevision = candidate.revision
+    if !candidate.refusal.isEmpty {
+      reportLinkRules(candidate.refusal)
+      return nil
+    }
+    if let failed = candidate.failures.first(where: { failure in
+      !failure.detail.isEmpty || activeLinkRules.contains { $0.plugin == failure.plugin }
+    }) {
+      let reason =
+        failed.detail.isEmpty
+        ? "could not load its replacement" : "could not register \(failed.detail)"
+      reportLinkRules("Plugin `\(failed.plugin)` \(reason). The previous link rules stay active.")
+      return nil
+    }
+    return candidate.rules
+  }
+
+  private static func rendererAppearance(
+    _ appearance: MusterRenderer.Appearance, rules: [Muster_TerminalLinkRule]
+  ) -> MusterRenderer.Appearance {
+    var appearance = appearance
+    appearance.customLinkPatterns = rules.map(\.pattern)
+    appearance.customLinkLabels = rules.map(\.label)
+    return appearance
+  }
+
+  @MainActor
+  private static func finishLinkRegistration(_ rules: [Muster_TerminalLinkRule], problem: String?) {
+    if problem == nil { activeLinkRules = rules }
+    reportLinkRules(problem)
+  }
+
+  private static func reportLinkRules(_ problem: String?) {
+    var request = Muster_Request()
+    request.reportLinkRules.problem = problem ?? ""
+    send(request)
+  }
+
+  @MainActor
+  static func linkPreview(_ match: CustomLinkMatch) -> String? {
+    guard activeLinkRules.indices.contains(match.ruleIndex) else { return nil }
+    let rule = activeLinkRules[match.ruleIndex]
+    let useURL = !rule.hasPreview
+    guard !useURL || rule.hasURL else { return nil }
+    var expand = Muster_ExpandLinkPreview()
+    expand.template = useURL ? rule.url : rule.preview
+    expand.url = useURL
+    expand.text = match.textBytes
+    expand.captures = match.captureBytes.prefix(9).map { bytes in
+      var capture = Muster_ExpandLinkPreview.Capture()
+      if let bytes { capture.value = bytes }
+      return capture
+    }
+    var request = Muster_Request()
+    request.expandLinkPreview = expand
+    guard case .terminalLinkPreview(let preview) = send(request), preview.hasText else {
+      return nil
+    }
+    return preview.text
   }
 
   /// The colours no renderer paints: the line between two regions, the ring saying which pane
@@ -1575,7 +1669,8 @@ public enum Core {
         colors: ChromePalette.Overrides(
           sidebar: surface(answer.sidebarColors), header: surface(answer.headerColors),
           surface: surface(answer.surfaceColors), themedSidebar: answer.themedSidebar),
-        dark: answer.hasDark ? answer.dark : nil))
+        dark: answer.hasDark ? answer.dark : nil),
+      linkRules: answer.hasLinkRules ? answer.linkRules : nil)
   }
 
   /// How big the window should be, and whether it should be full-screen.
@@ -2765,6 +2860,8 @@ public enum Core {
     case .windowFocus: return "window_focus"
     case .readBindings: return "read_bindings"
     case .readAppearance: return "read_appearance"
+    case .expandLinkPreview: return "expand_link_preview"
+    case .reportLinkRules: return "report_link_rules"
     case .readWindow: return "read_window"
     case .readPane: return "read_pane"
     case .readDaemons: return "read_daemons"
@@ -2974,7 +3071,7 @@ public enum Core {
         ])
       // Once for the app, since the renderer and the chrome colours are the app's, then each
       // window repaints what it draws with them.
-      Renderer.current?.apply(appearance: appearance.pane)
+      if let renderer = Renderer.current { applyTerminalAppearance(appearance, to: renderer) }
       adoptChrome(appearance)
       for window in windows(for: event) {
         window.apply(appearance: appearance)

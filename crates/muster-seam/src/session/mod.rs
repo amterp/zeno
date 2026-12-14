@@ -76,6 +76,7 @@ use intents::{bring_back_tab_of, submit_on};
 use bridges::{DARK, ask_for_bridges_again, typeable};
 pub(crate) use bridges::{bridge_ended, bridge_exited, bridge_stalled, bridge_started, reattach};
 pub(crate) mod lifecycle;
+pub(crate) mod link_rules;
 pub(crate) mod machine_links;
 mod navigation;
 mod notices;
@@ -180,14 +181,29 @@ const LOCAL: &str = "local";
 /// held for daemons reached later and sent to every one followed now whenever it changes.
 static SETTINGS: Mutex<Option<DaemonSettings>> = Mutex::new(None);
 
-pub(crate) fn set_daemon_settings(settings: DaemonSettings) {
+pub(crate) fn set_daemon_settings(
+    mut settings: DaemonSettings,
+    links: Vec<muster_core::link_rules::ConfigLinkRule>,
+) {
     // Stored under the session's lock, which `follow` holds while it reads these: a daemon
     // reached in between is told either by the loop here or by the value it reads.
-    let session = poison::lock(&SESSION, "session");
+    let mut session = poison::lock(&SESSION, "session");
+    let mut previous = poison::lock(&SETTINGS, "daemon-settings");
+    settings.link_rules_generation = previous
+        .as_ref()
+        .filter(|previous| {
+            previous.plugin_code == settings.plugin_code
+                && previous.plugin_settings == settings.plugin_settings
+        })
+        .map_or_else(
+            || poison::lock(&session.minter, "names").plugin_push(),
+            |previous| previous.link_rules_generation.clone(),
+        );
+    session.link_rules = links;
     for backend in session.backends.values() {
         backend.follower.configure(&settings);
     }
-    *poison::lock(&SETTINGS, "daemon-settings") = Some(settings);
+    *previous = Some(settings);
 }
 
 pub(crate) fn daemon_settings() -> Option<DaemonSettings> {
@@ -286,6 +302,8 @@ struct Backend {
 #[derive(Debug, Default)]
 pub(crate) struct Session {
     backends: BTreeMap<DaemonId, Backend>,
+    link_rules: Vec<muster_core::link_rules::ConfigLinkRule>,
+    link_rules_revision: u64,
     tab_color_generation: u64,
     pending_tab_metadata: spanning_tabs::PendingTabMetadata,
 

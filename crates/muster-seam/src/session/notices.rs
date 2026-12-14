@@ -119,6 +119,7 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
         Notice::Bootstrapped { changes, unreadable } => {
             announce_bootstrap(daemon, changes, unreadable);
             release_closed_forwards(daemon, None);
+            super::link_rules::changed(daemon);
         }
         Notice::Changed(change @ Change::PaneTitleChanged) => {
             return publish::publish_title_change(change.kind());
@@ -171,6 +172,9 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
                 unconfirmed_panes::seen(daemon);
             }
             report(daemon, &change);
+            if change == Change::PluginLinkRulesChanged {
+                super::link_rules::changed(daemon);
+            }
         }
         Notice::Stale { detail } => announce_stale(daemon, detail),
         Notice::Reconnected => {

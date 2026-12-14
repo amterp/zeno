@@ -138,9 +138,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       // between two of them. After this the core sends the same answer as an event whenever
       // the file is read again.
       let appearance = Core.appearance()
-      let renderer = try Renderer(
-        appearance: appearance.pane, configPath: rendererConfigPath())
-      for complaint in renderer.diagnostics {
+      let renderer = try Core.startRenderer(
+        appearance: appearance, configPath: rendererConfigPath())
+      for complaint in renderer.diagnostics where complaint != renderer.linkRegistrationProblem {
         Core.warn(
           "renderer.config.rejected",
           [

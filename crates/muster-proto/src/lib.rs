@@ -131,6 +131,8 @@ pub fn only_reads(payload: &request::Payload) -> bool {
             | request::Payload::ReadBindings(_)
             | request::Payload::ReadWindow(_)
             | request::Payload::ReadAppearance(_)
+            | request::Payload::ExpandLinkPreview(_)
+            | request::Payload::ReportLinkRules(_)
             | request::Payload::ReadWindowFrame(_)
             | request::Payload::ReportFontFamily(_)
             | request::Payload::ReadPane(_)
