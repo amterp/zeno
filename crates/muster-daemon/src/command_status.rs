@@ -69,8 +69,17 @@ impl CommandSettings {
 pub(crate) enum Foreground {
     /// The shell alone, at its prompt or between commands.
     Shell,
-    /// A command, by the name of its process.
-    Command(String),
+    /// A command, by one of its processes.
+    Command(Process),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct Process {
+    pub(crate) pid: u32,
+    /// The kernel's name for it, which changes only when it becomes another program.
+    pub(crate) program: String,
+    /// What it calls itself, which is what is shown.
+    pub(crate) name: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -123,6 +132,8 @@ struct Running {
     started_ms: u64,
     command: String,
     source: StateSource,
+    /// The process it was read from, where the shell did not say.
+    process: Option<Process>,
     /// False once the command took over the screen or turned out to be an agent.
     shown: bool,
 }
@@ -135,6 +146,7 @@ impl Command {
                 started_ms: record.since_ms,
                 command: record.title.clone(),
                 source: record.source(),
+                process: None,
                 shown: true,
             }),
             State::Done | State::Error => Phase::Finished(record.clone()),
@@ -202,7 +214,9 @@ impl Command {
         self.integrated = true;
         self.begun = true;
         match step {
-            Shell::CommandStart { command } => self.start(command, StateSource::Osc133, now_ms),
+            Shell::CommandStart { command } => {
+                self.start(command, StateSource::Osc133, None, now_ms)
+            }
             Shell::CommandEnd { exit_code } => {
                 // Before the phase is asked: a command hidden as an agent's, or one a daemon
                 // that took the pane over never saw start, still says how it ended. An end
@@ -268,21 +282,42 @@ impl Command {
         }
         match (foreground, &self.phase) {
             (Foreground::Command(_), Phase::Idle | Phase::Finished(_)) if !self.begun => {}
-            (Foreground::Command(_), Phase::Running(_))
-            | (Foreground::Shell, Phase::Idle | Phase::Finished(_)) => {}
-            (Foreground::Command(command), Phase::Idle | Phase::Finished(_)) => {
-                self.start(command, StateSource::Process, now_ms);
+            (Foreground::Shell, Phase::Idle | Phase::Finished(_)) => {}
+            (Foreground::Command(process), Phase::Running(_)) => self.became(process),
+            (Foreground::Command(process), Phase::Idle | Phase::Finished(_)) => {
+                let (name, process) = (&process.name, Some(process.clone()));
+                self.start(name, StateSource::Process, process, now_ms);
             }
             (Foreground::Shell, Phase::Running(_)) => self.end(None, now_ms),
         }
     }
 
-    fn start(&mut self, command: &str, source: StateSource, now_ms: u64) {
+    /// Names the running command anew when its own process has become another program. A shell
+    /// forks a copy of itself that then becomes the command, and a look between the two reads the
+    /// shell's name.
+    fn became(&mut self, process: &Process) {
+        let Phase::Running(running) = &mut self.phase else { return };
+        let another_program = running
+            .process
+            .as_ref()
+            .is_some_and(|read| read.pid == process.pid && read.program != process.program);
+        if !another_program {
+            return;
+        }
+        running.command.clone_from(&process.name);
+        running.process = Some(process.clone());
+        if self.settings.ignores(&process.name) {
+            self.hide();
+        }
+    }
+
+    fn start(&mut self, command: &str, source: StateSource, process: Option<Process>, now_ms: u64) {
         self.exit = None;
         self.phase = Phase::Running(Running {
             started_ms: now_ms,
             command: command.to_string(),
             source,
+            process,
             shown: !self.settings.ignores(command),
         });
     }
@@ -322,6 +357,14 @@ fn record(state: State, since_ms: u64, command: &str, source: StateSource) -> Pr
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn process(name: &str) -> Foreground {
+        process_at(7, name)
+    }
+
+    fn process_at(pid: u32, name: &str) -> Foreground {
+        Foreground::Command(Process { pid, program: name.to_string(), name: name.to_string() })
+    }
 
     fn start(command: &mut Command, at_ms: u64) {
         command.shell(&Shell::CommandStart { command: "cargo test".to_string() }, at_ms);
@@ -413,53 +456,76 @@ mod tests {
         let mut command = Command::default();
         assert!(command.wants_foreground());
         command.typed(0);
-        command.foreground(&Foreground::Command("sleep".into()), 0);
+        command.foreground(&process("sleep"), 0);
         let running = command.record().unwrap();
         assert_eq!((running.state(), running.source()), (State::Working, StateSource::Process));
-        command.foreground(&Foreground::Command("sleep".into()), 3_000);
+        command.foreground(&process("sleep"), 3_000);
         assert_eq!(command.record().unwrap().since_ms, 0);
         command.foreground(&Foreground::Shell, 6_000);
         assert_eq!(state(&command), Some(State::Done), "no exit code, so never error");
     }
 
     #[test]
+    fn a_command_is_named_for_the_program_its_process_became() {
+        let mut command = Command::default();
+        command.settle(&ignoring(&["ssh-wrap"]));
+        command.typed(0);
+        command.foreground(&process_at(7, "dash"), 0);
+        command.foreground(&process_at(8, "cc"), 300);
+        assert_eq!(command.record().unwrap().title, "dash", "another process of the command");
+        command.foreground(&process_at(7, "cargo"), 600);
+        let running = command.record().unwrap();
+        assert_eq!((running.title.as_str(), running.since_ms), ("cargo", 0));
+
+        command.foreground(&Foreground::Shell, 900);
+        command.typed(1_000);
+        command.foreground(&process_at(9, "dash"), 1_100);
+        command.foreground(&process_at(9, "ssh-wrap"), 1_400);
+        assert_eq!(state(&command), None, "the person asked not to see it");
+        command.foreground(&process_at(9, "ssh"), 1_700);
+        assert_eq!(state(&command), None, "nor what it became");
+        command.foreground(&Foreground::Shell, 9_000);
+        assert_eq!(state(&command), None);
+    }
+
+    #[test]
     fn a_run_commands_shell_coming_back_with_integration_finishes_it() {
         let mut command = Command::default();
         command.run_started();
-        command.foreground(&Foreground::Command("cargo".into()), 0);
+        command.foreground(&process("cargo"), 0);
         command.shell(&Shell::Prompt, 9_000);
         assert_eq!(state(&command), Some(State::Done));
         assert!(!command.wants_foreground());
-        command.foreground(&Foreground::Command("vim".into()), 10_000);
+        command.foreground(&process("vim"), 10_000);
         assert_eq!(state(&command), Some(State::Done), "integration alone speaks now");
     }
 
     #[test]
     fn what_a_shells_startup_files_run_before_anybody_types_is_not_a_command() {
         let mut command = Command::default();
-        command.foreground(&Foreground::Command("pyenv".into()), 0);
+        command.foreground(&process("pyenv"), 0);
         assert_eq!(state(&command), None);
         command.foreground(&Foreground::Shell, 100);
-        command.foreground(&Foreground::Command("ssh-add".into()), 200);
+        command.foreground(&process("ssh-add"), 200);
         command.foreground(&Foreground::Shell, 9_000);
         assert_eq!(state(&command), None, "a slow startup asks nobody for anything");
         command.typed(9_500);
-        command.foreground(&Foreground::Command("make".into()), 10_000);
+        command.foreground(&process("make"), 10_000);
         assert_eq!(state(&command), Some(State::Working));
 
         let mut handed_over = Command::restore_idle(false);
-        handed_over.foreground(&Foreground::Command("make".into()), 0);
+        handed_over.foreground(&process("make"), 0);
         assert_eq!(state(&handed_over), Some(State::Working), "a shell long started");
     }
 
     #[test]
     fn a_run_panes_profile_is_not_its_command() {
         let mut command = Command::default();
-        command.foreground(&Foreground::Command("path_helper".into()), 0);
+        command.foreground(&process("path_helper"), 0);
         command.foreground(&Foreground::Shell, 50);
         assert_eq!(state(&command), None, "the login profile, before the command starts");
         command.run_started();
-        command.foreground(&Foreground::Command("cargo".into()), 100);
+        command.foreground(&process("cargo"), 100);
         assert_eq!(command.record().unwrap().title, "cargo");
     }
 
@@ -483,11 +549,11 @@ mod tests {
 
         let mut bare = Command::restore_idle(false);
         bare.settle(&ignoring(&["ssh-wrap"]));
-        bare.foreground(&Foreground::Command("ssh-wrap".into()), 0);
+        bare.foreground(&process("ssh-wrap"), 0);
         assert_eq!(state(&bare), None);
         bare.foreground(&Foreground::Shell, 60_000);
         assert_eq!(state(&bare), None);
-        bare.foreground(&Foreground::Command("make".into()), 61_000);
+        bare.foreground(&process("make"), 61_000);
         assert_eq!(state(&bare), Some(State::Working));
     }
 
@@ -550,7 +616,7 @@ mod tests {
         command.shell(&Shell::CommandStart { command: "ssh-wrap devenv".into() }, 0);
         assert_eq!(command.record(), None);
         let mut restored = Command::restore_idle(command.integrated());
-        restored.foreground(&Foreground::Command("ssh".into()), 1_000);
+        restored.foreground(&process("ssh"), 1_000);
         assert_eq!(state(&restored), None);
         restored.shell(&Shell::CommandEnd { exit_code: Some(0) }, 60_000);
         restored.shell(&Shell::Prompt, 60_000);

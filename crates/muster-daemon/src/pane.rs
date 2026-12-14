@@ -2255,7 +2255,11 @@ impl Reader {
         }
         let named = others.iter().find(|process| process.pid == group).or(others.first());
         Some(named.map_or(Foreground::Shell, |process| {
-            Foreground::Command(process.argv0.clone().unwrap_or_else(|| process.name.clone()))
+            Foreground::Command(crate::command_status::Process {
+                pid: process.pid,
+                program: process.name.clone(),
+                name: process.argv0.clone().unwrap_or_else(|| process.name.clone()),
+            })
         }))
     }
 
