@@ -66,6 +66,7 @@ fn a_devenv_pane_drives_the_window_it_is_drawn_in() {
     let socket = home.join("command.sock");
     let log = home.join("muster.jsonl");
     open_a_window(&home, &socket, &log, &host, &options, "");
+    let _stopped = stop_window(&home);
 
     let (first, callsign) = a_tab_on_the_devenv(&socket, &log);
     let near = muster_daemon_proto::install::socket_path(&home);
@@ -73,10 +74,6 @@ fn a_devenv_pane_drives_the_window_it_is_drawn_in() {
         &mut muster_harness::Control::connect(&near),
         "devenv",
     );
-    let _stopped = Finally(Box::new(|| {
-        let _ = stop(Path::new(&link.local_socket), Duration::from_secs(10));
-        let _ = stop(&near, Duration::from_secs(10));
-    }));
     until_shows(&socket, &log, "the tab it made", |window| on_devenv(window).contains(&first));
 
     // The laptop's side, as it was before any of this: a caller here reaches a devenv pane.
@@ -319,16 +316,13 @@ fn an_image_upload_crosses_ssh_before_the_panes_held_input() {
     let socket = home.join("command.sock");
     let log = home.join("image-paste.jsonl");
     open_a_window(&home, &socket, &log, &host, &options, "");
+    let _stopped = stop_window(&home);
     let (pane, _) = a_tab_on_the_devenv(&socket, &log);
     let near = muster_daemon_proto::install::socket_path(&home);
     let link = muster_harness::requests::machine_link(
         &mut muster_harness::Control::connect(&near),
         "devenv",
     );
-    let _stopped = Finally(Box::new(|| {
-        let _ = stop(Path::new(&link.local_socket), Duration::from_secs(10));
-        let _ = stop(&near, Duration::from_secs(10));
-    }));
     until_shows(&socket, &log, "the remote image destination", |window| {
         on_devenv(window).contains(&pane)
     });
@@ -622,18 +616,19 @@ fn a_devenv_shell_with_config(
     let socket = home.join("command.sock");
     let log = home.join(log_name);
     open_a_window(home, &socket, &log, host, options, config_prefix);
+    let stopped = stop_window(home);
     let (pane, _) = a_tab_on_the_devenv(&socket, &log);
-    let near = muster_daemon_proto::install::socket_path(home);
-    let link = muster_harness::requests::machine_link(
-        &mut muster_harness::Control::connect(&near),
-        "devenv",
-    );
-    let stopped = Finally(Box::new(move || {
-        let _ = stop(Path::new(&link.local_socket), Duration::from_secs(10));
-        let _ = stop(&near, Duration::from_secs(10));
-    }));
     until_shows(&socket, &log, "the remote pane", |window| on_devenv(window).contains(&pane));
     (socket, pane, stopped)
+}
+
+fn stop_window(home: &Path) -> Finally<'static> {
+    let near = muster_daemon_proto::install::socket_path(home);
+    Finally(Box::new(move || {
+        // A live window would restart the coordinator and keep the next test off its SSH link.
+        let _ = answer(request::Payload::Quitting(Quitting { close_sessions: true }));
+        let _ = stop(&near, Duration::from_secs(10));
+    }))
 }
 
 #[test]
