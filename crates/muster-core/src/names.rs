@@ -194,10 +194,10 @@ fn spell(at: SystemTime, entropy: &mut impl RandomSource, prefix: char) -> Strin
 /// Past by [`CLOCK_SKEW`], since the name may have been minted on another machine whose clock
 /// runs ahead of this one: a devenv's tab read as no name would be renamed past again.
 pub fn could_be_minted(word: &str, letter: char, now: SystemTime) -> bool {
-    let Some(rest) = word.strip_prefix(letter) else { return false };
-    if rest.len() != 9 || !rest.chars().all(|c| ALPHABET.contains(c)) {
+    if !is_spelled_as_minted(word, letter) {
         return false;
     }
+    let rest = &word[letter.len_utf8()..];
     let ticks = rest[..5]
         .chars()
         .fold(0_u64, |count, c| count * 32 + ALPHABET.find(c).map_or(0, |at| at as u64));
@@ -206,6 +206,13 @@ pub fn could_be_minted(word: &str, letter: char, now: SystemTime) -> bool {
     let made = u32::try_from(ticks).ok().and_then(|ticks| tick.checked_mul(ticks));
     made.and_then(|made| generator.epoch().checked_add(made))
         .is_some_and(|made| made <= now + CLOCK_SKEW)
+}
+
+/// Whether `word` has the shape of a name minted for the noun `letter` stands for, whenever that
+/// was. Some ordinary words do too ([`could_be_minted`]).
+pub fn is_spelled_as_minted(word: &str, letter: char) -> bool {
+    word.strip_prefix(letter)
+        .is_some_and(|rest| rest.len() == 9 && rest.chars().all(|c| ALPHABET.contains(c)))
 }
 
 /// How far ahead of this machine's clock another machine's may run and still have its names

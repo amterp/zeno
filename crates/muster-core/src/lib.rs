@@ -54,6 +54,7 @@ pub mod respawn;
 pub mod roster;
 pub mod schedule;
 pub mod spanning;
+pub mod telemetry;
 pub mod typeable;
 pub mod unconfirmed;
 
