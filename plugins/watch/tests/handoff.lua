@@ -62,8 +62,9 @@ t.case("an unread stream wake holds the final handoff notice", function()
   }
   t.finish(first, "done")
   t.handoff()
-  t.advance("10s")
+  t.advance("61m")
   t.expect_no_intent()
+  t.eq(t.run_command("watch show w_1 --json").json.state, "done")
   t.read(owner, inbox, entry)
   local stopped = t.expect_intent{ intent = "post", to = { owner.id } }
   t.eq(stopped.body, "watch w_1 stopped because daemon restarted")

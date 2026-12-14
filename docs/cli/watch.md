@@ -47,7 +47,8 @@ its target when that time is up.
 
 Pane conditions and polling checks survive daemon replacement. An active stream ends at daemon
 replacement, and its target gets a wake explaining why it stopped. Finished, timed-out and failed
-watches stay listed for an hour.
+watches stay listed for an hour after they queue their final wake. A stream awaiting a read keeps
+its place until it can queue that wake.
 
 ## Managing watches
 

@@ -210,7 +210,7 @@ fn watch_stream_waits_for_a_read_before_a_second_wake() {
         );
         let id = added.stdout.split_whitespace().next().unwrap();
         let next_output = |inbox: &mut Api, number| {
-            let prefix = format!("watch {id} output #{number}\n");
+            let prefix = format!("watch {id} output #{number} [");
             let event = inbox.event_matching(&prefix, |event| {
                 matches!(&event.event, Some(Event::Logged(logged))
                     if logged.entry.as_ref().and_then(|entry| entry.what.as_ref()).is_some_and(|what|

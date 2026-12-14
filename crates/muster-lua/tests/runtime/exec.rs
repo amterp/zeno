@@ -131,6 +131,48 @@ fn watch_polling_resumes_at_the_same_deadline_after_a_handoff() {
 }
 
 #[test]
+fn watch_polling_restarts_a_check_interrupted_by_a_refused_handoff() {
+    let (mut harness, pane) = watch_fixture();
+    harness.expect_exec(Duration::ZERO, ExecResult { exit_code: Some(1), ..Default::default() });
+    let argv = ["watch", "add", "--every", "2s", "--cmd", "check"].map(str::to_string);
+    harness.run_command(&argv, Some(&pane.id), None).unwrap();
+    assert_eq!(done(harness.resumed().unwrap()).exit, 0);
+    harness.expect_exec(
+        Duration::from_secs(10),
+        ExecResult { exit_code: Some(1), ..Default::default() },
+    );
+    harness.advance(Duration::from_secs(2));
+    assert_eq!(harness.exec_requests().len(), 2);
+    harness.expect_exec(Duration::ZERO, ExecResult { exit_code: Some(0), ..Default::default() });
+    harness.handoff_refused().unwrap();
+    assert_eq!(harness.exec_requests().len(), 3);
+    assert_eq!(harness.intents().len(), 1);
+}
+
+#[test]
+fn watch_polling_discards_an_add_interrupted_by_handoff() {
+    for refused in [false, true] {
+        let (mut harness, pane) = watch_fixture();
+        harness.expect_exec(
+            Duration::from_secs(10),
+            ExecResult { exit_code: Some(1), ..Default::default() },
+        );
+        let argv = ["watch", "add", "--every", "2s", "--cmd", "check"].map(str::to_string);
+        let add = harness.run_command(&argv, Some(&pane.id), None).unwrap();
+        assert!(matches!(add, Ran::Waits(_)));
+        if refused {
+            harness.handoff_refused().unwrap();
+        } else {
+            harness.handoff().unwrap();
+        }
+        let list = ["watch", "list", "--json"].map(str::to_string);
+        let shown = done(harness.run_command(&list, Some(&pane.id), None).unwrap());
+        assert_eq!(shown.json.unwrap(), serde_json::json!([]), "refused = {refused}");
+        assert!(harness.intents().is_empty());
+    }
+}
+
+#[test]
 fn exec_resumes_an_action_and_a_command_with_binary_output() {
     let mut harness = Harness::new(&plugin("subject", CALLS)).unwrap();
     let delay = Duration::from_millis(20);

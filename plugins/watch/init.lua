@@ -102,6 +102,16 @@ local function clear(watch)
   badge(watch.owner)
 end
 
+local function retain_until(watch, at_ms)
+  cancel_timer(retention_timers, watch.id)
+  watch.retain_until_ms = at_ms
+  if at_ms <= muster.now_ms() then
+    clear(watch)
+  else
+    retention_timers[watch.id] = muster.at(at_ms, function() clear(watch) end)
+  end
+end
+
 local function post(watch, body, operation)
   return muster.post{
     to = watch.wake, about = watch.wake,
@@ -111,6 +121,7 @@ end
 
 local function terminal_post(watch, body)
   if watch.notice_sent then return end
+  if not watch.retain_until_ms then retain_until(watch, after_ms(RETENTION_MS)) end
   local operation = watch.id .. ":ended"
   local previous = muster.intent(operation)
   if previous and previous.outcome == "done" then
@@ -161,7 +172,6 @@ local function finish(watch, state, reason)
     kind.stop(watch)
     terminal_post(watch, "watch " .. watch.id .. " " .. reason)
   end
-  retention_timers[watch.id] = muster.at(watch.ended_at_ms + RETENTION_MS, function() clear(watch) end)
 end
 
 local function expire(watch)
@@ -185,8 +195,15 @@ local function capacity(owner)
     local slots = #ids == 0 and "" or " (" .. table.concat(ids, ", ") .. ")"
     return who .. " reached the watch limit of " .. limit .. slots
   end
-  local all = check("this daemon", selected(nil, true), config.max_total)
-  return all or (owner and check(pane_name(owner), selected(owner.pane, true), config.max_per_pane))
+  local all, owned = {}, {}
+  for _, watch in ipairs(selected()) do
+    if active(watch) or not watch.retain_until_ms then
+      all[#all + 1] = watch
+      if owner and watch.owner == owner.pane then owned[#owned + 1] = watch end
+    end
+  end
+  return check("this daemon", all, config.max_total)
+    or (owner and check(pane_name(owner), owned, config.max_per_pane))
 end
 
 local function lifetime(ctx)
@@ -224,12 +241,14 @@ local function add(ctx)
     id = "w_" .. number,
     number = number,
     state = "armed",
+    starting = condition ~= "pane" or nil,
     condition = condition,
     details = details,
     created_at_ms = muster.now_ms(),
     owner = life.owner and life.owner.pane or nil,
     owner_name = life.owner and pane_name(life.owner) or nil,
     wake = life.wake.pane,
+    wake_daemon = life.wake.source and life.wake.source.daemon or nil,
     wake_name = pane_name(life.wake),
     timeout_ms = life.timeout_ms,
     deadline_at_ms = life.timeout_ms and after_ms(life.timeout_ms) or nil,
@@ -246,6 +265,10 @@ local function add(ctx)
     return refuse(failed)
   end
   if watches[watch.id] ~= watch then return refuse(watch.id .. " was cancelled before it started") end
+  if watch.starting then
+    watch.starting = nil
+    persist(watch)
+  end
   if not active(watch) then return watch.id .. " " .. watch.reason end
 
   local lifecycle = watch.owner and "stops when " .. watch.owner_name .. " closes for good"
@@ -308,7 +331,9 @@ muster.on("pane.opened", function(ev)
 end)
 muster.on("pane.forgotten", function(ev)
   badges[ev.pane] = nil
-  for _, watch in ipairs(selected(ev.pane, true)) do clear(watch) end
+  for _, watch in ipairs(selected(ev.pane)) do
+    if active(watch) or not watch.retain_until_ms then clear(watch) end
+  end
 end)
 
 local states = {
@@ -532,6 +557,18 @@ conditions.every = {
   end,
 }
 
+muster.on("resync", function(ev)
+  if ev.dropped ~= 0 then return end
+  -- The old runtime resumes after a refused handoff with its execs already cancelled.
+  for _, watch in ipairs(selected(nil, true)) do
+    if watch.starting then
+      clear(watch)
+    elseif watch.condition == "every" and not poll_timers[watch.id] then
+      conditions.every.resume(watch)
+    end
+  end
+end)
+
 conditions.stream = require("stream"){
   command_options = command_options, command_argv = command_argv,
   readable_output = readable_output, post = post, terminal_post = terminal_post,
@@ -550,7 +587,9 @@ local function boot(how)
   booted = true
   for _, watch in ipairs(selected()) do
     local kind = conditions[watch.condition]
-    if active(watch) then
+    if watch.starting and active(watch) then
+      clear(watch)
+    elseif active(watch) then
       if watch.owner and muster.pane.lifecycle(watch.owner) == "unknown" then
         clear(watch)
       else
@@ -566,18 +605,15 @@ local function boot(how)
         end
       end
     else
-      local end_at_ms = watch.ended_at_ms + RETENTION_MS
-      if end_at_ms <= muster.now_ms() then
-        clear(watch)
-      else
-        retention_timers[watch.id] = muster.at(end_at_ms, function() clear(watch) end)
-        if not watch.notice_sent then
-          if watch.condition == "stream" and not watch.notice_body then
-            kind.recover(watch)
-            kind.finish(watch)
-          else
-            terminal_post(watch, "watch " .. watch.id .. " " .. watch.reason)
-          end
+      local at_ms = watch.retain_until_ms
+        or (watch.notice_sent or watch.notice_body) and watch.ended_at_ms + RETENTION_MS
+      if at_ms then retain_until(watch, at_ms) end
+      if watches[watch.id] and not watch.notice_sent then
+        if watch.condition == "stream" and not watch.notice_body then
+          kind.recover(watch)
+          kind.finish(watch)
+        else
+          terminal_post(watch, "watch " .. watch.id .. " " .. watch.reason)
         end
       end
     end

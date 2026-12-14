@@ -86,6 +86,7 @@ end
 
 return function(ops)
   local running = {}
+  local daemon = muster.machine.daemon
 
   local function new_stream(watch)
     local stream = {
@@ -130,7 +131,7 @@ return function(ops)
       watch.stream_sequence, watch.last_wake_at_ms = stream.sequence, stream.last_wake_at_ms
       watch.stream_group, watch.stream_entry = nil, nil
       ops.persist(watch)
-      local heading = "watch " .. watch.id .. " output #" .. stream.sequence
+      local heading = "watch " .. watch.id .. " output #" .. stream.sequence .. " [" .. daemon .. "]"
       local intent = ops.post(watch, heading .. body, operation)
       stream.sent = { outcome = intent and intent.outcome or (not intent and "refused") }
     end
@@ -139,16 +140,31 @@ return function(ops)
   local function refresh(ev)
     local held = ev.holding
     for _, stream in pairs(running) do
-      if not held or not held.pane or held.pane == stream.watch.wake then flush(stream) end
+      local watch = stream.watch
+      local sent = stream.sent
+      if sent and not sent.group then
+        local local_wake = not watch.wake_daemon or watch.wake_daemon == daemon
+        local came_back = ev.kind == "machine.changed" and ev.state == "current"
+          and ev.daemon == watch.wake_daemon
+        local own_holding = held and held.pane == watch.wake and not held.revision
+        if (ev.kind == "resync" and (local_wake or sent.outcome == "done"))
+          or (sent.outcome == "done" and (came_back or own_holding)) then
+          sent.recovered = true
+        end
+      end
+      if not held or not held.pane or held.pane == watch.wake then flush(stream) end
     end
   end
 
-  muster.on({ "msg.holding", "msg.read", "resync", "config.changed" }, { scope = "all" }, refresh)
+  muster.on({ "msg.holding", "msg.read", "resync", "config.changed", "machine.changed" }, { scope = "all" }, refresh)
 
   muster.on("msg.posted", { scope = "all" }, function(ev)
     local entry = ev.entry
     if not entry or not entry.post or entry.post.via_plugin ~= "watch" then return end
-    local id, sequence = entry.post.body:match("^watch (w_%d+) output #(%d+)")
+    local heading = entry.post.body:match("^[^\n]+")
+    if not heading then return end
+    local id, sequence, from = heading:match("^watch (w_%d+) output #(%d+) %[(.+)%]$")
+    if from ~= daemon then return end
     local stream = running[id]
     if not stream or not stream.sent or tonumber(sequence) ~= stream.sequence then return end
     stream.sent.group, stream.sent.entry = ev.group, entry.number
