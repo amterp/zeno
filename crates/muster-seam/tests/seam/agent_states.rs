@@ -78,6 +78,18 @@ fn focusing_the_window_clears_a_finished_shell_command_without_typing() {
     let _turn = muster::testing::fresh_session();
     let daemon = Daemon::start_built();
     let mut control = daemon.connect();
+    let done_after_seconds = 0;
+    let shell = daemon_proto::Shell {
+        command_done_after_seconds: Some(done_after_seconds),
+        ..Default::default()
+    };
+    expect(
+        &mut control,
+        session(daemon_proto::session_request::Request::SetShell(daemon_proto::SetShell {
+            shell: Some(shell),
+        })),
+        daemon_proto::Outcome::Done,
+    );
     let command = "stty -echo; echo ready; read trigger; \
                    printf '\\033]133;C\\007\\033]133;D;0\\007'; read keep";
     make(
@@ -89,19 +101,13 @@ fn focusing_the_window_clears_a_finished_shell_command_without_typing() {
     );
     until_text(&mut control, "p1", "ready");
     let socket = daemon.root().join("command.sock");
-    open_the_window(&daemon, &socket);
+    let config = daemon
+        .muster_config_with(&format!("[shell]\ncommand_done_after_seconds = {done_after_seconds}"));
+    open_the_window(&config, &socket);
     until(
         "the window to show the shell pane",
         || read_window(&socket).panes.iter().any(|pane| pane.pane_id == "p1"),
         || format!("the window reads {:?}", read_window(&socket)),
-    );
-    let shell = daemon_proto::Shell { command_done_after_seconds: Some(0), ..Default::default() };
-    expect(
-        &mut control,
-        session(daemon_proto::session_request::Request::SetShell(daemon_proto::SetShell {
-            shell: Some(shell),
-        })),
-        daemon_proto::Outcome::Done,
     );
     daemon.type_into("p1", "run");
     let state = || agent(&socket, "p1");
@@ -170,7 +176,7 @@ fn a_finish_waits_in_the_daemon_until_a_window_with_the_keyboard_shows_it() {
     );
 
     turn.relaunch();
-    open_the_window(&open.daemon, &open.socket);
+    open_the_window(&open.daemon.muster_config(), &open.socket);
     until_state(&open, "done");
     assert!(finished_unseen(&open), "a window that has not had the keyboard cleared the finish");
 
@@ -629,7 +635,7 @@ fn an_idle_agent() -> (Daemon, String) {
 
 fn a_window_onto(daemon: Daemon, pane: String) -> Open {
     let socket = daemon.root().join("command.sock");
-    open_the_window(&daemon, &socket);
+    open_the_window(&daemon.muster_config(), &socket);
 
     until(
         "the window to say the pane's agent is idle",
@@ -644,9 +650,9 @@ fn a_window_onto(daemon: Daemon, pane: String) -> Open {
     Open { daemon, socket, pane }
 }
 
-fn open_the_window(daemon: &Daemon, socket: &std::path::Path) {
+fn open_the_window(config: &std::path::Path, socket: &std::path::Path) {
     assert_ok(&dispatch(request::Payload::Startup(Startup {
-        config_path: daemon.muster_config().to_string_lossy().into_owned(),
+        config_path: config.to_string_lossy().into_owned(),
         command_socket_path: socket.to_string_lossy().into_owned(),
         ..Startup::default()
     })));
