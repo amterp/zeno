@@ -61,6 +61,7 @@ pub(super) fn resumed_by_restart(
 pub(super) fn agent_changing(
     record: &mut proto::Pane,
     terminal: &mut TerminalPane,
+    manifests: Option<&Manifests>,
     pane: &str,
     agent: Option<&str>,
     resumed: bool,
@@ -97,11 +98,28 @@ pub(super) fn agent_changing(
         } else {
             resume_dropped(pane, &left.resume, RESUME_AGENT_STARTED);
             terminal.describe_session(record);
+            // Kept for the same harness, though it may be a fresh agent rather than the resumed
+            // one: behind a wrapper that hides its session the two look alike, and dropping the
+            // prompt would lose the resumed one its task.
+            if left.restarted && !same_harness(manifests, &left.resume.agent, agent) {
+                terminal.ready.drop_first_prompt();
+                record.pending = super::pending_work(terminal);
+            }
         }
         unsaved = true;
     }
     terminal.session_name.agent_changed(pane, replaced, record.name.as_deref());
     unsaved
+}
+
+/// Whether `found`, the agent detected in a pane, is of the harness `left`, the one that left it:
+/// the same, or either a variant of the other, since a variant's hooks can report its base's name.
+fn same_harness(manifests: Option<&Manifests>, left: &str, found: Option<&str>) -> bool {
+    let Some(found) = found else { return false };
+    let speaks_for = |agent: &str, named: &str| {
+        manifests.is_some_and(|known| known.speaks_for(&muster_detect::Agent::new(agent), named))
+    };
+    found == left || speaks_for(found, left) || speaks_for(left, found)
 }
 
 /// How long the state file holds a pane's resume after detection sees its agent leave the pane.

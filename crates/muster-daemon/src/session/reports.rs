@@ -1276,7 +1276,15 @@ impl Session {
                     agent.as_deref(),
                 ));
                 let resumed = resumed_by_restart(terminal, manifests.as_deref(), agent.as_deref());
-                if agent_changing(record, terminal, &name, agent.as_deref(), resumed) {
+                let changing = agent_changing(
+                    record,
+                    terminal,
+                    manifests.as_deref(),
+                    &name,
+                    agent.as_deref(),
+                    resumed,
+                );
+                if changing {
                     self.persister.changed();
                 }
                 let turn = Turn::between(record.agent_state(), state);

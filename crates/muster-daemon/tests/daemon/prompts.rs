@@ -301,8 +301,9 @@ fn a_first_prompt_is_kept_when_restarting_the_agent_ends_its_run_command() {
     assert!(logged(&daemon, "pane.prompt.dropped").is_empty());
 }
 
-#[test]
-fn a_first_prompt_is_dropped_when_a_restarted_agent_does_not_come_back() {
+/// A pane at its shell, still holding its first prompt: its agent was restarted while at a startup
+/// dialog, and the resume started nothing. The agent can be started by hand again.
+fn prompt_held_after_a_failed_restart() -> (Daemon, Control) {
     let daemon = Daemon::start_held();
     let mut control = daemon.connect();
     let create = proto::pane_request::Create {
@@ -340,6 +341,12 @@ fn a_first_prompt_is_dropped_when_a_restarted_agent_does_not_come_back() {
         (screen.contains("not found") || screen.contains("No such file")).then_some(())
     });
     std::os::unix::fs::symlink(&agent, &program).expect("restore the fake agent link");
+    (daemon, control)
+}
+
+#[test]
+fn a_first_prompt_is_dropped_when_a_restarted_agent_does_not_come_back() {
+    let (daemon, _control) = prompt_held_after_a_failed_restart();
 
     // Once the wait for the restarted agent expires, the held first prompt must be dropped too.
     daemon.advance(crate::resume::RESUME_KEPT);
@@ -355,4 +362,55 @@ fn a_first_prompt_is_dropped_when_a_restarted_agent_does_not_come_back() {
     daemon.type_into("p1", "sentinel");
     until_heard(&daemon, "sentinel");
     assert_eq!(heard(&daemon, "initial task"), 0);
+}
+
+/// The prompt was written for the agent the pane was made with, not for another harness somebody
+/// starts there by hand.
+#[test]
+fn a_first_prompt_is_dropped_when_another_harness_starts_after_a_failed_restart() {
+    let (daemon, mut control) = prompt_held_after_a_failed_restart();
+    let overrides = daemon.root().join("home/.muster/agent-detection");
+    let manifest = muster_harness::fake_agent_manifest("codex");
+    std::fs::write(overrides.join("codex.toml"), manifest).unwrap();
+    let load = session(proto::session_request::Request::SendManifests(proto::SendManifests {
+        engine: 0,
+        manifests: Vec::new(),
+    }));
+    let loaded = control.ask(load);
+    assert!(
+        matches!(loaded.outcome(), proto::Outcome::Done | proto::Outcome::AlreadySo),
+        "{}",
+        loaded.answer.reason
+    );
+    let codex = daemon.agent_path().with_file_name("codex");
+    std::os::unix::fs::symlink(muster_harness::FAKE_AGENT, &codex).unwrap();
+
+    daemon.type_into("p1", &codex.display().to_string());
+    until_some("codex to be found in the pane", || {
+        (snapshot(&mut control).panes[0].harness.as_deref() == Some("codex")).then_some(())
+    });
+    until_text(&mut control, "p1", "PROBE-STATE:IDLE");
+    daemon.advance(Duration::from_secs(3));
+    crate::detection::until_detected(&mut control, "p1", Some("codex"), proto::AgentState::Idle);
+
+    let dropped = until_some("the first prompt to be dropped for the other harness", || {
+        logged(&daemon, "pane.prompt.dropped").into_iter().next()
+    });
+    assert_eq!(dropped["asker"], "first_prompt");
+    let pane = snapshot(&mut control).panes.remove(0);
+    assert!(pane.pending.is_empty(), "{:?}", pane.pending);
+    daemon.type_into("p1", "sentinel");
+    until_heard(&daemon, "sentinel");
+    assert_eq!(heard(&daemon, "initial task"), 0);
+}
+
+/// The daemon cannot tell a fresh agent of the same harness from the resumed one behind a wrapper
+/// that hides its session, so it gives either the task rather than lose it.
+#[test]
+fn a_first_prompt_is_kept_when_the_same_harness_starts_after_a_failed_restart() {
+    let (daemon, _control) = prompt_held_after_a_failed_restart();
+    daemon.type_into("p1", &daemon.agent_path().display().to_string());
+    daemon.until_agent_started("p1", proto::AgentState::Idle);
+    until_heard(&daemon, "initial task");
+    assert!(logged(&daemon, "pane.prompt.dropped").is_empty());
 }
