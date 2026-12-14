@@ -4,11 +4,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
+use muster_core::composition::WindowName;
+use muster_core::plugin_action::ActionWindow;
 use muster_lua::host::{Clock, FakeClock, Kind, PluginId};
+use muster_lua::loader::PluginSource;
 use muster_lua::prompt::MOST_WAITING;
 use muster_lua::runtime::{Call, Caller, Outcome, Ran};
 use muster_lua::{Limits, Runtime};
-use muster_verbs::{Ending, Reason};
+use muster_verbs::{Detail, Ending, Reason};
 
 use crate::bench::{Bench, plugin};
 
@@ -85,6 +88,39 @@ fn an_action_that_awaits_is_resumed_with_the_intent_as_it_ended() {
     // A listener hears the ending as it always did, before the handler that waited goes on.
     assert_eq!(bench.printed(), ["heard shut", "resumed"]);
     assert!(bench.runtime.take_finished().is_empty(), "a run is told of once");
+}
+
+#[test]
+fn scratchpad_docs_example_reports_a_refused_focus() {
+    let doc = include_str!("../../../../docs/cli/plugins.md");
+    let (_, section) = doc.split_once("## Example: a toggleable scratchpad").unwrap();
+    let (_, after_fence) = section.split_once("```lua\n").unwrap();
+    let (lua, _) = after_fence.split_once("\n```").unwrap();
+    let mut bench = Bench::new();
+    let reports = bench.load(&[PluginSource::user(&[("init.lua", lua)]).unwrap()]);
+    assert!(bench.loaded("user"), "{reports:?}");
+    let scratchpad = bench.pane("scratchpad");
+    let call = Call {
+        window: Some(ActionWindow { id: WindowName::new("window-1"), tab: None, pane: None }),
+        ..Call::from(Caller::Cli)
+    };
+
+    let run = run_of(&bench.runtime.start_action("user.scratchpad", &call));
+    bench.finish(
+        1,
+        Ending {
+            detail: Some(Detail::Made { pane: scratchpad.id, callsign: scratchpad.callsign }),
+            ..Ending::done()
+        },
+    );
+    assert!(bench.runtime.take_finished().is_empty(), "the action is waiting for focus");
+    bench.finish(2, Ending::refused(Reason::Busy));
+
+    let (finished_run, outcome) = bench.runtime.take_finished().pop().expect("action finished");
+    assert_eq!(finished_run, run);
+    let outcome = done(outcome);
+    assert_eq!(said(&outcome), (1, "busy"));
+    assert!(outcome.stdout.is_empty());
 }
 
 /// Two runs of an action call one operation while its try is in flight, as a key pressed twice
