@@ -308,7 +308,7 @@ mod tests {
     }
 
     #[cfg(target_os = "linux")]
-    fn core_dump(path: &Path, attributes: &[(&std::ffi::CStr, u64)]) {
+    fn core_dump(path: &Path, written_ms: u64, attributes: &[(&std::ffi::CStr, u64)]) {
         use std::os::fd::AsRawFd;
 
         let file = std::fs::File::create(path).unwrap();
@@ -326,6 +326,7 @@ mod tests {
             };
             assert_eq!(result, 0, "{}", std::io::Error::last_os_error());
         }
+        file.set_modified(UNIX_EPOCH + Duration::from_millis(written_ms)).unwrap();
     }
 
     #[cfg(target_os = "linux")]
@@ -356,10 +357,11 @@ mod tests {
         let pid = 700;
         // SAFETY: geteuid takes no arguments and reads the current process's effective UID.
         let uid = u64::from(unsafe { libc::geteuid() });
-        let dump = |name, pid, uid, timestamp_us| {
+        let dump = |name, pid, uid, timestamp_us, written_ms| {
             let path = dir.join(name);
             core_dump(
                 &path,
+                written_ms,
                 &[
                     (c"user.coredump.pid", pid),
                     (c"user.coredump.uid", uid),
@@ -368,12 +370,13 @@ mod tests {
             );
             path
         };
-        dump("too-old", pid, uid, 24_999_999);
-        dump("later-crash", pid, uid, 30_001_000);
-        dump("other-process", pid + 1, uid, 30_000_000);
-        dump("other-user", pid, uid + 1, 30_000_000);
+        dump("too-old", pid, uid, 24_000_000, 24_999);
+        dump("later-crash", pid, uid, 31_000_000, 31_020);
+        dump("other-process", pid + 1, uid, 30_000_000, 30_010);
+        dump("other-user", pid, uid + 1, 30_000_000, 30_010);
         core_dump(
             &dir.join("missing-pid"),
+            30_020,
             &[(c"user.coredump.uid", uid), (c"user.coredump.timestamp", 30_000_000)],
         );
         let search = ReportSearch {
@@ -382,8 +385,9 @@ mod tests {
             source: ReportSource::Systemd(dir.clone()),
         };
         assert_eq!(search.look(since_ms), Looked::NotYet);
-        dump("older-match", pid, uid, 25_000_000);
-        let latest = dump("latest-match", pid, uid, 29_000_000);
+        let slow = dump("slow-dump", pid, uid, 19_000_000, 29_000);
+        assert_eq!(search.look(since_ms), Looked::Found(slow));
+        let latest = dump("latest-match", pid, uid, 29_000_000, 30_020);
         assert_eq!(search.look(since_ms + 3_000), Looked::Found(latest));
 
         let missing = ReportSearch { source: ReportSource::Systemd(dir.join("absent")), ..search };
