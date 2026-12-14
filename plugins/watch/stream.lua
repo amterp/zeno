@@ -87,6 +87,16 @@ end
 return function(ops)
   local running = {}
 
+  local function new_stream(watch)
+    local stream = {
+      watch = watch, lines = {}, first = 1, last = 0, bytes = 0,
+      dropped = 0, truncated = false, sequence = watch.stream_sequence or 0,
+      last_wake_at_ms = watch.last_wake_at_ms,
+    }
+    running[watch.id] = stream
+    return stream
+  end
+
   local function flush(stream)
     stop_timer(stream)
     local watch = stream.watch
@@ -107,17 +117,18 @@ return function(ops)
     trim(stream, muster.config)
     local body = ops.readable_output(drain(stream))
     if body ~= "" then body = "\n" .. body end
-    local operation, heading
+    stream.last_wake_at_ms = muster.now_ms()
     if stream.ended then
-      operation, heading = watch.id .. ":ended", watch.reason
       running[watch.id] = nil
+      ops.terminal_post(watch, "watch " .. watch.id .. " " .. watch.reason .. body)
     else
       stream.sequence = stream.sequence + 1
-      operation, heading = watch.id .. ":wake:" .. stream.sequence, "output #" .. stream.sequence
-    end
-    stream.last_wake_at_ms = muster.now_ms()
-    local intent = ops.post(watch, "watch " .. watch.id .. " " .. heading .. body, operation)
-    if not stream.ended then
+      local operation = watch.id .. ":wake:" .. stream.sequence
+      watch.stream_sequence, watch.last_wake_at_ms = stream.sequence, stream.last_wake_at_ms
+      watch.stream_group, watch.stream_entry = nil, nil
+      ops.persist(watch)
+      local heading = "watch " .. watch.id .. " output #" .. stream.sequence
+      local intent = ops.post(watch, heading .. body, operation)
       stream.sent = { ended = not intent or intent.outcome ~= nil }
     end
   end
@@ -138,6 +149,8 @@ return function(ops)
     local stream = running[id]
     if not stream or not stream.sent or tonumber(sequence) ~= stream.sequence then return end
     stream.sent.group, stream.sent.entry = ev.group, entry.number
+    stream.watch.stream_group, stream.watch.stream_entry = ev.group, entry.number
+    ops.persist(stream.watch)
     flush(stream)
   end)
 
@@ -152,11 +165,7 @@ return function(ops)
   return {
     parse = parse,
     start = function(watch)
-      local stream = {
-        watch = watch, lines = {}, first = 1, last = 0, bytes = 0,
-        dropped = 0, truncated = false, sequence = 0,
-      }
-      running[watch.id] = stream
+      local stream = new_stream(watch)
       local opts = ops.command_options(watch)
       opts.await = true
       opts.on_lines = function(batch)
@@ -170,7 +179,7 @@ return function(ops)
       opts.on_exit = function(result)
         stream.handle = nil
         if result.reason == "handoff" then
-          ops.finish(watch, "done", "stopped because daemon restarted")
+          ops.finish(watch, "done", "stopped during daemon handoff")
         elseif result.reason == "error" then
           ops.finish(watch, "failed", "failed: " .. (result.error or "stream error"))
         else
@@ -181,6 +190,17 @@ return function(ops)
       if not handle then return "could not start " .. watch.details.cmd .. " (" .. (err.error or err.reason) .. ")" end
       if running[watch.id] ~= stream then handle:stop() return end
       stream.handle = handle
+    end,
+    recover = function(watch)
+      local stream = new_stream(watch)
+      if stream.sequence > 0 then
+        local last = muster.intent(watch.id .. ":wake:" .. stream.sequence)
+        stream.sent = {
+          ended = not last or last.outcome ~= nil,
+          group = watch.stream_group,
+          entry = watch.stream_entry,
+        }
+      end
     end,
     stop = function(watch)
       local stream = running[watch.id]

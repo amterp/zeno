@@ -3,7 +3,7 @@ use std::time::Duration;
 use muster_lua::host::{ExecResult, JsonMap, PluginId};
 use muster_lua::prompt::MOST_WAITING;
 use muster_lua::runtime::{Call, Caller, Outcome, Ran};
-use muster_lua::testing::Harness;
+use muster_lua::testing::{FixturePane, Harness};
 
 use crate::bench::{Bench, plugin};
 
@@ -42,15 +42,21 @@ fn done(ran: Ran) -> Outcome {
     }
 }
 
-#[test]
-fn watch_polling_waits_for_each_check_and_fires_on_a_matching_nonzero_exit() {
+fn watch_fixture() -> (Harness, FixturePane) {
     use muster_lua::loader::{Layer, PluginSource};
-    use serde_json::{Value, json};
 
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/watch");
     let source = PluginSource::from_dir(&path, Layer::Builtin).unwrap();
     let mut harness = Harness::new(&source).unwrap();
     let pane = harness.pane(&JsonMap::new()).unwrap();
+    (harness, pane)
+}
+
+#[test]
+fn watch_polling_waits_for_each_check_and_fires_on_a_matching_nonzero_exit() {
+    use serde_json::{Value, json};
+
+    let (mut harness, pane) = watch_fixture();
     harness.expect_exec(Duration::ZERO, ExecResult { exit_code: Some(127), ..Default::default() });
     harness.expect_exec(
         Duration::from_secs(3),
@@ -84,13 +90,9 @@ fn watch_polling_waits_for_each_check_and_fires_on_a_matching_nonzero_exit() {
 #[test]
 fn watch_polling_wakes_the_owner_when_a_later_exec_cannot_start() {
     use muster_lua::host::IoFailure;
-    use muster_lua::loader::{Layer, PluginSource};
     use serde_json::Value;
 
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/watch");
-    let source = PluginSource::from_dir(&path, Layer::Builtin).unwrap();
-    let mut harness = Harness::new(&source).unwrap();
-    let pane = harness.pane(&JsonMap::new()).unwrap();
+    let (mut harness, pane) = watch_fixture();
     harness.expect_exec(Duration::ZERO, ExecResult { exit_code: Some(127), ..Default::default() });
     harness.expect_exec(
         Duration::ZERO,
@@ -108,6 +110,24 @@ fn watch_polling_wakes_the_owner_when_a_later_exec_cannot_start() {
     assert!(body.contains("failed: could not start check (not_found)"), "{body:?}");
     harness.advance(Duration::from_secs(10));
     assert_eq!(harness.exec_requests().len(), 2);
+}
+
+#[test]
+fn watch_polling_resumes_at_the_same_deadline_after_a_handoff() {
+    let (mut harness, pane) = watch_fixture();
+    harness.expect_exec(Duration::ZERO, ExecResult { exit_code: Some(1), ..Default::default() });
+    let argv = ["watch", "add", "--every", "10s", "--cmd", "check"].map(str::to_string);
+    harness.run_command(&argv, Some(&pane.id), None).unwrap();
+    assert_eq!(done(harness.resumed().unwrap()).exit, 0);
+    harness.advance(Duration::from_secs(4));
+    harness.handoff().unwrap();
+    harness.expect_exec(Duration::ZERO, ExecResult { exit_code: Some(0), ..Default::default() });
+    harness.advance(Duration::from_secs(5));
+    assert_eq!(harness.exec_requests().len(), 1);
+    assert!(harness.intents().is_empty());
+    harness.advance(Duration::from_secs(1));
+    assert_eq!(harness.exec_requests().len(), 2);
+    assert_eq!(harness.intents().len(), 1);
 }
 
 #[test]

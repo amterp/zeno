@@ -5,7 +5,9 @@ local pane_watches = {}
 local poll_timers = {}
 local timeout_timers = {}
 local link_timers = {}
+local retention_timers = {}
 local POLL_OUTPUT_BYTES = 4096
+local RETENTION_MS = 3600000
 
 local function refuse(reason)
   return { exit = 1, stderr = reason }
@@ -17,6 +19,7 @@ local function after_ms(delay_ms)
 end
 
 local function duration_text(ms)
+  if ms == 0 then return "0ms" end
   if ms % 3600000 == 0 then return (ms // 3600000) .. "h" end
   if ms % 60000 == 0 then return (ms // 60000) .. "m" end
   if ms % 1000 == 0 then return (ms // 1000) .. "s" end
@@ -32,8 +35,38 @@ local function pane_name(pane)
   return pane.callsign or pane.name or pane.pane
 end
 
+local function lookup_pane(ref)
+  local named = muster.pane(ref)
+  if named then return named end
+  local name, machine = ref:match("^(.+)@([^@]+)$")
+  local daemon
+  if machine then
+    for _, linked in ipairs(muster.machines()) do
+      if linked.name == machine then daemon = linked.daemon break end
+    end
+    if not daemon then return end
+  end
+  local found
+  for _, pane in ipairs(muster.panes()) do
+    if pane.name == (name or ref) and (not daemon or pane.source.daemon == daemon) then
+      if found then return end
+      found = pane
+    end
+  end
+  return found
+end
+
 local function active(watch)
   return watch.state == "armed"
+end
+
+local function persist(watch)
+  local saved, reason = muster.store:set(watch.id, watch)
+  if not saved then
+    if not active(watch) then muster.store:delete(watch.id) end
+    muster.log.warn("watch.save_failed", { watch = watch.id, reason = reason })
+  end
+  return saved, reason
 end
 
 local function selected(owner, only_active)
@@ -62,7 +95,9 @@ end
 
 local function clear(watch)
   watches[watch.id] = nil
+  muster.store:delete(watch.id)
   cancel_timer(timeout_timers, watch.id)
+  cancel_timer(retention_timers, watch.id)
   conditions[watch.condition].stop(watch)
   badge(watch.owner)
 end
@@ -70,9 +105,32 @@ end
 local function post(watch, body, operation)
   return muster.post{
     to = watch.wake, about = watch.wake,
-    body = body, operation = operation, delivery = "now", no_reply = true, await = false,
+    body = body, operation = operation, delivery = "now", no_reply = true, await = false, retry_after = "0s",
   }
 end
+
+local function terminal_post(watch, body)
+  if watch.notice_sent then return end
+  local operation = watch.id .. ":ended"
+  local previous = muster.intent(operation)
+  if previous and previous.outcome == "done" then
+    watch.notice_sent, watch.notice_body = true, nil
+    persist(watch)
+  elseif not previous or previous.outcome then
+    watch.notice_body = watch.notice_body or body
+    persist(watch)
+    post(watch, watch.notice_body, operation)
+  end
+end
+
+muster.on("intent.ended", function(ev)
+  local id = ev.operation:match("^(w_%d+):ended$")
+  local watch = watches[id]
+  if watch and ev.outcome == "done" then
+    watch.notice_sent, watch.notice_body = true, nil
+    persist(watch)
+  end
+end)
 
 local function readable_output(text)
   local parts, start = {}, 1
@@ -98,11 +156,12 @@ local function finish(watch, state, reason)
   cancel_timer(timeout_timers, watch.id)
   local kind = conditions[watch.condition]
   badge(watch.owner)
+  persist(watch)
   if not (kind.finish and kind.finish(watch)) then
     kind.stop(watch)
-    post(watch, "watch " .. watch.id .. " " .. reason, watch.id .. ":ended")
+    terminal_post(watch, "watch " .. watch.id .. " " .. reason)
   end
-  muster.after("1h", function() clear(watch) end)
+  retention_timers[watch.id] = muster.at(watch.ended_at_ms + RETENTION_MS, function() clear(watch) end)
 end
 
 local function expire(watch)
@@ -135,12 +194,10 @@ local function lifetime(ctx)
   local caller = ctx.caller_pane or (ctx.pane and ctx.pane.pane)
   local owner = not flags.detached and caller and muster.pane(caller) or nil
   if flags.timeout and flags.forever then return nil, "choose one of --timeout and --forever" end
-  if flags.timeout == 0 then return nil, "--timeout must be greater than zero" end
-  if flags.forever and owner then return nil, "--forever requires --detached inside a pane" end
   if not owner and (not flags.wake or not (flags.timeout or flags.forever)) then
     return nil, "detached watches require --timeout <duration> or --forever and a delivery target (--wake <pane>, --notify, or -- <argv...>)"
   end
-  local wake = flags.wake and muster.pane(flags.wake) or not flags.wake and owner
+  local wake = flags.wake and lookup_pane(flags.wake) or not flags.wake and owner
   if not wake then return nil, "no pane matches --wake " .. flags.wake end
   return { owner = owner, wake = wake, timeout_ms = flags.timeout }
 end
@@ -177,10 +234,13 @@ local function add(ctx)
     timeout_ms = life.timeout_ms,
     deadline_at_ms = life.timeout_ms and after_ms(life.timeout_ms) or nil,
   }
+  local kept, save_error = persist(watch)
+  if not kept then return refuse("could not keep watch " .. watch.id .. " (" .. save_error .. ")") end
   watches[watch.id] = watch
   arm_timeout(watch)
   badge(watch.owner)
-  local failed = conditions[condition].start(watch)
+  local failed
+  if not expire(watch) then failed = conditions[condition].start(watch) end
   if failed then
     clear(watch)
     return refuse(failed)
@@ -196,7 +256,7 @@ end
 
 local function owner_id(ref)
   if not ref then return nil end
-  local pane = muster.pane(ref)
+  local pane = lookup_pane(ref)
   return pane and pane.pane or ref
 end
 
@@ -273,7 +333,7 @@ local function pane_condition(ctx)
   end
   local panes, names, seen = {}, {}, {}
   for _, ref in ipairs(flags.pane) do
-    local pane = muster.pane(ref)
+    local pane = lookup_pane(ref)
     if not pane then return nil, "no pane matches --pane " .. ref end
     if not seen[pane.pane] then
       seen[pane.pane] = true
@@ -296,7 +356,9 @@ local function check_panes(watch, ev)
   for _, machine in ipairs(muster.machines()) do machines[machine.daemon] = machine.state end
   local now_ms = muster.now_ms()
   local fail_after_ms = muster.duration_ms(muster.config.unreachable_fail_after)
-  local unreachable_since_ms = watch.unreachable_since_ms or {}
+  local unreachable_since_ms = {}
+  local last_unreachable = watch.unreachable_since_ms or {}
+  local changed = false
   local due_ms, ready = nil, true
   for _, ref in ipairs(watch.details.panes) do
     local closed = ev and ev.pane == ref.id and ev.kind == "pane.closed"
@@ -311,7 +373,8 @@ local function check_panes(watch, ev)
     if not ref.owned and (link == "unreachable" or link == "too_old"
       or (not link and not pane) or (pane and pane.state == "unreachable")) then
       ready = false
-      local since_ms = unreachable_since_ms[ref.id] or now_ms
+      local since_ms = last_unreachable[ref.id] or now_ms
+      changed = changed or last_unreachable[ref.id] == nil
       unreachable_since_ms[ref.id] = since_ms
       if fail_after_ms > 0 then
         local fail_at_ms = since_ms + math.min(fail_after_ms, math.maxinteger - since_ms)
@@ -322,7 +385,7 @@ local function check_panes(watch, ev)
         due_ms = math.min(due_ms or fail_at_ms, fail_at_ms)
       end
     else
-      unreachable_since_ms[ref.id] = nil
+      changed = changed or last_unreachable[ref.id] ~= nil
       if link and link ~= "current" then
         ready = false
       elseif not pane then
@@ -342,6 +405,7 @@ local function check_panes(watch, ev)
     end
   end
   watch.unreachable_since_ms = next(unreachable_since_ms) and unreachable_since_ms or nil
+  if changed then persist(watch) end
   cancel_timer(link_timers, watch.id)
   if due_ms then
     link_timers[watch.id] = muster.at(due_ms, function() check_panes(watch) end)
@@ -414,6 +478,15 @@ local function poll_options(watch)
 end
 
 local poll
+local function arm_poll(watch, at_ms)
+  watch.next_check_at_ms = at_ms
+  persist(watch)
+  poll_timers[watch.id] = muster.at(at_ms, function()
+    poll_timers[watch.id] = nil
+    poll(watch)
+  end)
+end
+
 local function poll_result(watch, result, first)
   if watches[watch.id] ~= watch or not active(watch) or expire(watch) then return end
   if result.reason and (first or result.reason ~= "exec_limit") then
@@ -432,14 +505,13 @@ local function poll_result(watch, result, first)
     finish(watch, "done", "matched " .. watch.details.description .. why)
     return
   end
-  poll_timers[watch.id] = muster.at(after_ms(watch.details.interval_ms), function()
-    poll_timers[watch.id] = nil
-    poll(watch)
-  end)
+  arm_poll(watch, after_ms(watch.details.interval_ms))
 end
 
 poll = function(watch)
   if expire(watch) then return end
+  watch.next_check_at_ms = nil
+  persist(watch)
   local opts = poll_options(watch)
   opts.on_exit = function(result) poll_result(watch, result, false) end
   local admitted = muster.exec(command_argv(watch), opts)
@@ -452,6 +524,9 @@ conditions.every = {
     local result = muster.exec(command_argv(watch), poll_options(watch))
     return poll_result(watch, result, true)
   end,
+  resume = function(watch)
+    arm_poll(watch, math.max(watch.next_check_at_ms or 0, muster.now_ms()))
+  end,
   stop = function(watch)
     cancel_timer(poll_timers, watch.id)
   end,
@@ -459,8 +534,62 @@ conditions.every = {
 
 conditions.stream = require("stream"){
   command_options = command_options, command_argv = command_argv,
-  readable_output = readable_output, post = post, finish = finish,
+  readable_output = readable_output, post = post, terminal_post = terminal_post,
+  finish = finish, persist = persist,
 }
+
+for _, id in ipairs(muster.store:keys()) do
+  if id:match("^w_%d+$") then
+    watches[id] = muster.store:get(id)
+  end
+end
+
+local booted = false
+local function boot(how)
+  if booted then return end
+  booted = true
+  for _, watch in ipairs(selected()) do
+    local kind = conditions[watch.condition]
+    if active(watch) then
+      if watch.owner and muster.pane.lifecycle(watch.owner) == "unknown" then
+        clear(watch)
+      else
+        badge(watch.owner)
+        if watch.condition == "stream" then
+          kind.recover(watch)
+          local why = how and "stopped because daemon restarted" or "stopped because the plugin reloaded"
+          finish(watch, "done", why)
+        elseif not expire(watch) then
+          arm_timeout(watch)
+          local resume = kind.resume or kind.start
+          resume(watch)
+        end
+      end
+    else
+      local end_at_ms = watch.ended_at_ms + RETENTION_MS
+      if end_at_ms <= muster.now_ms() then
+        clear(watch)
+      else
+        retention_timers[watch.id] = muster.at(end_at_ms, function() clear(watch) end)
+        if not watch.notice_sent then
+          if watch.condition == "stream" and not watch.notice_body then
+            kind.recover(watch)
+            kind.finish(watch)
+          else
+            terminal_post(watch, "watch " .. watch.id .. " " .. watch.reason)
+          end
+        end
+      end
+    end
+  end
+end
+
+local startup
+muster.on("daemon.started", function(ev)
+  startup = ev.how
+  if startup ~= "restored" then boot(startup) end
+end)
+muster.after("0s", function() boot(startup) end)
 
 local pane_arg = { type = "pane", help = "Filter by the pane that owns the watch." }
 local add_flags = {
