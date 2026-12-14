@@ -20,6 +20,7 @@ pub struct Breaker {
     recent: VecDeque<Duration>,
     failures: u64,
     disabled: bool,
+    warned_slow: bool,
     last_error: Option<String>,
 }
 
@@ -39,6 +40,10 @@ impl Breaker {
 
     pub fn succeeded(&mut self) {
         self.in_a_row = 0;
+    }
+
+    pub(crate) fn take_slow_warning(&mut self) -> bool {
+        !std::mem::replace(&mut self.warned_slow, true)
     }
 
     /// Records a failure at `now`, a monotonic reading. Returns whether this one disabled the

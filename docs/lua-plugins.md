@@ -1695,6 +1695,8 @@ An exec that times out produces both a timeout record and an ending with the sam
 Exec records describe the job's timing and result without recording its arguments, environment,
 input or output.
 
+The daemon logs each handler's first slow step per plugin load. Status counts every slow step.
+
 A command's arguments and an action's `args` are not logged: a prompt given to a plugin's command
 is the kind of text the run log promises not to hold. `plugin.handler.*` is logged for the first failure
 and each one that changes the breaker's state, not for every failure of a handler on a 1-second

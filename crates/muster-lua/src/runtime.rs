@@ -457,6 +457,20 @@ enum Handler {
 }
 
 impl Handler {
+    fn breaker<'a>(&self, state: &'a mut plugin::State) -> Option<&'a mut Breaker> {
+        Some(match self {
+            Self::Listener(i, ..) => &mut state.listeners.get_mut(*i)?.breaker,
+            Self::Watch(i) => &mut state.watches.get_mut(*i)?.breaker,
+            Self::Action(i) => &mut state.actions.get_mut(*i)?.breaker,
+            Self::Command(i) => &mut state.commands.get_mut(*i)?.breaker,
+            Self::Ticker { at, .. } => state.after_breakers.entry(at.clone()).or_default(),
+            Self::Exec { at } => state.exec_breakers.entry(at.clone()).or_default(),
+            Self::Process { kind, at, .. } => {
+                state.process_breakers.entry((*kind, at.clone())).or_default()
+            }
+        })
+    }
+
     fn named(&self, state: &plugin::State) -> Option<(String, String)> {
         Some(match self {
             Self::Listener(i, ..) => {
@@ -2576,7 +2590,10 @@ impl Runtime {
         let slow = cpu > threshold;
         state.counters.handler_step(cpu, slow);
         state.counters.observe_memory(memory_bytes);
-        if slow && let Some((label, at)) = handler.named(&state) {
+        if slow
+            && handler.breaker(&mut state).is_some_and(Breaker::take_slow_warning)
+            && let Some((label, at)) = handler.named(&state)
+        {
             drop(state);
             self.env.log(
                 LogLevel::Warn,
@@ -2607,17 +2624,7 @@ impl Runtime {
         let Some(loaded) = &slot.loaded else { return };
         let mut state = loaded.shared.state();
         let Some((label, at)) = handler.named(&state) else { return };
-        let breaker = match handler {
-            Handler::Listener(i, ..) => &mut state.listeners[*i].breaker,
-            Handler::Watch(i) => &mut state.watches[*i].breaker,
-            Handler::Action(i) => &mut state.actions[*i].breaker,
-            Handler::Command(i) => &mut state.commands[*i].breaker,
-            Handler::Ticker { at, .. } => state.after_breakers.entry(at.clone()).or_default(),
-            Handler::Exec { at } => state.exec_breakers.entry(at.clone()).or_default(),
-            Handler::Process { kind, at, .. } => {
-                state.process_breakers.entry((*kind, at.clone())).or_default()
-            }
-        };
+        let Some(breaker) = handler.breaker(&mut state) else { return };
         let Some((limit, error)) = failure else {
             breaker.succeeded();
             return;

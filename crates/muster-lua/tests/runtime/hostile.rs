@@ -198,10 +198,11 @@ fn slow_steps_use_cpu_and_take_a_new_threshold_without_resetting_status() {
     runtime.load(&[source], &settings);
     assert_eq!(runtime.status()[0].health, Health::Ok);
     runtime.deliver(resync());
+    runtime.deliver(resync());
     let status = &runtime.status()[0];
-    assert_eq!(status.invocations_total, 1);
-    assert_eq!(status.slow_handlers_total, 1);
-    assert_eq!(status.cpu_us_total, 50_000);
+    assert_eq!(status.invocations_total, 2);
+    assert_eq!(status.slow_handlers_total, 2);
+    assert_eq!(status.cpu_us_total, 100_000);
     assert_eq!(status.cpu_us_max, 50_000);
 
     settings
@@ -213,9 +214,9 @@ fn slow_steps_use_cpu_and_take_a_new_threshold_without_resetting_status() {
     runtime.configure(&settings);
     runtime.deliver(resync());
     let status = &runtime.status()[0];
-    assert_eq!(status.invocations_total, 2);
-    assert_eq!(status.slow_handlers_total, 1);
-    assert_eq!(status.cpu_us_total, 100_000);
+    assert_eq!(status.invocations_total, 3);
+    assert_eq!(status.slow_handlers_total, 2);
+    assert_eq!(status.cpu_us_total, 150_000);
     assert_eq!(status.cpu_us_max, 50_000);
     let log = log.lock().unwrap();
     let slow: Vec<_> = log.iter().filter(|record| record.event == "plugin.slow_handler").collect();
