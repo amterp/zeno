@@ -83,6 +83,7 @@ pub(crate) struct Starting {
 #[derive(Debug)]
 pub(super) struct ShellFallback {
     launch: Launched,
+    plain: Option<Launched>,
     warned: Arc<AtomicBool>,
 }
 
@@ -141,6 +142,11 @@ impl Starting {
                 );
                 self.cwd.clone_from(&reopening.home);
                 (self.argv, self.environment) = reopening.plain.clone();
+                if let Some(fallback) = &mut self.shell_fallback
+                    && let Some(plain) = fallback.plain.take()
+                {
+                    fallback.launch = plain;
+                }
                 self.command = None;
                 reopening.resume = None;
             }
@@ -433,14 +439,9 @@ impl Session {
         let shell = self.settings.shell.clone().unwrap_or_default();
         let command = create.command.as_deref();
         let (argv, environment) = self.launch_with(&shell, which, command, &create.env);
-        let shell_fallback =
-            (shell.command.is_some() && spawn::ssh_daemon(&self.inherited)).then(|| {
-                let default = proto::Shell { command: None, ..shell };
-                ShellFallback {
-                    launch: self.launch_with(&default, which, command, &create.env),
-                    warned: Arc::clone(&self.warned_missing_shell),
-                }
-            });
+        let shell_fallback = self.shell_fallback(&shell, |default| {
+            (self.launch_with(default, which, command, &create.env), None)
+        });
 
         self.reserve_pane(&create.pane, &target, &callsign);
         Ok(Starting {
@@ -700,6 +701,18 @@ impl Session {
                 }),
             _ => None,
         }
+    }
+
+    pub(super) fn shell_fallback(
+        &self,
+        shell: &proto::Shell,
+        launch: impl FnOnce(&proto::Shell) -> (Launched, Option<Launched>),
+    ) -> Option<ShellFallback> {
+        (shell.command.is_some() && spawn::ssh_daemon(&self.inherited)).then(|| {
+            let default = proto::Shell { command: None, ..shell.clone() };
+            let (launch, plain) = launch(&default);
+            ShellFallback { launch, plain, warned: Arc::clone(&self.warned_missing_shell) }
+        })
     }
 
     /// The program a pane starts under `shell`, and its environment.

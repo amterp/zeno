@@ -185,6 +185,14 @@ impl Session {
             .map(|resume| resume.line(&pty::shell(shell.command.as_deref(), &self.inherited)));
         let (argv, environment) = self.launch_with(&shell, which, line.as_deref(), &HashMap::new());
         let plain = self.launch_with(&shell, which, None, &HashMap::new());
+        let shell_fallback = self.shell_fallback(&shell, |default| {
+            let line =
+                resume.as_ref().map(|resume| resume.line(&pty::default_shell(&self.inherited)));
+            (
+                self.launch_with(default, which, line.as_deref(), &HashMap::new()),
+                Some(self.launch_with(default, which, None, &HashMap::new())),
+            )
+        });
         let program_resume = saved
             .resume
             .is_none()
@@ -206,7 +214,7 @@ impl Session {
             home_instead: None,
             argv,
             environment,
-            shell_fallback: None,
+            shell_fallback,
             reopening: Some(Box::new(Reopening {
                 _work_log: self.persister.pin_reopening_log(&saved.episodes),
                 closed,
