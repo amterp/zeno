@@ -74,6 +74,9 @@ def hook_report(daemon, payload, seen, sampled_at):
     conversation = payload.get("conversationId")
     if not conversation or conversation != os.environ.get("ANTIGRAVITY_CONVERSATION_ID"):
         return
+    root = payload.get("rootConversationId")
+    if isinstance(root, str) and root and root != conversation:
+        return
     if sampled_at < seen.get("hook_sampled_at", 0):
         return
 

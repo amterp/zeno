@@ -667,3 +667,42 @@ fn antigravity_is_blocked_at_its_feedback_survey_though_its_hook_says_idle() {
     agent.command("frame {number} idle");
     agent.until_state(Idle);
 }
+
+#[test]
+fn antigravity_ignores_subagent_hooks_carrying_a_different_root_conversation() {
+    let mut agent = AntigravityPane::start();
+    let mut start = payload("start");
+    let root = conversation(&start).to_string();
+    start["rootConversationId"] = root.clone().into();
+    agent.hook(&start, &root);
+
+    let mut pre = payload("pre-invocation");
+    pre["rootConversationId"] = root.clone().into();
+    agent.hook(&pre, &root);
+    agent.until_state(Working);
+    let before_transcript = agent.transcript().expect("root transcript");
+
+    // A sub-agent receives its own conversationId in both the payload and
+    // ANTIGRAVITY_CONVERSATION_ID, while rootConversationId stays the parent's.
+    let subagent = "00000000-0000-4000-8000-000000000099";
+    let mut sub_start = payload("second-start");
+    sub_start["conversationId"] = subagent.into();
+    sub_start["rootConversationId"] = root.clone().into();
+    agent.hook(&sub_start, subagent);
+
+    let mut sub_pre = payload("pre-invocation");
+    sub_pre["conversationId"] = subagent.into();
+    sub_pre["rootConversationId"] = root.clone().into();
+    agent.hook(&sub_pre, subagent);
+
+    let mut sub_stop = payload("stop");
+    sub_stop["conversationId"] = subagent.into();
+    sub_stop["rootConversationId"] = root.clone().into();
+    agent.hook(&sub_stop, subagent);
+
+    let pane = agent.pane();
+    assert_eq!(pane.session.as_deref(), Some(root.as_str()));
+    assert_eq!(pane.agent_state(), Working);
+    assert!(pane.context_change.is_none());
+    assert_eq!(agent.transcript(), Some(before_transcript));
+}
