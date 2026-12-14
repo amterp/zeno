@@ -600,6 +600,9 @@ fn answers_here(asking: &Asking) -> Option<Value> {
         Asking::Print(_) => Some(json!("printing something this binary holds")),
         Asking::Plugin(_) => Some(json!("reading a plugin's files on this machine")),
         Asking::Lua(_) => Some(json!("running Lua on a daemon")),
+        Asking::ReorderTab(change) => Some(json!({
+            "tab": change.tab, "window": change.window, "before": change.before, "after": change.after,
+        })),
         Asking::Package(_) => Some(json!("fetching and installing packages on this machine")),
         Asking::ListThemes => Some(json!("reading the themes on this machine")),
         Asking::Action(_) => Some(json!("asking this machine's daemon about plugin actions")),

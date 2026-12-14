@@ -25,6 +25,7 @@ mod far;
 mod program;
 mod reading;
 pub(crate) mod store;
+pub(crate) mod workspace;
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
@@ -690,6 +691,7 @@ pub(crate) struct Verbs {
     /// Stopped after a handoff succeeded, so the thread carries out nothing more.
     handed_over: AtomicBool,
     outbox: far::Outbox,
+    workspace: workspace::Worker,
     /// Held by the thread while it carries one job out, so a freeze can wait for it.
     carrying: Mutex<()>,
     round: Round,
@@ -717,6 +719,7 @@ impl Verbs {
             frozen: AtomicBool::new(false),
             handed_over: AtomicBool::new(false),
             outbox: far::Outbox::default(),
+            workspace: workspace::Worker::default(),
             carrying: Mutex::new(()),
             round: Round::default(),
         }
@@ -1048,7 +1051,12 @@ impl Verbs {
                     "verb.unreachable",
                     fields! { "intent" => intent.name(), "why" => why, "operation" => operation },
                 );
-                let ending = Some(Ending::gave_up(Reason::Unreachable));
+                let ending = Ending::gave_up(Reason::Unreachable);
+                let ending = Some(if matches!(intent, Intent::Workspace { .. }) {
+                    ending.with(muster_verbs::Detail::Explanation { message: why.to_string() })
+                } else {
+                    ending
+                });
                 return Calling {
                     called: host::Called { submission: None, ending },
                     hearing: None,

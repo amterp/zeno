@@ -20,16 +20,22 @@ const KINDS: &[Kind] = &[
     Kind::PaneFocused,
 ];
 
-pub(crate) fn project(snapshot: &WorkspaceSnapshot) -> Workspace {
+pub(crate) fn project(
+    snapshot: &WorkspaceSnapshot,
+    tab_parts: impl Fn(&wire::Tab) -> Vec<muster_daemon_proto::TabPartMetadata>,
+) -> Workspace {
     Workspace {
-        windows: snapshot.windows.iter().map(window).collect(),
+        windows: snapshot.windows.iter().map(|record| window(record, &tab_parts)).collect(),
         focused_window: focused_window(snapshot).map(|window| window.window_id.clone()),
         focused_pane: focused_pane(snapshot).map(|focus| focus.pane.to_string()),
         displays: snapshot.displays.iter().map(display).collect(),
     }
 }
 
-fn window(window: &wire::Window) -> Window {
+fn window(
+    window: &wire::Window,
+    tab_parts: &impl Fn(&wire::Tab) -> Vec<muster_daemon_proto::TabPartMetadata>,
+) -> Window {
     Window {
         id: window.window_id.clone(),
         title: window.title.clone(),
@@ -41,7 +47,27 @@ fn window(window: &wire::Window) -> Window {
         tabs: window
             .tabs
             .iter()
-            .map(|tab| Tab { id: tab.id.clone(), window: window.window_id.clone() })
+            .map(|tab| {
+                let parts = tab_parts(tab);
+                Tab {
+                    id: tab.id.clone(),
+                    window: window.window_id.clone(),
+                    name: parts
+                        .iter()
+                        .filter_map(|part| part.label.as_ref())
+                        .max_by_key(|label| label.generation)
+                        .and_then(|label| label.text.clone()),
+                    color: parts
+                        .iter()
+                        .filter_map(|part| part.color.as_ref())
+                        .max_by_key(|color| color.generation)
+                        .and_then(|color| color.value.clone()),
+                    zoomed: parts
+                        .into_iter()
+                        .max_by_key(|part| part.layout_generation)
+                        .map_or_else(Vec::new, |part| part.zoomed),
+                }
+            })
             .collect(),
     }
 }

@@ -300,6 +300,7 @@ impl Session {
             self.place_for_plugins(placement);
         }
         self.tell_api(&payload, closed_by.as_deref());
+        self.tell_tab_peers(&payload);
         if persist
             && !matches!(
                 payload,

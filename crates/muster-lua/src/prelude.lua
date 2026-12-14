@@ -200,7 +200,7 @@ local function pane(reference) return pane_from(raw.pane(id_of(reference))) end
 -- A verb on a pane given as a record, an id or a callsign. `set` puts the verb's own arguments
 -- among its options.
 local function on_pane(name, reference, opts, set)
-  local what = "muster.pane." .. name
+  local what = "muster." .. (name:find(".", 1, true) and name or "pane." .. name)
   opts = copied(opts, what)
   if set then set(opts) end
   local id = id_of(reference)
@@ -212,6 +212,8 @@ end
 local pane_verbs = setmetatable_({
   lifecycle = raw.pane_lifecycle,
   focused = function() return pane_from(raw.focused_pane()) end,
+  focus = function(reference, opts) return on_pane("pane.focus", reference, opts) end,
+  move = function(reference, opts) return on_pane("pane.move", reference, opts) end,
   rename = function(reference, name, opts)
     return on_pane("rename", reference, opts, function(given) given.name = name end)
   end,
@@ -373,6 +375,30 @@ muster = setmetatable_({
   tabs = function(window) return readonly(raw.tabs(window), "workspace tabs") end,
   tab = {
     active = function(window) return readonly(raw.active_tab(window), "a tab") end,
+    new = function(opts) return call("tab.new", nil, copied(opts, "muster.tab.new")) end,
+    focus = function(tab, opts) return call("tab.focus", tab, copied(opts, "muster.tab.focus")) end,
+    reorder = function(tab, placement, opts)
+      opts = copied(opts, "muster.tab.reorder")
+      opts.placement = plain(placement)
+      return call("tab.reorder", tab, opts)
+    end,
+    rename = function(tab, name, opts)
+      opts = copied(opts, "muster.tab.rename")
+      opts.name = name
+      return call("tab.rename", tab, opts)
+    end,
+    color = function(tab, color, opts)
+      opts = copied(opts, "muster.tab.color")
+      opts.color = color
+      return call("tab.color", tab, opts)
+    end,
+    close = function(tab, opts) return call("tab.close", tab, copied(opts, "muster.tab.close")) end,
+    zoom = function(tab, panes, opts)
+      opts = copied(opts, "muster.tab.zoom")
+      opts.panes = plain(panes)
+      return call("tab.zoom", tab, opts)
+    end,
+    unzoom = function(tab, opts) return call("tab.unzoom", tab, copied(opts, "muster.tab.unzoom")) end,
   },
   displays = function() return readonly(raw.displays(), "workspace displays") end,
   canvas = canvas,

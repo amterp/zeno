@@ -1295,7 +1295,7 @@ fn only_a_missing_window_is_answered_by_the_daemon() {
     let mut control = here.daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
 
-    let refused = refused_with(&here.muster(&["tab", "new"]), 3);
+    let refused = refused_with(&here.muster(&["tab", "focus", "--next"]), 3);
     assert!(
         refused.contains("pane verbs") && refused.contains("still work"),
         "a verb only a window can carry out says what works without one:\n{refused}"
@@ -1312,7 +1312,66 @@ fn only_a_missing_window_is_answered_by_the_daemon() {
     );
 
     let refused = refused_with(&here.muster(&["--no-window", "tab", "new"]), 1);
-    assert!(refused.contains("needs a window"), "{refused}");
+    assert!(refused.contains("no workstation link"), "{refused}");
+}
+
+#[test]
+fn tab_reorder_and_pane_move_use_the_workstation_with_no_app() {
+    use proto::workspace_request::{self as asking, Ask};
+    use proto::workspace_snapshot as wire;
+
+    let here = Here::new(Daemon::start_built());
+    let mut control = here.daemon.connect();
+    expect(
+        &mut control,
+        session(session_request::Request::SetMachineLinks(proto::SetMachineLinks::default())),
+        proto::Outcome::Done,
+    );
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, create("p2", in_new_tab("t2")));
+    make(&mut control, create("p3", beside("p2", proto::Side::Right)));
+    let tab = |id: &str, pane: &str| wire::Tab {
+        id: id.into(),
+        regions: vec![wire::Region {
+            daemon: "local".into(),
+            pane: Some(pane.into()),
+            keyboard: true,
+            ..Default::default()
+        }],
+    };
+    let window = wire::Window {
+        window_id: "window-1".into(),
+        tabs: vec![tab("t1", "p1"), tab("t2", "p2")],
+        active_tab: Some("t1".into()),
+        open: true,
+        presentation: Some(wire::Presentation::default()),
+        ..Default::default()
+    };
+    let request = |ask| {
+        session(session_request::Request::Workspace(proto::WorkspaceRequest {
+            ask: Some(ask),
+            ..Default::default()
+        }))
+    };
+    expect(
+        &mut control,
+        request(Ask::PutWindow(asking::PutWindow { window: Some(window) })),
+        proto::Outcome::Done,
+    );
+    ok(&here.muster(&["tab", "reorder", "t2", "--before", "t1"]));
+    ok(&here.muster(&["pane", "move", "p3", "--tab", "t1"]));
+    let held = snapshot(&mut control);
+    assert!(held.panes.iter().any(|pane| pane.pane == "p3"));
+    let tab = held.tabs.iter().find(|tab| tab.tab == "t1").unwrap();
+    let root = muster_daemon_client::convert::tab(tab.clone()).unwrap().root.unwrap();
+    assert!(root.panes().iter().any(|pane| pane.as_str() == "p3"));
+    let Some(proto::answer::Detail::Workspace(workspace)) =
+        expect(&mut control, request(Ask::Get(asking::Get {})), proto::Outcome::Done).answer.detail
+    else {
+        panic!("missing workspace")
+    };
+    assert_eq!(workspace.windows[0].tabs[0].id, "t2");
+    assert_eq!(workspace.windows[0].active_tab.as_deref(), Some("t1"));
 }
 
 /// `muster daemons` is about the machine, so it answers with no window: the records this machine
@@ -1485,7 +1544,7 @@ fn a_window_that_never_answers_is_answered_for_by_the_daemon() {
     );
     ok(&here.muster(&["pane", "close", "--pane", &made]));
 
-    let refused = refused_with(&here.muster(&["tab", "new"]), 3);
+    let refused = refused_with(&here.muster(&["tab", "focus", "--next"]), 3);
     assert!(
         refused.contains("did not answer") && refused.contains("still work"),
         "a verb only a window carries out does not say the window was silent:\n{refused}"

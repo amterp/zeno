@@ -139,6 +139,7 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
         | Called::Forget(_)
         | Called::VerbRecord(_)
         | Called::CheckGuards(_)
+        | Called::TabPart(_)
         | Called::BannerAnswers(_) => {
             return None;
         }
@@ -372,6 +373,7 @@ pub(super) fn reply_from(replied: Replied) -> Option<Reply> {
         Replied::Applied(_)
         | Replied::Carried(_)
         | Replied::VerbRecord(_)
+        | Replied::TabPart(_)
         | Replied::BannerAnswers(_) => return None,
     })
 }

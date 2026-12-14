@@ -318,6 +318,7 @@ impl Shared {
                     deferred_closes: Vec::new(),
                     api: Arc::clone(&api),
                     api_panes: BTreeMap::new(),
+                    tab_peers: Vec::new(),
                     cause: None,
                     pane_operations: Operations::from_saved(pane_operations),
                     delegations: crate::delegation::Delegations::default(),
@@ -516,6 +517,7 @@ pub(crate) struct Session {
     /// Each pane as the API last described it, which the snapshot holds and a change is weighed
     /// against (`api::panes::news`).
     api_panes: BTreeMap<String, muster_api::Pane>,
+    tab_peers: Vec<Weak<crate::messages::peer::Link>>,
     /// The API request being carried out under this lock, whose events carry its correlation id
     /// to the connection that sent it.
     pub(crate) cause: Option<Cause>,

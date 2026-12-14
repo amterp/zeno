@@ -248,7 +248,7 @@ impl PipeWatcher {
     }
 }
 
-fn connect(socket: &Path) -> Result<(UnixStream, api::Welcome), Trouble> {
+pub(crate) fn connect(socket: &Path) -> Result<(UnixStream, api::Welcome), Trouble> {
     let mut stream = UnixStream::connect(socket).map_err(|error| match error.kind() {
         std::io::ErrorKind::PermissionDenied => Trouble::Unreachable(crate::dial::not_permitted(
             &format!("the muster-daemon at {}", socket.display()),

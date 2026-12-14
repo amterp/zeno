@@ -180,6 +180,8 @@ pub(crate) enum Refused {
         window: WindowName,
         tab: TabId,
     },
+    InvalidPlacement(String),
+    NoSuchPane(PaneId),
     DaemonListedTwice(DaemonId),
     DisplayListedTwice(String),
 }
@@ -213,6 +215,10 @@ impl fmt::Display for Refused {
             }
             Refused::BeforeNotInWindow { window, tab } => {
                 write!(f, "window {window} does not hold tab {tab} to put another before")
+            }
+            Refused::InvalidPlacement(why) => f.write_str(why),
+            Refused::NoSuchPane(pane) => {
+                write!(f, "pane {pane} has no current workspace placement")
             }
             Refused::DaemonListedTwice(daemon) => write!(f, "daemon {daemon} is listed twice"),
             Refused::DisplayListedTwice(display) => {
@@ -263,15 +269,17 @@ impl WorkspaceState {
         self.parts.workspace_rev
     }
 
-    #[cfg(test)]
     pub(crate) fn window(&self, window: &WindowName) -> Option<&WindowRecord> {
         self.parts.windows.iter().find(|record| &record.window_id == window)
     }
 
     /// The window holding a tab, if one does.
-    #[cfg(test)]
     pub(crate) fn holder(&self, tab: &TabId) -> Option<&WindowName> {
         self.parts.windows.iter().find(|record| record.holds(tab)).map(|record| &record.window_id)
+    }
+
+    pub(crate) fn tab(&self, tab: &TabId) -> Option<&SavedTab> {
+        self.parts.windows.iter().flat_map(|window| &window.tabs).find(|held| &held.id == tab)
     }
 
     /// The window that came to the front most recently: the one a tab nobody holds joins.
@@ -400,6 +408,171 @@ impl WorkspaceState {
                 None => target.tabs.len(),
             };
             target.tabs.insert(index, moved);
+            Ok(())
+        })
+    }
+
+    pub(crate) fn reorder_tab(
+        &mut self,
+        tab: &TabId,
+        window: Option<&WindowName>,
+        before: Option<&TabId>,
+        after: Option<&TabId>,
+        index: Option<u32>,
+    ) -> Result<bool, Refused> {
+        if [before.is_some(), after.is_some(), index.is_some()]
+            .into_iter()
+            .filter(|&given| given)
+            .count()
+            > 1
+        {
+            return Err(Refused::InvalidPlacement(
+                "give one of before, after, or index".to_string(),
+            ));
+        }
+        let holder = self.holder(tab).ok_or_else(|| Refused::NoSuchTab(tab.clone()))?;
+        let window = window.unwrap_or(holder).clone();
+        let record = self.window(&window).ok_or_else(|| Refused::NoSuchWindow(window.clone()))?;
+        if after == Some(tab) && holder == &window {
+            return Ok(false);
+        }
+        let remaining: Vec<_> = record.tabs.iter().filter(|held| &held.id != tab).collect();
+        let before = if let Some(after) = after {
+            let slot = remaining.iter().position(|held| &held.id == after).ok_or_else(|| {
+                Refused::InvalidPlacement(format!("window {window} does not hold tab {after}"))
+            })?;
+            remaining.get(slot + 1).map(|held| &held.id)
+        } else if let Some(index) = index {
+            let slot = index.saturating_sub(1) as usize;
+            if index == 0 || slot > remaining.len() {
+                return Err(Refused::InvalidPlacement(format!(
+                    "index {index} is outside the final tab order in {window}"
+                )));
+            }
+            remaining.get(slot).map(|held| &held.id)
+        } else {
+            before
+        };
+        let before = before.cloned();
+        self.move_tab(tab, &window, before.as_ref())
+    }
+
+    pub(crate) fn focus_tab(
+        &mut self,
+        tab: &TabId,
+        pane: Option<(&DaemonId, &PaneId)>,
+        at_ms: i64,
+    ) -> Result<bool, Refused> {
+        let window = self.holder(tab).cloned().ok_or_else(|| Refused::NoSuchTab(tab.clone()))?;
+        self.change(|parts| {
+            let changed_window = parts.focused_window.as_ref() != Some(&window);
+            let record = Self::window_mut(parts, &window)?;
+            let held = record
+                .tabs
+                .iter_mut()
+                .find(|held| &held.id == tab)
+                .ok_or_else(|| Refused::NoSuchTab(tab.clone()))?;
+            if let Some((daemon, pane)) = pane {
+                let region = held
+                    .regions
+                    .iter_mut()
+                    .find(|region| &region.daemon == daemon)
+                    .ok_or_else(|| Refused::NoSuchPane(pane.clone()))?;
+                region.pane = Some(pane.clone());
+                for region in &mut held.regions {
+                    region.keyboard = &region.daemon == daemon;
+                }
+            }
+            record.active_tab = Some(tab.clone());
+            if changed_window || !record.open {
+                record.last_focused_at_ms = at_ms;
+            }
+            record.open = true;
+            parts.focused_window = Some(window);
+            Ok(())
+        })
+    }
+
+    pub(crate) fn add_tab(
+        &mut self,
+        window: &WindowName,
+        tab: SavedTab,
+        focus: bool,
+        at_ms: i64,
+    ) -> Result<bool, Refused> {
+        self.change(|parts| {
+            for record in &mut parts.windows {
+                if &record.window_id != window {
+                    record.release(&tab.id);
+                }
+            }
+            let record = Self::window_mut(parts, window)?;
+            if focus || record.active_tab.is_none() {
+                record.active_tab = Some(tab.id.clone());
+            }
+            if !record.holds(&tab.id) {
+                record.tabs.push(tab);
+            }
+            if focus {
+                record.open = true;
+                record.last_focused_at_ms = at_ms;
+                parts.focused_window = Some(window.clone());
+            }
+            Ok(())
+        })
+    }
+
+    pub(crate) fn record_move(
+        &mut self,
+        source: &TabId,
+        target: &TabId,
+        owner: &DaemonId,
+        pane: &PaneId,
+        source_replacement: Option<PaneId>,
+    ) -> Result<bool, Refused> {
+        if source == target {
+            return Ok(false);
+        }
+        let destination =
+            self.holder(target).cloned().ok_or_else(|| Refused::NoSuchTab(target.clone()))?;
+        let origin = self.holder(source).cloned();
+        self.change(|parts| {
+            let window = Self::window_mut(parts, &destination)?;
+            let tab = window
+                .tabs
+                .iter_mut()
+                .find(|tab| &tab.id == target)
+                .ok_or_else(|| Refused::NoSuchTab(target.clone()))?;
+            if tab.regions.iter().all(|region| &region.daemon != owner) {
+                tab.regions.push(muster_core::composition::SavedRegion {
+                    daemon: owner.clone(),
+                    pane: Some(pane.clone()),
+                    weight: None,
+                    keyboard: tab.regions.is_empty(),
+                });
+            }
+            let Some(origin) = &origin else { return Ok(()) };
+            let window = Self::window_mut(parts, origin)?;
+            let Some(tab) = window.tabs.iter_mut().find(|tab| &tab.id == source) else {
+                return Ok(());
+            };
+            if let Some(replacement) = source_replacement {
+                if let Some(region) = tab.regions.iter_mut().find(|region| &region.daemon == owner)
+                    && region.pane.as_ref() == Some(pane)
+                {
+                    region.pane = Some(replacement);
+                }
+            } else {
+                tab.regions.retain(|region| &region.daemon != owner);
+                if !tab.regions.iter().any(|region| region.keyboard)
+                    && let Some(first) = tab.regions.first_mut()
+                {
+                    first.keyboard = true;
+                }
+                if tab.regions.is_empty() {
+                    window.release(source);
+                }
+            }
             Ok(())
         })
     }

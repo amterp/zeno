@@ -60,6 +60,16 @@ const FUNCTIONS: &[Item] = items![
     V05 "muster.window.focused" "()" "Read the focused workstation window, or nil.";
     V05 "muster.tabs" "([window_id])" "Read a window's tabs in order. Each has an id and its window's id. Omit window_id to use the focused window.";
     V05 "muster.tab.active" "([window_id])" "Read the tab a window shows, or nil. Omit window_id to use the focused window.";
+    V05 "muster.tab.new" "(opts)" "Make a tab and its first terminal in opts.window or the focused window. Takes pane, machine, directory, run, name and focus. Requires operation. The result carries tab, pane and callsign.";
+    V05 "muster.tab.focus" "(tab_id, [opts])" "Show the tab and focus its window, reopening it if closed.";
+    V05 "muster.tab.reorder" "(tab_id, [placement], [opts])" "Place the tab in placement.window or its current window. Specify before, after, or the one-based final index. Omit all three to append.";
+    V05 "muster.tab.rename" "(tab_id, name, [opts])" "Name a tab. Pass nil to clear the name.";
+    V05 "muster.tab.color" "(tab_id, color, [opts])" "Color a tab. Pass nil to clear the color.";
+    V05 "muster.tab.close" "(tab_id, [opts])" "Close the tab and all its panes.";
+    V05 "muster.tab.zoom" "(tab_id, pane_ids, [opts])" "Show an ordered selection of the tab's tiles. The tab record's zoomed field holds those IDs.";
+    V05 "muster.tab.unzoom" "(tab_id, [opts])" "Show all the tab's tiles.";
+    V05 "muster.pane.focus" "(pane, [opts])" "Focus the pane, its tab and its window.";
+    V05 "muster.pane.move" "(pane, opts)" "Move a pane within the workspace on the daemon that runs it. Target opts.tab or the active tab of opts.window. The optional split puts it on a cardinal side of the target tab's selected pane.";
     V05 "muster.displays" "()" "Read the last displays the workstation saw. Each has id, name, frame, visible_frame, scale and primary. Rectangles use x, y, w and h in logical points from the primary display's top left. A daemon without a workspace returns empty lists and nil single records.";
     V05 "muster.pane.lifecycle" "(id)" "Read a local or linked pane by ID. Returns `open`, `closed` while it can be reopened, or `unknown`. Linked panes reflect the last known state while the link is down.";
     V05 "muster.pane.rename" "(pane, name, [opts])" "Name a pane, or take its name away with nil. `pane` is a pane, its ID or its callsign. Returns an intent, as every function under `muster.pane` does.";

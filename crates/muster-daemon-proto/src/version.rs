@@ -86,9 +86,8 @@ pub const SSH_FORWARDS: u32 = 20;
 /// drops such frames unread, so none is sent to it.
 pub const VERBS: u32 = 20;
 
-/// The first minor whose daemon carries out the verbs on a pane and a canvas that came after the
-/// first six: `rename`, `color`, `quiet`, `mark_unread`, `mark_seen`, `hide` and `show` among
-/// them. A try of one is refused `peer_too_old` for an older daemon, and never sent.
+/// The first minor that carries the newer pane and canvas verbs, workstation verbs, and
+/// owner-side tab part requests.
 pub const WORKSPACE_VERBS: u32 = 23;
 
 /// The first minor whose daemon tells the machine a plugin runs on how the person answered that

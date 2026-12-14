@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use mlua::{Lua, Table, Value};
-use serde::Serialize;
+use muster_verbs::Verb;
+use serde::{Deserialize, Serialize};
 
 use crate::convert::json_to_lua;
 use crate::plugin::{Shared, located};
@@ -31,6 +32,102 @@ pub struct Window {
 pub struct Tab {
     pub id: String,
     pub window: String,
+    pub name: Option<String>,
+    pub color: Option<String>,
+    pub zoomed: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "verb", rename_all = "snake_case")]
+pub enum Change {
+    TabNew {
+        window: Option<String>,
+        machine: Option<String>,
+        run: Option<String>,
+        directory: Option<String>,
+        name: Option<String>,
+        focus: bool,
+        pane: Option<String>,
+    },
+    TabFocus {
+        tab: String,
+    },
+    TabReorder {
+        tab: String,
+        window: Option<String>,
+        before: Option<String>,
+        after: Option<String>,
+        index: Option<u32>,
+    },
+    TabRename {
+        tab: String,
+        name: Option<String>,
+    },
+    TabColor {
+        tab: String,
+        color: Option<String>,
+    },
+    TabClose {
+        tab: String,
+    },
+    TabZoom {
+        tab: String,
+        panes: Vec<String>,
+    },
+    TabUnzoom {
+        tab: String,
+    },
+    PaneFocus {
+        pane: String,
+    },
+    PaneMove {
+        pane: String,
+        tab: Option<String>,
+        window: Option<String>,
+        split: Option<String>,
+    },
+}
+
+impl Change {
+    pub fn verb(&self) -> Verb {
+        match self {
+            Self::TabNew { .. } => Verb::TabNew,
+            Self::TabFocus { .. } => Verb::TabFocus,
+            Self::TabReorder { .. } => Verb::TabReorder,
+            Self::TabRename { .. } => Verb::TabRename,
+            Self::TabColor { .. } => Verb::TabColor,
+            Self::TabClose { .. } => Verb::TabClose,
+            Self::TabZoom { .. } => Verb::TabZoom,
+            Self::TabUnzoom { .. } => Verb::TabUnzoom,
+            Self::PaneFocus { .. } => Verb::PaneFocus,
+            Self::PaneMove { .. } => Verb::PaneMove,
+        }
+    }
+
+    pub fn pane(&self) -> Option<&str> {
+        match self {
+            Self::PaneFocus { pane } | Self::PaneMove { pane, .. } => Some(pane),
+            _ => None,
+        }
+    }
+
+    pub fn target(&self) -> String {
+        match self {
+            Self::TabNew { window, machine, .. } => format!(
+                "{}\n{}",
+                window.as_deref().unwrap_or_default(),
+                machine.as_deref().unwrap_or_default()
+            ),
+            Self::TabFocus { tab }
+            | Self::TabReorder { tab, .. }
+            | Self::TabRename { tab, .. }
+            | Self::TabColor { tab, .. }
+            | Self::TabClose { tab }
+            | Self::TabZoom { tab, .. }
+            | Self::TabUnzoom { tab } => tab.clone(),
+            Self::PaneFocus { pane } | Self::PaneMove { pane, .. } => pane.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize)]

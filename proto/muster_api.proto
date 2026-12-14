@@ -455,13 +455,87 @@ message WorkspaceRequest {
     // "workspace.get": answered with the workspace (Answer.workspace), or refused UNAVAILABLE
     // by a daemon that keeps none.
     Get get = 1;
+    // Workspace verbs, since 0.11. Each is bound to an operation when asked.
+    Change change = 2;
   }
 
   message Get {}
+
+  message Change {
+    Guards guards = 1;
+    oneof request {
+      TabNew tab_new = 10;
+      TabTarget tab_focus = 11;
+      TabReorder tab_reorder = 12;
+      TabRename tab_rename = 13;
+      TabColor tab_color = 14;
+      TabTarget tab_close = 15;
+      TabZoom tab_zoom = 16;
+      TabTarget tab_unzoom = 17;
+      PaneFocus pane_focus = 18;
+      PaneMove pane_move = 19;
+    }
+  }
+
+  message TabNew {
+    optional string window = 1;
+    optional string machine = 2;
+    optional string run = 3;
+    optional string directory = 4;
+    optional string name = 5;
+    bool focus = 6;
+    optional string pane = 7;
+  }
+
+  message TabTarget {
+    string tab = 1;
+  }
+
+  message TabReorder {
+    string tab = 1;
+    optional string window = 2;
+    optional string before = 3;
+    optional string after = 4;
+    // One-based position in the final order.
+    optional uint32 index = 5;
+  }
+
+  message TabRename {
+    string tab = 1;
+    optional string name = 2;
+  }
+
+  message TabColor {
+    string tab = 1;
+    optional string color = 2;
+  }
+
+  message TabZoom {
+    string tab = 1;
+    repeated string panes = 2;
+  }
+
+  message PaneFocus {
+    string pane = 1;
+  }
+
+  message PaneMove {
+    string pane = 1;
+    optional string tab = 2;
+    optional string window = 3;
+    optional string split = 4;
+  }
+
 }
 
 // Since 0.11. The workspace after a change, whole. A client compares workspace_rev with the
 // one it holds and keeps the higher. Also sent when a daemon begins keeping a workspace.
+message MadeTab {
+  string tab = 1;
+  string pane = 2;
+  string callsign = 3;
+}
+
 message WorkspaceEvent {
   WorkspaceSnapshot workspace = 1;
 }
@@ -1265,6 +1339,8 @@ message Answer {
     PluginActions plugin_actions = 61;
     // Since 0.11. "workspace.get".
     WorkspaceSnapshot workspace = 64;
+    // Since 0.11. "tab.new".
+    MadeTab made_tab = 65;
   }
   // An unreleased answer to the verbs, which VerbStanding replaced.
   reserved 19;

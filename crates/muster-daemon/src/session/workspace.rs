@@ -11,7 +11,7 @@ use muster_daemon_proto as proto;
 use proto::answer::Detail;
 use proto::workspace_request::Ask;
 
-use super::{HANDING_OVER, Payload, Reply, Session, Shared};
+use super::{HANDING_OVER, Payload, Reply, Session, Shared, valid_name};
 use crate::api::Api;
 use crate::clock;
 use crate::workspace::{self, NotChanged, Refused};
@@ -20,6 +20,34 @@ pub(crate) const KEEPS_NONE: &str = "this daemon keeps no workspace: no app has 
                           configuration, which is what makes a daemon the workstation's";
 
 impl Session {
+    pub(crate) fn follow_tabs(&mut self, link: &Arc<crate::messages::peer::Link>) {
+        for tab in &self.tabs {
+            link.tell_tab(tab_metadata(&tab.record()));
+        }
+        self.tab_peers.push(Arc::downgrade(link));
+    }
+
+    pub(super) fn tell_tab_peers(&mut self, payload: &Payload) {
+        if self.tab_peers.is_empty() {
+            return;
+        }
+        let tab = match payload {
+            Payload::TabOpened(proto::TabOpened { tab: Some(tab) })
+            | Payload::TabChanged(proto::TabChanged { tab: Some(tab) }) => tab_metadata(tab),
+            Payload::TabClosed(closed) => proto::TabPartMetadata {
+                tab: closed.tab.clone(),
+                closed: true,
+                ..Default::default()
+            },
+            _ => return,
+        };
+        self.tab_peers.retain(|peer| {
+            let Some(link) = peer.upgrade().filter(|link| !link.is_closed()) else { return false };
+            link.tell_tab(tab.clone());
+            true
+        });
+    }
+
     /// The workspace as it was last said to be, or nothing while this daemon keeps none.
     pub(crate) fn workspace(&self) -> Option<&proto::WorkspaceSnapshot> {
         self.workspace.as_ref()
@@ -42,6 +70,17 @@ impl Session {
         self.emit_volatile(Payload::WorkspaceChanged(proto::WorkspaceEvent {
             workspace: Some(workspace),
         }));
+    }
+}
+
+pub(super) fn tab_metadata(tab: &proto::Tab) -> proto::TabPartMetadata {
+    proto::TabPartMetadata {
+        tab: tab.tab.clone(),
+        label: tab.label.clone(),
+        color: tab.color.clone(),
+        zoomed: tab.zoomed.iter().chain(&tab.zoomed_panes).cloned().collect(),
+        layout_generation: tab.layout_generation,
+        closed: false,
     }
 }
 
@@ -74,6 +113,95 @@ pub(crate) fn ask(shared: &Arc<Shared>, asked: proto::WorkspaceRequest) -> Reply
         shared.workspace.save();
     }
     reply
+}
+
+pub(crate) fn change(
+    shared: &Shared,
+    update: impl FnOnce(&Session, &mut workspace::WorkspaceState) -> Result<bool, Refused>,
+) -> Result<bool, NotChanged> {
+    let mut session = shared.lock();
+    if session.workspace.is_none() {
+        return Err(NotChanged::Off(KEEPS_NONE.to_string()));
+    }
+    let state = shared.workspace.change(|state| update(&session, state))?;
+    if let Some(state) = state {
+        session.workspace_is(workspace::snapshot(&state), &shared.api);
+        drop(session);
+        shared.workspace.save();
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+impl Session {
+    pub(crate) fn tab_record(&self, tab: &str) -> Option<proto::Tab> {
+        self.tab_index(tab).map(|index| self.tabs[index].record())
+    }
+
+    pub(crate) fn pane_tab_record(&self, pane: &str) -> Option<proto::Tab> {
+        self.tab_of(pane).map(|index| self.tabs[index].record())
+    }
+
+    pub(crate) fn tab_part(&mut self, asked: proto::TabPartRequest) -> proto::TabPartReply {
+        use proto::{tab_part_request::Request, tab_request::Request as Tab};
+
+        let Some(request) = asked.request else { return tab_part_reply(Reply::unsupported()) };
+        if let Some(why) = self.unavailable() {
+            return tab_part_reply(Reply::refused(why));
+        }
+        if self.restoring {
+            return tab_part_reply(Reply::refused("the daemon is still restoring its panes"));
+        }
+        let read = match &request {
+            Request::Tab(tab) => Some((tab, "tab", self.tab_record(tab))),
+            Request::Pane(pane) => Some((pane, "pane", self.pane_tab_record(pane))),
+            _ => None,
+        };
+        if let Some((id, kind, tab)) = read {
+            if let Err(why) = valid_name(kind, id) {
+                return tab_part_reply(Reply::refused(why));
+            }
+            return match tab {
+                Some(tab) => proto::TabPartReply {
+                    outcome: proto::Outcome::Done.into(),
+                    tab: Some(tab),
+                    ..Default::default()
+                },
+                None => tab_part_reply(Reply::not_there(format!("no {kind} {id} on this daemon"))),
+            };
+        }
+        if let Some(expected) = asked.expected
+            && self.tab_record(&expected.tab).as_ref() != Some(&expected)
+        {
+            return tab_part_reply(Reply::refused(format!(
+                "tab {} changed during the request",
+                expected.tab
+            )));
+        }
+        let reply = match request {
+            Request::TabWrite(write) => match write.request {
+                Some(Tab::Close(close)) => self.close_tab(&close.tab),
+                Some(Tab::Rename(rename)) => self.rename_tab(rename),
+                Some(Tab::SetColor(color)) => self.set_tab_color(color),
+                Some(Tab::SetTree(tree)) => self.set_tree(tree),
+                _ => Reply::unsupported(),
+            },
+            Request::Move(moved) => self.move_pane(moved),
+            Request::Zoom(zoom) => self.zoom(&zoom),
+            _ => Reply::unsupported(),
+        };
+        self.state_changed();
+        tab_part_reply(reply)
+    }
+}
+
+pub(crate) fn tab_part_reply(reply: Reply) -> proto::TabPartReply {
+    let created = match reply.detail.as_deref() {
+        Some(Detail::Created(created)) => Some(created.clone()),
+        _ => None,
+    };
+    proto::TabPartReply { outcome: reply.outcome.into(), reason: reply.reason, created, tab: None }
 }
 
 fn answer(shared: &Arc<Shared>, base_rev: Option<u64>, ask: Ask) -> (Reply, bool) {

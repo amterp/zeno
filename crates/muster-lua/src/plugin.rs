@@ -14,7 +14,7 @@ use muster_core::diagnostics::poison;
 use muster_core::diagnostics::sink::RECORD_KEYS;
 use muster_msg::GroupDefaults;
 use muster_verbs::{
-    Episode, EpisodeWant, Expect, Holding, PaneFacts, Scalar, Unless, Want, admits,
+    Episode, EpisodeWant, Expect, Holding, PaneFacts, Scalar, Unless, Verb, Want, admits,
 };
 
 use crate::PLUGIN_API;
@@ -1531,6 +1531,10 @@ fn intent_from(
             document: opts.canvas_document()?,
             guards: opts.guards(now_ms)?,
         },
+        name if name.starts_with("tab.") || name.starts_with("pane.") => Intent::Workspace {
+            change: workspace_change(name, pane, opts)?,
+            guards: opts.guards(now_ms)?,
+        },
         other => return Err(wrong(format!("`{other}` is not an intent"))),
     };
     let guards = intent.guards();
@@ -1541,7 +1545,7 @@ fn intent_from(
     // checked against, and a post or a notice may be about none.
     let about_pane = !guards.expect.pane_words().is_empty()
         || guards.unless.iter().any(|unless| *unless != Unless::OutOfReach);
-    if about_pane && intent.pane().is_none() {
+    if about_pane && intent.pane().is_none() && !matches!(intent, Intent::Workspace { .. }) {
         let how = match name {
             "post" => "`about`, or `to` to be one pane",
             "banner" => "`about`",
@@ -1553,6 +1557,76 @@ fn intent_from(
         )));
     }
     Ok(intent)
+}
+
+fn workspace_change(
+    name: &str,
+    target: Option<String>,
+    opts: &mut Opts,
+) -> mlua::Result<crate::workspace::Change> {
+    use crate::workspace::Change;
+    let what = opts.what.clone();
+    let target = || {
+        target
+            .clone()
+            .filter(|id| !id.is_empty())
+            .ok_or_else(|| wrong(format!("{what}: a target ID is required")))
+    };
+    Ok(match name {
+        "tab.new" => Change::TabNew {
+            window: opts.string("window")?,
+            machine: opts.string("machine")?,
+            run: opts.string("run")?,
+            directory: opts.string("directory")?,
+            name: opts.string("name")?,
+            focus: opts.flag("focus")?,
+            pane: opts.string("pane")?,
+        },
+        "tab.focus" => Change::TabFocus { tab: target()? },
+        "tab.reorder" => {
+            let tab = target()?;
+            let fields = match opts.take("placement") {
+                None => JsonMap::new(),
+                Some(Json::Object(fields)) => fields,
+                _ => return Err(wrong("muster.tab.reorder: placement must be a table")),
+            };
+            let mut placement = Opts { what: "muster.tab.reorder placement".to_string(), fields };
+            let index = match placement.take("index") {
+                None => None,
+                Some(index) => Some(
+                    index
+                        .as_u64()
+                        .and_then(|index| u32::try_from(index).ok())
+                        .filter(|&index| index != 0)
+                        .ok_or_else(|| {
+                            wrong("muster.tab.reorder: index must be a positive integer")
+                        })?,
+                ),
+            };
+            let change = Change::TabReorder {
+                tab,
+                window: placement.string("window")?,
+                before: placement.string("before")?,
+                after: placement.string("after")?,
+                index,
+            };
+            placement.done()?;
+            change
+        }
+        "tab.rename" => Change::TabRename { tab: target()?, name: opts.string("name")? },
+        "tab.color" => Change::TabColor { tab: target()?, color: opts.string("color")? },
+        "tab.close" => Change::TabClose { tab: target()? },
+        "tab.zoom" => Change::TabZoom { tab: target()?, panes: opts.strings("panes")? },
+        "tab.unzoom" => Change::TabUnzoom { tab: target()? },
+        "pane.focus" => Change::PaneFocus { pane: target()? },
+        "pane.move" => Change::PaneMove {
+            pane: target()?,
+            tab: opts.string("tab")?,
+            window: opts.string("window")?,
+            split: opts.string("split")?,
+        },
+        other => return Err(wrong(format!("`{other}` is not an intent"))),
+    })
 }
 
 /// The words of a command as one line a POSIX shell reads back as those words: each in single
@@ -2428,6 +2502,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 "compact" | "clear" | "type" | "close" => format!("pane:{name}"),
                 "canvas_open" => "muster.canvas.open".to_string(),
                 "canvas_write" => "muster.canvas.write".to_string(),
+                name if name.contains('.') => format!("muster.{name}"),
                 _ => format!("muster.pane.{name}"),
             };
             let mut opts = Opts::new(&what, &opts)?;
@@ -2454,7 +2529,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 return Err(wrong(format!("{what}: `operation` is a name, and is empty")));
             }
             // An unnamed call is a new use each time, so a reload would make a second one.
-            let makes = matches!(intent, Intent::New { .. } | Intent::CanvasOpen { .. });
+            let makes = matches!(intent.verb(), Verb::New | Verb::CanvasOpen | Verb::TabNew);
             if operation.is_none() && makes {
                 return Err(wrong(format!(
                     "{what}: `operation` is required, so that calling again after a reload \

@@ -393,3 +393,70 @@ fn a_canvas_is_read_with_its_revision_and_a_pane_with_none_gives_a_reason() {
     let outcome = bench.runtime.run_action("subject.read", &Call::from(Caller::Cli));
     assert_eq!(outcome.stdout.trim(), "3|markdown|# Hi|Report|nil|no_pane", "{outcome:?}");
 }
+
+#[test]
+fn workspace_calls_submit_typed_intents_and_resume_with_the_created_ids() {
+    use muster_lua::runtime::{Outcome, Ran};
+    use muster_lua::workspace::Change;
+
+    let mut bench = Bench::running(
+        r#"
+muster.on('pane.opened', function(ev)
+  muster.pane.focus(ev.pane)
+  muster.pane.move(ev.pane, {tab = 'second', split = 'left'})
+  muster.tab.focus('second', {expect = { session = 'a-session' }})
+  muster.tab.reorder('second', {after = 'first'})
+  muster.tab.rename('second', 'Session')
+  muster.tab.color('second', 'blue')
+  muster.tab.zoom('second', {ev.pane, 'extra'})
+  muster.tab.unzoom('second')
+  muster.tab.close('second')
+end)
+muster.on('intent.ended', function(ev)
+  if ev.intent == 'tab.new' then print(ev.pane, ev.tab) end
+end)
+muster.action('make', {title = 'Make a tab'}, function()
+  local made = muster.tab.new{window = 'window-2', operation = 'make', await = true}
+  return made.tab .. ' ' .. made.pane
+end)
+"#,
+    );
+    bench.pane("otter");
+    assert_eq!(errors(&bench), Vec::<String>::new());
+    let run = bench.runtime.start_action("subject.make", &Call::from(Caller::Cli));
+    let Ran::Waits(run) = run else { panic!("tab creation did not wait: {run:?}") };
+    let intents = asked(&bench);
+    let words: Vec<_> = intents.iter().map(Intent::name).collect();
+    assert_eq!(
+        words,
+        [
+            "pane.focus",
+            "pane.move",
+            "tab.focus",
+            "tab.reorder",
+            "tab.rename",
+            "tab.color",
+            "tab.zoom",
+            "tab.unzoom",
+            "tab.close",
+            "tab.new",
+        ]
+    );
+    assert!(matches!(&intents[1], Intent::Workspace { change: Change::PaneMove {
+        pane, tab: Some(tab), split: Some(split), .. }, ..
+    } if pane == "id-otter" && tab == "second" && split == "left"));
+    assert!(
+        matches!(intents[2].guards().expect.session, Some(Want::Is(ref session)) if session == "a-session")
+    );
+    bench.finish(
+        10,
+        Ending::done().with(Detail::MadeTab {
+            tab: "t-new".into(),
+            pane: "p-new".into(),
+            callsign: "rabbit".into(),
+        }),
+    );
+    let ending = Outcome { stdout: "t-new p-new".into(), ..Outcome::default() };
+    assert_eq!(bench.runtime.take_finished(), [(run, Ran::Done(ending))]);
+    assert_eq!(bench.printed(), ["p-new\tt-new"]);
+}

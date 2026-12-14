@@ -425,6 +425,18 @@ fn ending_out(speaks: u32, use_id: &UseId, try_number: u32, ending: &Ending) -> 
             Detail::CanvasWritten { revision } => {
                 verb_ended::Detail::WroteCanvas(verb_ended::WroteCanvas { revision: *revision })
             }
+            Detail::MadeTab { tab, pane, callsign } => {
+                verb_ended::Detail::MadeTab(verb_ended::MadeTab {
+                    tab: tab.clone(),
+                    pane: pane.clone(),
+                    callsign: callsign.clone(),
+                })
+            }
+            Detail::Explanation { message } => {
+                verb_ended::Detail::Explanation(verb_ended::Explanation {
+                    message: message.clone(),
+                })
+            }
         }),
     }
 }
@@ -566,6 +578,9 @@ pub(crate) fn received(shared: &Arc<Shared>, link: &Link, frame: Frame) {
             };
             let left_ms = tried.left_ms;
             if let Some(intent) = intent_in(tried) {
+                if matches!(intent, Intent::Workspace { .. }) && !shared.peers.has(link) {
+                    return;
+                }
                 let arrived = Arrived { arrival, by, intent, left_ms };
                 verbs.queue(Job::Try(Box::new(arrived)));
             } else {
@@ -663,6 +678,12 @@ fn ending_in(ended: &proto::VerbEnded) -> Option<Ending> {
             },
             verb_ended::Detail::WroteCanvas(written) => {
                 Detail::CanvasWritten { revision: written.revision }
+            }
+            verb_ended::Detail::MadeTab(made) => {
+                Detail::MadeTab { tab: made.tab, pane: made.pane, callsign: made.callsign }
+            }
+            verb_ended::Detail::Explanation(detail) => {
+                Detail::Explanation { message: detail.message }
             }
         }),
     })
@@ -780,6 +801,9 @@ fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb
                 document: Some(document_out(document)),
             })
         }
+        Intent::Workspace { change, .. } => verb_try::Verb::Workspace(proto::WorkspaceVerb {
+            change: Some(super::workspace::wire::to_peer(change)),
+        }),
     }
 }
 
@@ -883,6 +907,9 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
         }
         verb_try::Verb::CanvasWrite(write) => {
             Intent::CanvasWrite { pane: write.pane, document: document_in(write.document)?, guards }
+        }
+        verb_try::Verb::Workspace(asked) => {
+            Intent::Workspace { change: super::workspace::wire::from_peer(asked.change?), guards }
         }
         verb_try::Verb::Post(post) => Intent::Post {
             about: post.about,

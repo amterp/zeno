@@ -108,7 +108,9 @@ impl Host for DaemonHost {
     fn world(&self) -> World {
         let Some(shared) = self.shared.upgrade() else { return World::default() };
         // One lock at a time, each let go before the next is taken.
-        let mut world = shared.lock().plugin_world(&shared.api.source(), &self.machine.name);
+        let peers = shared.peers.speaking(muster_daemon_proto::version::WORKSPACE_VERBS);
+        let mut world =
+            shared.lock().plugin_world(&shared.api.source(), &self.machine.name, &peers);
         {
             let messages = shared.messages();
             messages.plugin_groups(&mut world);

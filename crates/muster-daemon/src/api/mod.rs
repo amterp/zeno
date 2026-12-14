@@ -47,7 +47,7 @@ use crate::control::{Budget, Farewell, Outbox};
 use crate::session::Shared;
 
 /// Every request this daemon serves, by the name a client tests for in Welcome's features.
-const REQUESTS: [&str; 28] = [
+const REQUESTS: &[&str] = &[
     "api.cancel",
     "api.operation",
     "api.read_pane",
@@ -60,6 +60,8 @@ const REQUESTS: [&str; 28] = [
     "pane.close",
     "pane.color",
     "pane.compact",
+    "pane.focus",
+    "pane.move",
     "pane.new",
     "pane.new_canvas",
     "pane.read_canvas",
@@ -75,6 +77,14 @@ const REQUESTS: [&str; 28] = [
     "plugin.list_actions",
     "plugin.run_action",
     "plugin.run_command",
+    "tab.close",
+    "tab.color",
+    "tab.focus",
+    "tab.new",
+    "tab.rename",
+    "tab.reorder",
+    "tab.unzoom",
+    "tab.zoom",
     "workspace.get",
 ];
 

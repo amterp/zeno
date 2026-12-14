@@ -383,11 +383,26 @@ fn ended(correlation: String, (calling, _): &(Calling, String), wait: Duration) 
     } else {
         api::Refusal::Unspecified
     };
+    let detail = match ending.detail.as_ref() {
+        Some(muster_verbs::Detail::MadeTab { tab, pane, callsign }) => {
+            Some(api::answer::Detail::MadeTab(api::MadeTab {
+                tab: tab.clone(),
+                pane: pane.clone(),
+                callsign: callsign.clone(),
+            }))
+        }
+        _ => None,
+    };
     api::Answer {
         correlation,
         outcome: outcome.into(),
         refusal: refusal.into(),
-        reason: if outcome == api::Outcome::Done { String::new() } else { said(&ending) },
+        reason: if matches!(outcome, api::Outcome::Done | api::Outcome::AlreadySo) {
+            String::new()
+        } else {
+            said(&ending)
+        },
+        detail,
         ..api::Answer::default()
     }
 }
@@ -403,7 +418,7 @@ fn answer(correlation: String, outcome: api::Outcome, standing: api::VerbStandin
 
 pub(super) fn refusal_for(ending: &Ending) -> api::Refusal {
     match ending.reason {
-        Some(Reason::NoPane) => api::Refusal::NotFound,
+        Some(Reason::NoPane | Reason::NoTab | Reason::NoWindow) => api::Refusal::NotFound,
         Some(Reason::Invalid) => api::Refusal::Invalid,
         Some(Reason::OperationReused) => api::Refusal::OperationReused,
         _ => api::Refusal::Unspecified,
@@ -564,12 +579,31 @@ pub(super) fn guarded_or(asked: Option<&api::Guards>, undone: &str) -> Result<Gu
 /// An ending in a line: `gave_up not_ready`, and for a refusal its reason alone, `no_agent` or
 /// `guard context_generation`.
 pub(super) fn said(ending: &Ending) -> String {
+    if let Some(muster_verbs::Detail::Explanation { message }) = &ending.detail {
+        return message.clone();
+    }
     let reason = ending.reason.map(Reason::as_str).unwrap_or_default();
     match (ending.outcome, ending.guard) {
         (_, Some(guard)) => format!("guard {}", guard.as_str()),
         (Outcome::Refused, None) => reason.to_string(),
         _ => format!("{} {reason}", ending.outcome.as_str()).trim_end().to_string(),
     }
+}
+
+pub(super) fn workspace(
+    shared: &Shared,
+    caller: &Caller,
+    correlation: String,
+    guards: Option<&api::Guards>,
+    change: muster_lua::workspace::Change,
+) {
+    let intent = guarded_or(guards, "nothing was changed")
+        .map(|guards| Intent::Workspace { change, guards });
+    let answer = match called(shared, caller, operation(guards), intent) {
+        Err(answer) => answer(correlation),
+        Ok(calling) => ended(correlation, &calling, ANSWERING),
+    };
+    shared.api.answer(caller.connection, answer);
 }
 
 #[cfg(test)]

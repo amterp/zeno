@@ -314,6 +314,7 @@ impl Session {
         &self,
         source: &muster_api::Source,
         machine: &str,
+        peers: &[std::sync::Arc<crate::messages::peer::Link>],
     ) -> muster_lua::host::World {
         let now_ms = clock::now_ms();
         let panes =
@@ -335,8 +336,21 @@ impl Session {
             .filter(|closed| closed.reopening || closed.until_ms > now_ms)
             .map(|closed| closed.pane.name.clone())
             .collect();
-        let workspace =
-            self.workspace().map_or_else(Default::default, crate::plugins::workspace::project);
+        let workspace = self.workspace().map_or_else(Default::default, |workspace| {
+            crate::plugins::workspace::project(workspace, |tab| {
+                self.tab_record(&tab.id)
+                    .as_ref()
+                    .map(super::workspace::tab_metadata)
+                    .into_iter()
+                    .chain(tab.regions.iter().filter_map(|region| {
+                        peers
+                            .iter()
+                            .find(|peer| peer.peer.name == region.daemon)?
+                            .tab_metadata(&tab.id)
+                    }))
+                    .collect()
+            })
+        });
         muster_lua::host::World { panes, closed, workspace, ..muster_lua::host::World::default() }
     }
 

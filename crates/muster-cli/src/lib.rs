@@ -48,6 +48,7 @@ mod telemetry;
 mod themes;
 pub mod usage;
 pub mod windowless;
+mod workspace;
 
 /// Why a run ended without an answer.
 ///
@@ -375,6 +376,17 @@ fn run_command<W: Write>(
             };
         }
         args::Asking::Send(request) => request,
+        args::Asking::ReorderTab(reorder) => {
+            let verb = muster_api::workspace_request::change::Request::TabReorder(*reorder);
+            let answer = workspace::ask(environment, "tab.reorder", verb, "", false)
+                .expect("reorder uses the daemon");
+            return finish(
+                answer.and_then(|response| answer_here(&response, json, environment)),
+                json,
+                out,
+                errors,
+            );
+        }
         args::Asking::CanvasFrom { mut request, from } => {
             if let Err(trouble) = canvas::load(&mut request, &from, input) {
                 return report(&trouble, json, errors);
@@ -474,6 +486,17 @@ fn run_command<W: Write>(
         },
     };
 
+    if (no_window || named.is_none())
+        && let Some((name, verb)) = workspace::verb(&request, no_window)
+        && let Some(answer) = workspace::ask(environment, name, verb, &request.window, !no_window)
+    {
+        return finish(
+            answer.and_then(|response| answer_here(&response, json, environment)),
+            json,
+            out,
+            errors,
+        );
+    }
     if no_window {
         return finish(from_the_daemon(&request, environment, json), json, out, errors);
     }
@@ -646,7 +669,7 @@ fn instead_of_a_window(
     json: bool,
     errors: &mut impl Write,
 ) -> Result<String, Trouble> {
-    let answered = after_window_missed(request, reason, environment)
+    let answered = after_window_missed(request, reason, silent, environment)
         .and_then(|answer| render_daemon(answer, environment, json))?;
     Ok(noted_answer(answered, silent, json, errors))
 }
@@ -654,8 +677,19 @@ fn instead_of_a_window(
 fn after_window_missed(
     request: &muster_proto::Request,
     reason: &str,
+    silent: &[String],
     environment: &BTreeMap<String, String>,
 ) -> Result<windowless::Answered, Trouble> {
+    if let Some((name, verb)) = workspace::verb(request, true) {
+        if !silent.is_empty() {
+            return Err(Trouble::Unanswered(format!(
+                "a window accepted the connection for {name} and did not answer. The request may have taken effect"
+            )));
+        }
+        if let Some(answer) = workspace::ask(environment, name, verb, &request.window, false) {
+            return answer.map(|response| windowless::Answered::Response(Box::new(response)));
+        }
+    }
     if let Some(reason) = windowless::canvas_needs_window(request) {
         return Err(Trouble::Refused(reason.into()));
     }
@@ -679,7 +713,7 @@ fn answered_anywhere(
         match dial::ask(request, named, environment) {
             Ok(answer) => return Ok((Box::new(answer), Vec::new())),
             Err(Trouble::NoWindow { reason, silent }) if request.window.is_empty() => {
-                (after_window_missed(request, &reason, environment)?, silent)
+                (after_window_missed(request, &reason, &silent, environment)?, silent)
             }
             Err(trouble) => return Err(trouble),
         }

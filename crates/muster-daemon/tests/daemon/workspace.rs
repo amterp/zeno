@@ -674,3 +674,237 @@ fn a_window_is_changed_a_part_at_a_time_and_says_when_a_part_is_not_there() {
     assert_eq!(after.windows[0].active_tab.as_deref(), Some("a"));
     assert!(tabs_of(&after, "window-2").is_empty());
 }
+
+fn workspace_verb(
+    client: &mut Api,
+    operation: &str,
+    verb: api::workspace_request::change::Request,
+) -> ApiAsked {
+    client.ask(api::request::Request::Workspace(api::WorkspaceRequest {
+        request: Some(api::workspace_request::Request::Change(api::workspace_request::Change {
+            guards: Some(api::Guards { operation: Some(operation.into()), ..Default::default() }),
+            request: Some(verb),
+        })),
+    }))
+}
+
+#[test]
+fn the_workstation_applies_tab_and_pane_verbs_with_no_app() {
+    use api::workspace_request::{self as request, change::Request as Verb};
+
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    let mut client = daemon.api();
+    make(&mut control, create("pane-of-one", in_new_tab("one")));
+    make(&mut control, create("pane-of-two", in_new_tab("two")));
+    make(&mut control, create("other-in-two", beside("pane-of-two", proto::Side::Right)));
+    make(&mut control, create("third-in-two", beside("other-in-two", proto::Side::Right)));
+    put(&mut control, "window-1", &["one", "two"]);
+    let before_focus = get(&mut control);
+    let guarded = client.ask(api::request::Request::Workspace(api::WorkspaceRequest {
+        request: Some(request::Request::Change(request::Change {
+            request: Some(Verb::PaneFocus(request::PaneFocus { pane: "other-in-two".into() })),
+            guards: Some(api::Guards {
+                expect: Some(api::Expect {
+                    session: Some("not-this-session".into()),
+                    ..Default::default()
+                }),
+                ..Default::default()
+            }),
+        })),
+    }));
+    assert_eq!(guarded.outcome(), api::Outcome::Refused, "{:?}", guarded.answer);
+    assert!(guarded.answer.reason.contains("guard session"));
+    assert_eq!(get(&mut control), before_focus);
+    let focus = workspace_verb(
+        &mut client,
+        "focus-two",
+        Verb::PaneFocus(request::PaneFocus { pane: "other-in-two".into() }),
+    );
+    assert_eq!(focus.outcome(), api::Outcome::Done, "{:?}", focus.answer);
+    assert_eq!(get(&mut control).windows[0].active_tab.as_deref(), Some("two"));
+    assert_eq!(eval(&mut control, "return muster.pane.focused().pane"), "other-in-two");
+
+    let reorder = |after: &str| {
+        Verb::TabReorder(request::TabReorder {
+            tab: "two".into(),
+            after: Some(after.to_string()),
+            ..Default::default()
+        })
+    };
+    let before = get(&mut control);
+    let unchanged = workspace_verb(&mut client, "after-one", reorder("one"));
+    assert_eq!(unchanged.outcome(), api::Outcome::AlreadySo, "{:?}", unchanged.answer);
+    let refused = workspace_verb(&mut client, "after-absent", reorder("missing"));
+    assert_eq!(refused.outcome(), api::Outcome::Refused);
+    assert!(refused.answer.reason.contains("missing"));
+    assert_eq!(get(&mut control), before);
+    let moved = workspace_verb(
+        &mut client,
+        "to-first",
+        Verb::TabReorder(request::TabReorder {
+            tab: "two".into(),
+            index: Some(1),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(moved.outcome(), api::Outcome::Done, "{:?}", moved.answer);
+    assert_eq!(tabs_of(&get(&mut control), "window-1"), ["two", "one"]);
+
+    let zoom = |panes: &[&str]| {
+        Verb::TabZoom(request::TabZoom {
+            tab: "two".into(),
+            panes: panes.iter().map(ToString::to_string).collect(),
+        })
+    };
+    let foreign = workspace_verb(&mut client, "foreign-zoom", zoom(&["pane-of-one"]));
+    assert_eq!(foreign.outcome(), api::Outcome::Refused);
+    assert!(foreign.answer.reason.contains("pane-of-one") && foreign.answer.reason.contains("two"));
+    let zoomed = workspace_verb(&mut client, "zoom-two", zoom(&["other-in-two", "pane-of-two"]));
+    assert_eq!(zoomed.outcome(), api::Outcome::Done, "{:?}", zoomed.answer);
+    assert_eq!(
+        eval(&mut control, "return muster.tab.active().zoomed"),
+        serde_json::json!(["other-in-two", "pane-of-two"])
+    );
+    let one_tile = workspace_verb(&mut client, "zoom-one", zoom(&["pane-of-two"]));
+    assert_eq!(one_tile.outcome(), api::Outcome::Done, "{:?}", one_tile.answer);
+    let unzoomed = workspace_verb(
+        &mut client,
+        "unzoom",
+        Verb::TabUnzoom(request::TabTarget { tab: "two".into() }),
+    );
+    assert_eq!(unzoomed.outcome(), api::Outcome::Done, "{:?}", unzoomed.answer);
+    assert_eq!(eval(&mut control, "return muster.tab.active().zoomed"), serde_json::json!([]));
+
+    let new = Verb::TabNew(request::TabNew {
+        window: Some("window-1".into()),
+        name: Some("new workspace pane".into()),
+        focus: true,
+        ..Default::default()
+    });
+    let made = workspace_verb(&mut client, "make-one", new.clone());
+    assert_eq!(made.outcome(), api::Outcome::Done, "{:?}", made.answer);
+    let again = workspace_verb(&mut client, "make-one", new);
+    assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
+    assert_eq!(made.answer.detail, again.answer.detail);
+    let Some(api::answer::Detail::MadeTab(made)) = made.answer.detail else {
+        panic!("missing new tab")
+    };
+    let before = get(&mut control);
+    let refusing = workspace_verb(
+        &mut client,
+        "close-missing",
+        Verb::TabClose(request::TabTarget { tab: "missing".into() }),
+    );
+    assert_eq!(refusing.outcome(), api::Outcome::Refused);
+    assert_eq!(get(&mut control), before);
+    let close = Verb::TabClose(request::TabTarget { tab: made.tab.clone() });
+    assert_eq!(
+        workspace_verb(&mut client, "close-made", close.clone()).outcome(),
+        api::Outcome::Done
+    );
+    assert_eq!(workspace_verb(&mut client, "close-made", close).outcome(), api::Outcome::AlreadySo);
+    let closed = snapshot(&mut control).closed;
+    assert!(closed.iter().any(|record| record.pane == made.pane && record.tab == made.tab));
+}
+
+#[test]
+fn a_forwarded_workspace_move_keeps_the_pane_on_its_daemon() {
+    use api::workspace_request::{self as request, change::Request as Verb};
+
+    let local = workstation();
+    let remote = daemon();
+    let (mut control, mut far) = (local.connect(), remote.connect());
+    make(&mut control, create("pane-of-local-tab", in_new_tab("local-tab")));
+    make(&mut far, create("pane-of-remote-tab", in_new_tab("remote-tab")));
+    let mut events = local.api();
+    events.subscribe(&[api::Topic::Panes]);
+    let (mut near_log, mut far_log) = (following(&local), following(&remote));
+    let link = crate::linked::link(&local, &remote, &mut near_log, 1);
+    events.event_matching("remote pane for workspace moves", |event| {
+        matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "pane-of-remote-tab"))
+    });
+    let mut window = window("window-1", &["local-tab", "remote-tab"]);
+    window.tabs[1].regions[0].daemon = "far".into();
+    expect(
+        &mut control,
+        asking(Ask::PutWindow(workspace_request::PutWindow { window: Some(window) })),
+        proto::Outcome::Done,
+    );
+    let mut client = remote.api();
+    let moved = workspace_verb(
+        &mut client,
+        "move-across",
+        Verb::PaneMove(request::PaneMove {
+            pane: "pane-of-remote-tab".into(),
+            tab: Some("local-tab".into()),
+            window: None,
+            split: None,
+        }),
+    );
+    assert_eq!(moved.outcome(), api::Outcome::Done, "{:?}", moved.answer);
+    let held = snapshot(&mut far);
+    assert_eq!(held.panes[0].pane, "pane-of-remote-tab");
+    assert_eq!(held.tabs[0].tab, "local-tab");
+    let near = snapshot(&mut control);
+    assert_eq!(near.panes[0].pane, "pane-of-local-tab");
+    assert_eq!(near.tabs[0].layout_generation, held.tabs[0].layout_generation);
+
+    let name = workspace_verb(
+        &mut client,
+        "rename-span",
+        Verb::TabRename(request::TabRename {
+            tab: "local-tab".into(),
+            name: Some("Shared tab".into()),
+        }),
+    );
+    assert_eq!(name.outcome(), api::Outcome::Done, "{:?}", name.answer);
+    for snapshot in [snapshot(&mut control), snapshot(&mut far)] {
+        assert_eq!(
+            snapshot.tabs[0].label.as_ref().and_then(|label| label.text.as_deref()),
+            Some("Shared tab")
+        );
+    }
+
+    crate::linked::cut(link, &mut near_log, &mut far_log, 1);
+    let close = Verb::TabClose(request::TabTarget { tab: "local-tab".into() });
+    let workspace = get(&mut control);
+    let refused = workspace_verb(&mut local.api(), "close-without-link", close.clone());
+    assert_eq!(refused.outcome(), api::Outcome::Refused, "{:?}", refused.answer);
+    assert!(refused.answer.reason.contains("far"));
+    assert_eq!(get(&mut control), workspace);
+    for snapshot in [snapshot(&mut control), snapshot(&mut far)] {
+        assert_eq!(snapshot.panes.len(), 1);
+        assert!(snapshot.closed.is_empty());
+    }
+    let _link = crate::linked::link(&local, &remote, &mut near_log, 2);
+    let close = workspace_verb(&mut client, "close-span", close);
+    assert_eq!(close.outcome(), api::Outcome::Done, "{:?}", close.answer);
+    for snapshot in [snapshot(&mut control), snapshot(&mut far)] {
+        assert!(snapshot.panes.is_empty());
+        assert_eq!(snapshot.closed.len(), 1);
+        assert_eq!(snapshot.closed[0].tab, "local-tab");
+    }
+}
+
+#[test]
+fn a_hidden_tab_closes_with_the_same_reopen_record() {
+    use api::workspace_request::{TabTarget, change::Request as Verb};
+
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    make(&mut control, create("hidden-pane", in_new_hidden_tab("hidden-tab")));
+    let before = get(&mut control);
+    let closed = workspace_verb(
+        &mut daemon.api(),
+        "close-hidden",
+        Verb::TabClose(TabTarget { tab: "hidden-tab".into() }),
+    );
+    assert_eq!(closed.outcome(), api::Outcome::Done, "{:?}", closed.answer);
+    assert_eq!(get(&mut control), before);
+    let held = snapshot(&mut control);
+    assert!(held.panes.is_empty());
+    assert_eq!(held.closed[0].pane, "hidden-pane");
+    assert_eq!(held.closed[0].tab, "hidden-tab");
+}

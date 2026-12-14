@@ -9,7 +9,7 @@
 //! A call is answered on a thread of its own: answering a post makes calls of its own - the new
 //! entry sent on to other machines - whose replies the reader has to be free to take.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::os::unix::fs::DirBuilderExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -94,6 +94,7 @@ pub(crate) struct Link {
     told_attended: AtomicBool,
     /// Connections of the API carried over this link, either way (`crate::api::over_link`).
     pub(crate) channels: Channels,
+    tabs: Mutex<BTreeMap<String, proto::TabPartMetadata>>,
 }
 
 /// A frame on its way to be written. Taken out as its write begins, or by a caller that has
@@ -197,6 +198,7 @@ impl Link {
             attended_there: AtomicBool::new(attended_there(speaks, attended.there)),
             told_attended: AtomicBool::new(attended.here),
             channels: Channels::default(),
+            tabs: Mutex::new(BTreeMap::new()),
         }))
     }
 
@@ -235,6 +237,37 @@ impl Link {
     /// Sends `call`, saying what the pane participants it names are called, and returns the
     /// reply with what the other machine says those it names are called. Fails once `patience`
     /// has passed with the call not written, or has passed again with no reply.
+    pub(crate) fn tab_part(
+        &self,
+        request: proto::TabPartRequest,
+        patience: Duration,
+    ) -> Option<proto::TabPartReply> {
+        match self.call(Called::TabPart(request), Callsigns::new(), patience) {
+            Ok((Replied::TabPart(reply), _)) => Some(reply),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn tell_tab(&self, tab: proto::TabPartMetadata) {
+        self.queue(Frame::TabMetadata(tab), None);
+    }
+
+    pub(crate) fn tab_metadata(&self, tab: &str) -> Option<proto::TabPartMetadata> {
+        poison::lock(&self.tabs, "linked tab metadata").get(tab).cloned()
+    }
+
+    fn receive_tab(&self, tab: proto::TabPartMetadata) {
+        if crate::session::valid_name("tab", &tab.tab).is_err() {
+            return;
+        }
+        let mut tabs = poison::lock(&self.tabs, "linked tab metadata");
+        if tab.closed {
+            tabs.remove(&tab.tab);
+        } else {
+            tabs.insert(tab.tab.clone(), tab);
+        }
+    }
+
     fn call(
         &self,
         call: Called,
@@ -394,6 +427,10 @@ impl Peers {
     /// will do.
     pub(crate) fn to(&self, machine: &str) -> Option<Arc<Link>> {
         self.links().iter().find(|link| link.peer.name == machine).cloned()
+    }
+
+    pub(crate) fn has(&self, link: &Link) -> bool {
+        !link.is_closed() && self.links().iter().any(|current| std::ptr::eq(current.as_ref(), link))
     }
 
     /// The minor of the protocol `machine`'s daemon speaks, while a link to it is up.
@@ -765,6 +802,11 @@ fn up(shared: &Arc<Shared>, link: &Arc<Link>, dialed: bool, home: Home) {
         Home::Here => super::declare_human_home(shared, None),
         Home::There => super::declare_human_home(shared, Some(&link.peer)),
     }
+    if link.speaks.minor >= proto::version::WORKSPACE_VERBS
+        && super::human_home_elsewhere(shared).as_deref() == Some(&link.peer.name)
+    {
+        shared.lock().follow_tabs(link);
+    }
     log::info(
         "msg.peer.linked",
         fields! {
@@ -856,6 +898,7 @@ fn read(shared: &Arc<Shared>, link: &Arc<Link>, mut stream: UnixStream) -> Strin
                 poison::lock(&link.cancelled, "daemon.peer.cancelled").insert(cancel.id);
             }
             Some(Frame::Api(frame)) => over_link::received(shared, link, frame),
+            Some(Frame::TabMetadata(tab)) => link.receive_tab(tab),
             Some(frame @ (Frame::MemberHolding(_) | Frame::MemberHoldingsEnd(_))) => {
                 super::holding::received(shared, link, frame);
             }
@@ -1258,6 +1301,12 @@ fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Rep
         }
         Called::CheckGuards(asked) => {
             return (crate::verbs::guards_for(shared, link, asked), Callsigns::new());
+        }
+        Called::TabPart(asked) => {
+            return (
+                Replied::TabPart(crate::verbs::workspace::part_for(shared, link, asked)),
+                Callsigns::new(),
+            );
         }
         Called::BannerAnswers(ask) => {
             return (super::banner_answers::page_for(shared, link, &ask), Callsigns::new());

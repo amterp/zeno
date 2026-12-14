@@ -32,6 +32,26 @@ pub(super) fn handle(
 ) {
     match asked.request {
         Some(api::workspace_request::Request::Get(_)) => get(shared, caller, correlation),
+        Some(api::workspace_request::Request::Change(change)) if caller.reach == Reach::Linked => {
+            if let Some(request) = change.request {
+                super::intents::workspace(
+                    shared,
+                    caller,
+                    correlation,
+                    change.guards.as_ref(),
+                    crate::verbs::workspace::wire::from_api(request),
+                );
+            } else {
+                shared.api.answer(
+                    caller.connection,
+                    super::refused(correlation, api::Refusal::Invalid, "specify a workspace verb"),
+                );
+            }
+        }
+        Some(api::workspace_request::Request::Change(_)) => shared.api.answer(
+            caller.connection,
+            super::refused(correlation, api::Refusal::Unsupported, super::NO_SUCH_REQUEST),
+        ),
         None => shared.api.answer(
             caller.connection,
             super::refused(correlation, api::Refusal::Unsupported, super::NO_SUCH_REQUEST),

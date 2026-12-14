@@ -1,0 +1,569 @@
+use std::collections::{BTreeMap, BTreeSet};
+
+use muster_core::composition::{DaemonId, SavedRegion, SavedTab, WindowName};
+use muster_core::intent::Side;
+use muster_core::mirror::backend::{PaneId, TabId};
+use muster_core::names::{Mint, Minter};
+use muster_core::spanning::{self, Part, Spot, Write};
+use muster_daemon_client::convert;
+use muster_daemon_proto::{self as proto, making, pane_request, placement, tab_request};
+use muster_lua::workspace::Change;
+use muster_verbs::{Detail, Ending, Reason};
+
+use super::{
+    Owner, PaneTarget, Request, Shared, WorkspaceState, now_ms, pane_target, refused,
+    selected_pane, uncertain, update,
+};
+
+pub(super) fn perform(
+    shared: &Shared,
+    state: &WorkspaceState,
+    change: &Change,
+    pane: Option<PaneTarget>,
+) -> Result<Ending, Ending> {
+    match change {
+        Change::TabNew { .. } => new_tab(shared, state, change),
+        Change::TabRename { tab, name } => {
+            metadata(shared, state, tab, Metadata::Name(name.clone()))
+        }
+        Change::TabColor { tab, color } => {
+            metadata(shared, state, tab, Metadata::Color(color.clone()))
+        }
+        Change::TabClose { tab } => close(shared, state, tab),
+        Change::TabZoom { tab, panes } => zoom(shared, state, tab, panes),
+        Change::TabUnzoom { tab } => zoom(shared, state, tab, &[]),
+        Change::PaneMove { pane: id, tab, window, split } => {
+            let destination = (tab.as_deref(), window.as_deref(), split.as_deref());
+            move_pane(shared, state, id, pane.expect("move names a pane"), destination)
+        }
+        _ => unreachable!("focus and reorder use the workspace state"),
+    }
+}
+
+fn window_id(state: &WorkspaceState, named: Option<&str>) -> Result<WindowName, Ending> {
+    named
+        .map(WindowName::new)
+        .or_else(|| state.parts().focused_window.clone())
+        .filter(|window| state.window(window).is_some())
+        .ok_or_else(|| {
+            named.map_or_else(
+                || refused(Reason::NoWindow, "there is no focused window"),
+                |window| refused(Reason::NoWindow, format!("no window is called {window}")),
+            )
+        })
+}
+
+fn new_tab(shared: &Shared, state: &WorkspaceState, change: &Change) -> Result<Ending, Ending> {
+    let Change::TabNew { window, machine, run, directory, name, focus, pane } = change else {
+        unreachable!("tab creation takes a create request");
+    };
+    let window = window_id(state, window.as_deref())?;
+    let front = state
+        .window(&window)
+        .and_then(|record| record.active_tab.as_ref())
+        .and_then(|id| state.tab(id))
+        .and_then(|tab| tab.regions.iter().find(|region| region.keyboard));
+    let source = pane.as_ref().map(|pane| pane_target(shared, state, pane)).transpose()?;
+    let owner = match (machine, &source, front) {
+        (Some(machine), _, _) => Owner::named(shared, state, machine)?,
+        (_, Some(source), _) => source.owner.clone(),
+        (_, _, Some(region)) => Owner::named(shared, state, region.daemon.as_str())?,
+        _ => Owner::local(state),
+    };
+    if source.is_some_and(|source| source.owner.id != owner.id) {
+        return Err(refused(Reason::Invalid, "the source pane is on a different daemon"));
+    }
+    let source = pane.clone().or_else(|| {
+        front
+            .filter(|region| region.daemon == owner.id)
+            .and_then(|region| region.pane.as_ref())
+            .map(ToString::to_string)
+    });
+    let mut mint = Minter::new(Mint::Drawn);
+    let (tab, pane) = (mint.tab(), mint.pane());
+    let create = pane_request::Create {
+        pane: pane.to_string(),
+        placement: Some(proto::Placement {
+            r#where: Some(making::new_tab(tab.to_string(), false)),
+        }),
+        command: run.clone(),
+        directory: directory.clone(),
+        name: name.clone(),
+        ..Default::default()
+    };
+    let made = owner.send(
+        shared,
+        proto::TabPartRequest {
+            request: Some(Request::Create(create)),
+            expected: None,
+            create_from_pane: source,
+        },
+        true,
+    )?;
+    let callsign = made.created.map_or_else(String::new, |created| created.callsign);
+    let saved = SavedTab {
+        id: tab.clone(),
+        regions: vec![SavedRegion {
+            daemon: owner.id,
+            pane: Some(pane.clone()),
+            keyboard: true,
+            weight: None,
+        }],
+    };
+    update(shared, |_, state| state.add_tab(&window, saved, *focus, now_ms())).map_err(
+        |ending| {
+            uncertain(format!(
+                "created tab {tab} and pane {pane}, then could not place the tab: {}",
+                explanation(&ending),
+            ))
+        },
+    )?;
+    Ok(Ending::done().with(Detail::MadeTab {
+        tab: tab.to_string(),
+        pane: pane.to_string(),
+        callsign,
+    }))
+}
+
+struct Copy {
+    owner: Owner,
+    tab: proto::Tab,
+    part: Part,
+}
+
+fn tab_parts(shared: &Shared, state: &WorkspaceState, tab: &str) -> Result<Vec<Copy>, Ending> {
+    let held = state
+        .tab(&TabId::new(tab))
+        .ok_or_else(|| refused(Reason::NoTab, format!("no window holds tab {tab}")))?;
+    if held.regions.is_empty() {
+        return Err(refused(Reason::NoTab, format!("tab {tab} has no owning daemons")));
+    }
+    held.regions
+        .iter()
+        .map(|region| {
+            read_part(
+                shared,
+                Owner::named(shared, state, region.daemon.as_str())?,
+                tab,
+                region.weight,
+            )
+        })
+        .collect()
+}
+
+fn read_part(
+    shared: &Shared,
+    owner: Owner,
+    tab: &str,
+    weight: Option<f32>,
+) -> Result<Copy, Ending> {
+    let reply = owner.ask(shared, Request::Tab(tab.to_string()), None)?;
+    let record = reply.tab.ok_or_else(|| {
+        refused(Reason::NoTab, format!("{} holds no part of tab {tab}", owner.id))
+    })?;
+    let converted = convert::tab(record.clone()).ok_or_else(|| {
+        refused(Reason::Cannot, format!("{} returned an unreadable layout for {tab}", owner.id))
+    })?;
+    let holds = converted
+        .root
+        .iter()
+        .flat_map(|root| root.panes().into_iter().cloned())
+        .chain(
+            converted
+                .copy
+                .floating
+                .iter()
+                .filter(|float| float.daemon.is_none())
+                .map(|float| float.pane.clone()),
+        )
+        .collect();
+    let part = Part {
+        daemon: owner.id.clone(),
+        copy: converted.copy,
+        zoomed: converted.copy_zoomed,
+        generation: converted.layout_generation,
+        local_float_revision: converted.local_float_revision,
+        holds,
+        weight: weight.unwrap_or(1.0),
+        writable: true,
+        supports_floats: true,
+    };
+    Ok(Copy { owner, tab: record, part })
+}
+
+fn closing_parts(shared: &Shared, state: &WorkspaceState, tab: &str) -> Result<Vec<Copy>, Ending> {
+    // A hide takes the tab out of its window while its processes and their trees stay live.
+    let latest = if state.tab(&TabId::new(tab)).is_some() {
+        tab_parts(shared, state, tab)?
+    } else {
+        let mut owners = Vec::new();
+        if shared.lock().tab_record(tab).is_some() {
+            owners.push(Owner::local(state));
+        }
+        owners.extend(
+            shared
+                .peers
+                .speaking(proto::version::WORKSPACE_VERBS)
+                .into_iter()
+                .filter(|link| link.tab_metadata(tab).is_some())
+                .map(|link| Owner { id: DaemonId::new(&link.peer.name), link: Some(link) }),
+        );
+        if owners.is_empty() {
+            return Err(refused(Reason::NoTab, format!("no linked daemon holds tab {tab}")));
+        }
+        owners
+            .into_iter()
+            .map(|owner| read_part(shared, owner, tab, None))
+            .collect::<Result<_, _>>()?
+    };
+    let found: BTreeSet<_> = latest.iter().map(|copy| copy.owner.id.clone()).collect();
+    let missing: BTreeSet<_> = latest
+        .iter()
+        .flat_map(|copy| spanning::machines_in(&copy.part.copy))
+        .filter(|daemon| !found.contains(daemon))
+        .collect();
+    let mut all = latest;
+    for daemon in missing {
+        let owner = Owner::named(shared, state, daemon.as_str())?;
+        all.push(read_part(shared, owner, tab, None)?);
+    }
+    Ok(all)
+}
+
+fn write_parts(
+    shared: &Shared,
+    copies: &[Copy],
+    write: impl Fn(&Copy) -> Option<tab_request::Request>,
+) -> Result<Ending, Ending> {
+    let mut changed = Vec::new();
+    for copy in copies {
+        let Some(write) = write(copy) else { continue };
+        let request = Request::TabWrite(proto::TabRequest { request: Some(write) });
+        match copy.owner.ask(shared, request, Some(copy.tab.clone())) {
+            Ok(reply) if reply.outcome() == proto::Outcome::Done => {
+                changed.push(copy.owner.id.as_str())
+            }
+            Ok(_) => {}
+            Err(ending) if changed.is_empty() => return Err(ending),
+            Err(ending) => {
+                return Err(uncertain(format!(
+                    "tab {} changed on {}, then {} could not apply the request: {}",
+                    copy.tab.tab,
+                    changed.join(", "),
+                    copy.owner.id,
+                    explanation(&ending)
+                )));
+            }
+        }
+    }
+    Ok(if changed.is_empty() { Ending::done().again() } else { Ending::done() })
+}
+
+fn explanation(ending: &Ending) -> &str {
+    match &ending.detail {
+        Some(Detail::Explanation { message }) => message,
+        _ => ending.reason.map_or("no result", Reason::as_str),
+    }
+}
+
+enum Metadata {
+    Name(Option<String>),
+    Color(Option<String>),
+}
+
+fn metadata(
+    shared: &Shared,
+    state: &WorkspaceState,
+    tab: &str,
+    change: Metadata,
+) -> Result<Ending, Ending> {
+    let copies = tab_parts(shared, state, tab)?;
+    let newest = copies
+        .iter()
+        .map(|copy| match change {
+            Metadata::Name(_) => copy.tab.label.as_ref().map_or(0, |label| label.generation),
+            Metadata::Color(_) => copy.tab.color.as_ref().map_or(0, |color| color.generation),
+        })
+        .max()
+        .unwrap_or(0);
+    let generation = newest
+        .checked_add(1)
+        .ok_or_else(|| refused(Reason::Cannot, "tab metadata generation exhausted"))?;
+    write_parts(shared, &copies, |_| {
+        Some(match &change {
+            Metadata::Name(name) => tab_request::Request::Rename(tab_request::Rename {
+                tab: tab.to_string(),
+                label: Some(proto::Label { text: name.clone(), generation }),
+            }),
+            Metadata::Color(color) => tab_request::Request::SetColor(tab_request::SetColor {
+                tab: tab.to_string(),
+                color: Some(proto::TabColor { value: color.clone(), generation }),
+            }),
+        })
+    })
+}
+
+fn close(shared: &Shared, state: &WorkspaceState, tab: &str) -> Result<Ending, Ending> {
+    let copies = closing_parts(shared, state, tab)?;
+    write_parts(shared, &copies, |_| {
+        Some(tab_request::Request::Close(tab_request::Close { tab: tab.to_string() }))
+    })?;
+    update(shared, |_, state| state.drop_tabs(&[TabId::new(tab)])).map_err(|ending| {
+        uncertain(format!(
+            "tab {tab} closed, then could not remove it from the workspace: {}",
+            explanation(&ending)
+        ))
+    })?;
+    Ok(Ending::done())
+}
+
+fn parts(copies: &[Copy]) -> (Vec<Part>, BTreeMap<DaemonId, bool>) {
+    let parts = copies.iter().map(|copy| copy.part.clone()).collect();
+    let settled = copies.iter().map(|copy| (copy.owner.id.clone(), true)).collect();
+    (parts, settled)
+}
+
+fn repair_departure(
+    shared: &Shared,
+    mut copies: Vec<Copy>,
+    tab: &TabId,
+    pane: &PaneId,
+    owner: &DaemonId,
+) -> Result<(), Ending> {
+    let (mut parts, settled) = parts(&copies);
+    for part in parts.iter_mut().filter(|part| &part.daemon == owner) {
+        part.holds.remove(pane);
+        // The owner's lift already pruned this pane from its copy.
+        part.writable = false;
+    }
+    let Some(merged) = spanning::merge(&parts, &settled) else { return Ok(()) };
+    copies.retain(|copy| &copy.owner.id != owner);
+    write_parts(shared, &copies, |copy| {
+        merged
+            .writes
+            .iter()
+            .find(|write| write.daemon == copy.owner.id)
+            .map(|write| tree(tab.as_str(), write))
+    })?;
+    Ok(())
+}
+
+fn zoom(
+    shared: &Shared,
+    state: &WorkspaceState,
+    tab: &str,
+    panes: &[String],
+) -> Result<Ending, Ending> {
+    let copies = tab_parts(shared, state, tab)?;
+    let (parts, settled) = parts(&copies);
+    let merged = spanning::merge(&parts, &settled)
+        .ok_or_else(|| refused(Reason::NoTab, format!("tab {tab} has no layout")))?;
+    let tiles = merged
+        .tree
+        .iter()
+        .flat_map(spanning::SpanNode::leaves)
+        .map(|(pane, _)| pane)
+        .collect::<Vec<_>>();
+    let panes: Vec<_> = panes.iter().map(PaneId::new).collect();
+    for pane in &panes {
+        if !tiles.contains(&pane) || !spanning::held(&parts, pane) {
+            return Err(refused(Reason::Invalid, format!("pane {pane} is not tiled in tab {tab}")));
+        }
+    }
+    let zoomed = muster_core::zoom::normalize_zoom(panes, tiles);
+    if copies.len() == 1 && !copies[0].part.copy.has_foreign() {
+        let Some(anchor) = merged
+            .zoomed
+            .first()
+            .or_else(|| merged.tree.as_ref()?.leaves().first().map(|(pane, _)| *pane))
+        else {
+            return Ok(Ending::done().again());
+        };
+        let reply = copies[0].owner.ask(
+            shared,
+            Request::Zoom(pane_request::Zoom {
+                pane: anchor.to_string(),
+                zoomed: false,
+                panes: zoomed.iter().map(ToString::to_string).collect(),
+            }),
+            Some(copies[0].tab.clone()),
+        )?;
+        return Ok(if reply.outcome() == proto::Outcome::Done {
+            Ending::done()
+        } else {
+            Ending::done().again()
+        });
+    }
+    let merged =
+        spanning::rearrange(&parts, &settled, &spanning::Change::SetZoom { panes: zoomed })
+            .map_err(|why| refused(Reason::Cannot, why))?;
+    write_parts(shared, &copies, |copy| {
+        merged
+            .writes
+            .iter()
+            .find(|write| write.daemon == copy.owner.id)
+            .map(|write| tree(tab, write))
+    })
+}
+
+fn tree(tab: &str, write: &Write) -> tab_request::Request {
+    tab_request::Request::SetTree(tab_request::SetTree {
+        tab: tab.to_string(),
+        root: write.layout.root.as_ref().map(convert::copy_record),
+        zoomed: (write.zoomed.len() == 1).then(|| write.zoomed[0].to_string()),
+        zoomed_panes: if write.zoomed.len() > 1 {
+            write.zoomed.iter().map(ToString::to_string).collect()
+        } else {
+            Vec::new()
+        },
+        generation: write.generation,
+        based_on: write.based_on,
+        floating: Some(convert::floating_record(&write.layout)),
+        based_on_local_float_revision: write.based_on_local_float_revision,
+    })
+}
+
+fn move_pane(
+    shared: &Shared,
+    state: &WorkspaceState,
+    pane: &str,
+    source: PaneTarget,
+    destination: (Option<&str>, Option<&str>, Option<&str>),
+) -> Result<Ending, Ending> {
+    let (tab, window, split) = destination;
+    let window = window.map(|name| window_id(state, Some(name))).transpose()?;
+    let target =
+        match (tab, &window) {
+            (Some(tab), _) => TabId::new(tab),
+            (None, Some(window)) => state
+                .window(window)
+                .and_then(|window| window.active_tab.clone())
+                .ok_or_else(|| refused(Reason::NoTab, format!("window {window} shows no tab")))?,
+            (None, None) => TabId::new(&source.part.tab),
+        };
+    if let Some(window) = &window
+        && state.holder(&target) != Some(window)
+    {
+        return Err(refused(Reason::NoTab, format!("window {window} does not hold tab {target}")));
+    }
+    let pane = PaneId::new(pane);
+    let copies = tab_parts(shared, state, target.as_str())?;
+    let (parts, settled) = parts(&copies);
+    let at = match split.and_then(Side::parse) {
+        Some(side) => {
+            let anchor = state.tab(&target).and_then(selected_pane).cloned().ok_or_else(|| {
+                refused(Reason::NoPane, format!("tab {target} has no selected pane to split"))
+            })?;
+            if pane == anchor {
+                return Err(refused(
+                    Reason::Invalid,
+                    format!("pane {pane} cannot split beside itself"),
+                ));
+            }
+            if !spanning::held(&parts, &anchor) {
+                return Err(refused(
+                    Reason::NoPane,
+                    format!("tab {target} no longer holds pane {anchor}"),
+                ));
+            }
+            Spot::Beside { pane: anchor, side, ratio: None }
+        }
+        None if copies.len() == 1
+            && copies[0].owner.id == source.owner.id
+            && !copies[0].part.copy.has_foreign() =>
+        {
+            let last = convert::tab(copies[0].tab.clone()).and_then(|tab| {
+                tab.root.and_then(|root| root.panes().last().map(|pane| (*pane).clone()))
+            });
+            match last {
+                Some(last) if last == pane => return Ok(Ending::done().again()),
+                Some(last) => Spot::Beside { pane: last, side: Side::Right, ratio: None },
+                None => Spot::Column,
+            }
+        }
+        None if target.as_str() == source.part.tab => return Ok(Ending::done().again()),
+        None => Spot::Column,
+    };
+    let change = spanning::Change::Place {
+        pane: pane.clone(),
+        daemon: source.owner.id.clone(),
+        at,
+        join_zoom: false,
+    };
+    let layout = spanning::rearrange(&parts, &settled, &change)
+        .map_err(|why| refused(Reason::Cannot, why))?;
+    let Some(write) = layout.writes.iter().find(|write| write.daemon == source.owner.id) else {
+        return Ok(Ending::done().again());
+    };
+    let label = copies
+        .iter()
+        .filter_map(|copy| copy.tab.label.as_ref())
+        .max_by_key(|label| label.generation)
+        .cloned();
+    let color = copies
+        .iter()
+        .filter_map(|copy| copy.tab.color.as_ref())
+        .max_by_key(|color| color.generation)
+        .cloned();
+    let into = placement::InTree {
+        tab: target.to_string(),
+        label,
+        color,
+        hidden: false,
+        root: write.layout.root.as_ref().map(convert::copy_record),
+        generation: write.generation,
+        based_on: write.based_on,
+        floating: Some(convert::floating_record(&write.layout)),
+        based_on_local_float_revision: write.based_on_local_float_revision,
+        zoomed_panes: write.zoomed.iter().map(ToString::to_string).collect(),
+    };
+    let moving = pane_request::Move {
+        pane: pane.to_string(),
+        placement: Some(proto::Placement { r#where: Some(placement::Where::InTree(into)) }),
+    };
+    let source_tab = TabId::new(&source.part.tab);
+    let source_copies = if source_tab != target
+        && state.tab(&source_tab).is_some_and(|tab| tab.regions.len() > 1)
+    {
+        tab_parts(shared, state, source_tab.as_str())?
+    } else {
+        Vec::new()
+    };
+    let replacement = convert::tab(source.part.clone()).and_then(|tab| {
+        tab.root.iter().flat_map(|root| root.panes()).find(|&id| id != &pane).cloned().or_else(
+            || {
+                tab.copy
+                    .floating
+                    .iter()
+                    .find(|float| float.daemon.is_none() && float.pane != pane)
+                    .map(|float| float.pane.clone())
+            },
+        )
+    });
+    source.owner.ask(shared, Request::Move(moving), Some(source.part))?;
+    let after_move = |ending: Ending| {
+        uncertain(format!(
+            "pane {pane} moved on {}, then tab {target} could not be updated: {}",
+            source.owner.id,
+            explanation(&ending)
+        ))
+    };
+    write_parts(shared, &copies, |copy| {
+        if copy.owner.id == source.owner.id {
+            return None;
+        }
+        layout
+            .writes
+            .iter()
+            .find(|write| write.daemon == copy.owner.id)
+            .map(|write| tree(target.as_str(), write))
+    })
+    .map_err(after_move)?;
+    repair_departure(shared, source_copies, &source_tab, &pane, &source.owner.id)
+        .map_err(after_move)?;
+    update(shared, |_, state| {
+        state.record_move(&source_tab, &target, &source.owner.id, &pane, replacement)
+    })
+    .map_err(after_move)?;
+    Ok(Ending::done())
+}

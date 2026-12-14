@@ -76,6 +76,16 @@ words! {
         New => "new",
         CanvasOpen => "canvas_open",
         CanvasWrite => "canvas_write",
+        PaneFocus => "pane.focus",
+        PaneMove => "pane.move",
+        TabNew => "tab.new",
+        TabFocus => "tab.focus",
+        TabReorder => "tab.reorder",
+        TabRename => "tab.rename",
+        TabColor => "tab.color",
+        TabClose => "tab.close",
+        TabZoom => "tab.zoom",
+        TabUnzoom => "tab.unzoom",
     }
 }
 
@@ -105,6 +115,8 @@ words! {
         Guard => "guard",
         Invalid => "invalid",
         NoPane => "no_pane",
+        NoTab => "no_tab",
+        NoWindow => "no_window",
         NoAgent => "no_agent",
         Cannot => "cannot",
         Pending => "pending",
@@ -179,13 +191,34 @@ pub struct Ending {
 pub enum Detail {
     /// A restart ended `program` and typed the line `typed` at the pane's shell to resume its
     /// session. `killed` says the program did not end when asked.
-    Restarted { program: String, killed: bool, typed: String },
+    Restarted {
+        program: String,
+        killed: bool,
+        typed: String,
+    },
     /// The pane a `new` made, by its id and its callsign.
-    Made { pane: String, callsign: String },
+    Made {
+        pane: String,
+        callsign: String,
+    },
     /// The canvas a `canvas_open` made, and the revision its document began at.
-    MadeCanvas { pane: String, callsign: String, revision: u64 },
+    MadeCanvas {
+        pane: String,
+        callsign: String,
+        revision: u64,
+    },
     /// The revision a `canvas_write` became.
-    CanvasWritten { revision: u64 },
+    CanvasWritten {
+        revision: u64,
+    },
+    MadeTab {
+        tab: String,
+        pane: String,
+        callsign: String,
+    },
+    Explanation {
+        message: String,
+    },
 }
 
 impl Detail {
@@ -207,6 +240,12 @@ impl Detail {
                 ("revision", revision_field(*revision)),
             ],
             Detail::CanvasWritten { revision } => vec![("revision", revision_field(*revision))],
+            Detail::MadeTab { tab, pane, callsign } => vec![
+                ("tab", Scalar::Text(tab.clone())),
+                ("pane", Scalar::Text(pane.clone())),
+                ("callsign", Scalar::Text(callsign.clone())),
+            ],
+            Detail::Explanation { message } => vec![("message", Scalar::Text(message.clone()))],
         }
     }
 
@@ -221,6 +260,9 @@ impl Detail {
             Some(Scalar::Int(revision)) => u64::try_from(revision).ok(),
             _ => None,
         };
+        if let Some(message) = text("message") {
+            return Some(Detail::Explanation { message });
+        }
         match verb {
             Verb::Restart => Some(Detail::Restarted {
                 program: text("program")?,
@@ -234,6 +276,11 @@ impl Detail {
                 revision: revision()?,
             }),
             Verb::CanvasWrite => Some(Detail::CanvasWritten { revision: revision()? }),
+            Verb::TabNew => Some(Detail::MadeTab {
+                tab: text("tab")?,
+                pane: text("pane")?,
+                callsign: text("callsign")?,
+            }),
             _ => None,
         }
     }

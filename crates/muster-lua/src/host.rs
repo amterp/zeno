@@ -693,7 +693,7 @@ kinds!(
     PersonReach => "person.reach" ["in_reach"] "The person came into or went out of reach.",
     MachineChanged => "machine.changed" ["daemon", "state"] "Link state changed. A first too_old contact can have no daemon ID.",
     BannerAnswered => "banner.answered" ["operation", "data", "answer", "reply", "question", "entry"] "The person answered a banner this plugin raised. Answer is the option picked and reply the text typed. Group is the conversation, and question and entry the numbers of the banner and of its answer there.",
-    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data", "program", "killed", "typed", "callsign", "revision"] "An intent this plugin submitted ended.",
+    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data", "program", "killed", "typed", "callsign", "revision", "tab", "message"] "An intent this plugin submitted ended.",
     Timer => "timer" ["key", "data", "late_ms", "attempt"] "A durable timer came due.",
     Resync => "resync" ["dropped"] "Events were dropped or a plugin was enabled.",
     ConfigChanged => "config.changed" [] "This plugin's settings changed.",
@@ -864,6 +864,11 @@ pub struct Guards {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "intent", rename_all = "snake_case")]
 pub enum Intent {
+    Workspace {
+        #[serde(flatten)]
+        change: crate::workspace::Change,
+        guards: Guards,
+    },
     Compact {
         pane: String,
         focus: Option<String>,
@@ -1198,6 +1203,7 @@ impl Intent {
             Intent::New { .. } => Verb::New,
             Intent::CanvasOpen { .. } => Verb::CanvasOpen,
             Intent::CanvasWrite { .. } => Verb::CanvasWrite,
+            Intent::Workspace { change, .. } => change.verb(),
         }
     }
 
@@ -1231,6 +1237,7 @@ impl Intent {
             Intent::New { helper_of, .. } => helper_of.as_deref(),
             Intent::CanvasOpen { beside, .. } => beside.as_ref().map(|beside| beside.pane.as_str()),
             Intent::Ring { .. } => None,
+            Intent::Workspace { change, .. } => change.pane(),
         }
     }
 
@@ -1250,7 +1257,8 @@ impl Intent {
             | Intent::Restart { guards, .. }
             | Intent::New { guards, .. }
             | Intent::CanvasOpen { guards, .. }
-            | Intent::CanvasWrite { guards, .. } => guards,
+            | Intent::CanvasWrite { guards, .. }
+            | Intent::Workspace { guards, .. } => guards,
         }
     }
 
@@ -1304,6 +1312,7 @@ impl Intent {
             }
             Intent::Ring { member, group, .. } => format!("{group}\n{member}"),
             Intent::New { machine, .. } => machine.clone().unwrap_or_default(),
+            Intent::Workspace { change, .. } => change.target(),
         };
         asked::Work { verb: self.verb(), target }
     }
@@ -1313,7 +1322,7 @@ impl Intent {
         match serde_json::to_value(self) {
             Ok(Json::Object(mut fields)) => {
                 fields.retain(|name, value| {
-                    !value.is_null() && name != "raised" && name != "program"
+                    !value.is_null() && name != "raised" && name != "program" && name != "verb"
                 });
                 // Two verbs share a variant, told apart by a flag, so the variant's own tag
                 // would call `hide` and `show` both `hidden`.
@@ -1361,8 +1370,21 @@ pub struct Bound {
 
 impl Bound {
     pub fn of(binding: &asked::Binding) -> Bound {
-        let on_a_pane =
-            !matches!(binding.work.verb, Verb::Post | Verb::Ring | Verb::New | Verb::CanvasOpen);
+        let on_a_pane = !matches!(
+            binding.work.verb,
+            Verb::Post
+                | Verb::Ring
+                | Verb::New
+                | Verb::CanvasOpen
+                | Verb::TabNew
+                | Verb::TabFocus
+                | Verb::TabReorder
+                | Verb::TabRename
+                | Verb::TabColor
+                | Verb::TabClose
+                | Verb::TabZoom
+                | Verb::TabUnzoom
+        );
         Bound {
             work: binding.work.clone(),
             pane: on_a_pane.then(|| binding.work.target.clone()),
@@ -1417,8 +1439,8 @@ pub fn intent_ended(
         Scalar::Text(pane) if name == "pane" => Some(pane),
         _ => None,
     });
-    let subject = word("pane")
-        .or(made)
+    let subject = made
+        .or_else(|| word("pane"))
         .or_else(|| word("about"))
         .map(Subject::Pane)
         .or_else(|| word("group").map(Subject::Group))

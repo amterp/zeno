@@ -1,0 +1,470 @@
+mod layout;
+pub(crate) mod wire;
+
+use std::path::Path;
+use std::sync::{Arc, OnceLock, Weak, mpsc};
+use std::time::{Duration, Instant};
+
+use muster_core::composition::{DaemonId, Endpoint, SavedTab, WindowName};
+use muster_core::mirror::backend::{PaneId, TabId};
+use muster_daemon_proto::{self as proto, TabPartReply, TabPartRequest, tab_part_request::Request};
+use muster_lua::host::Guards;
+use muster_lua::workspace::Change;
+use muster_verbs::{Detail, Ending, Reason, UseId};
+
+use super::{
+    By, Verbs,
+    carry::{self, Carried},
+    far,
+};
+use crate::messages::{self, peer::Link};
+use crate::session::{self, Reply, Shared, workspace as session_workspace};
+use crate::workspace::{NotChanged, Refused, WorkspaceState};
+
+const PART_WAIT: Duration = Duration::from_secs(3);
+const QUEUE_CAPACITY: usize = 64;
+
+#[derive(Default)]
+pub(super) struct Worker {
+    // Layout operations run in order, without holding up pane verbs while a link answers.
+    jobs: OnceLock<Option<mpsc::SyncSender<Job>>>,
+}
+
+struct Job {
+    shared: Weak<Shared>,
+    use_id: UseId,
+    from: Option<String>,
+    change: Change,
+    guards: Guards,
+    deadline: Instant,
+}
+
+impl Worker {
+    fn queue(&self, job: Job, verbs: Weak<Verbs>) -> Result<(), Ending> {
+        let sender = self.jobs.get_or_init(|| {
+            let (sender, jobs) = mpsc::sync_channel::<Job>(QUEUE_CAPACITY);
+            std::thread::Builder::new()
+                .name("workspace-verbs".to_string())
+                .spawn(move || {
+                    for job in jobs {
+                        let (Some(verbs), Some(shared)) = (verbs.upgrade(), job.shared.upgrade())
+                        else {
+                            return;
+                        };
+                        let ending = job.perform(&verbs, &shared).unwrap_or_else(|ending| ending);
+                        verbs.ended(job.use_id, ending);
+                    }
+                })
+                .ok()?;
+            Some(sender)
+        });
+        let sender = sender.as_ref().ok_or_else(|| Ending::refused(Reason::NotReady))?;
+        sender.try_send(job).map_err(|error| match error {
+            mpsc::TrySendError::Full(_) => Ending::refused(Reason::QueueFull),
+            mpsc::TrySendError::Disconnected(_) => Ending::refused(Reason::NotReady),
+        })
+    }
+}
+
+impl Job {
+    fn perform(&self, verbs: &Verbs, shared: &Shared) -> Result<Ending, Ending> {
+        if shared.lock().workspace().is_none() {
+            return Err(refused(Reason::NoWindow, session_workspace::KEEPS_NONE));
+        }
+        if let Some(name) = &self.from
+            && !far::reaches(shared, name)
+        {
+            return Err(refused(Reason::Unreachable, format!("the link to {name} ended")));
+        }
+        if crate::clock::machine_now() >= self.deadline {
+            return Err(Ending::gave_up(Reason::Late));
+        }
+        if verbs.frozen.load(std::sync::atomic::Ordering::SeqCst) {
+            return Err(Ending::gave_up(Reason::Restarted));
+        }
+        verbs.begin(&self.use_id)?;
+        perform(shared, &self.change, &self.guards, self.deadline)
+    }
+}
+
+pub(super) fn carry(
+    verbs: &Arc<Verbs>,
+    shared: &Arc<Shared>,
+    use_id: &UseId,
+    by: &By,
+    change: &Change,
+    guards: &Guards,
+    left_ms: u64,
+) -> Carried {
+    let job = Job {
+        shared: Arc::downgrade(shared),
+        use_id: use_id.clone(),
+        from: by.from.clone(),
+        change: change.clone(),
+        guards: guards.clone(),
+        deadline: crate::clock::machine_now() + Duration::from_millis(left_ms),
+    };
+    verbs
+        .workspace
+        .queue(job, Arc::downgrade(verbs))
+        .map_or_else(Carried::Ended, |()| Carried::Working)
+}
+
+fn perform(
+    shared: &Shared,
+    change: &Change,
+    guards: &Guards,
+    deadline: Instant,
+) -> Result<Ending, Ending> {
+    let state = shared.workspace.now().map_err(|why| refused(Reason::Cannot, why))?;
+    validate(change)?;
+    let pane = change.pane().map(|pane| pane_target(shared, &state, pane)).transpose()?;
+    let guarded = !guards.expect.is_empty() || !guards.unless.is_empty();
+    let before = guarded.then(|| guard_pane(&state, change)).flatten();
+    if guarded {
+        let id = change.pane().or(before.as_deref()).ok_or_else(|| {
+            refused(Reason::Invalid, "the requested workspace target has no pane to guard")
+        })?;
+        check_guards(shared, id, guards)?;
+    }
+    if crate::clock::machine_now() >= deadline {
+        return Err(Ending::gave_up(Reason::Late));
+    }
+    match change {
+        Change::TabFocus { tab } => update(shared, |_, state| {
+            revalidate_guard(state, change, &before, guarded)?;
+            state.focus_tab(&TabId::new(tab), None, now_ms())
+        }),
+        Change::PaneFocus { pane: id } => {
+            let before = pane.expect("pane focus names a pane");
+            let pane = if guarded && before.owner.link.is_some() {
+                pane_target(shared, &state, id)?
+            } else {
+                before
+            };
+            if pane.part.hidden {
+                return Err(refused(Reason::NoPane, format!("pane {id} is in a hidden tab")));
+            }
+            let tab = TabId::new(&pane.part.tab);
+            update(shared, |session, state| {
+                let still_in_tab = if pane.owner.link.is_none() {
+                    session.pane_tab_record(id).is_some_and(|record| record.tab == pane.part.tab)
+                } else {
+                    shared.api.linked.pane(id).is_some_and(|(record, _)| !record.hidden)
+                };
+                if !still_in_tab {
+                    return Err(Refused::NoSuchPane(PaneId::new(id)));
+                }
+                state.focus_tab(&tab, Some((&pane.owner.id, &PaneId::new(id))), now_ms())
+            })
+        }
+        Change::TabReorder { tab, window, before: anchor, after, index } => {
+            update(shared, |_, state| {
+                revalidate_guard(state, change, &before, guarded)?;
+                state.reorder_tab(
+                    &TabId::new(tab),
+                    window.as_deref().map(WindowName::new).as_ref(),
+                    anchor.as_deref().map(TabId::new).as_ref(),
+                    after.as_deref().map(TabId::new).as_ref(),
+                    *index,
+                )
+            })
+        }
+        _ => {
+            let state = shared.workspace.now().map_err(|why| refused(Reason::Cannot, why))?;
+            revalidate_guard(&state, change, &before, guarded).map_err(state_refusal)?;
+            layout::perform(shared, &state, change, pane)
+        }
+    }
+}
+
+fn validate(change: &Change) -> Result<(), Ending> {
+    fn named(kind: &str, name: &str) -> Result<(), Ending> {
+        session::valid_name(kind, name).map_err(|why| refused(Reason::Invalid, why))
+    }
+    fn optional(kind: &str, name: Option<&String>) -> Result<(), Ending> {
+        name.map_or(Ok(()), |id| named(kind, id))
+    }
+    match change {
+        Change::TabNew { window, machine, directory, pane, .. } => {
+            optional("window", window.as_ref())?;
+            optional("machine", machine.as_ref())?;
+            optional("pane", pane.as_ref())?;
+            if let Some(directory) = directory
+                && !Path::new(directory).is_absolute()
+            {
+                return Err(refused(Reason::Invalid, "the working directory must be absolute"));
+            }
+        }
+        Change::PaneMove { pane, tab, window, split } => {
+            named("pane", pane)?;
+            optional("tab", tab.as_ref())?;
+            optional("window", window.as_ref())?;
+            if let Some(split) = split
+                && muster_core::intent::Side::parse(split).is_none()
+            {
+                return Err(refused(Reason::Invalid, format!("no split side is called {split}")));
+            }
+            if tab.is_none() && window.is_none() && split.is_none() {
+                return Err(refused(
+                    Reason::Invalid,
+                    "pane.move needs a tab, a window, or a split side",
+                ));
+            }
+        }
+        Change::PaneFocus { pane } => named("pane", pane)?,
+        Change::TabReorder { tab, window, before, after, .. } => {
+            named("tab", tab)?;
+            optional("window", window.as_ref())?;
+            optional("tab", before.as_ref())?;
+            optional("tab", after.as_ref())?;
+        }
+        Change::TabZoom { tab, panes } => {
+            named("tab", tab)?;
+            for pane in panes {
+                named("pane", pane)?;
+            }
+        }
+        Change::TabFocus { tab }
+        | Change::TabRename { tab, .. }
+        | Change::TabColor { tab, .. }
+        | Change::TabClose { tab }
+        | Change::TabUnzoom { tab } => named("tab", tab)?,
+    }
+    Ok(())
+}
+
+fn revalidate_guard(
+    state: &WorkspaceState,
+    change: &Change,
+    before: &Option<String>,
+    guarded: bool,
+) -> Result<(), Refused> {
+    if guarded && change.pane().is_none() && guard_pane(state, change) != *before {
+        return Err(Refused::InvalidPlacement(
+            "the guarded pane changed during the request".into(),
+        ));
+    }
+    Ok(())
+}
+
+fn guard_pane(state: &WorkspaceState, change: &Change) -> Option<String> {
+    let tab = if let Change::TabNew { window, .. } = change {
+        let window = window
+            .as_deref()
+            .map(WindowName::new)
+            .or_else(|| state.parts().focused_window.clone())?;
+        state.window(&window)?.active_tab.clone()?
+    } else {
+        TabId::new(change.target())
+    };
+    selected_pane(state.tab(&tab)?).map(ToString::to_string)
+}
+
+fn selected_pane(tab: &SavedTab) -> Option<&PaneId> {
+    tab.regions.iter().find(|region| region.keyboard)?.pane.as_ref()
+}
+
+fn check_guards(shared: &Shared, pane: &str, guards: &Guards) -> Result<(), Ending> {
+    if shared.lock().runs(pane) {
+        return carry::pane_allows(shared, pane, &guards.expect, &guards.unless)
+            .map_err(Ending::guard);
+    }
+    let machine = shared
+        .api
+        .linked
+        .holding(pane)
+        .ok_or_else(|| refused(Reason::NoPane, format!("no linked daemon holds pane {pane}")))?
+        .peer
+        .name;
+    match far::check_guards(shared, &machine, pane, &guards.expect, &guards.unless) {
+        far::Checked::Holds => Ok(()),
+        far::Checked::Ended(ending) => Err(ending),
+        far::Checked::TooOld => {
+            Err(refused(Reason::PeerTooOld, format!("{machine} cannot check the guard for {pane}")))
+        }
+        far::Checked::Unreachable => {
+            Err(refused(Reason::Unreachable, format!("{machine} did not answer for pane {pane}")))
+        }
+    }
+}
+
+fn refused(reason: Reason, message: impl Into<String>) -> Ending {
+    Ending::refused(reason).with(Detail::Explanation { message: message.into() })
+}
+
+fn uncertain(message: impl Into<String>) -> Ending {
+    Ending::unknown(Reason::Interrupted).with(Detail::Explanation { message: message.into() })
+}
+
+fn now_ms() -> i64 {
+    i64::try_from(crate::clock::now_ms()).unwrap_or(i64::MAX)
+}
+
+fn update(
+    shared: &Shared,
+    act: impl FnOnce(&session::Session, &mut WorkspaceState) -> Result<bool, Refused>,
+) -> Result<Ending, Ending> {
+    match session_workspace::change(shared, act) {
+        Ok(true) => Ok(Ending::done()),
+        Ok(false) => Ok(Ending::done().again()),
+        Err(NotChanged::Refused(why)) => Err(state_refusal(why)),
+        Err(NotChanged::HandingOver) => Err(refused(Reason::Cannot, session::HANDING_OVER)),
+        Err(NotChanged::Off(why) | NotChanged::Malformed(why)) => Err(refused(Reason::Cannot, why)),
+    }
+}
+
+fn state_refusal(why: Refused) -> Ending {
+    let reason = match why {
+        Refused::NoSuchPane(_) => Reason::NoPane,
+        Refused::NoSuchTab(_) => Reason::NoTab,
+        Refused::NoSuchWindow(_) => Reason::NoWindow,
+        _ => Reason::Invalid,
+    };
+    refused(reason, why.to_string())
+}
+
+#[derive(Clone)]
+struct Owner {
+    id: DaemonId,
+    link: Option<Arc<Link>>,
+}
+
+impl Owner {
+    fn local(state: &WorkspaceState) -> Self {
+        let id = state
+            .parts()
+            .daemons
+            .iter()
+            .find(|daemon| matches!(daemon.endpoint, Endpoint::Local { .. }))
+            .map_or_else(|| DaemonId::new("local"), |daemon| daemon.id.clone());
+        Self { id, link: None }
+    }
+
+    fn remote(shared: &Shared, id: DaemonId) -> Result<Self, Ending> {
+        let link = shared
+            .peers
+            .to(id.as_str())
+            .filter(|link| !link.is_closed())
+            .ok_or_else(|| refused(Reason::Unreachable, format!("the link to {id} is down")))?;
+        if link.speaks.minor < proto::version::WORKSPACE_VERBS {
+            return Err(refused(
+                Reason::PeerTooOld,
+                format!("{id} is too old to take workspace verbs"),
+            ));
+        }
+        Ok(Self { id, link: Some(link) })
+    }
+
+    fn named(shared: &Shared, state: &WorkspaceState, name: &str) -> Result<Self, Ending> {
+        let local = Self::local(state);
+        if name == local.id.as_str() || name == shared.api.source().daemon {
+            return Ok(local);
+        }
+        let id = shared
+            .api
+            .linked
+            .machine(name)
+            .map_or_else(|| DaemonId::new(name), |known| DaemonId::new(known.peer.name));
+        Self::remote(shared, id)
+    }
+
+    fn ask(
+        &self,
+        shared: &Shared,
+        request: Request,
+        expected: Option<proto::Tab>,
+    ) -> Result<TabPartReply, Ending> {
+        let writes = !matches!(request, Request::Pane(_) | Request::Tab(_));
+        let ask = TabPartRequest { request: Some(request), expected, create_from_pane: None };
+        self.send(shared, ask, writes)
+    }
+
+    fn send(
+        &self,
+        shared: &Shared,
+        ask: TabPartRequest,
+        writes: bool,
+    ) -> Result<TabPartReply, Ending> {
+        let got = match &self.link {
+            None => local_part(shared, ask),
+            Some(link) => link.tab_part(ask, PART_WAIT).ok_or_else(|| {
+                let message = format!("{} did not answer the tab part request", self.id);
+                if writes { uncertain(message) } else { refused(Reason::Unreachable, message) }
+            })?,
+        };
+        match got.outcome() {
+            proto::Outcome::Done | proto::Outcome::AlreadySo => Ok(got),
+            proto::Outcome::NotThere => Err(refused(Reason::NoTab, got.reason)),
+            proto::Outcome::Unspecified if writes => Err(uncertain(got.reason)),
+            _ => Err(refused(Reason::Cannot, got.reason)),
+        }
+    }
+}
+
+struct PaneTarget {
+    owner: Owner,
+    part: proto::Tab,
+}
+
+fn pane_target(shared: &Shared, state: &WorkspaceState, pane: &str) -> Result<PaneTarget, Ending> {
+    let local = shared.lock().pane_tab_record(pane);
+    let (owner, part) = if let Some(tab) = local {
+        (Owner::local(state), tab)
+    } else if let Some(peer) = shared.api.linked.holding(pane) {
+        let owner = Owner::remote(shared, DaemonId::new(peer.peer.name))?;
+        let reply = owner.ask(shared, Request::Pane(pane.to_string()), None)?;
+        let part = reply.tab.ok_or_else(|| refused(Reason::NoPane, format!("no pane {pane}")))?;
+        (owner, part)
+    } else {
+        return Err(refused(Reason::NoPane, format!("no live pane {pane}")));
+    };
+    Ok(PaneTarget { owner, part })
+}
+
+pub(crate) fn part_for(shared: &Shared, link: &Arc<Link>, ask: TabPartRequest) -> TabPartReply {
+    let named_home = messages::human_home_elsewhere(shared);
+    if named_home.as_deref() != Some(&link.peer.name) || !shared.peers.has(link) {
+        return session_workspace::tab_part_reply(Reply::refused(
+            "tab part requests must come over the workstation's live link",
+        ));
+    }
+    local_part(shared, ask)
+}
+
+fn local_part(shared: &Shared, mut ask: TabPartRequest) -> TabPartReply {
+    let Some(Request::Create(mut create)) =
+        ask.request.take_if(|r| matches!(r, Request::Create(_)))
+    else {
+        return shared.lock().tab_part(ask);
+    };
+    let mut session = shared.lock();
+    if create.directory.is_none()
+        && let Some(pane) = ask.create_from_pane
+    {
+        let Some(held) = session.held(&pane) else {
+            return session_workspace::tab_part_reply(Reply::not_there(format!(
+                "no pane {pane} on this daemon"
+            )));
+        };
+        create.directory = Some(held.cwd).filter(|cwd| !cwd.is_empty());
+        create.directory_inherited = create.directory.is_some();
+    }
+    let starting = session.preparing(create);
+    drop(session);
+    let mut starting = match starting {
+        Ok(starting) => starting,
+        Err(reply) => return session_workspace::tab_part_reply(reply),
+    };
+    let started = starting.start();
+    let ran = started.is_ok();
+    let mut session = shared.lock();
+    let reply = session.started(starting, started);
+    session.state_changed();
+    if ran && reply.outcome != proto::Outcome::Done {
+        let mut lost = session_workspace::tab_part_reply(reply);
+        lost.outcome = proto::Outcome::Unspecified.into();
+        return lost;
+    }
+    session_workspace::tab_part_reply(reply)
+}

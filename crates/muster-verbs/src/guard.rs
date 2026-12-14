@@ -315,7 +315,17 @@ pub fn admits(verb: Verb, expect: &Expect, unless: &[Unless]) -> Result<(), Guar
         | Verb::Restart
         | Verb::New
         | Verb::CanvasOpen
-        | Verb::CanvasWrite => (true, false, &[Unless::Holding]),
+        | Verb::CanvasWrite
+        | Verb::PaneFocus
+        | Verb::PaneMove
+        | Verb::TabNew
+        | Verb::TabFocus
+        | Verb::TabReorder
+        | Verb::TabRename
+        | Verb::TabColor
+        | Verb::TabClose
+        | Verb::TabZoom
+        | Verb::TabUnzoom => (true, false, &[Unless::Holding]),
         Verb::Post => (true, true, &[Unless::Pending, Unless::Holding, Unless::OutOfReach]),
         Verb::Ring => (false, true, &[]),
     };

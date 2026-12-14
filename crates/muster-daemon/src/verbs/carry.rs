@@ -17,7 +17,7 @@ use muster_verbs::{
     Detail, Ending, Episode, EpisodeWant, GuardWord, Reason, Scalar, Unless, UseId, Want,
 };
 
-use super::{By, Job, Lost, Verbs, ending_for, pane_is};
+use super::{By, Job, Lost, Verbs, ending_for, far, pane_is};
 use crate::clock;
 use crate::compaction::{Rank, Ticket};
 use crate::messages::{
@@ -65,6 +65,15 @@ pub(super) fn acting_daemon(shared: &Shared, intent: &Intent) -> Result<String, 
     let guarded = !guards.expect.is_empty() || !guards.unless.is_empty();
     let stale = matches!(&guards.expect.holding, Some(Want::Is(holding)) if holding.stale);
     match intent {
+        Intent::Workspace { .. } if shared.lock().workspace().is_none() => {
+            let home = messages::human_home_elsewhere(shared)
+                .ok_or("this daemon keeps no workspace and has no workstation link")?;
+            if !far::reaches(shared, &home) {
+                return Err("the workstation link is down");
+            }
+            Ok(home)
+        }
+        Intent::Workspace { .. } => here(),
         // A machine is named as a pane's `source.daemon` names it, or by its name here.
         Intent::New { machine: Some(machine), .. }
             if !machine.is_empty() && *machine != shared.api.source().daemon =>
@@ -117,6 +126,9 @@ pub(super) fn carry(
             Ok(()) => super::program::carry(verbs, shared, use_id, by, intent, false),
             Err(ending) => Carried::Ended(ending),
         };
+    }
+    if let Intent::Workspace { change, .. } = intent {
+        return super::workspace::carry(verbs, shared, use_id, by, change, guards, left_ms);
     }
     let typed =
         matches!(intent, Intent::Compact { .. } | Intent::Clear { .. } | Intent::Type { .. });
@@ -241,9 +253,10 @@ fn act(
             super::canvas::write(verbs, shared, use_id, pane, document)
         }
         // Each of these waits in its pane's queue, which `carry` asks.
-        Intent::Compact { .. } | Intent::Clear { .. } | Intent::Type { .. } => {
-            Carried::Ended(Ending::refused(Reason::Invalid))
-        }
+        Intent::Compact { .. }
+        | Intent::Clear { .. }
+        | Intent::Type { .. }
+        | Intent::Workspace { .. } => Carried::Ended(Ending::refused(Reason::Invalid)),
     }
 }
 

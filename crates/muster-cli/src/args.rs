@@ -59,6 +59,7 @@ pub enum Asking {
     /// Boxed because a `Request` is two orders of magnitude the size of the other variants, and
     /// every invocation would otherwise carry room for the largest message Muster has.
     Send(Box<Request>),
+    ReorderTab(Box<muster_api::workspace_request::TabReorder>),
     /// A send, or a new pane's first prompt, whose text is not on the command line, so this CLI
     /// reads it before dialing.
     ///
@@ -2335,6 +2336,20 @@ enum WithTab {
         bare_tab: Option<String>,
     },
 
+    /// Place a tab before or after another tab
+    #[command(group = ArgGroup::new("placement").required(true))]
+    #[command(group = ArgGroup::new("reordered").required(true))]
+    Reorder {
+        #[arg(long, value_name = "REF", value_parser = reference, group = "reordered")]
+        tab: Option<String>,
+        #[arg(value_name = "REF", value_parser = reference, group = "reordered")]
+        bare_tab: Option<String>,
+        #[arg(long, value_name = "REF", value_parser = reference, group = "placement")]
+        before: Option<String>,
+        #[arg(long, value_name = "REF", value_parser = reference, group = "placement")]
+        after: Option<String>,
+    },
+
     /// Hide a tab from every window, with every pane in it still running. Showing any of its
     /// panes brings the whole tab back
     Hide {
@@ -2401,7 +2416,8 @@ impl WithTab {
             WithTab::Focus { tab, bare_tab, .. }
             | WithTab::Close { tab, bare_tab }
             | WithTab::Hide { tab, bare_tab }
-            | WithTab::Move { tab, bare_tab } => {
+            | WithTab::Move { tab, bare_tab }
+            | WithTab::Reorder { tab, bare_tab, .. } => {
                 if let Some(bare) = bare_tab.take() {
                     *tab = Some(bare);
                 }
@@ -2638,7 +2654,7 @@ pub fn parse(
         (None, _)
         | (
             Some(_),
-            What::Tab { doing: WithTab::Move { .. } }
+            What::Tab { doing: WithTab::Move { .. } | WithTab::Reorder { .. } }
             | What::Window { doing: Some(AboutWindows::Close { .. }), .. },
         ) => asking,
         (Some(window), _) => for_window(asking, window)?,
@@ -2796,6 +2812,10 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
     // make any of the others take --window.
     let instead = match asking {
         Asking::Send(request) => return Ok(Asking::Send(Box::new(request.for_window(window)))),
+        Asking::ReorderTab(mut change) => {
+            change.window = Some(window.to_string());
+            return Ok(Asking::ReorderTab(change));
+        }
         Asking::Reload { request, all } => {
             return Ok(Asking::Reload { request: Box::new(request.for_window(window)), all });
         }
@@ -3390,6 +3410,15 @@ fn tab(
             tab_id: tab.clone().unwrap_or_default(),
             window: window.unwrap_or_default().to_string(),
         })),
+        WithTab::Reorder { tab, before, after, .. } => {
+            Asking::ReorderTab(Box::new(muster_api::workspace_request::TabReorder {
+                tab: tab.clone().unwrap_or_default(),
+                window: window.map(str::to_string),
+                before: before.clone(),
+                after: after.clone(),
+                index: None,
+            }))
+        }
         WithTab::Rename { tab, args } => {
             let (target, words) = if let Some(tab) = tab {
                 (tab.clone(), args.as_slice())

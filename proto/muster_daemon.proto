@@ -5092,9 +5092,20 @@ message PeerFrame {
     // Since 1.20, and sent only to a peer at `HOME_ATTENDED` or later, each time it changes from
     // what `Introduce.home_attended` said. It has no reply.
     HomeAttended home_attended = 110;
+    // Since 1.23. The tab parts a linked daemon runs, for the workstation's Lua tab reads.
+    TabPartMetadata tab_metadata = 111;
   }
   // An unreleased frame that told a submission's step, which VerbEnded replaced.
   reserved 8;
+}
+
+message TabPartMetadata {
+  string tab = 1;
+  Label label = 2;
+  TabColor color = 3;
+  repeated string zoomed = 4;
+  uint64 layout_generation = 5;
+  bool closed = 6;
 }
 
 // What a verb's caller expects of one pane, and of one holding, when the verb is carried out
@@ -5151,6 +5162,71 @@ message Expect {
 // One try of a verb the sending daemon was asked for and the receiving daemon carries out
 // (`docs/contracts.md`, section 4.4). The receiver keeps a record of the use, so that a try sent
 // again does nothing twice, and answers each try it takes up with one VerbEnded. Since 1.20.
+// A workstation workspace verb. Since 1.23.
+message WorkspaceVerb {
+  oneof change {
+    TabNew tab_new = 10;
+    TabTarget tab_focus = 11;
+    TabReorder tab_reorder = 12;
+    TabRename tab_rename = 13;
+    TabColor tab_color = 14;
+    TabTarget tab_close = 15;
+    TabZoom tab_zoom = 16;
+    TabTarget tab_unzoom = 17;
+    PaneFocus pane_focus = 18;
+    PaneMove pane_move = 19;
+  }
+
+  message TabNew {
+    optional string window = 1;
+    optional string machine = 2;
+    optional string run = 3;
+    optional string directory = 4;
+    optional string name = 5;
+    bool focus = 6;
+    optional string pane = 7;
+  }
+
+  message TabTarget {
+    string tab = 1;
+  }
+
+  message TabReorder {
+    string tab = 1;
+    optional string window = 2;
+    optional string before = 3;
+    optional string after = 4;
+    // One-based position in the final order.
+    optional uint32 index = 5;
+  }
+
+  message TabRename {
+    string tab = 1;
+    optional string name = 2;
+  }
+
+  message TabColor {
+    string tab = 1;
+    optional string color = 2;
+  }
+
+  message TabZoom {
+    string tab = 1;
+    repeated string panes = 2;
+  }
+
+  message PaneFocus {
+    string pane = 1;
+  }
+
+  message PaneMove {
+    string pane = 1;
+    optional string tab = 2;
+    optional string window = 3;
+    optional string split = 4;
+  }
+}
+
 message VerbTry {
   // The use of the operation's name this try is under, which the sender chose and no other use
   // has.
@@ -5315,6 +5391,8 @@ message VerbTry {
     CanvasOpen canvas_open = 22;
     // Since 1.23.
     CanvasWrite canvas_write = 23;
+    // Since 1.23.
+    WorkspaceVerb workspace = 24;
   }
 }
 
@@ -5403,6 +5481,16 @@ message VerbEnded {
     uint64 revision = 1;
   }
 
+  message MadeTab {
+    string tab = 1;
+    string pane = 2;
+    string callsign = 3;
+  }
+
+  message Explanation {
+    string message = 1;
+  }
+
   // What a `done` verb made or found, for a verb with something to say. An older daemon reads
   // the ending without it.
   oneof detail {
@@ -5414,6 +5502,10 @@ message VerbEnded {
     MadeCanvas made_canvas = 10;
     // Since 1.23.
     WroteCanvas wrote_canvas = 11;
+    // Since 1.23.
+    MadeTab made_tab = 12;
+    // Since 1.23.
+    Explanation explanation = 13;
   }
 }
 
@@ -5592,6 +5684,27 @@ message BannerAnswersPage {
   bool more = 2;
 }
 
+// An owner-side tab operation. The receiver confirms the caller is its workstation.
+message TabPartRequest {
+  oneof request {
+    string tab = 1;
+    string pane = 2;
+    TabRequest tab_write = 3;
+    PaneRequest.Move move = 4;
+    PaneRequest.Create create = 5;
+    PaneRequest.Zoom zoom = 6;
+  }
+  Tab expected = 10;
+  optional string create_from_pane = 11;
+}
+
+message TabPartReply {
+  Outcome outcome = 1;
+  string reason = 2;
+  Tab tab = 3;
+  Created created = 4;
+}
+
 message PeerCall {
   uint64 id = 1;
   // Since 1.6. The callsign of each of the sender's pane participants the call names, by the
@@ -5632,6 +5745,8 @@ message PeerCall {
     // it: whether the post's guards on the pane hold. Answered with a `verb_record` that ended
     // `done` when they do, and as the post would end when they do not.
     CheckGuards check_guards = 121;
+    // Since 1.23. A workstation's request to a daemon that owns a tab part.
+    TabPartRequest tab_part = 122;
   }
   reserved 60;
 
@@ -5787,6 +5902,8 @@ message PeerReply {
     VerbRecord verb_record = 60;
     // Since 1.20.
     BannerAnswersPage banner_answers = 80;
+    // Since 1.23.
+    TabPartReply tab_part = 81;
   }
 
   message Repeated {
