@@ -113,7 +113,7 @@ fn json_stream_matches_the_recording() {
             guard: "context_generation".into(),
             step: "line".into(),
         }),
-        PaneClosed(api::PaneClosed { pane: "p1".into() }),
+        PaneClosed(api::PaneClosed { pane: "p1".into(), reopenable: None }),
         MachineLinkChanged(api::MachineLinkChanged {
             link: Some(api::MachineLink {
                 name: "devenv".into(),
