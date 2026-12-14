@@ -847,6 +847,11 @@ fn hidden_tabs(window: &Window) -> impl Iterator<Item = &muster_proto::RosterTab
     window.roster.iter().flat_map(|roster| roster.hidden.iter())
 }
 
+/// The panes floating over a window whichever tab it shows, from the back of their stack.
+fn window_floating(window: &Window) -> &[muster_proto::RosterPane] {
+    window.roster.as_ref().map_or(&[], |roster| roster.window_floating.as_slice())
+}
+
 /// A window as somebody reads it: its tabs, the panes in them, then the machines behind them.
 ///
 /// Tabs first because that is the window: it holds an ordered list of them and shows one, so a
@@ -896,6 +901,19 @@ fn window_text(window: &Window, now_ms: i64, others: Others, drawn: bool, local:
                 }
             }
             None => lines.extend(rows.tab(tab, keyboard.as_deref(), drawn, !tab.nested_helpers)),
+        }
+    }
+
+    // The panes floating over this window whichever tab it shows, which no tab above lists.
+    let floating = window_floating(window);
+    if !floating.is_empty() {
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        lines.push(styled("floating over the window", NAME));
+        for pane in floating {
+            let has_keyboard = keyboard.as_deref() == Some(pane.pane_id.as_str());
+            lines.push(rows.pane(pane, has_keyboard, drawn, 0));
         }
     }
 
@@ -1924,6 +1942,37 @@ fn unplaced_pane_json(
     )
 }
 
+/// A pane floating over this window, as a row of the window's `panes`: in no tab, with no place
+/// among the tiles, and on screen unless it is minimized. `floating` says where.
+fn window_float_json(
+    pane: &muster_proto::RosterPane,
+    states: &BTreeMap<&str, &muster_proto::PaneStateChanged>,
+    window: Option<&str>,
+    keyboard: bool,
+) -> Value {
+    let mut row = with_pane(
+        json!({
+            "pane": pane.pane_id,
+            "callsign": (!pane.callsign.is_empty()).then_some(&pane.callsign),
+            "window": window,
+            "place": 0,
+            "daemon": pane.daemon_id,
+            "tab": Value::Null,
+            "label": pane.label,
+            "subtitle": pane.subtitle,
+            "quiet": pane.quiet,
+            "parent": parent_json(pane),
+            "on_screen": pane.on_screen,
+            "keyboard": keyboard,
+            "rect": Value::Null,
+        }),
+        pane,
+        states.get(pane.pane_id.as_str()).copied(),
+    );
+    row["layout"] = "window_float".into();
+    row
+}
+
 /// The id of the pane that made this one as its helper, or null for a pane nobody made as one.
 fn parent_json(pane: &muster_proto::RosterPane) -> Value {
     if pane.parent.is_empty() { Value::Null } else { json!(pane.parent) }
@@ -2300,6 +2349,13 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
             })
         })
         .collect();
+    for pane in window_floating(window) {
+        let has_keyboard = keyboard.as_deref() == Some(pane.pane_id.as_str());
+        if has_keyboard {
+            conversation = pane.conversation().map(conversation_json);
+        }
+        panes.push(window_float_json(pane, &states, this_window, has_keyboard));
+    }
     panes.extend(unplaced_panes(window, others, &states));
     add_layout(window, &mut tabs_out, &mut panes, &mut other_windows);
     // In the shape other windows' tabs take, and for the same reason: nothing here places or
@@ -2663,6 +2719,33 @@ mod tests {
         assert_eq!(row.get("kind"), Some(&Value::Null));
         assert!(row.get("terminal").is_none());
         assert_eq!(pane_state(Some(&pane), None), "unknown");
+    }
+
+    #[test]
+    fn a_pane_floating_over_the_window_is_listed_with_where_it_floats() {
+        use muster_proto::{FloatPlacement, RosterChanged, RosterPane, Window};
+
+        let pane = RosterPane {
+            daemon_id: "local".to_string(),
+            pane_id: "p1".to_string(),
+            callsign: "otter".to_string(),
+            floating: Some(FloatPlacement { minimized: true, ..FloatPlacement::default() }),
+            ..RosterPane::default()
+        };
+        let roster = RosterChanged { window_floating: vec![pane], ..RosterChanged::default() };
+        let window = Window { roster: Some(roster), ..Window::default() };
+
+        let json = window_json(&window, Others::None, &Local::default());
+        let row = &json["panes"][0];
+        assert_eq!(row["pane"], "p1", "{json}");
+        assert_eq!(row["layout"], "window_float", "{json}");
+        assert_eq!(row["floating"]["minimized"], true, "{json}");
+        assert!(row["tab"].is_null() && json["hidden"].as_array().unwrap().is_empty(), "{json}");
+
+        let text = window_text(&window, 0, Others::None, false, &Local::default());
+        let heading = text.lines().position(|line| line.contains("floating over the window"));
+        let listed = heading.and_then(|at| text.lines().nth(at + 1));
+        assert!(listed.is_some_and(|line| line.contains("otter")), "{text}");
     }
 
     #[test]

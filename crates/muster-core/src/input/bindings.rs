@@ -79,6 +79,7 @@ pub enum Action {
     NewFloatingPane,
     ToggleFloatingPane,
     FloatPane,
+    FloatPaneInWindow,
     TilePane,
     MinimizeFloatingPane,
     RestoreFloatingPane,
@@ -267,7 +268,7 @@ impl Action {
     /// Deliberately not alphabetical: a menu is read top to bottom, and the order here is what
     /// somebody scanning it expects - making something, then arranging it, then moving around
     /// it. A shell that sorted these would produce a menu nobody can find anything in.
-    pub const ALL: [Action; 90] = [
+    pub const ALL: [Action; 91] = [
         Action::NewWindow,
         Action::ReopenWindow,
         Action::CloseWindow,
@@ -284,6 +285,7 @@ impl Action {
         Action::NewFloatingPane,
         Action::ToggleFloatingPane,
         Action::FloatPane,
+        Action::FloatPaneInWindow,
         Action::TilePane,
         Action::MinimizeFloatingPane,
         Action::RestoreFloatingPane,
@@ -406,6 +408,7 @@ impl Action {
             Action::NewFloatingPane => "new_floating_pane",
             Action::ToggleFloatingPane => "toggle_floating_pane",
             Action::FloatPane => "float_pane",
+            Action::FloatPaneInWindow => "float_pane_in_window",
             Action::TilePane => "tile_pane",
             Action::MinimizeFloatingPane => "minimize_floating_pane",
             Action::RestoreFloatingPane => "restore_floating_pane",
@@ -519,6 +522,7 @@ impl Action {
             Action::NewFloatingPane => "New Floating Pane",
             Action::ToggleFloatingPane => "Toggle Floating Pane",
             Action::FloatPane => "Float Pane",
+            Action::FloatPaneInWindow => "Float Pane in Window",
             Action::TilePane => "Tile Pane",
             Action::MinimizeFloatingPane => "Minimize Floating Pane",
             Action::RestoreFloatingPane => "Restore Floating Pane",
@@ -597,6 +601,7 @@ impl Action {
                 | Action::SplitLeft
                 | Action::SplitUp
                 | Action::FloatPane
+                | Action::FloatPaneInWindow
                 | Action::TilePane
                 | Action::MinimizeFloatingPane
                 | Action::RestoreFloatingPane
@@ -650,6 +655,7 @@ impl Action {
                 | Action::SplitUp
                 | Action::NewFloatingPane
                 | Action::FloatPane
+                | Action::FloatPaneInWindow
                 | Action::TilePane
                 | Action::MinimizeFloatingPane
                 | Action::RestoreFloatingPane
@@ -760,6 +766,7 @@ impl Action {
             Action::SplitLeft
             | Action::SplitUp
             | Action::FloatPane
+            | Action::FloatPaneInWindow
             | Action::TilePane
             | Action::MinimizeFloatingPane
             | Action::RestoreFloatingPane

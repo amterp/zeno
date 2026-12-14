@@ -4447,6 +4447,11 @@ message PresentationChanged {
 // pane is on the pane, and a machine holding no panes at all is in `machines` below.
 message RosterChanged {
   RosterPane quick_terminal = 6;
+
+  // The panes floating over this window whichever tab it shows, from the back of their stack,
+  // each with where it floats. Apart from `tabs` because no tab of the window holds one, and
+  // from `hidden` because each is on screen unless it is minimized. No chord numbers them.
+  repeated RosterPane window_floating = 7;
   // The window's tabs, in the order it walks them.
   repeated RosterTab tabs = 3;
 

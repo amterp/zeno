@@ -6,8 +6,9 @@
 
 use muster::proto::set_window_float::{Change, Tile};
 use muster::proto::{
-    CloseWindow, CreateTab, FloatPlacement, FloatingBounds, OpenWindow, Request, Response,
-    SetFloatingPane, SetWindowFloat, SplitPane, request, set_floating_pane, view_tree,
+    CloseWindow, CreateTab, FloatPlacement, FloatingBounds, FocusPane, OpenWindow, Request,
+    Response, RunAction, SetFloatingPane, SetWindowFloat, SplitPane, request, set_floating_pane,
+    view_tree,
 };
 use muster::testing::assert_ok;
 use muster_daemon_proto as daemon_proto;
@@ -297,6 +298,32 @@ fn a_place_made_at_the_daemon_is_drawn_here_and_not_erased() {
     assert_eq!(floating("window-1")[0].1.bounds, Some(bounds_of(0.2)));
 }
 
+#[test]
+fn focusing_a_minimized_floating_pane_restores_it_in_front_with_the_keyboard() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    one_window(&daemon, &daemon.muster_config());
+    let first = a_floating_pane("window-1");
+    assert_ok(&set("window-1", "", &first, Change::Minimized(true)));
+    let second = a_second_pane("window-1");
+    assert_ok(&set("window-1", "", &second, Change::Float(bounds(0.3))));
+    until(
+        "both panes to be drawn floating",
+        || floats("window-1") == [first.clone(), second.clone()],
+        || format!("{:?}", floats("window-1")),
+    );
+
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::FocusPane(FocusPane { pane_id: first.clone(), ..FocusPane::default() }),
+    )));
+
+    let drawn = floating("window-1");
+    assert_eq!(floats("window-1"), [second, first.clone()], "the focused pane is not in front");
+    assert!(!drawn[1].1.minimized, "the focused pane stayed minimized");
+    assert_eq!(keyboard_in("window-1"), Some(first));
+}
+
 fn bounds_of(x_fraction: f32) -> FloatingBounds {
     FloatingBounds { x_fraction, ..bounds(0.0) }
 }
@@ -402,4 +429,36 @@ fn a_pane_gone_while_its_daemon_was_away_loses_its_place_once_the_daemon_is_hear
         kept(workspace, "window-1").is_empty()
     });
     assert!(floats("window-1").is_empty());
+}
+
+#[test]
+fn the_action_floats_the_pane_it_names_and_the_window_lists_it() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    one_window(&daemon, &daemon.muster_config());
+    let pane = a_second_pane("window-1");
+
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::RunAction(RunAction {
+            action: "core.float_pane_in_window".to_string(),
+            pane: pane.clone(),
+            ..RunAction::default()
+        }),
+    )));
+
+    until(
+        "the pane to be drawn floating",
+        || floats("window-1") == [pane.clone()],
+        || format!("{:?}", floats("window-1")),
+    );
+    let roster = read_window("window-1").roster.expect("a window has a roster");
+    let listed: Vec<&str> = roster.window_floating.iter().map(|row| row.pane_id.as_str()).collect();
+    assert_eq!(listed, [pane.as_str()], "the window's list leaves the pane out");
+    let row = &roster.window_floating[0];
+    assert!(row.on_screen && row.floating.is_some_and(|placed| !placed.minimized), "{row:?}");
+    assert!(
+        roster.tabs.iter().all(|tab| tab.panes.iter().all(|held| held.pane_id != pane)),
+        "the pane is listed in a tab as well"
+    );
 }

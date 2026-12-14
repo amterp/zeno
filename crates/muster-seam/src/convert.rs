@@ -314,6 +314,11 @@ pub(crate) fn roster(
             .quick_terminal
             .as_ref()
             .map(|pane| Box::new(roster_pane(pane, 0, 0))),
+        window_floating: roster
+            .window_floating
+            .iter()
+            .map(|pane| roster_pane(pane, 0, 0))
+            .collect(),
     }
 }
 

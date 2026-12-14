@@ -3209,6 +3209,11 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
         Action::TilePane => {
             floating(proto::set_floating_pane::Change::Tile(proto::set_floating_pane::Tile {}))
         }
+        Action::FloatPaneInWindow => request::Payload::SetWindowFloat(proto::SetWindowFloat {
+            daemon_id,
+            pane_id,
+            change: Some(proto::set_window_float::Change::Float(centered_float())),
+        }),
         Action::MinimizeFloatingPane => floating(proto::set_floating_pane::Change::Minimized(true)),
         Action::RestoreFloatingPane => floating(proto::set_floating_pane::Change::Minimized(false)),
         Action::RaiseFloatingPane => floating(proto::set_floating_pane::Change::StackPosition(
@@ -3794,6 +3799,17 @@ fn set_floating_pane(window: WindowId, set: &proto::SetFloatingPane) -> Response
         session::set_floating(window, &PaneKey::new(&target.daemon, &pane), tab.as_ref(), change)
             .map(|()| Response::ok()),
     )
+}
+
+/// Where a pane floated with no place asked for goes: the middle of its window.
+fn centered_float() -> proto::FloatingBounds {
+    let centered = muster_core::floating::Bounds::CENTERED;
+    proto::FloatingBounds {
+        x_fraction: centered.x_fraction,
+        y_fraction: centered.y_fraction,
+        width_fraction: centered.width_fraction,
+        height_fraction: centered.height_fraction,
+    }
 }
 
 fn set_window_float(window: WindowId, set: &proto::SetWindowFloat) -> Response {

@@ -39,6 +39,10 @@ use crate::spanning;
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Roster {
     pub quick_terminal: Option<RosterPane>,
+    /// The panes floating over the window whichever tab it shows, from the back of their
+    /// stack. Apart from `tabs` because no tab of the window holds one, and from `hidden`
+    /// because each is on screen unless it is minimized.
+    pub window_floating: Vec<RosterPane>,
     /// The window's tabs, in the order it walks them.
     pub tabs: Vec<RosterTab>,
 
@@ -671,7 +675,7 @@ impl Roster {
 
         number_tabs(&mut tabs);
 
-        Roster { tabs, machines, hidden, quick_terminal: None }
+        Roster { tabs, machines, hidden, quick_terminal: None, window_floating: Vec::new() }
     }
 
     /// Every tab in the window, in the order the window steps through them.
@@ -875,6 +879,17 @@ impl RosterPane {
     pub fn quick_terminal(daemon: &DaemonId, pane: &Pane, visible: bool) -> RosterPane {
         let mut row = unplaced_pane(daemon, pane, 0, visible);
         row.label = "Quick Terminal".to_string();
+        row
+    }
+
+    /// The row of a pane floating over the window, with where it floats.
+    pub fn window_float(
+        daemon: &DaemonId,
+        pane: &Pane,
+        placement: crate::floating::Placement,
+    ) -> RosterPane {
+        let mut row = unplaced_pane(daemon, pane, 0, !placement.minimized);
+        row.floating = Some(placement);
         row
     }
 }

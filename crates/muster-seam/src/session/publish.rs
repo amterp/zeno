@@ -287,6 +287,22 @@ impl Session {
             roster.quick_terminal =
                 Some(muster_core::roster::RosterPane::quick_terminal(&daemon, pane, visible));
         }
+        let floats = self.window_floats_drawn(window, mirrors);
+        for (stack_index, float) in floats.iter().enumerate() {
+            let daemon = &float.pane.daemon;
+            let Some(pane) = mirrors.get(daemon).and_then(|held| held.pane(&float.pane.pane))
+            else {
+                continue;
+            };
+            let placement = muster_core::floating::Placement {
+                bounds: float.bounds,
+                minimized: float.minimized,
+                stack_index,
+            };
+            let mut row = muster_core::roster::RosterPane::window_float(daemon, pane, placement);
+            row.helpers_open = held.helpers_open.contains(&row.key);
+            roster.window_floating.push(row);
+        }
         roster
     }
 
