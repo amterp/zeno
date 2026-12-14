@@ -16,7 +16,7 @@ fn answer(payload: Payload) -> Response {
 static LINK_RULES: Mutex<Option<TerminalLinkRules>> = Mutex::new(None);
 
 extern "C" fn note_links(bytes: *const u8, len_bytes: usize) {
-    // The bytes belong to the core until this callback returns.
+    // SAFETY: the core lends this buffer until the callback returns.
     let bytes = unsafe { std::slice::from_raw_parts(bytes, len_bytes) };
     if let Ok(Event { payload: Some(event::Payload::AppearanceChanged(change)), .. }) =
         Event::decode(bytes)
