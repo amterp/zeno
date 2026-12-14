@@ -15,7 +15,9 @@ while [ $# -gt 0 ]; do
   esac
 done
 # A login of its own names no master, so the config file every test passes says whose it is.
-case "$ctl" in ""|none) ctl="${config%.config}" ;; esac
+fresh=0
+case "$ctl" in ""|none) ctl="${config%.config}"; fresh=1 ;; esac
+if [ "$mode" = "run" ] && [ "$fresh" -eq 1 ]; then mode="login"; fi
 state="$ctl.d"
 mkdir -p "$state"
 echo "$mode $op" >> "$state/log"
@@ -40,8 +42,10 @@ case "$mode" in
     esac ;;
   config)
     if [ -e "$state/proxied" ]; then echo "proxyjump bastion"; fi ;;
+  login)
+    if [ -e "$state/refused" ]; then echo "Permission denied (publickey)." >&2; exit 255; fi ;;
   *)
-    if [ -e "$state/refused" ]; then echo "Permission denied (publickey)." >&2; exit 255; fi
+    if [ "$2" = true ] && [ -e "$state/mute_probe" ]; then exec sleep 600; fi
     if [ "$2" = cat ]; then
       if [ -e "$state/mute" ]; then exec sleep 600; fi
       # A login script that prints, and leaves its last line open.

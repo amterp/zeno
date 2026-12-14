@@ -207,11 +207,24 @@ a background process or a replacement. Killing the child is the fallback if the 
 (kan a_2J1KYPWhZ).
 
 **A check that times out is asked again before the master is ended.** `-O check` is answered on this machine and never
-touches the network, and a master whose connection dies exits once `ServerAlive` gives up, after which the check fails
-at once. So a check that fails at once ends the master, and one that times out is a slow or wedged master, or a
-checking ssh slow to start on a loaded machine: it is logged as `tunnel.slow` and asked again on the next poll, and
-only a second timeout ends it. Ending on the first cost seven panes their bridges on a master that was working
-(kan a_2YQCqiInL).
+touches the network, and a master whose connection dies exits once `ServerAlive` gives up (`ServerAliveInterval=15` and
+`ServerAliveCountMax=3`, about a minute on a silent blackhole, long enough that 30-40 s Wi-Fi stalls still recover),
+after which the check fails at once. So a check that fails at once ends the master, and one that times out is a slow or
+wedged master, or a checking ssh slow to start on a loaded machine: it is logged as `tunnel.slow` and asked again on the
+next poll, and only a second timeout ends it. Ending on the first cost seven panes their bridges on a master that was
+working (kan a_2YQCqiInL).
+
+**A wake from sleep or a route change probes the master before waiting out `ServerAlive`.** The supervisor compares a
+monotonic clock that counts sleep (`CLOCK_MONOTONIC_RAW` on macOS, `CLOCK_BOOTTIME` on Linux) against one that pauses
+during sleep (`CLOCK_UPTIME_RAW` on macOS, `CLOCK_MONOTONIC` on Linux). When their difference jumps by at least two
+seconds - or when a direct host's preferred interface switches, or returns after dropping - the supervisor runs one
+bounded SSH-layer probe (`true` over the existing master via `-S`, 5 s limit, never touching the remote daemon socket
+so a slow daemon cannot trigger a recycle; Fencil `ssh-latency-split`). While a direct host has no route, pending
+probes wait for a route to return rather than probing into a missing route and ending a master that could outlive a
+brief Wi-Fi drop. Wake detection runs for every host, including `ProxyJump` and `ProxyCommand` hosts (which skip
+route-change triggers because their only observable sockets are forwards). If the probe succeeds, the master stays
+(`tunnel.probed`); if it fails, the supervisor logs `tunnel.probe_failed` and reopens the master immediately
+(`crates/muster-ssh/src/wake.rs`, `crates/muster-ssh/src/tunnel.rs`).
 
 **A working master is moved when its host is reached by another interface.** An operating system keeps a connection on
 the interface it was opened on, so a laptop docked after the master opened left it on wifi, and every remote pane froze
@@ -221,10 +234,10 @@ preferred for five polls, it logs in to the host beside the master, since the cr
 have expired, and only then ends the master and opens another, logged as `tunnel.rerouted`. Panes on that machine pause
 while it does, and a copy in flight fails, so it moves at most once a minute, and a master still on the old interface
 afterwards, as a `BindAddress` keeps it, is left there until the interfaces change. A login that fails is logged as
-`tunnel.not_rerouted` and tried again at doubling waits. It reads the master's connection from the kernel by process id,
-which is written for macOS alone, and leaves alone a master that goes through a `ProxyJump` or `ProxyCommand`, whose
-only connections are ones it forwards, and one that reached its host at a link-local IPv6 address
-(`crates/muster-ssh/src/route.rs`).
+`tunnel.not_rerouted` and tried again at doubling waits. It reads the master's connection from the kernel by process id
+on macOS (`proc_pidfdinfo`) and Linux (`/proc/<pid>/fd` and `/proc/<pid>/net/tcp{,6}`), and leaves alone a master that
+goes through a `ProxyJump` or `ProxyCommand`, whose only connections are ones it forwards, and one that reached its host
+at a link-local IPv6 address (`crates/muster-ssh/src/route.rs`).
 
 **A slow link is told from a slow daemon by timing each over the same master.** SSH alone is a few lines echoed by a
 `cat` on the far machine. The daemon's share is what a request that changes nothing takes over the forwarded socket,

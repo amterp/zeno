@@ -252,9 +252,132 @@ mod socket {
     }
 }
 
-/// Reading another process's sockets is written for macOS alone, so a master elsewhere is never
-/// moved.
-#[cfg(not(target_os = "macos"))]
+#[cfg(any(target_os = "linux", test))]
+mod proc_net {
+    use std::collections::HashMap;
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
+
+    /// Parses the inode number from a `/proc/<pid>/fd/<n>` socket symlink target (`socket:[123]`).
+    pub(super) fn socket_inode(target: &str) -> Option<u64> {
+        let inode = target.strip_prefix("socket:[")?.strip_suffix(']')?.parse::<u64>().ok()?;
+        (inode != 0).then_some(inode)
+    }
+
+    /// Collects established (`01`) TCP sockets from `/proc/<pid>/net/tcp` or `tcp6`, keyed by
+    /// socket inode.
+    pub(super) fn parse_proc_tcp(
+        text: &str,
+        ipv6: bool,
+        into: &mut HashMap<u64, (SocketAddr, SocketAddr)>,
+    ) {
+        for line in text.lines().skip(1) {
+            let mut columns = line.split_whitespace();
+            let Some(_slot) = columns.next() else { continue };
+            let Some(local_raw) = columns.next() else { continue };
+            let Some(remote_raw) = columns.next() else { continue };
+            let Some(state) = columns.next() else { continue };
+            if state != "01" {
+                continue;
+            }
+            // Columns 4..=8 are tx/rx queue, timer, retransmits, uid, timeout; column 9 is inode.
+            let Some(inode_raw) = columns.nth(5) else { continue };
+            let Ok(inode) = inode_raw.parse::<u64>() else { continue };
+            if inode == 0 {
+                continue;
+            }
+            let Some(local) = parse_endpoint(local_raw, ipv6) else { continue };
+            let Some(remote) = parse_endpoint(remote_raw, ipv6) else { continue };
+            into.insert(inode, unmap_v4_pair(local, remote));
+        }
+    }
+
+    /// Picks the established TCP connection on the lowest file descriptor.
+    pub(super) fn first_by_fd(
+        sockets: &mut [(u32, u64)],
+        established: &HashMap<u64, (SocketAddr, SocketAddr)>,
+    ) -> Option<(SocketAddr, SocketAddr)> {
+        sockets.sort_unstable_by_key(|(fd, _)| *fd);
+        sockets.iter().find_map(|(_, inode)| established.get(inode).copied())
+    }
+
+    fn parse_endpoint(raw: &str, ipv6: bool) -> Option<SocketAddr> {
+        let (addr_hex, port_hex) = raw.split_once(':')?;
+        if !addr_hex.is_ascii() {
+            return None;
+        }
+        let port = u16::from_str_radix(port_hex, 16).ok()?;
+        let ip = if ipv6 {
+            if addr_hex.len() != 32 {
+                return None;
+            }
+            let mut bytes = [0_u8; 16];
+            for (index, chunk) in bytes.chunks_exact_mut(4).enumerate() {
+                let word = u32::from_str_radix(&addr_hex[index * 8..(index + 1) * 8], 16).ok()?;
+                chunk.copy_from_slice(&word.to_ne_bytes());
+            }
+            IpAddr::V6(Ipv6Addr::from(bytes))
+        } else {
+            if addr_hex.len() != 8 {
+                return None;
+            }
+            let word = u32::from_str_radix(addr_hex, 16).ok()?;
+            IpAddr::V4(Ipv4Addr::from(word.to_ne_bytes()))
+        };
+        Some(SocketAddr::new(ip, port))
+    }
+
+    fn unmap_v4_pair(local: SocketAddr, remote: SocketAddr) -> (SocketAddr, SocketAddr) {
+        match (local, remote) {
+            (SocketAddr::V6(local_v6), SocketAddr::V6(remote_v6)) => {
+                match (local_v6.ip().to_ipv4_mapped(), remote_v6.ip().to_ipv4_mapped()) {
+                    (Some(local_v4), Some(remote_v4)) => (
+                        SocketAddr::new(IpAddr::V4(local_v4), local_v6.port()),
+                        SocketAddr::new(IpAddr::V4(remote_v4), remote_v6.port()),
+                    ),
+                    _ => (local, remote),
+                }
+            }
+            _ => (local, remote),
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+mod socket {
+    use std::collections::HashMap;
+    use std::net::SocketAddr;
+
+    use super::proc_net;
+
+    /// The local and remote ends of the established TCP connection on `process`'s lowest
+    /// descriptor, read from `/proc/<pid>/fd` and `/proc/<pid>/net/tcp{,6}`.
+    pub(super) fn first_connection(process: u32) -> Option<(SocketAddr, SocketAddr)> {
+        let entries = std::fs::read_dir(format!("/proc/{process}/fd")).ok()?;
+        let mut sockets: Vec<(u32, u64)> = Vec::new();
+        for entry in entries.flatten() {
+            let Ok(fd) = entry.file_name().to_string_lossy().parse::<u32>() else { continue };
+            let Ok(target) = std::fs::read_link(entry.path()) else { continue };
+            if let Some(inode) = proc_net::socket_inode(&target.to_string_lossy()) {
+                sockets.push((fd, inode));
+            }
+        }
+        if sockets.is_empty() {
+            return None;
+        }
+        let mut established = HashMap::new();
+        if let Ok(tcp) = std::fs::read_to_string(format!("/proc/{process}/net/tcp")) {
+            proc_net::parse_proc_tcp(&tcp, false, &mut established);
+        }
+        if let Ok(tcp6) = std::fs::read_to_string(format!("/proc/{process}/net/tcp6")) {
+            proc_net::parse_proc_tcp(&tcp6, true, &mut established);
+        }
+        proc_net::first_by_fd(&mut sockets, &established)
+    }
+}
+
+/// Reading another process's sockets is written for macOS and Linux, so a master elsewhere is
+/// never moved.
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 mod socket {
     use std::net::SocketAddr;
 
@@ -265,13 +388,12 @@ mod socket {
 
 #[cfg(test)]
 mod tests {
-    #[cfg(target_os = "macos")]
-    use std::net::Ipv6Addr;
-    use std::net::{Ipv4Addr, TcpListener};
+    use std::collections::HashMap;
+    use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, TcpListener};
     use std::sync::OnceLock;
     use std::time::{Duration, Instant};
 
-    use super::{Interfaces, Rerouting, Routes, SystemRoutes};
+    use super::{Interfaces, Rerouting, Routes, SystemRoutes, proc_net};
 
     #[cfg(target_os = "macos")]
     const LOOPBACK: &str = "lo0";
@@ -355,16 +477,26 @@ mod tests {
     }
 
     /// Another process holding a connection, since this one's own sockets are every test's.
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn a_process_s_connection_is_read_with_its_interface_and_far_end() {
-        for listener in [
-            TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap(),
-            TcpListener::bind((Ipv6Addr::LOCALHOST, 0)).unwrap(),
-        ] {
+        let mut listeners = vec![TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap()];
+        match TcpListener::bind((Ipv6Addr::LOCALHOST, 0)) {
+            Ok(v6) => listeners.push(v6),
+            Err(error) if error.kind() == std::io::ErrorKind::AddrNotAvailable => {}
+            Err(error) => panic!("IPv6 loopback bind failed unexpectedly: {error}"),
+        }
+        for listener in listeners {
             let remote = listener.local_addr().unwrap();
-            let mut holding = std::process::Command::new("/usr/bin/nc")
-                .args([remote.ip().to_string(), remote.port().to_string()])
+            let mut holding = std::process::Command::new("python3")
+                .args([
+                    "-c",
+                    "import socket, sys; \
+                     s = socket.create_connection((sys.argv[1], int(sys.argv[2]))); \
+                     sys.stdin.read()",
+                    &remote.ip().to_string(),
+                    &remote.port().to_string(),
+                ])
                 .stdin(std::process::Stdio::piped())
                 .spawn()
                 .unwrap();
@@ -384,7 +516,7 @@ mod tests {
         }
     }
 
-    #[cfg(target_os = "macos")]
+    #[cfg(any(target_os = "macos", target_os = "linux"))]
     #[test]
     fn a_process_with_no_connection_says_nothing() {
         let mut idle = std::process::Command::new("/bin/sleep").arg("60").spawn().unwrap();
@@ -392,6 +524,72 @@ mod tests {
         idle.kill().unwrap();
         idle.wait().unwrap();
         assert_eq!(held, None);
+    }
+
+    #[test]
+    fn proc_net_parses_established_ipv4_and_ipv6_and_picks_lowest_fd() {
+        fn v4_hex(ip: Ipv4Addr) -> String {
+            format!("{:08X}", u32::from_ne_bytes(ip.octets()))
+        }
+        fn v6_hex(ip: Ipv6Addr) -> String {
+            use std::fmt::Write as _;
+            let octets = ip.octets();
+            let mut out = String::with_capacity(32);
+            for chunk in octets.chunks_exact(4) {
+                let word = u32::from_ne_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]);
+                let _ = write!(out, "{word:08X}");
+            }
+            out
+        }
+
+        assert_eq!(proc_net::socket_inode("socket:[98765]"), Some(98765));
+        assert_eq!(proc_net::socket_inode("socket:[0]"), None);
+        assert_eq!(proc_net::socket_inode("pipe:[98765]"), None);
+
+        let tcp4 = format!(
+            "  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n\
+               0: {l4}:C350 {r4}:0016 01 00000000:00000000 00:00000000 00000000  1000        0 1001 1 0\n\
+               1: {l4}:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1002 1 0\n\
+               2: {l4}:C351 {r4}:0016 01 00000000:00000000 00:00000000 00000000  1000        0 0 1 0\n",
+            l4 = v4_hex(Ipv4Addr::new(192, 168, 1, 10)),
+            r4 = v4_hex(Ipv4Addr::new(10, 0, 0, 5)),
+        );
+        let tcp6 = format!(
+            "  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n\
+               0: {l6}:D000 {r6}:0016 01 00000000:00000000 00:00000000 00000000  1000        0 2001 1 0\n\
+               1: {lm}:D001 {rm}:0016 01 00000000:00000000 00:00000000 00000000  1000        0 2002 1 0\n",
+            l6 = v6_hex(Ipv6Addr::LOCALHOST),
+            r6 = v6_hex(Ipv6Addr::new(0x2001, 0x0db8, 0, 0, 0, 0, 0, 2)),
+            lm = v6_hex(Ipv4Addr::LOCALHOST.to_ipv6_mapped()),
+            rm = v6_hex(Ipv4Addr::new(10, 0, 0, 8).to_ipv6_mapped()),
+        );
+
+        let mut established = HashMap::new();
+        proc_net::parse_proc_tcp(&tcp4, false, &mut established);
+        proc_net::parse_proc_tcp(&tcp6, true, &mut established);
+
+        // LISTEN (0A) and inode 0 are ignored.
+        assert!(!established.contains_key(&1002));
+        assert!(!established.contains_key(&0));
+
+        // IPv4-mapped IPv6 pair is unmapped to IPv4.
+        assert_eq!(
+            established.get(&2002),
+            Some(&(
+                SocketAddr::new(IpAddr::V4(Ipv4Addr::LOCALHOST), 0xD001),
+                SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 8)), 22),
+            ))
+        );
+
+        // Lowest established FD wins even when descriptors arrive unsorted.
+        let mut fds = vec![(9, 2001), (3, 1002), (5, 1001)];
+        assert_eq!(
+            proc_net::first_by_fd(&mut fds, &established),
+            Some((
+                SocketAddr::new(IpAddr::V4(Ipv4Addr::new(192, 168, 1, 10)), 0xC350),
+                SocketAddr::new(IpAddr::V4(Ipv4Addr::new(10, 0, 0, 5)), 22),
+            ))
+        );
     }
 
     #[test]

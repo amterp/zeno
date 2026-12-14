@@ -87,7 +87,7 @@ fn a_master_stays_where_it_is_when_a_new_login_fails() {
     let (laptop, scratch) = (Arc::new(Laptop::default()), fake::Scratch::new());
     let (tunnel, control) = open(&laptop, &scratch);
     fake::refuse_logins(&control);
-    stays(&laptop, &control, "a login to be tried", "run");
+    stays(&laptop, &control, "a login to be tried", "login");
     drop(tunnel);
 }
 
@@ -98,7 +98,7 @@ fn a_master_behind_a_proxy_stays_where_it_is() {
     let (tunnel, control) = open(&laptop, &scratch);
     fake::behind_a_proxy(&control);
     stays(&laptop, &control, "its config to be read", "config");
-    assert_eq!(fake::count(&control, "run"), 0, "{:?}", fake::asked(&control));
+    assert_eq!(fake::count(&control, "login"), 0, "{:?}", fake::asked(&control));
     let now = tunnel.interfaces().expect("the interfaces are known");
     assert_eq!((now.held.as_str(), now.preferred.as_str()), ("en0", "en8"));
     drop(tunnel);

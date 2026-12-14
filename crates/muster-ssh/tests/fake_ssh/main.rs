@@ -12,3 +12,4 @@ mod latency;
 mod rerouted;
 mod sealed;
 mod slow_check;
+mod wake;

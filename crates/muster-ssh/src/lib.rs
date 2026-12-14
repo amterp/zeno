@@ -26,6 +26,7 @@ mod remote;
 mod route;
 pub mod transfer;
 mod tunnel;
+mod wake;
 
 /// `program`, set to keep the caller's descriptors out of it. An ssh master outlives the call
 /// that started it, so a socket the caller held at that moment would otherwise stay open inside
@@ -41,7 +42,8 @@ pub use remote::{Platform, Remote, quoted};
 pub use route::{Connection, Interfaces, Routes, SystemRoutes};
 pub use tunnel::end_master_at;
 pub use tunnel::{
-    Failure, FailureKind, Forward, MasterIdentity, Report, Reverse, State, Tunnel, WindowForward,
-    connect_streamlocal, master_arguments, remote_environment, remote_environment_classified,
-    reverse_arguments,
+    Failure, FailureKind, Forward, MasterIdentity, MasterProbe, Probe, Report, Reverse, State,
+    Tunnel, WindowForward, connect_streamlocal, master_arguments, remote_environment,
+    remote_environment_classified, reverse_arguments,
 };
+pub use wake::{ClockReading, SleepClock, SystemClock};

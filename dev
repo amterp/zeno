@@ -1023,12 +1023,12 @@ fn run_linux_tier(on):
         print_err("Start Docker Desktop (open -a Docker), then run ./dev --linux again.")
         exit(1)
     native = stdout.trim() == "x86_64" ? "x86_64-unknown-linux-musl" : "aarch64-unknown-linux-musl"
-    listed = $`cargo test -p muster-daemon -p muster-detect -p muster-msg --target {native} -- --list`
+    listed = $`cargo test -p muster-daemon -p muster-detect -p muster-msg -p muster-ssh --target {native} -- --list`
     names = listed.split("\n").filter(fn(line) line.ends_with(": test"))
     if len(names) == 0:
         fail_empty_suite("Linux ({native})", "Check that crates/muster-daemon/tests/ and crates/muster-detect/tests/ still exist.")
     print(dim("{len(names)} test(s) on {native}"))
-    $`cargo test -p muster-daemon -p muster-detect -p muster-msg --target {native} --no-fail-fast`
+    $`cargo test -p muster-daemon -p muster-detect -p muster-msg -p muster-ssh --target {native} --no-fail-fast`
     for other in LINUX_DAEMONS.filter(fn(target) target != native):
         print(dim("\nNot run on {other}, which docker here would emulate. CI runs it on every push,"))
         print(dim("and ./dev --linux --on <ssh host> runs it on a machine that has that processor."))
@@ -1836,8 +1836,8 @@ fn build_linux_daemons():
 //
 // `chosen` is what --changed chose, or null for all of it.
 fn lint_linux(chosen):
-    if chosen == null or any_of(["muster-daemon", "muster-detect", "muster-msg"], chosen.rust):
-        $`cargo clippy -p muster-daemon -p muster-detect -p muster-msg --all-targets --target aarch64-unknown-linux-musl -- -D warnings`
+    if chosen == null or any_of(["muster-daemon", "muster-detect", "muster-msg", "muster-ssh"], chosen.rust):
+        $`cargo clippy -p muster-daemon -p muster-detect -p muster-msg -p muster-ssh --all-targets --target aarch64-unknown-linux-musl -- -D warnings`
     // The CLI's own code only: its tests drive a window, whose seam is macOS's. With it the
     // daemon start it links, whose Linux half no Mac build compiles either.
     if chosen == null or any_of(["muster-cli", "muster-daemon-launch"], chosen.rust):

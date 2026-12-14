@@ -16,6 +16,28 @@ use muster_core::reconnect::Attempts;
 
 use crate::remote::{Remote, client_arguments, master_client_arguments, quoted};
 use crate::route::{Interfaces, Rerouting, Routes, SystemRoutes};
+use crate::wake::{SleepClock, SystemClock, WakeDetector};
+
+/// One bounded SSH-layer liveness check over an existing master. A trait, so a test can stage a
+/// dead or healthy link without waiting on a real network.
+pub trait Probe: Send + Sync {
+    fn check(&self, forward: &Forward, stopping: &AtomicBool) -> Result<(), String>;
+}
+
+/// Runs `true` over the existing master via `-S`, bounded by [`PROBE_WITHIN`].
+///
+/// Exercises only the SSH connection and remote shell, never the forwarded daemon socket, so a
+/// slow or busy remote daemon cannot fail the probe (Fencil `ssh-latency-split`).
+#[derive(Debug, Clone, Copy)]
+pub struct MasterProbe;
+
+impl Probe for MasterProbe {
+    fn check(&self, forward: &Forward, stopping: &AtomicBool) -> Result<(), String> {
+        let mut arguments = through_master(forward);
+        arguments.push("true".to_string());
+        asked(&arguments, PROBE_WITHIN, stopping).map(drop)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FailureKind {
@@ -285,6 +307,25 @@ impl Tunnel {
         cancel: &AtomicBool,
         routes: Arc<dyn Routes>,
     ) -> Result<Tunnel, Failure> {
+        Self::open_supervised(
+            forward,
+            report,
+            cancel,
+            routes,
+            Arc::new(SystemClock),
+            Arc::new(MasterProbe),
+        )
+    }
+
+    /// [`Tunnel::open_until`], with injected routes, sleep clock, and liveness probe for tests.
+    pub fn open_supervised(
+        forward: Forward,
+        report: Report,
+        cancel: &AtomicBool,
+        routes: Arc<dyn Routes>,
+        clock: Arc<dyn SleepClock>,
+        probe: Arc<dyn Probe>,
+    ) -> Result<Tunnel, Failure> {
         if forward.local_socket.len() > SUN_PATH_LIMIT
             || forward.control_path.len() > SUN_PATH_LIMIT
         {
@@ -315,7 +356,7 @@ impl Tunnel {
         };
         tunnel.wait_until_ready(cancel)?;
         forward_back(&tunnel.forward);
-        tunnel.supervisor = Some(tunnel.supervise(report, routes));
+        tunnel.supervisor = Some(tunnel.supervise(report, routes, clock, probe));
         Ok(tunnel)
     }
 
@@ -416,8 +457,16 @@ impl Tunnel {
     /// a backgrounded master apart from a replacement that carries no panes.
     ///
     /// A master that works is replaced too, when its host is now reached by another interface
-    /// than the one it was opened on ([`reroute`]).
-    fn supervise(&self, report: Report, routes: Arc<dyn Routes>) -> JoinHandle<()> {
+    /// than the one it was opened on ([`reroute`]). After system wake or a route change, one
+    /// bounded SSH-layer probe checks whether the existing master still reaches its host, and
+    /// recycles it only when that probe fails.
+    fn supervise(
+        &self,
+        report: Report,
+        routes: Arc<dyn Routes>,
+        sleep_clock: Arc<dyn SleepClock>,
+        probe: Arc<dyn Probe>,
+    ) -> JoinHandle<()> {
         let forward = self.forward.clone();
         let child = Arc::clone(&self.child);
         let interfaces = Arc::clone(&self.interfaces);
@@ -426,11 +475,12 @@ impl Tunnel {
             let mut attempts = Attempts::new();
             // Whether the last check went unanswered, which is what one more is allowed.
             let mut silent = false;
-            let mut rerouting = Rerouting::default();
+            let mut state = SupervisionState::new(sleep_clock.as_ref());
             while !stopping.load(Ordering::Relaxed) {
                 if !sleep_unless_stopping(HEALTH_POLL, &stopping) {
                     return;
                 }
+                state.poll_wake(sleep_clock.as_ref());
                 let checked = check_tunnel(&forward, &child);
                 let now = checked.is_ok().then(|| read_interfaces(&child, routes.as_ref()));
                 let now = now.flatten();
@@ -442,9 +492,7 @@ impl Tunnel {
                             log::info("tunnel.settled", fields! { "host" => forward.host.clone() });
                             report(State::Reachable);
                         }
-                        if reroute(&forward, &stopping, now, &mut rerouting)
-                            && !reopen(&forward, &child, &stopping)
-                        {
+                        if state.on_healthy(&forward, &child, &stopping, probe.as_ref(), now) {
                             return;
                         }
                         continue;
@@ -474,6 +522,7 @@ impl Tunnel {
                     }
                     Err(failure) => {
                         silent = false;
+                        state.on_down();
                         failure.into_detail()
                     }
                 };
@@ -518,6 +567,200 @@ impl Tunnel {
                 }
             }
         })
+    }
+}
+
+/// Observed preferred-interface state for one master across supervisor polls.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RouteMemory {
+    /// No route has been observed yet (or the host is proxied so its sockets are forwards).
+    Unknown,
+    /// The host had a readable preferred interface on the last poll.
+    Known(String),
+    /// A direct host's route disappeared; hold wake and route probes until a route returns so a
+    /// brief Wi-Fi drop does not probe into a missing route and end a surviving master.
+    Lost { from: String },
+}
+
+/// A change in which interface the OS prefers for a direct master's remote address.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum RouteChange {
+    Switched { from: String, to: String },
+    Returned { from: String, to: String },
+}
+
+fn observe_route(
+    memory: &mut RouteMemory,
+    now: Option<&Interfaces>,
+    forward: &Forward,
+    stopping: &AtomicBool,
+) -> Option<RouteChange> {
+    let current = now.map(|interfaces| interfaces.preferred.clone());
+    match (memory.clone(), current) {
+        (RouteMemory::Unknown, Some(preferred)) => {
+            *memory = RouteMemory::Known(preferred);
+            None
+        }
+        (RouteMemory::Known(from), Some(to)) if from != to => {
+            if dials_its_host(forward, stopping) {
+                *memory = RouteMemory::Known(to.clone());
+                Some(RouteChange::Switched { from, to })
+            } else {
+                *memory = RouteMemory::Unknown;
+                None
+            }
+        }
+        (RouteMemory::Known(from), None) => {
+            // Only enter `Lost` for direct hosts: behind `ProxyJump` or `ProxyCommand`, a
+            // disappearing socket is a closed forwarded connection, not a lost host route.
+            *memory = if dials_its_host(forward, stopping) {
+                RouteMemory::Lost { from }
+            } else {
+                RouteMemory::Unknown
+            };
+            None
+        }
+        (RouteMemory::Lost { from }, Some(to)) => {
+            *memory = RouteMemory::Known(to.clone());
+            Some(RouteChange::Returned { from, to })
+        }
+        _ => None,
+    }
+}
+
+fn describe_trigger(
+    slept: Option<Duration>,
+    route_change: Option<&RouteChange>,
+) -> (&'static str, String) {
+    let wake_text = slept.map(|d| format!("system woke after {}s of sleep", d.as_secs()));
+    let route_text = route_change.map(|change| match change {
+        RouteChange::Switched { from, to } => {
+            format!("preferred interface changed from {from} to {to}")
+        }
+        RouteChange::Returned { from, to } if from == to => {
+            format!("route returned on interface {to}")
+        }
+        RouteChange::Returned { from, to } => {
+            format!("route returned on interface {to} (was {from})")
+        }
+    });
+    match (wake_text, route_text) {
+        (Some(wake), Some(route)) => ("wake_and_route_change", format!("{wake}; {route}")),
+        (Some(wake), None) => ("wake", wake),
+        (None, Some(route)) => ("route_change", route),
+        (None, None) => ("none", String::new()),
+    }
+}
+
+/// Per-tunnel wake, route, and rerouting state carried across supervisor polls.
+struct SupervisionState {
+    wake: WakeDetector,
+    pending_wake: Option<Duration>,
+    route_memory: RouteMemory,
+    rerouting: Rerouting,
+}
+
+impl SupervisionState {
+    fn new(clock: &dyn SleepClock) -> SupervisionState {
+        SupervisionState {
+            wake: WakeDetector::new(clock),
+            pending_wake: None,
+            route_memory: RouteMemory::Unknown,
+            rerouting: Rerouting::default(),
+        }
+    }
+
+    fn poll_wake(&mut self, clock: &dyn SleepClock) {
+        if let Some(slept) = self.wake.poll(clock) {
+            self.pending_wake = Some(self.pending_wake.map_or(slept, |prev| prev + slept));
+        }
+    }
+
+    fn on_down(&mut self) {
+        self.pending_wake = None;
+        self.route_memory = RouteMemory::Unknown;
+    }
+
+    /// Handles one poll where `check_tunnel` succeeded: probes on wake or route change and
+    /// moves to a new interface once settled. Returns `true` if the tunnel is stopping.
+    fn on_healthy(
+        &mut self,
+        forward: &Forward,
+        child: &Arc<Mutex<Master>>,
+        stopping: &Arc<AtomicBool>,
+        probe: &dyn Probe,
+        now: Option<Interfaces>,
+    ) -> bool {
+        let route_change = observe_route(&mut self.route_memory, now.as_ref(), forward, stopping);
+        let slept = if matches!(self.route_memory, RouteMemory::Lost { .. }) {
+            // Hold any pending wake until a route is back; probing with no route always fails.
+            None
+        } else {
+            self.pending_wake.take()
+        };
+        if probe_if_triggered(forward, stopping, probe, slept, route_change.as_ref()) {
+            self.pending_wake = None;
+            self.route_memory = RouteMemory::Unknown;
+            self.rerouting = Rerouting::default();
+            return !reopen(forward, child, stopping);
+        }
+        if reroute(forward, stopping, now, &mut self.rerouting) {
+            self.pending_wake = None;
+            self.route_memory = RouteMemory::Unknown;
+            return !reopen(forward, child, stopping);
+        }
+        false
+    }
+}
+
+/// Runs one bounded SSH-layer probe over the master when wake or a route change was detected.
+/// Returns `true` only when the probe failed and the master should be recycled.
+fn probe_if_triggered(
+    forward: &Forward,
+    stopping: &AtomicBool,
+    probe: &dyn Probe,
+    slept: Option<Duration>,
+    route_change: Option<&RouteChange>,
+) -> bool {
+    if slept.is_none() && route_change.is_none() {
+        return false;
+    }
+    let (trigger, detected) = describe_trigger(slept, route_change);
+    match probe.check(forward, stopping) {
+        Ok(()) => {
+            log::info(
+                "tunnel.probed",
+                fields! {
+                    "host" => forward.host.clone(),
+                    "trigger" => trigger,
+                    "detected" => detected,
+                    "probe" => "ok",
+                    "action" => "kept the existing master",
+                },
+            );
+            false
+        }
+        Err(detail) => {
+            if stopping.load(Ordering::Relaxed) {
+                return false;
+            }
+            log::warn(
+                "tunnel.probe_failed",
+                fields! {
+                    "host" => forward.host.clone(),
+                    "trigger" => trigger,
+                    "detected" => detected,
+                    "detail" => detail,
+                    "action" => "ending the master and reopening it",
+                    "impact" => "this machine's panes pause while the master reopens, and any \
+                                 file copy in flight stops",
+                    "check" => "if the master does not come back, check that this machine has a \
+                                network route to the host, that any VPN has reconnected, and \
+                                that `ssh` to the host works from a terminal",
+                },
+            );
+            true
+        }
     }
 }
 
@@ -679,6 +922,9 @@ fn reopen(forward: &Forward, child: &Arc<Mutex<Master>>, stopping: &Arc<AtomicBo
                         "impact" => "this daemon stays unreachable and its panes \
                                      stay as they were; the window is otherwise \
                                      unaffected",
+                        "check" => "whether this machine has a network route to the host, \
+                                    whether a VPN needs to reconnect, and whether `ssh` to \
+                                    the host works from a terminal",
                     },
                 ),
             }
@@ -690,6 +936,9 @@ fn reopen(forward: &Forward, child: &Arc<Mutex<Master>>, stopping: &Arc<AtomicBo
                 "detail" => refusal,
                 "impact" => "this daemon stays unreachable and its panes stay as \
                              they were; the window is otherwise unaffected",
+                "check" => "whether this machine has a network route to the host, whether a \
+                            VPN needs to reconnect, and whether `ssh` to the host works from \
+                            a terminal",
             },
         ),
     }
@@ -706,9 +955,14 @@ const STOP_CHECK: Duration = Duration::from_millis(250);
 ///
 /// Slower than the slice above, because the question is a subprocess now rather than a syscall
 /// on a handle. Nothing recovers sooner for asking four times a second: ssh's own
-/// `ServerAlive` settings take about forty-five seconds to notice a black-holed connection,
-/// and the first retry after a real drop waits 1.25s regardless.
+/// `ServerAlive` settings (15s idle + 3 x 15s probes) take about a minute to notice a
+/// black-holed connection when neither wake nor a route change triggered a probe, and the first
+/// retry after a real drop waits 1.25s regardless.
 const HEALTH_POLL: Duration = Duration::from_secs(1);
+
+/// How long an SSH-layer liveness probe after wake or a route change gets before the master is
+/// treated as dead.
+const PROBE_WITHIN: Duration = Duration::from_secs(5);
 
 /// How long a control request gets before the master is treated as not answering.
 ///
