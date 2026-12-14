@@ -628,10 +628,19 @@ The action below uses `run_on = "workstation"` so triggering it from a local pan
 machine's pane always runs on the workstation daemon, where window state and the scratchpad's
 stored ID live. The first call creates a quiet window-scoped float and focuses it. Subsequent
 calls minimize it when visible, restore and focus it when minimized, move it onto the active
-window if it drifted elsewhere, and recreate it if you closed it.
+window if it drifted elsewhere, and recreate it if you closed it. The action reports an error
+when a pane operation fails.
 
 ```lua
 local RECT = { x = 0.15, y = 0.15, w = 0.7, h = 0.65 }
+
+local function failure(result)
+  if result.outcome ~= "done" then return { exit = 1, stderr = result.reason or result.outcome } end
+end
+
+local function show(pane)
+  return failure(muster.pane.focus(pane, { await = true })) or "shown"
+end
 
 muster.action("scratchpad", { title = "Toggle scratchpad", run_on = "workstation" }, function(ctx)
   local win = ctx.window or (muster.window.focused() or {}).id
@@ -652,27 +661,24 @@ muster.action("scratchpad", { title = "Toggle scratchpad", run_on = "workstation
       rect = RECT,
       await = true,
     }
-    if made.outcome ~= "done" then return { exit = 1, stderr = made.reason or made.outcome } end
+    local err = failure(made)
+    if err then return err end
     assert(muster.store:set("scratchpad_pane", made.pane))
-    muster.pane.focus(made.pane, { await = true })
-    return "shown"
+    return show(made.pane)
   end
 
   local f = pane.floating
   if f and f.scope == "window" and f.window == win then
     if not f.minimized then
-      muster.pane.move(pane, { minimized = true, await = true })
-      return "hidden"
+      return failure(muster.pane.move(pane, { minimized = true, await = true })) or "hidden"
     end
-    muster.pane.focus(pane, { await = true })
-    return "shown"
+    return show(pane)
   end
 
-  muster.pane.move(pane, {
+  local moved = muster.pane.move(pane, {
     floating = true, scope = "window", window = win, rect = RECT, minimized = false, await = true,
   })
-  muster.pane.focus(pane, { await = true })
-  return "shown"
+  return failure(moved) or show(pane)
 end)
 ```
 
