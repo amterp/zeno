@@ -27,7 +27,10 @@ The rest of this section is about a canvas kept off the network: an HTML canvas 
 remote resource loads, cancels navigation, and refuses frames and pop-up windows. An HTML canvas
 under `"offline"` runs its document's scripts under WebKit's Lockdown Mode; under `"no-scripts"`,
 and in a Markdown or image canvas, scripts never run. The load rules do not cover WebRTC, and
-Lockdown Mode removes it, along with WebAssembly and WebGL. DNS was not measured: a script can name a host, through a
+Lockdown Mode removes it, along with WebAssembly and WebGL. WebKit connects to a link's server
+before it asks whether the navigation is allowed, so Muster turns that off with a WebKit switch
+that is not public; on a macOS whose WebKit lacks the switch, these canvases show an error
+instead of the page. DNS was not measured: a script can name a host, through a
 `dns-prefetch` hint or a navigation the view refuses, and whether WebKit then looks that name up
 is unknown. If it does, nothing Muster sets is known to stop it, and a page could put data into
 the name it asks for. A person can select and copy a canvas's contents and open permitted links

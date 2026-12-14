@@ -59,9 +59,43 @@ while the test server left those requests waiting.
 `alert`, `confirm` and `prompt` in an inline script each reached the UI delegate in order, and the
 page received what the delegate answered.
 
-## 5. Not measured
+## 5. The connection WebKit makes for a link before the navigation is decided
 
-- `isSecureContext` for this origin, and so which APIs limited to secure contexts are missing.
+When a link is activated, WebKit opens a TCP connection to its server before the navigation
+delegate is asked, and keeps it when the delegate cancels. No HTTP request follows. The content
+rule list and Lockdown Mode do not stop it. Canceling the click in a listener does, which is what
+the shell's click script is for, but these clicks never reach a listener on the window:
+
+| Click | Why the window's listener misses it |
+|---|---|
+| a script calls `click()` on an `<a>` that is not in the document | the event has no path to the window |
+| a link in a closed shadow root, clicked by a script or a person; with scripts off, one in `<template shadowrootmode="closed">` | the event's path hides the link |
+| a link clicked after `document.open()`, or after `document.write()` once the page has loaded | reopening removes every listener on the window, in every script world |
+
+Each gave one accepted connection on a loopback listener in three runs of three, with the data
+store `WKWebsiteDataStore.nonPersistent()`. The first two rows gave the same at the commit before
+the custom scheme, so they do not come from it. These runs used the shell's `WKCanvasBrowser`
+built into a scratch app; the suite does not hold them.
+
+A data store made from the private `_WKWebsiteDataStoreConfiguration`
+(`initNonPersistentConfiguration`, then `-[WKWebsiteDataStore _initWithConfiguration:]`) with
+`allowsServerPreconnect` set to false gave no connection in every row, three runs of three, and
+the same store with the switch left true gave one, so the switch is what stops it. The delegate
+still saw and refused each navigation. The page loaded from `muster-canvas://`, and
+`localStorage` worked, as with the public store. `CanvasWebKitTests` holds the zero for the
+scripted rows.
+
+Reopening also removes listeners from `performance`. It leaves those on `visualViewport`, which
+both script worlds share, so a script in the page's world can tell the shell's script, in its
+own world, to listen again.
+
+Whether the connection is preceded by a DNS lookup, and whether the switch stops that too, was
+not measured.
+
+## 6. Not measured
+
+- Which APIs limited to secure contexts this origin has. `isSecureContext` read true in the
+  scratch app; no test holds it.
 - `WebSocket`, `EventSource` and `sendBeacon` from a page allowed the network.
 - The sheets themselves, the file chooser, a right-click and a person's click on a link: each
   needs a key window, and the tests have none.

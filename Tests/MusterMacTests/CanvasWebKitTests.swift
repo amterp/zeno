@@ -235,6 +235,45 @@ struct CanvasWebKitTests {
     #expect(canvas.seen.opened.isEmpty)
   }
 
+  /// WebKit connects to a link's server before it asks whether the navigation is allowed, and
+  /// each of these is a click the page's click listener never sees: on a link outside the
+  /// document, on one in a closed shadow root, and after reopening the document, which drops
+  /// every listener on its window.
+  @Test(
+    "an offline page reaches no listener by clicking a link its click listener cannot see",
+    arguments: [
+      "const a = document.createElement('a'); a.href = url; a.click();",
+      """
+      const root = document.body.appendChild(document.createElement("div"))
+        .attachShadow({mode: "closed"});
+      root.innerHTML = link; root.querySelector("a").click();
+      """,
+      """
+      document.open(); document.write(link); document.close();
+      document.getElementById("link").click();
+      """,
+      "document.writeln(link); document.close(); document.getElementById('link').click();",
+      """
+      const frame = document.body.appendChild(document.createElement("iframe"));
+      const open = frame.contentDocument.open, write = frame.contentDocument.write;
+      open.call(document); write.call(document, link); document.close();
+      document.getElementById("link").click();
+      """,
+    ])
+  func unseenLinkClicksReachNoListener(click: String) async throws {
+    let tcp = try LoopbackListener(stream: true)
+    let url = "http://127.0.0.1:\(tcp.port)/link"
+    let canvas = try await LoadedCanvas(html: "<p>Before</p>", scripts: true)
+    defer { canvas.close() }
+    _ = try await canvas.webView.callAsyncJavaScript(
+      click, arguments: ["url": url, "link": #"<a id="link" href="\#(url)">Link</a>"#],
+      in: nil, contentWorld: .page)
+    // A connection WebKit starts speculatively can trail the click that caused it.
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(tcp.count() == 0)
+    #expect(canvas.seen.opened.isEmpty)
+  }
+
   @Test("an offline page that reopens its document still has its link clicks intercepted")
   func reopenedDocumentKeepsItsListeners() async throws {
     let canvas = try await LoadedCanvas(html: "<p>Before</p>", scripts: true)

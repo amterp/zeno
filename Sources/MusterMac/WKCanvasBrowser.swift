@@ -176,6 +176,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       prepared = (policy, nil)
       return
     }
+    guard Self.storeWithoutPreconnect() != nil else { throw Failure.rulesUnavailable }
     let json = try Self.ruleJSON(allowing: policy.loadSchemes)
     let digest = SHA256.hash(data: Data(json.utf8))
       .map { String(format: "%02x", $0) }.joined()
@@ -197,7 +198,9 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     // A page continues to run under its original rules until its web view is discarded.
     discardWebView()
     let configuration = WKWebViewConfiguration()
-    configuration.websiteDataStore = .nonPersistent()
+    configuration.websiteDataStore =
+      policy.allowNetwork
+      ? .nonPersistent() : Self.storeWithoutPreconnect() ?? .nonPersistent()
     let preferences: WKWebpagePreferences = configuration.defaultWebpagePreferences
     // The load rules do not cover WebRTC, and Lockdown Mode removes it, so a page kept off the
     // network runs scripts only under it. This is the setting macOS 26.4 also spells
@@ -227,6 +230,39 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     self.policy = policy
     view.addSubview(webView)
     focusWindow?.makeFirstResponder(webView)
+  }
+
+  /// A store that keeps nothing on disk and in which WebKit does not connect to a link's server
+  /// while the navigation is still being decided. WebKit makes that connection before it asks
+  /// whether the navigation is allowed, and no rule list stops it, so without this a link the
+  /// page's click listener never sees (one outside the document, or in a closed shadow root)
+  /// opens a connection the refusal comes too late for
+  /// (docs/observations/webkit-22625.2.8.11.9.md). The switch is WebKit's own and private, so
+  /// nothing is returned where this WebKit lacks it, and a page kept off the network is not
+  /// shown there.
+  static func storeWithoutPreconnect() -> WKWebsiteDataStore? {
+    let allocate = NSSelectorFromString("alloc")
+    let makeConfiguration = NSSelectorFromString("initNonPersistentConfiguration")
+    let makeStore = NSSelectorFromString("_initWithConfiguration:")
+    let key = "allowsServerPreconnect"
+    guard
+      let configurations = NSClassFromString("_WKWebsiteDataStoreConfiguration") as? NSObject.Type,
+      configurations.instancesRespond(to: makeConfiguration),
+      configurations.instancesRespond(to: NSSelectorFromString("setAllowsServerPreconnect:")),
+      configurations.instancesRespond(to: NSSelectorFromString(key)),
+      WKWebsiteDataStore.instancesRespond(to: makeStore),
+      // `alloc` hands its one reference to the initializer, which hands it back.
+      let blank = configurations.perform(allocate)?.takeUnretainedValue() as? NSObject,
+      let configuration = blank.perform(makeConfiguration)?.takeRetainedValue() as? NSObject
+    else { return nil }
+    configuration.setValue(false, forKey: key)
+    guard configuration.value(forKey: key) as? Bool == false,
+      let unmade = WKWebsiteDataStore.perform(allocate)?.takeUnretainedValue() as? NSObject,
+      let store = unmade.perform(makeStore, with: configuration)?.takeRetainedValue()
+        as? WKWebsiteDataStore,
+      !store.isPersistent
+    else { return nil }
+    return store
   }
 
   static func ruleJSON(allowing schemes: [String]) throws -> String {
