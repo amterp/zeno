@@ -1,0 +1,42 @@
+id = "shell-core-seam"
+question = "How do the native shell and the Rust core communicate across the in-process FFI boundary, and how is the core library packaged?"
+tags = ["architecture", "seam", "ffi", "protobuf", "cdylib", "libghostty"]
+paths = ["include/muster.h", "proto/muster.proto", "Sources/CMuster/module.modulemap", "crates/muster-seam/src/ffi.rs", "crates/muster-seam/src/lib.rs", "crates/muster-seam/Cargo.toml", "crates/muster-proto/build.rs", "crates/muster-vt/build.rs", "Sources/MusterMac/Dispatcher.swift", "Sources/MusterMac/Core.swift"]
+
+[[revisions]]
+id = "t4s0nwni"
+date = 2026-12-14
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The shell and core meet at a hand-written three-function C ABI in `include/muster.h`:
+`muster_dispatch` exchanges protobuf messages, a matching free function releases each response
+buffer, and a callback registration lets the core push encoded events to the shell unasked.
+Refusals return as a protobuf failure with prose while a null response signals a core bug or
+caught Rust panic, and protobuf bindings are generated on both sides from one schema and
+committed on neither. The continuous terminal output stream bypasses this seam from daemon to
+surface via the bridge, leaving the FFI boundary for control-plane events and occasional
+on-demand content requests such as pane reads or copy-mode rows. The core is packaged as a
+dynamic library exporting only those three functions rather than a static archive. Linking the
+core statically fails because both the core's VT engine and the app's libghostty surface
+framework embed Zig's runtime with duplicate strong symbols; a dynamic library isolates the
+core's dependency from the app's.'''
+why = '''
+Messages crossing this seam carry pane trees, agent states, and keymap resolutions rather than
+scalars, so uncommitted protobuf codegen prevents two-language drift and makes a shell/core
+mismatch unrepresentable in the repository. Because continuous terminal output stays off this
+boundary, event rates remain low enough that protobuf serialization cost does not bind.
+Hand-writing `include/muster.h` keeps the contract readable for another platform's shell without
+running a build. Rejected: a hand-rolled C struct ABI optimizes serialization speed where it does
+not bind while turning every vocabulary change into a crash-prone manual edit in two languages,
+and FlatBuffers or Cap'n Proto buy zero-copy reads that only pay off if the output stream crossed
+the seam. Rejected: returning numeric error codes blurs a core refusal with a core failure, and
+static linking collides on Zig runtime symbols.'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-08-13
+  source = "docs/mip/0001-portable-core.md"
+  note = "MIP-1 designed the protobuf C ABI seam and its History recorded the three-function dynamic library outcome; kan card a_26BJG0H5B carries a closing comment naming the protobuf C ABI under the owner's Git identity, committed alongside MIP-1 with unverified authorship and no separately attributable owner quote, so the level stays none."

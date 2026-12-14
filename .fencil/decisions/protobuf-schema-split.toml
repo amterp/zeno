@@ -1,0 +1,36 @@
+id = "protobuf-schema-split"
+question = "Does one protobuf schema serve the shell/core seam, the CLI, the daemon, and external API clients, or how are Muster's schemas split?"
+tags = ["architecture", "protobuf", "schema", "ipc", "cli", "api", "daemon"]
+paths = ["proto/muster.proto", "proto/muster_daemon.proto", "proto/muster_api.proto", "crates/muster-seam/src/command.rs", "crates/muster-cli/src/lib.rs", "crates/muster-cli/src/workspace.rs", "crates/muster-cli/src/events.rs"]
+
+[[revisions]]
+id = "0fwg74tu"
+date = 2026-12-14
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Muster splits its protocol across three protobuf schemas rather than the single schema MIP-1
+originally planned. The app schema serves both the in-process shell/core seam and window-connected
+CLI commands over the app's Unix socket, preserving one action path by construction and keeping
+field numbers stable across mismatched CLI and app builds. The internal daemon schema serves the
+app's daemon connections, pane output bridges, daemon-to-daemon links, and internal daemon-direct
+or windowless CLI commands under a versioned handshake. The public API schema serves external
+tools and public-API CLI commands (such as event streaming and workspace verbs) directly on the
+daemon's socket on its own version clock (`contracts-stay-0x`), while verb parity follows
+`shared-verbs`. MIP-10's question A is where the public schema was separated from the internal one.'''
+why = '''
+Sharing the app schema between the FFI seam and the app's command socket turns GUI and CLI parity
+into codegen rather than discipline. Replacing herdr with Muster's own daemon (MIP-3) required a
+versioned internal daemon protocol that survives app and daemon upgrades independently. Exposing
+a long-term API for external tools (MIP-10) required a standalone schema whose version and
+compatibility rules evolve independently from internal app and daemon churn. Rejected: keeping
+one schema or exposing the internal daemon protocol directly couples outside tools to internal
+behavior promises and exposes internal pane-stream and bridge controls.'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-08-13
+  source = "docs/mip/0001-portable-core.md"
+  note = "MIP-1 proposed one schema for IPC, CLI, and the agent API; MIP-3 later added the internal daemon schema and MIP-10 Question A (decided 2026-10-28) separated the public API schema. Kept at level none here because MIP-1 itself has no verbatim owner quote and the MIP-10 ruling covers only the public API boundary, not the full three-way split."

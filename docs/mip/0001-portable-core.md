@@ -191,3 +191,5 @@ call.
 - 2026-08-13 The seam exists and carries the shell's log records. The libghostty
   co-linking worry did not materialize: the core is a dylib exporting three symbols, so
   its libghostty-vt dependency is its own and never meets the surface xcframework's.
+- 2026-12-14 Decisions migrated to Fencil: `shell-core-language-split`, `shell-core-seam`,
+  `protobuf-schema-split`, `muster-bridge-rust-process`, and `seam-callback-coalescing`.

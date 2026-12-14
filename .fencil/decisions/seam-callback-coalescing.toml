@@ -1,0 +1,34 @@
+id = "seam-callback-coalescing"
+question = "How does the shell/core event callback handle a shell whose UI thread is slow to drain?"
+tags = ["architecture", "seam", "callback", "backpressure", "concurrency", "mac"]
+paths = ["crates/muster-seam/src/ffi.rs", "Sources/MusterMac/Core.swift", "Sources/MusterMac/ViewSequence.swift", "include/muster.h"]
+
+[[revisions]]
+id = "okz6rjye"
+date = 2026-12-14
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The core calls the registered event callback synchronously on whichever thread noticed the
+change, with no core-side queue and no serialization across concurrent emitters; the call returns
+once the shell has copied, decoded, and posted the event to its UI thread without waiting for the
+UI thread to apply it. The shell may skip a full-window view update that a newer view for the
+same window has already replaced, except that it retains a view preceding a conversation update
+so the pane mounts first. All other queued events run in main-queue submission order with no
+coalescing and no bounded backpressure across the seam.'''
+why = '''
+Because each view update carries a full window snapshot rather than a delta, applying a
+superseded view wastes UI-thread work and tears down and recreates pane surfaces for stale bridge
+restart counts when the UI thread lags. Skipping superseded views in place rather than moving the
+newest forward preserves main-queue submission order among the remaining events around them.
+Rejected for now: coalescing roster updates, whose ordering against per-pane state events
+mattered and which did not trigger surface rebuilds. Rejected for now: adding a bounded core-side
+event queue with backpressure before non-view lag requires it.'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-08-13
+  source = "docs/mip/0001-portable-core.md"
+  note = "MIP-1 left callback backpressure open with the note that view = f(daemon state) allows coalescing; later macOS shell fixes implemented per-window stale-view skipping while keeping the core callback synchronous and unbounded. No verbatim owner quote exists in the MIP, its card, or its commits."

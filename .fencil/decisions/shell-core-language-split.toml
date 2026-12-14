@@ -1,0 +1,37 @@
+id = "shell-core-language-split"
+question = "What languages are Muster's headless core and per-OS shells written in, and do they run in one process?"
+tags = ["architecture", "core", "shell", "rust", "swift", "cross-platform"]
+paths = ["crates/muster-core/Cargo.toml", "crates/muster-core/src/lib.rs", "crates/muster-seam/Cargo.toml", "crates/muster-daemon-client/src/lib.rs", "Sources/MusterMac/Core.swift", "Sources/MusterRenderer/Renderer.swift", "docs/architecture.md"]
+
+[[revisions]]
+id = "x5b01xv0"
+date = 2026-12-14
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Muster's headless core is written in Rust and runs in the same process as the shell, with no
+platform UI, windowing, or rendering types. Each platform shell is native to its OS: on macOS,
+Swift with AppKit (plus SwiftUI where worth the integration cost) and libghostty's native surface
+embedding. Since MIP-1, Muster replaced herdr with its own daemon (MIP-3) and moved durable
+workspace state into the local workstation daemon (`local-daemon-workspace-state`,
+`window-action-order`).'''
+why = '''
+Keeping a Swift core still forces an FFI boundary on Linux and Windows, because Swift's GUI
+bindings off Apple are not viable and non-Apple shells will be Rust or C++ either way. Putting
+the portable core in Rust places that boundary in the well-supported direction on macOS (Swift
+calling a Rust C ABI with no extra runtime) and removes it altogether on a Rust shell for Linux
+or Windows. Rejected: keeping Swift everywhere and porting later relocates FFI to Rust calling
+Swift on the least-tooled platforms and gets costlier as the core grows, worth revisiting only if
+cross-platform support is dropped. Rejected: a Go core brings a garbage collector and scheduler
+into a GUI process with poor C-export ergonomics, and a Zig core ties the core to pre-1.0 churn
+already costly to pin for libghostty alone. Rejected: running the core as a separate process adds
+process lifetime, startup ordering, and another failure mode, while protobuf leaves a socket
+transport open later.'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-08-13
+  source = "docs/mip/0001-portable-core.md"
+  note = "MIP-1 settled the Rust core and native per-OS shell split; kan card a_26BJG0H5B carries a closing comment (\"Decided: portable core in Rust, native per-OS shell, one C ABI symbol carrying protobuf between them\") under the owner's Git identity, committed alongside MIP-1 with unverified authorship and no separately attributable owner quote, so the level stays none."
