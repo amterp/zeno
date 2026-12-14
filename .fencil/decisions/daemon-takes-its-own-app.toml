@@ -22,3 +22,26 @@ through Launch Services was rejected: it would not be a child, so it could not i
 socket. Doing it in the daemon taking over rather than the one handing over means a daemon already
 running, of any version, is mended by the next update. The calls are private, so each is looked up at
 run time, and a macOS without them leaves the daemon as it was.'''
+
+[[revisions]]
+id = "lnlq5rjf"
+base = "kb5omf34"
+date = 2026-12-14
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The app it inherits from the daemon it replaces, while something is at that app's recorded path.
+When nothing is there, or only a link to its own app, the daemon replaces itself in place as its own
+app before it takes a pane. Any other failure to look at the path changes nothing. A daemon of the
+app's own version is asked to hand over for this too, once per run of the app.'''
+why = '''
+Once a process's app is deleted, macOS judges each program by its own path instead, and may refuse it
+files without asking. A daemon taking over is a child of the old one and inherits its app
+(docs/observations/macos-27.2.1.md). Starting the new daemon through Launch Services was rejected: it
+would not be a child, so it could not inherit the handoff's socket. Doing it in the daemon taking over
+rather than the one handing over means a daemon already running, of any version, is mended by the next
+update. The calls are private, so each is looked up at run time, and a macOS without them leaves the
+daemon as it was.'''
+change = "Corrects the why: macOS judges each program in such a pane by its own path, so it refuses some and not all. The answer is the same."

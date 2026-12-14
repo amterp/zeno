@@ -1228,7 +1228,7 @@ fn check_bundle_is_whole(contents):
         leads_to = ""
     if leads_to != DAEMON_BUNDLE:
         print_err(red("{link} is not a link to {DAEMON_BUNDLE}."))
-        print_err("Impact: macOS refuses external drives and protected folders to every pane still")
+        print_err("Impact: macOS may refuse external drives and protected folders to panes still")
         print_err("running from before the daemon's application was renamed.")
         print_err("Usual cause: write_daemon_bundle stopped making the link.")
         exit(1)

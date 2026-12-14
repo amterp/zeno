@@ -52,9 +52,11 @@ update and the first refusal.
 ## 3. What the refusal looks like
 
 Muster 0.32.0 renamed `MusterSessions.app` to `MusterDaemon.app`. On one machine, 153 processes were
-still charged to the old name on 2026-12-14. What they met on an external drive depended on the program:
+still charged to the old name on 2026-12-14. What they met on an external drive depended on the program,
+since each was judged by its own path:
 
 - `eza` raised a prompt under its own path.
+- `atlas` was allowed, on a consent it had been given itself.
 - `mkdir` and `diskutil` were refused with no prompt. tccd logs `Policy disallows prompt` for programs
   that ship with macOS. They print "Operation not permitted", which reads as a failing drive.
 
@@ -74,8 +76,10 @@ together with `POSIX_SPAWN_SETEXEC`, which replaces the calling process instead 
 lets a process change what it is charged to: the pid, the parent and the open descriptors stay.
 
 In the `-own` rows of the transcript the new daemon does this as it starts. It and the panes it makes
-are then charged to the new app. tccd judged it as the outer app, as it judged a daemon Launch Services
-started, so a grant given to one applies to the other.
+are then charged to the new app, by the call in section 1. tccd judged the daemon as the outer app, as
+it judged one Launch Services started. It logged no check for the new panes in these rows, so that a
+grant to Muster reaches them is inferred: in the `opened` rows, a pane charged to the same app was
+judged as the outer app.
 
 It changes nothing for processes already running. A pane that lived through the handoff stays charged
 to the old app, and so does everything started in it.

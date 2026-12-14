@@ -19,3 +19,22 @@ to those started under MusterSessions.app while nothing is at that name. In the 
 (docs/observations/macos-27.2.1.md), a link there made macOS judge panes already running as Muster
 again. Nothing else tried reaches a running pane: without the link, each has to be closed and
 reopened, which ends what it runs.'''
+
+[[revisions]]
+id = "purvwwav"
+base = "qd78fx38"
+date = 2026-12-14
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A relative link, Contents/Library/MusterSessions.app, to MusterDaemon.app. It is temporary: remove it
+once no pane started by Muster 0.33.0 or older can still be running.'''
+why = '''
+Panes keep the app they were started under. While nothing is at MusterSessions.app, macOS judges each
+program in the panes started under it by its own path, and may refuse it external drives and protected
+folders. In the measurement (docs/observations/macos-27.2.1.md), a link there made macOS judge panes
+already running as Muster again. Nothing else tried reaches a running pane: without the link, each has
+to be closed and reopened, which ends what it runs.'''
+change = "Corrects the why: macOS may refuse these panes, and does not refuse every program in them. The answer is the same."

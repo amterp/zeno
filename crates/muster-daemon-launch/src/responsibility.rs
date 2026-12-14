@@ -2,7 +2,7 @@
 //!
 //! A process inherits the app that answers for it when it is started, and keeps it for life. A
 //! daemon started by the daemon it replaces therefore inherits the first one's app, which an
-//! update may have deleted. macOS refuses such a process external drives and protected folders
+//! update may have deleted. macOS may refuse such a process external drives and protected folders
 //! without asking anybody (`docs/observations/macos-27.2.1.md`).
 //!
 //! macOS publishes none of these calls, so each is looked up as it is needed: on a macOS without

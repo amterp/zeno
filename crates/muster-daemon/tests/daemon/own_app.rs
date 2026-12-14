@@ -1,5 +1,5 @@
 //! A daemon taking over from one whose app is gone (`docs/observations/macos-27.2.1.md`): macOS
-//! refuses the panes of such an app without asking, and a successor inherits it.
+//! may refuse the panes of such an app without asking, and a successor inherits it.
 
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};

@@ -84,8 +84,8 @@ a name for the prompt and a reason to put in it. Measured with the arrangements 
 every test uses, so both paths have to stay correct rather than one replacing the other.
 
 **A daemon taking over another's panes keeps that name only while its app is there.** It is started by the daemon it
-replaces and inherits that one's app, and once an update has deleted that app macOS refuses every pane charged to it,
-without asking (`observations/macos-27.2.1.md`). So a daemon taking over first looks whether the app it inherited is
+replaces and inherits that one's app, and once an update has deleted that app macOS judges each program in those
+panes by its own path, and may refuse it without asking (`observations/macos-27.2.1.md`). So a daemon taking over first looks whether the app it inherited is
 gone, and if so replaces itself in place, as its own app, before it takes a pane (`own_app.rs`; Fencil:
 `daemon-takes-its-own-app`). The pid, the parent and the handoff's socket stay, so the daemon handing over sees nothing
 of it, and one that fails there leaves the old daemon serving. Panes already running cannot be changed from outside:

@@ -2,8 +2,8 @@
 //!
 //! macOS charges a pane's permission requests to the app its daemon is charged to. A daemon taking
 //! over is started by the one before it and inherits that one's app, so an update that removed the
-//! app would leave every later daemon, and every pane they make, refused external drives and
-//! protected folders without a prompt (`docs/observations/macos-27.2.1.md`).
+//! app would leave every later daemon, and every pane they make, open to being refused external
+//! drives and protected folders without a prompt (`docs/observations/macos-27.2.1.md`).
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
