@@ -71,14 +71,77 @@ impl Month {
         format!("{}-{:04}-{:02}.jsonl", role.as_str(), self.year, self.month)
     }
 
-    /// The month of a file this module names, and none for any other file.
-    fn of_file(name: &str) -> Option<Month> {
+    /// What a file this module names holds, and none for any other file.
+    fn of_file(name: &str) -> Option<(Role, Month)> {
         Role::ALL.into_iter().find_map(|role| {
             let spelled = name.strip_prefix(role.as_str())?.strip_prefix('-')?;
             let (year, month) = spelled.strip_suffix(".jsonl")?.split_once('-')?;
             let month = Month { year: year.parse().ok()?, month: month.parse().ok()? };
-            ((1..=12).contains(&month.month) && month.file_name(role) == name).then_some(month)
+            ((1..=12).contains(&month.month) && month.file_name(role) == name)
+                .then_some((role, month))
         })
+    }
+}
+
+/// One month of one program's records.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct Held {
+    month: Month,
+    pub path: PathBuf,
+    pub role: Role,
+    pub bytes: u64,
+}
+
+impl Held {
+    /// Whether every event in it is older than `ts_ms`.
+    pub fn ended_before(&self, ts_ms: u64) -> bool {
+        self.month < Month::of(ts_ms)
+    }
+}
+
+/// The records in a directory, the oldest month first. None in one that does not exist.
+pub fn held(directory: &Path) -> io::Result<Vec<Held>> {
+    let entries = match fs::read_dir(directory) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
+        entries => entries?,
+    };
+    let mut held = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let Some((role, month)) = entry.file_name().to_str().and_then(Month::of_file) else {
+            continue;
+        };
+        let metadata = match entry.metadata() {
+            Err(error) if error.kind() == ErrorKind::NotFound => continue,
+            metadata => metadata?,
+        };
+        if metadata.is_file() {
+            held.push(Held { month, path: entry.path(), role, bytes: metadata.len() });
+        }
+    }
+    held.sort();
+    Ok(held)
+}
+
+/// Deletes the months that ended before `ts_ms`, or every one when there is none, and says which
+/// went.
+pub fn delete_before(directory: &Path, ts_ms: Option<u64>) -> io::Result<Vec<Held>> {
+    let mut old = held(directory)?;
+    old.retain(|file| ts_ms.is_none_or(|ts_ms| file.ended_before(ts_ms)));
+    if !old.is_empty() && !fs::symlink_metadata(directory)?.is_dir() {
+        return Err(io::Error::new(ErrorKind::PermissionDenied, "it is a link to a directory"));
+    }
+    for file in &old {
+        delete(&file.path)?;
+    }
+    Ok(old)
+}
+
+/// Deletes a file that another program may be deleting too.
+fn delete(path: &Path) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
+        _ => Ok(()),
     }
 }
 
@@ -165,10 +228,7 @@ impl Files {
     pub(super) fn mark(&self, enabled: bool) -> io::Result<()> {
         let sentinel = self.directory.join(DISABLED);
         if enabled {
-            return match fs::remove_file(sentinel) {
-                Err(error) if error.kind() != ErrorKind::NotFound => Err(error),
-                _ => Ok(()),
-            };
+            return delete(&sentinel);
         }
         self.prepare_directory()?;
         OpenOptions::new()
@@ -185,29 +245,17 @@ impl Files {
     /// the oldest left until the rest fit in `max_disk_mb`. This month's go too if they alone do
     /// not fit, and are begun again at the next event.
     pub(super) fn prune(&self, now_ms: u64, retain_days: u32, max_disk_mb: u32) -> io::Result<()> {
-        let entries = match fs::read_dir(&self.directory) {
-            Err(error) if error.kind() == ErrorKind::NotFound => return Ok(()),
-            entries => entries?,
-        };
-        let mut held = Vec::new();
-        for entry in entries {
-            let entry = entry?;
-            let Some(month) = entry.file_name().to_str().and_then(Month::of_file) else { continue };
-            let metadata = entry.metadata()?;
-            if metadata.is_file() {
-                held.push((month, entry.path(), metadata.len()));
-            }
-        }
-        held.sort();
-        let oldest_kept = Month::of(now_ms.saturating_sub(u64::from(retain_days) * DAY_MS));
+        let oldest_kept_ms = now_ms.saturating_sub(u64::from(retain_days) * DAY_MS);
+        delete_before(&self.directory, Some(oldest_kept_ms))?;
+        let held = held(&self.directory)?;
         let most = u64::from(max_disk_mb) * MB;
-        let mut total: u64 = held.iter().map(|(_, _, bytes)| bytes).sum();
-        for (month, path, bytes) in held {
-            if month >= oldest_kept && total <= most {
+        let mut total: u64 = held.iter().map(|file| file.bytes).sum();
+        for file in held {
+            if total <= most {
                 break;
             }
-            fs::remove_file(path)?;
-            total -= bytes;
+            delete(&file.path)?;
+            total -= file.bytes;
         }
         Ok(())
     }
@@ -416,6 +464,31 @@ mod tests {
             .unwrap();
         files.prune(now, 365, 1).unwrap();
         assert!(scratch.names().is_empty(), "this month's file alone is over the limit");
+    }
+
+    #[test]
+    fn deleting_takes_whole_months_and_never_the_mark_that_recording_is_off() {
+        let scratch = Scratch::new("delete");
+        for name in ["app-2026-09.jsonl", "cli-2026-10.jsonl", "daemon-2026-11.jsonl", DISABLED] {
+            fs::write(scratch.path().join(name), "xyz").unwrap();
+        }
+        let deleted = delete_before(scratch.path(), Some(at(2026, 11, 1) - 1)).unwrap();
+        assert_eq!(deleted.len(), 1, "October had a millisecond to go: {deleted:?}");
+        assert_eq!((deleted[0].role, deleted[0].bytes), (Role::App, 3));
+        assert_eq!(delete_before(scratch.path(), None).unwrap().len(), 2);
+        assert_eq!(scratch.names(), [DISABLED]);
+        assert_eq!(held(&scratch.path().join("absent")).unwrap(), []);
+    }
+
+    #[test]
+    fn nothing_is_deleted_through_a_link_to_a_directory() {
+        let scratch = Scratch::new("delete-link");
+        let (real, link) = (scratch.path().join("real"), scratch.path().join("link"));
+        fs::create_dir(&real).unwrap();
+        fs::write(real.join("app-2026-09.jsonl"), "x").unwrap();
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+        assert!(delete_before(&link, None).is_err());
+        assert_eq!(held(&real).unwrap().len(), 1);
     }
 
     #[test]

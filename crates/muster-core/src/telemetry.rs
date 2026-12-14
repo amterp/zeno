@@ -15,8 +15,10 @@ mod reader;
 mod recorder;
 
 pub use event::{Envelope, TelemetryEvent};
-pub use files::{DISABLED, Files, Header, MAXIMUM_LINE_BYTES, Role, append_once};
-pub use reader::{Contents, Skipped, read};
+pub use files::{
+    DISABLED, Files, Header, Held, MAXIMUM_LINE_BYTES, Role, append_once, delete_before, held,
+};
+pub use reader::{Contents, Skipped, each, read};
 pub use recorder::Recorder;
 
 /// `[telemetry]`: whether usage is recorded, and how much of it is kept.

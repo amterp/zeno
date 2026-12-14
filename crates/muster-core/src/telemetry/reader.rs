@@ -1,6 +1,7 @@
 //! Reading a telemetry file that a newer build, or a machine that lost power, may have written.
 
 use std::io::{self, BufRead};
+use std::ops::{AddAssign, ControlFlow};
 
 use serde_json::Value;
 
@@ -27,45 +28,88 @@ pub struct Skipped {
     pub truncated: u64,
 }
 
-pub fn read(mut lines: impl BufRead) -> io::Result<Contents> {
-    let mut contents = Contents::default();
+impl Skipped {
+    pub fn total(self) -> u64 {
+        self.unknown_version + self.unknown_event + self.malformed + self.truncated
+    }
+}
+
+impl AddAssign for Skipped {
+    fn add_assign(&mut self, other: Skipped) {
+        self.unknown_version += other.unknown_version;
+        self.unknown_event += other.unknown_event;
+        self.malformed += other.malformed;
+        self.truncated += other.truncated;
+    }
+}
+
+pub fn read(lines: impl BufRead) -> io::Result<Contents> {
+    let mut events = Vec::new();
+    let (header, skipped) = each(lines, |envelope| {
+        events.push(envelope);
+        ControlFlow::Continue(())
+    })?;
+    Ok(Contents { header, events, skipped })
+}
+
+/// Hands over each event as it is read, so that a file of any size can be gone through, until
+/// `take` says to stop.
+pub fn each(
+    mut lines: impl BufRead,
+    mut take: impl FnMut(Envelope) -> ControlFlow<()>,
+) -> io::Result<(Option<Header>, Skipped)> {
+    let mut header = None;
+    let mut skipped = Skipped::default();
     let mut line = Vec::new();
     let mut first = true;
     loop {
         line.clear();
         if lines.read_until(b'\n', &mut line)? == 0 {
-            return Ok(contents);
+            return Ok((header, skipped));
         }
         if line.last() != Some(&b'\n') {
-            contents.skipped.truncated += 1;
-            return Ok(contents);
+            skipped.truncated += 1;
+            return Ok((header, skipped));
         }
         // Two programs that both found the last line cut short each end it.
         if line == b"\n" {
             continue;
         }
-        take(&mut contents, &line, first);
-        first = false;
+        match understood(&line, std::mem::take(&mut first), &mut skipped) {
+            Some(Line::Header(found)) => header = Some(found),
+            Some(Line::Event(envelope)) => {
+                if take(envelope).is_break() {
+                    return Ok((header, skipped));
+                }
+            }
+            None => {}
+        }
     }
 }
 
-fn take(contents: &mut Contents, line: &[u8], first: bool) {
+enum Line {
+    Header(Header),
+    Event(Envelope),
+}
+
+fn understood(line: &[u8], first: bool, skipped: &mut Skipped) -> Option<Line> {
     let Ok(value) = serde_json::from_slice::<Value>(line) else {
-        contents.skipped.malformed += 1;
-        return;
+        skipped.malformed += 1;
+        return None;
     };
     if first && let Ok(header) = Header::deserialize_from(&value) {
-        contents.header = Some(header);
-        return;
+        return Some(Line::Header(header));
     }
-    match value.get("v").and_then(Value::as_u64) {
-        None => contents.skipped.malformed += 1,
-        Some(version) if version != u64::from(VERSION) => contents.skipped.unknown_version += 1,
+    let count = match value.get("v").and_then(Value::as_u64) {
+        None => &mut skipped.malformed,
+        Some(version) if version != u64::from(VERSION) => &mut skipped.unknown_version,
         Some(_) => match serde_json::from_value(value) {
-            Ok(envelope) => contents.events.push(envelope),
-            Err(_) => contents.skipped.unknown_event += 1,
+            Ok(envelope) => return Some(Line::Event(envelope)),
+            Err(_) => &mut skipped.unknown_event,
         },
-    }
+    };
+    *count += 1;
+    None
 }
 
 impl Header {
@@ -105,6 +149,20 @@ mod tests {
         assert_eq!(contents.events.len(), 2);
         let skipped = Skipped { unknown_version: 1, unknown_event: 2, malformed: 2, truncated: 1 };
         assert_eq!(contents.skipped, skipped);
+        assert_eq!(skipped.total(), 6);
+    }
+
+    #[test]
+    fn reading_stops_when_told_to() {
+        let text = [HEADER, GOOD, GOOD, "{not json", ""].join("\n");
+        let mut taken = 0;
+        let (header, skipped) = each(text.as_bytes(), |_| {
+            taken += 1;
+            ControlFlow::Break(())
+        })
+        .unwrap();
+        assert!(header.is_some());
+        assert_eq!((taken, skipped.total()), (1, 0));
     }
 
     #[test]

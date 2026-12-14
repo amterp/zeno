@@ -52,6 +52,17 @@ pub fn telemetry_directory(socket: &Path) -> PathBuf {
     socket.with_extension("telemetry")
 }
 
+/// Where the app of the install whose daemon serves `socket` records how Muster is used, and keeps
+/// what it gathered from other machines. The shell names the same directory (`telemetryPath`).
+/// None for a socket that is not an install's own, such as a test's.
+pub fn app_telemetry_directory(socket: &Path) -> Option<PathBuf> {
+    let install = socket.file_stem()?;
+    let directory = socket.parent()?;
+    let home = directory.parent()?;
+    (directory.file_name()? == "daemon" && socket.extension()? == "sock")
+        .then(|| home.join("state").join(install).join("telemetry"))
+}
+
 /// Where a machine keeps the harness directories another machine's app syncs to it, under a
 /// Muster home. Apart from `harnesses/`, which is the machine's own and is never written to by a
 /// sync.
@@ -120,6 +131,16 @@ mod tests {
     fn the_socket_is_named_for_the_install_under_the_home() {
         let path = socket_path(Path::new("/home/someone/.muster"));
         assert_eq!(path, Path::new("/home/someone/.muster/daemon").join(format!("{INSTALL}.sock")));
+    }
+
+    #[test]
+    fn the_apps_usage_records_are_found_from_its_daemons_socket() {
+        let home = Path::new("/home/someone/.muster");
+        assert_eq!(
+            app_telemetry_directory(&socket_path(home)),
+            Some(home.join("state").join(INSTALL).join("telemetry"))
+        );
+        assert_eq!(app_telemetry_directory(Path::new("/tmp/test-1/daemon.sock")), None);
     }
 
     #[test]
