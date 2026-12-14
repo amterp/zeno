@@ -61,6 +61,10 @@ pub const PANE_POST_ATTRIBUTION: u32 = 20;
 /// The first minor that holds SSH links on its own and declares the human's home to peers.
 pub const MACHINE_LINKS: u32 = 20;
 
+/// The first minor whose daemon keeps what a workstation's windows hold (`WorkspaceSnapshot`),
+/// and hands it to the daemon replacing it. An older one refuses the request as unknown.
+pub const WORKSPACE: u32 = 23;
+
 /// The first minor whose daemon lists its SSH links and reopens one when asked
 /// (`ListMachineLinks`, `ReconnectMachineLink`).
 pub const LINK_HEALTH: u32 = 23;

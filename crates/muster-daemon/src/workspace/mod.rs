@@ -11,12 +11,15 @@
 
 mod state;
 mod store;
+mod wire;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
+use muster_daemon_proto as proto;
 
 pub(crate) use state::{Refused, WorkspaceState};
 use store::Loaded;
@@ -28,6 +31,8 @@ pub(crate) struct Workspace {
     /// The bytes the file holds, as far as this daemon knows. Held while writing, so two writers
     /// take turns and each writes the state as it is when its turn comes.
     written: Mutex<Option<Vec<u8>>>,
+    /// Set for a handoff: nothing is changed, so what was sent is what this daemon holds.
+    frozen: AtomicBool,
 }
 
 #[derive(Debug, Default)]
@@ -36,6 +41,8 @@ struct Held {
     /// Why the workspace cannot be used, when it cannot: its file is a newer daemon's, or
     /// cannot be read.
     off: Option<String>,
+    /// Whether the state came from the daemon this one replaced, so the file is not read.
+    adopted: bool,
 }
 
 /// Why a change was not made.
@@ -43,6 +50,8 @@ struct Held {
 pub(crate) enum NotChanged {
     /// The workspace cannot be used at all, for the reason given.
     Off(String),
+    /// A daemon is taking this one's place, and holds the state as it was sent.
+    HandingOver,
     Refused(Refused),
 }
 
@@ -52,6 +61,7 @@ impl Workspace {
             path: store::path_for(socket),
             held: Mutex::new(Held::default()),
             written: Mutex::new(None),
+            frozen: AtomicBool::new(false),
         }
     }
 
@@ -59,9 +69,27 @@ impl Workspace {
         poison::lock(&self.held, "daemon.workspace")
     }
 
-    /// Reads the file. Called once the daemon serves, when no other daemon writes the file.
+    /// Takes the state the daemon this one replaces held, in place of reading the file.
+    pub(crate) fn adopt(&self, sent: proto::WorkspaceSnapshot) -> Result<(), String> {
+        let state = wire::state(sent).map_err(|why| {
+            format!("the workspace it sent is not one this daemon can hold: {why}")
+        })?;
+        let mut held = self.held();
+        held.state = state;
+        held.adopted = true;
+        Ok(())
+    }
+
+    /// Reads the file, unless the daemon this one replaced sent its state. Called once the
+    /// daemon serves, when no other daemon writes the file.
     pub(crate) fn start(&self) {
         let mut held = self.held();
+        if held.adopted {
+            drop(held);
+            // The file may be older than what was sent, if the last daemon could not write it.
+            self.save();
+            return;
+        }
         match store::load(&self.path) {
             Loaded::State(state) => held.state = state,
             Loaded::Newer(version) => {
@@ -147,8 +175,30 @@ impl Workspace {
         if let Some(off) = &held.off {
             return Err(NotChanged::Off(off.clone()));
         }
+        // Asked with the state held: a handoff freezes under that lock, so a change let through
+        // here is in the state it sends.
+        if self.frozen.load(Ordering::SeqCst) {
+            return Err(NotChanged::HandingOver);
+        }
         let changed = make(&mut held.state).map_err(NotChanged::Refused)?;
         Ok(changed.then(|| held.state.clone()))
+    }
+
+    /// Stops changes for a handoff and gives the state to send, or nothing when there is none
+    /// this daemon could read. The file is written too, for a daemon too old to be sent it.
+    pub(crate) fn freeze(&self) -> Option<proto::WorkspaceSnapshot> {
+        let sent = {
+            let held = self.held();
+            self.frozen.store(true, Ordering::SeqCst);
+            held.off.is_none().then(|| wire::snapshot(&held.state))
+        };
+        self.save();
+        sent
+    }
+
+    /// Takes changes again, after a handoff that failed.
+    pub(crate) fn thaw(&self) {
+        self.frozen.store(false, Ordering::SeqCst);
     }
 
     /// Writes the state as it is now, unless the file already holds it. False when the file
@@ -289,6 +339,51 @@ mod tests {
         assert!(workspace.now().is_err());
         assert!(workspace.save());
         assert_eq!(std::fs::read(&path).expect("read"), newer);
+    }
+
+    #[test]
+    fn a_frozen_workspace_refuses_changes_until_it_thaws() {
+        let workspace = started(&scratch("frozen"));
+        let state = open(&workspace, "window-1");
+
+        let sent = workspace.freeze().expect("a state to send");
+
+        assert_eq!(wire::state(sent), Ok(state));
+        let refused = workspace
+            .change(|state| state.put_window(WindowRecord::new(WindowName::new("window-2"))));
+        assert_eq!(refused, Err(NotChanged::HandingOver));
+
+        workspace.thaw();
+        open(&workspace, "window-2");
+    }
+
+    #[test]
+    fn a_daemon_taking_over_holds_what_it_was_sent_and_not_what_the_file_says() {
+        let socket = scratch("adopt");
+        let first = started(&socket);
+        open(&first, "window-1");
+        assert!(first.save());
+        // What the file never got: the last daemon could not write it.
+        let state = open(&first, "window-2");
+        let sent = wire::snapshot(&state);
+
+        let second = Workspace::new(&socket);
+        second.adopt(sent).expect("adopted");
+        second.start();
+
+        assert_eq!(second.now(), Ok(state.clone()));
+        assert_eq!(started(&socket).now(), Ok(state));
+    }
+
+    #[test]
+    fn a_state_that_breaks_a_rule_is_not_adopted() {
+        let first = started(&scratch("adopt-refused"));
+        let mut sent = wire::snapshot(&open(&first, "window-1"));
+        sent.focused_window = Some("window-9".to_string());
+
+        let refused = Workspace::new(&scratch("adopt-refusing")).adopt(sent);
+
+        assert!(refused.as_ref().is_err_and(|why| why.contains("window-9")), "{refused:?}");
     }
 
     #[test]

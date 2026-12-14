@@ -4329,6 +4329,140 @@ enum DetachReason {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Workspace: what a workstation's windows hold
+//
+// Kept only by the local daemon an app gives its SSH configuration to (SetMachineLinks), even
+// when that configuration names no machine. A daemon reached over SSH keeps none.
+
+// Since 1.23. Every window of one install, whole.
+message WorkspaceSnapshot {
+  // Rises by one with each change. Two snapshots from one daemon instance with the same number
+  // are the same state, and it survives a restart and a handoff.
+  uint64 workspace_rev = 1;
+  // The daemons the windows were attached to, as they were asked for.
+  repeated Daemon daemons = 2;
+  repeated Window windows = 3;
+  // The window the keyboard is in, when one is.
+  optional string focused_window = 4;
+  // How far each pane's text is from the configured size, for the panes somebody sized.
+  repeated FontSize font_sizes = 5;
+  // Panes taken out of a tab while their machine was unreachable, until it answers.
+  repeated RemovedPane removed = 6;
+  // Tab parts taken out of the configuration that have yet to return in tabs of their own.
+  repeated DepartedPart departed_parts = 7;
+  // The screens the attached shell last reported. Never kept across a restart.
+  repeated Display displays = 8;
+
+  message Daemon {
+    string id = 1;
+    oneof endpoint {
+      Local local = 2;
+      Ssh ssh = 3;
+    }
+
+    message Local {
+      optional string socket_path = 1;
+    }
+
+    message Ssh {
+      string host = 1;
+      repeated string options = 2;
+      optional string socket_path = 3;
+    }
+  }
+
+  message Window {
+    string window_id = 1;
+    optional string title = 2;
+    // The tabs it holds, in the order they are walked. No tab is in two windows.
+    repeated Tab tabs = 3;
+    // The tab it shows, which is one of `tabs`.
+    optional string active_tab = 4;
+    Presentation presentation = 5;
+    optional string display_id = 6;
+    // When it last came to the front, in milliseconds since the epoch.
+    int64 last_focused_at_ms = 7;
+    // The panes floating over whichever tab it shows.
+    repeated Float floating = 8;
+  }
+
+  message Tab {
+    string id = 1;
+    // One per machine holding panes in it, in the order they are laid out.
+    repeated Region regions = 2;
+  }
+
+  message Region {
+    string daemon = 1;
+    // Its share of the tab's width, only for a tab whose machines keep no tree of it.
+    optional float weight = 2;
+    // The pane its keyboard was on.
+    optional string pane = 3;
+    // Whether the keyboard was in this region. At most one region of a tab says so.
+    bool keyboard = 4;
+  }
+
+  message Presentation {
+    bool sidebar = 1;
+    double sidebar_width_points = 2;
+    // Where the window sits when it is not full-screen. Absent for one that never settled.
+    Frame frame = 3;
+    bool full_screen = 4;
+    bool hidden_collapsed = 5;
+    repeated string folded_tabs = 6;
+    bool needs_you_folded = 7;
+  }
+
+  // A rectangle in logical points.
+  message Frame {
+    double x_points = 1;
+    double y_points = 2;
+    double width_points = 3;
+    double height_points = 4;
+  }
+
+  message Float {
+    string pane_id = 1;
+    // The machine the pane runs on.
+    string daemon = 2;
+    // Fractions of the window's content area, with a top-left origin.
+    FloatingBounds bounds = 3;
+    bool minimized = 4;
+    // Higher is nearer the front.
+    uint32 z_order = 5;
+    // Rises with each edit of this entry.
+    uint64 rev = 6;
+  }
+
+  message FontSize {
+    string daemon = 1;
+    string pane = 2;
+    int32 offset_points = 3;
+  }
+
+  message RemovedPane {
+    string tab = 1;
+    string pane = 2;
+  }
+
+  message DepartedPart {
+    string tab = 1;
+    string daemon = 2;
+  }
+
+  message Display {
+    string display_id = 1;
+    string name = 2;
+    Frame frame = 3;
+    // The frame less the menu bar, the Dock and their kind.
+    Frame visible_frame = 4;
+    // Pixels per logical point.
+    double scale = 5;
+    bool primary = 6;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Handoff: from a daemon to the daemon replacing it (MIP-3 section 10)
 //
 // Never on the daemon's socket. The old daemon starts the new one with one end of a socket pair
@@ -4361,6 +4495,9 @@ message Handoff {
     // Since 1.20. Log lines the predecessor withheld after Commit, sent after Serving
     // confirmation and acknowledged with an empty TrailingLogs before the predecessor exits.
     TrailingLogs trailing_logs = 12;
+    // Since 1.23. What the workstation's windows hold, sent after the forward table when
+    // Session.has_workspace is set.
+    WorkspaceSnapshot workspace = 13;
   }
 
   message TrailingLogs {
@@ -4415,6 +4552,8 @@ message Handoff {
     // Since 1.20. How many PluginState messages follow this one.
     uint32 plugin_states = 4;
     bool has_forwards = 5;
+    // Since 1.23. A Handoff.workspace message follows the plugin states and the forward table.
+    bool has_workspace = 6;
   }
 
   message Pane {

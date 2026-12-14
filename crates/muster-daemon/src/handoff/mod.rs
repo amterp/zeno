@@ -142,6 +142,7 @@ fn unexpected(awaited: &str, came: &handoff::Message) -> String {
         handoff::Message::PluginState(_) => "a plugin's state",
         handoff::Message::ForwardTable(_) => "the SSH forwards",
         handoff::Message::TrailingLogs(_) => "trailing log records",
+        handoff::Message::Workspace(_) => "the workspace",
     };
     format!("{came} came where {awaited} belonged")
 }
@@ -310,6 +311,7 @@ fn resume_after_failure(shared: &Arc<Shared>) {
     // frozen would be refused as a handoff's.
     shared.plugins.resume();
     shared.schedules.thaw();
+    shared.workspace.thaw();
     MachineLinks::start(shared);
     shared.doorbell.nudge();
 }
@@ -500,6 +502,10 @@ fn send_session(
     if has_forwards && protocol.minor < proto::version::SSH_FORWARDS {
         return Err("the successor cannot carry active SSH forwards".into());
     }
+    // A successor too old to be sent the workspace keeps no windows, and loses nothing: the
+    // freeze wrote the file for whichever daemon next reads it.
+    let workspace =
+        shared.workspace.freeze().filter(|_| protocol.minor >= proto::version::WORKSPACE);
     let state = serde_json::to_vec(&handing.state).map_err(|error| error.to_string())?;
     let socket = &shared.socket;
     fds::send(link, &[socket.listener.as_fd(), socket.lock.as_fd()])
@@ -514,6 +520,7 @@ fn send_session(
         saving_stopped: !handing.persister.saving(),
         plugin_states: u32::try_from(plugin_states.len()).map_err(|error| error.to_string())?,
         has_forwards,
+        has_workspace: workspace.is_some(),
     };
     send(link, handoff::Message::Session(session))?;
     for (plugin, json) in plugin_states {
@@ -523,6 +530,9 @@ fn send_session(
     }
     if has_forwards {
         send(link, handoff::Message::ForwardTable(forwards))?;
+    }
+    if let Some(workspace) = workspace {
+        send(link, handoff::Message::Workspace(workspace))?;
     }
     Ok(())
 }
@@ -908,6 +918,14 @@ fn build(
         }
     }
     let forwards = receive_forward_table(link, session.has_forwards)?;
+    let workspace = if session.has_workspace {
+        match receive(link, "the workspace")? {
+            handoff::Message::Workspace(workspace) => Some(workspace),
+            other => return Err(unexpected("the workspace", &other)),
+        }
+    } else {
+        None
+    };
     let mut state = match persist::parse(&session.state) {
         persist::Loaded::State(state) => *state,
         persist::Loaded::Newer(version) => {
@@ -951,6 +969,11 @@ fn build(
     let inherited: Vec<_> = std::env::vars_os().collect();
     let shared = Shared::new(crate::instance(), stopping.clone(), inherited, places, saved, socket);
     if let Err(problem) = shared.machine_links.adopt_forwards(forwards) {
+        return refuse(link, problem);
+    }
+    if let Some(workspace) = workspace
+        && let Err(problem) = shared.workspace.adopt(workspace)
+    {
         return refuse(link, problem);
     }
     let path = persister.path();
