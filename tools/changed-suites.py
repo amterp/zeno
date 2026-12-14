@@ -67,6 +67,9 @@ SKIPS_A_TEST = re.compile(
     r"^(?!\s*//).*(?:#\[\s*ignore\b|\bcfg_attr\b.*\bignore\b)"
     r"|^\s*ignore\s*(?:=|,|\)|$)"
     r"|^\s*//[/!]\s*(?:```|~~~).*\bignore\b")
+# What an item is compiled or skipped under: an attribute's condition, or a line of one that rustfmt
+# broke over lines.
+CONDITION = re.compile(r"^(?!\s*//).*(?:\bcfg(?:_attr)?\(|\btarget_\w+\s*=)")
 # How many tests are expected to be skipped, in a row of ./dev's SKIPPED_SUITES.
 COUNTS_SKIPPED = re.compile(r'"skipped":')
 
@@ -309,19 +312,36 @@ def changed_files(repo, base):
 
 
 def skips_may_differ(repo, base):
-    """Whether the change added or removed a line that skips a test, or one of ./dev's counts of them.
+    """Whether the change added or removed a line that skips a test, a condition in a file that skips
+    one, or one of ./dev's counts of them.
 
     A file moved whole skips what it did, so only the lines that a move changed are read.
     """
-    def changed_lines(*paths):
+    def changed_lines(paths):
+        """[(file, line)], the file as it is called now."""
         diff = output(repo, "git", "diff", "--find-renames", "--unified=0", "--no-color", "--no-ext-diff",
-                      base, "--", *paths)
-        return [line[1:] for line in diff.splitlines() if line.startswith(("+", "-"))]
+                      "--src-prefix=a/", "--dst-prefix=b/", base, "--", paths)
+        path = None
+        for line in diff.splitlines():
+            if line.startswith("+++ "):
+                path = line.removeprefix("+++ b/")
+            elif line.startswith(("+", "-")):
+                yield path, line[1:]
 
-    rust = changed_lines("*.rs")
-    for path in output(repo, "git", "ls-files", "--others", "--exclude-standard", "--", "*.rs").splitlines():
-        rust += (repo / path).read_text(errors="replace").splitlines()
-    return any(map(SKIPS_A_TEST.search, rust)) or any(map(COUNTS_SKIPPED.search, changed_lines("dev")))
+    def skips_one(path):
+        try:
+            source = (repo / path).read_text(errors="replace")
+        except OSError:
+            # Deleted, so each line that skipped one was removed.
+            return False
+        return any(map(SKIPS_A_TEST.search, source.splitlines()))
+
+    if any(COUNTS_SKIPPED.search(line) for _, line in changed_lines("dev")):
+        return True
+    new = output(repo, "git", "ls-files", "--others", "--exclude-standard", "--", "*.rs").splitlines()
+    rust = list(changed_lines("*.rs"))
+    return (any(SKIPS_A_TEST.search(line) for _, line in rust)
+            or any(map(skips_one, {*new, *(path for path, line in rust if CONDITION.search(line))})))
 
 
 def explain(selection, modules, count_skipped, workspace, base):
@@ -333,7 +353,7 @@ def explain(selection, modules, count_skipped, workspace, base):
     if modules:
         lines.append(f"  of {IN_PART}, only {', '.join(modules)}: no other module can use what changed")
     if count_skipped:
-        lines.append("  count the skipped Rust tests: an ignored one, or a count of them in ./dev, changed")
+        lines.append("  count the skipped Rust tests: an ignored one, its condition, or a count of them in ./dev, changed")
     every = [*sorted(workspace.directories), SWIFT_SUITE, *(Path(test).name for test in GATE_TESTS)]
     skipped = [suite for suite in every if suite not in chosen]
     if skipped:

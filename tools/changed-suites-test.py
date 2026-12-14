@@ -208,11 +208,11 @@ def a_change_to_what_is_skipped_has_it_counted():
     skipped = f'{ran}#[test]\n#[ignore = "needs a devenv"]\nfn it_waits() {{}}\n'
     suites = 'SKIPPED_SUITES = [\n    { "suite": "a", "skipped": 1 },\n]\n'
 
-    def differs(change):
+    def differs(change, beside={}):
         with tempfile.TemporaryDirectory(prefix="muster-changed-skips-") as directory:
             repo = Path(directory)
             git(repo, "init", "-b", "main")
-            for name, source in {"ran.rs": ran, "skipped.rs": skipped, "dev": suites, "notes.md": ran}.items():
+            for name, source in {"ran.rs": ran, "skipped.rs": skipped, "dev": suites, "notes.md": ran, **beside}.items():
                 (repo / name).write_text(source)
             git(repo, "add", ".")
             git(repo, "commit", "-m", "base")
@@ -233,7 +233,13 @@ def a_change_to_what_is_skipped_has_it_counted():
     assert differs(lambda repo: (repo / "skipped.rs").unlink()), "removed with its file"
     assert differs(writes("dev", suites.replace("1", "2"))), "the count"
 
+    for skipping in ('#[cfg(target_os = "linux")]\n' + skipped, skipped.replace("#[ignore", "#[cfg(unix)]\n#[ignore")):
+        assert differs(writes("skipped.rs", skipping)), f"under a condition: {skipping}"
+    split = '#[cfg_attr(\n    not(target_os = "macos"),\n    ignore = "slow"\n)]\n#[test]\nfn it_waits() {}\n'
+    assert differs(writes("split.rs", split.replace("macos", "linux")), {"split.rs": split}), "its condition alone"
+
     assert not differs(lambda repo: None)
+    assert not differs(writes("ran.rs", '#[cfg(target_os = "linux")]\n' + ran)), "a condition where none is skipped"
     assert not differs(lambda repo: git(repo, "mv", "skipped.rs", "moved.rs")), "moved whole"
     assert not differs(writes("skipped.rs", skipped + ran)), "beside one that stays"
     assert not differs(writes("dev", suites + "build = true\n")), "elsewhere in ./dev"
