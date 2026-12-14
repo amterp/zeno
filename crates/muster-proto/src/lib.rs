@@ -119,13 +119,14 @@ impl program_status::Kind {
 /// costs a chord and a stuck one is a window whose numbers lie, and a write sent to every window
 /// is a pane made in one nobody meant.
 ///
-/// One entry is here for a reason neither reader would guess: the shell logs through the core,
-/// often, so a run log that counted as a change would disarm a numbered chord in every build
-/// anybody was watching.
+/// Two entries are here for a reason neither reader would guess: the shell logs through the core,
+/// and says there which action was picked, so either counting as a change would disarm a numbered
+/// chord nobody had finished with.
 pub fn only_reads(payload: &request::Payload) -> bool {
     matches!(
         payload,
         request::Payload::LogRecord(_)
+            | request::Payload::ActionUsed(_)
             | request::Payload::PaneCompaction(_)
             | request::Payload::ReadBindings(_)
             | request::Payload::ReadWindow(_)

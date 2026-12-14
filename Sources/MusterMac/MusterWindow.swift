@@ -231,8 +231,7 @@ public final class MusterWindow: NSObject {
       return speaking { focusedConversation?.host.handles(event) ?? false }
     }
     keyboard.onHistoryButton = { [weak self] forward in
-      Core.debug(
-        BoundAction.event, BoundAction.record(mouse: forward ? "focus_forward" : "focus_back"))
+      BoundAction.report(BoundAction.record(mouse: forward ? "focus_forward" : "focus_back"))
       self?.speaking { Core.focusHistory(forward: forward) }
     }
     // A window narrowed until the roster will not fit takes the problems area with it, so the

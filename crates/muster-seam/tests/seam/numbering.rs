@@ -225,6 +225,11 @@ fn a_tab_is_named_first_and_a_pane_inside_it_second() {
     // A page refresh can land between either press, including when the daemon refuses it.
     let _ = refusal(request::Payload::CanvasPage(muster::proto::CanvasPage::default()));
     let _ = refusal(request::Payload::ReadCanvas(muster::proto::ReadCanvas::default()));
+    // The shell says which chord was pressed just before it sends what the chord does.
+    assert_ok(&answer(request::Payload::ActionUsed(muster::proto::ActionUsed {
+        action: "split_right".into(),
+        source: muster::proto::ActionSource::Chord.into(),
+    })));
     assert_eq!(armed_tabs(), vec![2]);
 
     assert_ok(&answer(request::Payload::PressNumberedChord(PressNumberedChord { press: 2 })));

@@ -32,6 +32,7 @@ use muster_core::pane_text::{self, Scope, rows_of};
 use muster_core::problems::Severity;
 use muster_core::roster::TabStep;
 use muster_core::spanning;
+use muster_core::telemetry::event as usage;
 use muster_core::{PaneKey, Until};
 use muster_daemon_proto::msg_request::{self, Request as Asked};
 
@@ -68,7 +69,19 @@ enum Origin {
 
 fn answered(request: &[u8], origin: Origin) -> Vec<u8> {
     let response = match Request::decode(request) {
-        Ok(request) => handle(request, origin),
+        Ok(request) => {
+            let ran = match &request.payload {
+                Some(request::Payload::RunAction(asked)) if origin == Origin::Socket => {
+                    Some(asked.action.clone())
+                }
+                _ => None,
+            };
+            let response = handle(request, origin);
+            if let Some(action) = ran {
+                session::telemetry::action_run(&action, usage_outcome(&response));
+            }
+            response
+        }
         Err(error) => Response::failure(format!(
             "the core could not decode a request ({error}). Whatever the shell was asking \
              for did not happen and will not be retried. The two sides are generated from \
@@ -78,6 +91,28 @@ fn answered(request: &[u8], origin: Origin) -> Vec<u8> {
         )),
     };
     response.encode_to_vec()
+}
+
+/// What a usage record says came of a request. None when its daemon never answered.
+fn usage_outcome(response: &Response) -> Option<usage::Outcome> {
+    match response.payload {
+        Some(response::Payload::Unanswered(_)) => None,
+        Some(response::Payload::Failure(_)) => Some(usage::Outcome::Refused),
+        _ => Some(usage::Outcome::Ok),
+    }
+}
+
+fn action_used(used: &proto::ActionUsed) -> Response {
+    let source = match used.source() {
+        proto::ActionSource::Chord => usage::ActionSource::Chord,
+        proto::ActionSource::Menu => usage::ActionSource::Menu,
+        proto::ActionSource::OmniBar => usage::ActionSource::OmniBar,
+        proto::ActionSource::Unspecified => {
+            return Response::failure("an action's use was sent without saying how it was picked");
+        }
+    };
+    session::telemetry::action_picked(&used.action, source);
+    Response::ok()
 }
 
 /// A request whose oneof arrived unset, and the likeliest reason for it.
@@ -131,6 +166,11 @@ fn handle(mut request: Request, origin: Origin) -> Response {
     {
         return Response::failure(
             "dropping files and clicking links are the person's to do, in the window itself",
+        );
+    }
+    if origin == Origin::Socket && matches!(payload, request::Payload::ActionUsed(_)) {
+        return Response::failure(
+            "only the window says which actions the person picked; nothing was recorded",
         );
     }
     if origin == Origin::Socket && matches!(payload, request::Payload::AnswerPluginPrompt(_)) {
@@ -206,6 +246,7 @@ fn about_the_whole_app(payload: &request::Payload) -> bool {
         payload,
         request::Payload::Startup(_)
             | request::Payload::LogRecord(_)
+            | request::Payload::ActionUsed(_)
             | request::Payload::ReadBindings(_)
             | request::Payload::ReadAppearance(_)
             | request::Payload::ReportFontFamily(_)
@@ -241,6 +282,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
     match payload {
         request::Payload::Startup(startup) => start(&startup),
         request::Payload::LogRecord(record) => write(record),
+        request::Payload::ActionUsed(used) => action_used(&used),
         request::Payload::AttachPane(attach) => attach_pane(window, &attach.pane_id),
         request::Payload::OpenWindow(open) => open_window(window, &open),
         request::Payload::CloseWindow(_) => {

@@ -2305,6 +2305,16 @@ public enum Core {
     record("error", event, fields)
   }
 
+  /// Says which action the person picked, for the usage records. It runs nothing.
+  static func actionUsed(_ action: String, _ source: Muster_ActionSource) {
+    var used = Muster_ActionUsed()
+    used.action = action
+    used.source = source
+    var request = Muster_Request()
+    request.actionUsed = used
+    send(request)
+  }
+
   private static func record(
     _ level: String, _ event: String, _ fields: [String: String],
     through dispatcher: Dispatcher? = nil
@@ -2577,6 +2587,7 @@ public enum Core {
     switch request.payload {
     case .startup: return "startup"
     case .logRecord: return "log"
+    case .actionUsed: return "action_used"
     case .attachPane: return "attach_pane"
     case .openWindow: return "open_window"
     case .createTab: return "create_tab"

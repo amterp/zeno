@@ -7,9 +7,9 @@ use std::time::Duration;
 use muster_core::config::Config;
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
-use muster_core::input::Bindings;
-use muster_core::telemetry::event::Setup;
-use muster_core::telemetry::{Files, Recorder, Role};
+use muster_core::input::{Action, Bindings};
+use muster_core::telemetry::event::{ActionRef, ActionSource, CoreAction, Outcome, Setup};
+use muster_core::telemetry::{Files, Recorder, Role, TelemetryEvent};
 use muster_daemon_proto::install::INSTALL;
 
 /// How long a quit waits for what was recorded to reach the disk.
@@ -56,6 +56,34 @@ pub(crate) fn configured(config: &Config) {
     }
 }
 
+pub(crate) fn record(event: TelemetryEvent) {
+    if let Some(recorder) = &poison::lock(&TELEMETRY, "telemetry").recorder {
+        recorder.record(event);
+    }
+}
+
+/// Records an action the person picked in a window, by the name its menu item carries. A name
+/// that is neither one of Muster's actions nor one an attached daemon's plugins register is not
+/// recorded.
+pub(crate) fn action_picked(name: &str, source: ActionSource) {
+    let action = Action::parse(name)
+        .map(|action| ActionRef::Core(CoreAction(action)))
+        .or_else(|| super::registers_plugin_action(name).then(|| ActionRef::of_plugin(name))?);
+    if let Some(action) = action {
+        record(TelemetryEvent::Action { action, source, outcome: None, pane_kind: None });
+    }
+}
+
+/// Records a core action a program ran over the command socket. The daemon that runs a plugin's
+/// action records that one.
+pub(crate) fn action_run(id: &str, outcome: Option<Outcome>) {
+    if let Some(action) = Action::parse_catalog(id) {
+        let action = ActionRef::Core(CoreAction(action));
+        let source = ActionSource::Api;
+        record(TelemetryEvent::Action { action, source, outcome, pane_kind: None });
+    }
+}
+
 /// Writes what was recorded so far, for a process about to end.
 pub(super) fn flush() {
     if let Some(recorder) = &poison::lock(&TELEMETRY, "telemetry").recorder
@@ -84,6 +112,7 @@ fn setup(config: &Config) -> Setup {
         open_urls: Some(config.open_urls.into()),
         theme_custom: Some(config.theme_custom),
         include_count: Some(config.include_count),
+        config_schedule_count: Some(count(config.schedules.len())),
         custom_keymap_count: Some(count(rebound + config.bindings.plugins().count())),
         daemon_count: Some(count(config.daemons.len())),
         ..Setup::default()

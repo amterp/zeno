@@ -151,6 +151,32 @@ struct BoundActionTests {
   }
 
   @MainActor
+  @Test("a pick is counted by how it was made, and a held chord once")
+  func usesAreCounted() {
+    let recorder = recorder()
+    let item = NSMenuItem(title: "Bigger Text", action: nil, keyEquivalent: "=")
+    item.keyEquivalentModifierMask = .command
+    item.representedObject = "increase_font_size"
+    let pressed = key("=", keyCode: 0x18, flags: .command)
+    let before = recorder.requests.count
+
+    BoundAction.report(BoundAction.record(item: item, event: pressed) ?? [:])
+    BoundAction.report(
+      (BoundAction.record(item: item, event: pressed) ?? [:])
+        .merging(["repeat": "true"]) { _, held in held })
+    BoundAction.report(BoundAction.record(item: item, event: nil) ?? [:])
+    BoundAction.report(BoundAction.record(omniBar: "fixture.whoami"))
+    BoundAction.report(BoundAction.record(mouse: "focus_back"))
+
+    let used = recorder.sent(since: before) {
+      if case .actionUsed = $0.payload { true } else { false }
+    }.map(\.actionUsed)
+    #expect(used.map(\.source) == [.chord, .menu, .omniBar])
+    #expect(
+      used.map(\.action) == ["increase_font_size", "increase_font_size", "fixture.whoami"])
+  }
+
+  @MainActor
   @Test("every action the menu installs can name itself")
   func nothingInstalledCanMissItsName() {
     // Driven from every action this shell knows how to install, so it fails the moment one

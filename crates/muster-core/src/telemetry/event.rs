@@ -36,7 +36,9 @@ pub enum TelemetryEvent {
     Action {
         action: ActionRef,
         source: ActionSource,
-        outcome: Outcome,
+        /// Absent when the writer did not hear what came of it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        outcome: Option<Outcome>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pane_kind: Option<PaneKind>,
     },
@@ -165,6 +167,18 @@ pub enum ActionRef {
 /// One of Muster's own actions, spelled as `[keymap]` spells it after `core.`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CoreAction(pub Action);
+
+impl ActionRef {
+    /// A plugin's action by its registered id, `<plugin>.<name>`. **Take the id from the
+    /// registration, never from a request**, which can hold anything.
+    pub fn of_plugin(id: &str) -> Option<ActionRef> {
+        let (plugin, name) = id.split_once('.')?;
+        Some(ActionRef::Plugin {
+            plugin: PluginName::new(plugin)?,
+            name: PluginItemName::new(name)?,
+        })
+    }
+}
 
 impl Serialize for CoreAction {
     fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -318,7 +332,7 @@ mod tests {
                 TelemetryEvent::Action {
                     action: ActionRef::Core(CoreAction(Action::SplitRight)),
                     source: ActionSource::OmniBar,
-                    outcome: Outcome::Ok,
+                    outcome: Some(Outcome::Ok),
                     pane_kind: Some(PaneKind::Terminal),
                 },
                 r#"{"kind":"action","action":{"core":"split_right"},"source":"omni_bar","outcome":"ok","pane_kind":"terminal"}"#,
@@ -330,10 +344,10 @@ mod tests {
                         name: word(PluginItemName::new, "toggle"),
                     },
                     source: ActionSource::CanvasBridge,
-                    outcome: Outcome::Refused,
+                    outcome: None,
                     pane_kind: None,
                 },
-                r#"{"kind":"action","action":{"plugin":{"plugin":"scratchpad","name":"toggle"}},"source":"canvas_bridge","outcome":"refused"}"#,
+                r#"{"kind":"action","action":{"plugin":{"plugin":"scratchpad","name":"toggle"}},"source":"canvas_bridge"}"#,
             ),
             (
                 TelemetryEvent::CliCommand {

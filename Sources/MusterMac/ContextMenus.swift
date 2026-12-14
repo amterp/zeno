@@ -324,7 +324,7 @@ final class ContextMenu: NSMenu {
     if items.indices.contains(index),
       let fields = BoundAction.record(contextMenu: items[index], subject: subject)
     {
-      Core.debug(BoundAction.event, fields)
+      BoundAction.report(fields)
     }
     Core.speaking(for: window) { super.performActionForItem(at: index) }
   }

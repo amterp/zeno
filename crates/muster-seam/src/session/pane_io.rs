@@ -406,6 +406,15 @@ pub(crate) fn catalog_actions(window: WindowId) -> Vec<crate::proto::CatalogActi
     actions
 }
 
+/// Whether a plugin on any attached daemon registers the action `id`.
+pub(crate) fn registers_plugin_action(id: &str) -> bool {
+    let session = poison::lock(&SESSION, "session");
+    session.backends.values().any(|backend| {
+        let mirror = poison::lock(&backend.mirror, "mirror");
+        mirror.plugin_actions().iter().any(|action| action.id == id)
+    })
+}
+
 /// Runs a plugin's action for the person at `window`, or for a `program`, and says which daemon
 /// ran it: the one that answers to what it asks.
 pub(crate) fn run_plugin_action(

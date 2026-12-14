@@ -4,11 +4,16 @@ use std::fs;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 
-use muster::proto::{Quitting, ReloadConfig, Request, Response, Startup, request};
+use muster::proto::{
+    ActionUsed, OpenWindow, Quitting, ReloadConfig, Request, Response, RunAction, SearchOmniBar,
+    Startup, omni_bar_item, request, response,
+};
 use muster::testing::assert_ok;
-use muster_core::telemetry::event::{ConfigSnapshot, Setup, SnapshotTrigger};
+use muster_core::telemetry::event::{
+    ActionRef, ActionSource, ConfigSnapshot, Outcome, Setup, SnapshotTrigger,
+};
 use muster_core::telemetry::{DISABLED, Role, TelemetryEvent, read};
-use muster_harness::until;
+use muster_harness::{Daemon, until};
 use prost::Message;
 
 /// A directory of this test's own, holding a config file and where the app records.
@@ -70,8 +75,8 @@ fn answer(payload: request::Payload) -> Response {
     Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
 }
 
-/// Every snapshot the app recorded, the last of which a quit waits for.
-fn recorded(directory: &Path) -> Vec<ConfigSnapshot> {
+/// Everything the app recorded, the last of which a quit waits for.
+fn events(directory: &Path) -> Vec<TelemetryEvent> {
     assert_ok(&answer(request::Payload::Quitting(Quitting { close_sessions: false })));
     let Ok(entries) = fs::read_dir(directory) else { return Vec::new() };
     entries
@@ -82,11 +87,55 @@ fn recorded(directory: &Path) -> Vec<ConfigSnapshot> {
             assert_eq!(contents.header.unwrap().role, Role::App);
             contents.events
         })
-        .map(|envelope| match envelope.event {
-            TelemetryEvent::ConfigSnapshot(snapshot) => snapshot,
-            other => panic!("the app records only snapshots, and recorded {other:?}"),
+        .map(|envelope| envelope.event)
+        .collect()
+}
+
+fn recorded(directory: &Path) -> Vec<ConfigSnapshot> {
+    events(directory)
+        .into_iter()
+        .filter_map(|event| match event {
+            TelemetryEvent::ConfigSnapshot(snapshot) => Some(snapshot),
+            _ => None,
         })
         .collect()
+}
+
+/// Each action recorded: its name as the keymap spells it, how it was picked, and its outcome.
+fn actions(directory: &Path) -> Vec<(String, ActionSource, Option<Outcome>)> {
+    events(directory)
+        .into_iter()
+        .filter_map(|event| match event {
+            TelemetryEvent::Action { action, source, outcome, .. } => {
+                let name = match action {
+                    ActionRef::Core(action) => action.0.as_str().to_string(),
+                    ActionRef::Plugin { plugin, name } => format!("{plugin}.{name}"),
+                };
+                Some((name, source, outcome))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+fn until_actions(scratch: &Scratch, wanted: &[(&str, ActionSource, Option<Outcome>)]) {
+    let wanted: Vec<_> = wanted.iter().map(|(name, s, o)| ((*name).to_string(), *s, *o)).collect();
+    let directory = scratch.directory();
+    until(
+        "the actions to be recorded",
+        || actions(&directory).len() >= wanted.len(),
+        || format!("{wanted:?} wanted, and these are there: {:?}", actions(&directory)),
+    );
+    assert_eq!(actions(&directory), wanted);
+}
+
+fn used(action: &str, source: muster::proto::ActionSource) -> request::Payload {
+    request::Payload::ActionUsed(ActionUsed { action: action.into(), source: source.into() })
+}
+
+fn from_socket(payload: request::Payload) -> Response {
+    let reply = muster::dispatch_from_socket(&Request::new(payload).encode_to_vec());
+    Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
 }
 
 fn until_recorded(scratch: &Scratch, wanted: usize) -> Vec<ConfigSnapshot> {
@@ -131,7 +180,10 @@ fn a_reload_is_recorded_only_when_it_changes_the_setup() {
     scratch.start("[keymap]\ncore.zoom = \"cmd+shift+z\"\n");
     scratch.reload("[keymap]\ncore.zoom = \"cmd+shift+z\"\n");
     scratch.reload("resize_step = 3\n[keymap]\ncore.zoom = \"cmd+shift+z\"\n");
-    scratch.reload("open_urls = \"deny\"\n[keymap]\ncore.zoom = \"\"\ncore.close_pane = \"\"\n");
+    scratch.reload(
+        "open_urls = \"deny\"\n[keymap]\ncore.zoom = \"\"\ncore.close_pane = \"\"\n\
+         [[schedule]]\nid = \"tidy\"\ncron = \"0 9 * * *\"\ncommand = [\"true\"]\n",
+    );
 
     let snapshots = until_recorded(&scratch, 2);
     let triggers: Vec<_> = snapshots.iter().map(|snapshot| snapshot.trigger).collect();
@@ -141,7 +193,8 @@ fn a_reload_is_recorded_only_when_it_changes_the_setup() {
     assert_ne!(snapshots[0].setup.open_urls, snapshots[1].setup.open_urls);
     let Setup { enabled_plugins, configured_harnesses, config_schedule_count, .. } =
         snapshots[1].setup.clone();
-    assert_eq!((enabled_plugins, configured_harnesses, config_schedule_count), (None, None, None));
+    assert_eq!((enabled_plugins, configured_harnesses), (None, None));
+    assert_eq!(config_schedule_count, Some(1));
 }
 
 #[test]
@@ -168,4 +221,77 @@ fn a_config_refused_at_launch_records_nothing_until_one_is_read() {
 
     scratch.reload("");
     assert_eq!(until_recorded(&scratch, 1).len(), 1);
+}
+
+#[test]
+fn an_action_the_person_picks_is_recorded_with_how_they_picked_it() {
+    use muster::proto::ActionSource as Said;
+
+    let _turn = muster::testing::fresh_session();
+    let scratch = Scratch::new("picked");
+    scratch.start("");
+    assert_ok(&answer(used("split_right", Said::Chord)));
+    assert_ok(&answer(used("new_window", Said::Menu)));
+    assert_ok(&answer(used("zoom", Said::OmniBar)));
+    // Neither is an action of Muster's or of any plugin here, so neither name is written down.
+    assert_ok(&answer(used("set_pane_color", Said::Menu)));
+    assert_ok(&answer(used("fixture.whoami", Said::OmniBar)));
+    let refused = from_socket(used("split_down", Said::Chord));
+    assert!(matches!(refused.payload, Some(response::Payload::Failure(_))), "{refused:?}");
+
+    until_actions(
+        &scratch,
+        &[
+            ("split_right", ActionSource::Chord, None),
+            ("new_window", ActionSource::Menu, None),
+            ("zoom", ActionSource::OmniBar, None),
+        ],
+    );
+}
+
+#[test]
+fn a_core_action_a_program_runs_is_recorded_once_with_what_came_of_it() {
+    let _turn = muster::testing::fresh_session();
+    let scratch = Scratch::new("program");
+    scratch.start("");
+    let run = |action: &str| {
+        request::Payload::RunAction(RunAction { action: action.into(), ..RunAction::default() })
+    };
+    assert_ok(&from_socket(run("core.reload_config")));
+    from_socket(run("core.new_window"));
+    from_socket(run("core./Users/someone/notes"));
+    // The shell says it picked this one, so running it records nothing more.
+    assert_ok(&answer(run("core.reload_config")));
+
+    until_actions(
+        &scratch,
+        &[
+            ("reload_config", ActionSource::Api, Some(Outcome::Ok)),
+            ("new_window", ActionSource::Api, Some(Outcome::Refused)),
+        ],
+    );
+}
+
+#[test]
+fn a_plugins_action_is_recorded_by_the_name_its_plugin_registered() {
+    let _turn = muster::testing::fresh_session();
+    muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
+    let scratch = Scratch::new("plugin");
+    let manifest = "name = \"fixture\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
+    let init = "muster.action(\"whoami\", { title = \"Who asked\" }, function() end)";
+    let files: &[(&str, &str)] = &[("plugin.toml", manifest), ("init.lua", init)];
+    let daemon = Daemon::start_with_plugins(muster_harness::built_daemon(), &[("fixture", files)]);
+    start(&daemon.muster_config().to_string_lossy(), &scratch.directory().to_string_lossy());
+    assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
+    let offered = || {
+        let search = SearchOmniBar { query: ">who".into(), ..SearchOmniBar::default() };
+        let found = answer(request::Payload::SearchOmniBar(search));
+        matches!(found.payload, Some(response::Payload::OmniBarResults(results))
+            if results.items.iter().any(|item| matches!(&item.item,
+                Some(omni_bar_item::Item::PluginAction(action)) if action.id == "fixture.whoami")))
+    };
+    until("the plugin's action to reach the window", offered, String::new);
+
+    assert_ok(&answer(used("fixture.whoami", muster::proto::ActionSource::OmniBar)));
+    until_actions(&scratch, &[("fixture.whoami", ActionSource::OmniBar, None)]);
 }

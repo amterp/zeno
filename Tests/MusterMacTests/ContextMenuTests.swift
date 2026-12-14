@@ -147,6 +147,12 @@ struct ContextMenuTests {
     #expect(records.last?["action"] == "close_tab")
     #expect(records.last?["source"] == "context_menu")
     #expect(records.last?["tab"] == "t1")
+
+    let used = recorder.sent(since: mark) {
+      if case .actionUsed = $0.payload { true } else { false }
+    }.map(\.actionUsed)
+    #expect(used.map(\.action) == ["zoom", "close_tab"])
+    #expect(used.map(\.source) == [.menu, .menu])
   }
 
   @Test("Copy is offered only over a selection")

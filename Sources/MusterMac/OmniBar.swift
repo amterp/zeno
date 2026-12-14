@@ -142,11 +142,11 @@ final class OmniBar {
     case .pane(let pane):
       owner.speaking { Core.focus(daemonID: pane.daemonID, paneID: pane.paneID) }
     case .pluginAction(let action):
-      Core.debug(BoundAction.event, BoundAction.record(omniBar: action.id))
+      BoundAction.report(BoundAction.record(omniBar: action.id))
       owner.runPluginAction(action.id, daemonID: action.daemonID)
     case .action(let name):
       guard let action = offered[name] else { return }
-      Core.debug(BoundAction.event, BoundAction.record(omniBar: name))
+      BoundAction.report(BoundAction.record(omniBar: name))
       if let split = action.split {
         owner.split(side: split.side.rawValue, onto: split.daemon)
         return

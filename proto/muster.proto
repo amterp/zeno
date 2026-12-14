@@ -145,6 +145,7 @@ message Request {
     ReconnectSsh reconnect_ssh = 184;
     ReadContextMenuActions read_context_menu_actions = 185;
     MarkSeen mark_seen = 186;
+    ActionUsed action_used = 187;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -674,6 +675,22 @@ message SearchPluginPrompt {
 // Positions in SearchPluginPrompt.options, best match first.
 message PluginPromptMatches {
   repeated uint32 options = 1;
+}
+
+// Says that the person picked an action, for the usage records (`[telemetry]`). Sent before the
+// action's own request, and runs nothing. Only the window sends it.
+message ActionUsed {
+  // As the menu names it: `split_right`, or `<plugin>.<id>` for a plugin's.
+  string action = 1;
+  ActionSource source = 2;
+}
+
+enum ActionSource {
+  ACTION_SOURCE_UNSPECIFIED = 0;
+  ACTION_SOURCE_CHORD = 1;
+  // The menu bar or a right-click menu.
+  ACTION_SOURCE_MENU = 2;
+  ACTION_SOURCE_OMNI_BAR = 3;
 }
 
 message ListActions {}

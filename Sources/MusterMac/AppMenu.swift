@@ -218,7 +218,7 @@ class LoggedMenu: NSMenu {
     if items.indices.contains(index),
       let fields = BoundAction.record(item: items[index], event: application?.currentEvent)
     {
-      Core.debug(BoundAction.event, fields)
+      BoundAction.report(fields)
     }
     super.performActionForItem(at: index)
   }
@@ -397,6 +397,23 @@ enum BoundAction {
       "repeat": pressed?.isARepeat == true ? "true" : "false",
       "source": pressed == nil ? "menu" : "chord",
     ]
+  }
+
+  /// Writes one of the records below to the run log, and counts the action as used.
+  ///
+  /// Holding a chord is one use however often it repeats. A mouse button is neither a chord nor
+  /// a menu pick, so its actions are only logged.
+  static func report(_ fields: [String: String]) {
+    Core.debug(event, fields)
+    let source: Muster_ActionSource? =
+      switch fields["source"] {
+      case "chord": .chord
+      case "menu", "context_menu": .menu
+      case "omni_bar": .omniBar
+      default: nil
+      }
+    guard let source, let action = fields["action"], fields["repeat"] != "true" else { return }
+    Core.actionUsed(action, source)
   }
 
   /// The fields for an action a mouse button asked for, in the shape a menu pick writes: no
