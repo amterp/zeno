@@ -567,6 +567,12 @@ impl Worker {
     fn load_push(&mut self, push: Arc<Push>, rejected: Vec<Rejected>) -> Reply {
         self.pushed_settings(&push);
         self.pushed = Some(push);
+        for turned_away in &rejected {
+            if let Ok(id) = PluginId::new(&turned_away.name) {
+                let layer = turned_away.layer.unwrap_or(Layer::User);
+                self.runtime.note_rejected(&id, layer, &turned_away.problem);
+            }
+        }
         self.rejected = rejected;
         self.load();
         self.plugins()

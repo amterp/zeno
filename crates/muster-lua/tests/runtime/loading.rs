@@ -308,6 +308,40 @@ fn a_load_that_fails_is_told_once_until_its_error_changes() {
 }
 
 #[test]
+fn the_same_load_error_is_told_once_in_ten_minutes_whatever_happens_between() {
+    let mut bench = Bench::new();
+    let broken = [plugin("subject", "error('broken')")];
+    bench.load(&broken);
+    assert_eq!(bench.runtime.take_stopped().len(), 1);
+
+    bench.load(&[plugin("subject", "")]);
+    bench.load(&broken);
+    assert!(bench.runtime.take_stopped().is_empty(), "told again after a fix");
+    bench.load(&[plugin("subject", "error('another way')")]);
+    assert_eq!(bench.runtime.take_stopped().len(), 1, "another error is news");
+    bench.load(&broken);
+    assert!(bench.runtime.take_stopped().is_empty(), "told again after another error");
+
+    bench.advance(muster_lua::runtime::LOAD_ERROR_RETELL);
+    bench.load(&[plugin("subject", "")]);
+    bench.load(&broken);
+    assert_eq!(bench.runtime.take_stopped().len(), 1, "not told again once the time passed");
+}
+
+#[test]
+fn a_plugin_turned_away_before_loading_is_told_once_in_ten_minutes() {
+    let mut bench = Bench::new();
+    let id = PluginId::new("subject").unwrap();
+    bench.runtime.note_rejected(&id, Layer::Local, "its plugin.toml names a key nobody reads");
+    let stopped = bench.runtime.take_stopped();
+    assert_eq!(stopped.len(), 1);
+    assert_eq!(stopped[0].what, "it was not taken");
+    assert!(stopped[0].detail.contains("plugin.toml"), "{:?}", stopped[0]);
+    bench.runtime.note_rejected(&id, Layer::Local, "its plugin.toml names a key nobody reads");
+    assert!(bench.runtime.take_stopped().is_empty());
+}
+
+#[test]
 fn ten_failures_in_ten_minutes_stop_a_handler_that_sometimes_succeeds() {
     let mut bench = Bench::running(FAILS_ON_REQUEST);
     let otter = bench.pane("otter");

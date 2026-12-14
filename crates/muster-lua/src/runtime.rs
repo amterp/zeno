@@ -78,6 +78,10 @@ struct Evaluating {
     run: Option<u64>,
 }
 
+/// How long the person is not told again that a plugin failed to load with the same error:
+/// each save of a file that is still broken loads it again, and one notice says it.
+pub const LOAD_ERROR_RETELL: Duration = Duration::from_mins(10);
+
 /// How many plugins of [`Layer::Ephemeral`] run at once.
 pub const MOST_EPHEMERAL: usize = 16;
 
@@ -781,6 +785,8 @@ pub struct Runtime {
     /// What each plugin was last told stopped about, until it next loads: a load error, or
     /// empty for something that stopped while it ran. Each is told once per plugin per load.
     told_stopped: HashMap<PluginId, String>,
+    /// When the person was last told of each load error, by plugin and error, on the wall clock.
+    told_load_errors: HashMap<(PluginId, String), u64>,
 }
 
 /// A plugin that stopped doing some or all of its work (`docs/lua-plugins.md`, section 7.3), for
@@ -882,6 +888,7 @@ impl Runtime {
             loading_mark: None,
             stopped: Vec::new(),
             told_stopped: HashMap::new(),
+            told_load_errors: HashMap::new(),
         }
     }
 
@@ -2724,7 +2731,40 @@ impl Runtime {
                 ("check", "fix the error and reload the plugin; `muster plugin check` runs it with no daemon".to_string()),
             ]),
         );
-        self.note_stopped(source, "it did not load", error.clone(), error, None);
+        if self.tells_load_error(source.id(), &error) {
+            self.note_stopped(source, "it did not load", error.clone(), error, None);
+        }
+    }
+
+    /// Whether the person is to be told that `plugin` failed to load with `error`, which they
+    /// are once in [`LOAD_ERROR_RETELL`] however often it fails that way, and whatever it did
+    /// in between: loading after a fix, or failing another way.
+    fn tells_load_error(&mut self, plugin: &PluginId, error: &str) -> bool {
+        let now_ms = self.env.clock.now_ms();
+        let window_ms = u64::try_from(LOAD_ERROR_RETELL.as_millis()).unwrap_or(u64::MAX);
+        self.told_load_errors.retain(|_, told_ms| now_ms.saturating_sub(*told_ms) < window_ms);
+        let key = (plugin.clone(), error.to_string());
+        if self.told_load_errors.contains_key(&key) {
+            return false;
+        }
+        self.told_load_errors.insert(key, now_ms);
+        true
+    }
+
+    /// Queues for the person that a plugin given to the host was turned away before the runtime
+    /// saw it, with `problem` as the reason. Told as a load error is, once in
+    /// [`LOAD_ERROR_RETELL`].
+    pub fn note_rejected(&mut self, plugin: &PluginId, layer: Layer, problem: &str) {
+        if self.tells_load_error(plugin, problem) {
+            self.stopped.push(Stopped {
+                plugin: plugin.clone(),
+                layer,
+                what: "it was not taken".to_string(),
+                detail: problem.to_string(),
+                impact: format!("What the `{plugin}` plugin does is off"),
+                remedy: None,
+            });
+        }
     }
 
     /// Queues for the person that `source` was written for a Lua API this Muster does not serve.

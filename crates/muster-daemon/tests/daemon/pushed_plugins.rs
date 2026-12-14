@@ -757,6 +757,27 @@ fn a_plugin_that_fails_to_load_tells_the_person() {
     assert!(said.contains("muster plugin enable user"), "{said}");
 }
 
+/// A plugin the daemon turns away at the push never reaches the runtime, and the person is told
+/// of it all the same.
+#[test]
+fn a_plugin_rejected_at_the_push_tells_the_person() {
+    let daemon = daemon();
+    let mut window = daemon.connect();
+    expect(&mut window, attending_request(), proto::Outcome::Done);
+    let mut control = daemon.connect();
+    let mut tampered = init_lua("-- replaced\n");
+    tampered.files.push(file("lib/../escape.lua", "-- out of the plugin\n"));
+    pushed(&mut control, vec![tampered], &Value::Null);
+    let said = loop {
+        if let Some(proto::event::Event::HumanNotice(notice)) = window.next_event().event
+            && notice.said.contains("Plugin `user`")
+        {
+            break notice.said;
+        }
+    };
+    assert!(said.contains("it was not taken") && said.contains("`..`"), "{said}");
+}
+
 /// A plugin written for a newer Lua API than this daemon serves is not loaded, and the person is
 /// told why rather than finding it missing.
 #[test]
