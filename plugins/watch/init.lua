@@ -3,6 +3,8 @@ local conditions = {}
 local badges = {}
 local pane_watches = {}
 local poll_timers = {}
+local timeout_timers = {}
+local link_timers = {}
 local POLL_OUTPUT_BYTES = 4096
 
 local function refuse(reason)
@@ -12,6 +14,18 @@ end
 local function after_ms(delay_ms)
   local now_ms = muster.now_ms()
   return now_ms + math.min(delay_ms, math.maxinteger - now_ms)
+end
+
+local function duration_text(ms)
+  if ms % 3600000 == 0 then return (ms // 3600000) .. "h" end
+  if ms % 60000 == 0 then return (ms // 60000) .. "m" end
+  if ms % 1000 == 0 then return (ms // 1000) .. "s" end
+  return ms .. "ms"
+end
+
+local function cancel_timer(timers, id)
+  if timers[id] then timers[id]:cancel() end
+  timers[id] = nil
 end
 
 local function pane_name(pane)
@@ -48,6 +62,7 @@ end
 
 local function clear(watch)
   watches[watch.id] = nil
+  cancel_timer(timeout_timers, watch.id)
   conditions[watch.condition].stop(watch)
   badge(watch.owner)
 end
@@ -80,6 +95,7 @@ local function finish(watch, state, reason)
   watch.state = state
   watch.reason = reason
   watch.ended_at_ms = muster.now_ms()
+  cancel_timer(timeout_timers, watch.id)
   local kind = conditions[watch.condition]
   badge(watch.owner)
   if not (kind.finish and kind.finish(watch)) then
@@ -87,6 +103,18 @@ local function finish(watch, state, reason)
     post(watch, "watch " .. watch.id .. " " .. reason, watch.id .. ":ended")
   end
   muster.after("1h", function() clear(watch) end)
+end
+
+local function expire(watch)
+  if not watch.deadline_at_ms or muster.now_ms() < watch.deadline_at_ms then return false end
+  finish(watch, "timed_out", "timed out after " .. duration_text(watch.timeout_ms))
+  return true
+end
+
+local function arm_timeout(watch)
+  if watch.deadline_at_ms then
+    timeout_timers[watch.id] = muster.at(watch.deadline_at_ms, function() expire(watch) end)
+  end
 end
 
 local function capacity(owner)
@@ -147,8 +175,10 @@ local function add(ctx)
     wake = life.wake.pane,
     wake_name = pane_name(life.wake),
     timeout_ms = life.timeout_ms,
+    deadline_at_ms = life.timeout_ms and after_ms(life.timeout_ms) or nil,
   }
   watches[watch.id] = watch
+  arm_timeout(watch)
   badge(watch.owner)
   local failed = conditions[condition].start(watch)
   if failed then
@@ -160,7 +190,7 @@ local function add(ctx)
 
   local lifecycle = watch.owner and "stops when " .. watch.owner_name .. " closes for good"
     or "detached, runs until cancelled or its condition finishes"
-  if watch.timeout_ms then lifecycle = lifecycle .. ", timeout " .. watch.timeout_ms .. "ms" end
+  if watch.timeout_ms then lifecycle = lifecycle .. ", timeout " .. duration_text(watch.timeout_ms) end
   return watch.id .. " watching " .. details.description .. " (" .. lifecycle .. ")"
 end
 
@@ -171,7 +201,15 @@ local function owner_id(ref)
 end
 
 local function describe(watch)
-  return string.format("%s  %s  %s  %s", watch.id, watch.state, watch.details.description, watch.owner_name or "detached")
+  local unreachable = {}
+  for _, ref in ipairs(watch.details.panes or {}) do
+    if watch.unreachable_since_ms and watch.unreachable_since_ms[ref.id] then
+      unreachable[#unreachable + 1] = ref.name
+    end
+  end
+  local link = #unreachable > 0 and "  unreachable: " .. table.concat(unreachable, ", ") or ""
+  return string.format("%s  %s  %s  %s%s", watch.id, watch.state,
+    watch.details.description, watch.owner_name or "detached", link)
 end
 
 local function list(ctx)
@@ -184,7 +222,7 @@ end
 local function show(ctx)
   local watch = watches[ctx.args.id]
   if not watch then return refuse("no watch " .. ctx.args.id) end
-  return { text = describe(watch), json = watch }
+  return { text = describe(watch) .. (watch.reason and "\n" .. watch.reason or ""), json = watch }
 end
 
 local function cancel(ctx)
@@ -221,7 +259,7 @@ local function pane_condition(ctx)
   local flags = ctx.flags
   local until_states = flags["until"]
   if #flags.pane == 0 then
-    if until_states then return nil, "--until requires --pane" end
+    if until_states or flags["fail-on-close"] then return nil, "--until and --fail-on-close require --pane" end
     return
   end
   if flags.cmd or flags.every or flags.match or flags["on-line"] or flags.once or flags.throttle then
@@ -239,28 +277,76 @@ local function pane_condition(ctx)
     if not pane then return nil, "no pane matches --pane " .. ref end
     if not seen[pane.pane] then
       seen[pane.pane] = true
-      panes[#panes + 1] = { id = pane.pane, name = pane_name(pane), daemon = pane.source and pane.source.daemon }
+      panes[#panes + 1] = {
+        id = pane.pane, name = pane_name(pane), owned = pane.owned,
+        daemon = pane.source and pane.source.daemon,
+      }
       names[#names + 1] = pane_name(pane)
     end
   end
   return {
-    panes = panes, wanted = wanted,
+    panes = panes, wanted = wanted, fail_on_close = flags["fail-on-close"],
     description = table.concat(names, ", ") .. " until " .. until_states,
   }
 end
 
-local function check_panes(watch)
+local function check_panes(watch, ev)
+  if not active(watch) or expire(watch) then return end
+  local machines = {}
+  for _, machine in ipairs(muster.machines()) do machines[machine.daemon] = machine.state end
+  local now_ms = muster.now_ms()
+  local fail_after_ms = muster.duration_ms(muster.config.unreachable_fail_after)
+  local unreachable_since_ms = watch.unreachable_since_ms or {}
+  local due_ms, ready = nil, true
   for _, ref in ipairs(watch.details.panes) do
-    local pane = muster.pane(ref.id)
-    if not pane then return end
-    local state = pane.state
-    if not pane.harness and pane.display_state and pane.display_state ~= "unspecified" then
-      state = pane.display_state
+    local closed = ev and ev.pane == ref.id and ev.kind == "pane.closed"
+    local forgotten = ev and ev.pane == ref.id and ev.kind == "pane.forgotten"
+    if forgotten or (closed and watch.details.fail_on_close) then
+      local why = forgotten and " closed permanently" or " closed"
+      finish(watch, "failed", "failed: watched pane " .. ref.name .. why)
+      return
     end
-    local wanted = watch.details.wanted
-    if not wanted[state] and not (state == "done" and wanted.idle) then return end
+    local pane = muster.pane(ref.id)
+    local link = not ref.owned and machines[ref.daemon] or nil
+    if not ref.owned and (link == "unreachable" or link == "too_old"
+      or (not link and not pane) or (pane and pane.state == "unreachable")) then
+      ready = false
+      local since_ms = unreachable_since_ms[ref.id] or now_ms
+      unreachable_since_ms[ref.id] = since_ms
+      if fail_after_ms > 0 then
+        local fail_at_ms = since_ms + math.min(fail_after_ms, math.maxinteger - since_ms)
+        if now_ms >= fail_at_ms then
+          finish(watch, "failed", "failed: watched pane " .. ref.name .. " is unreachable")
+          return
+        end
+        due_ms = math.min(due_ms or fail_at_ms, fail_at_ms)
+      end
+    else
+      unreachable_since_ms[ref.id] = nil
+      if link and link ~= "current" then
+        ready = false
+      elseif not pane then
+        if muster.pane.lifecycle(ref.id) == "unknown" then
+          finish(watch, "failed", "failed: watched pane " .. ref.name .. " closed permanently")
+          return
+        end
+        ready = false
+      else
+        local state = pane.state
+        if not pane.harness and pane.display_state and pane.display_state ~= "unspecified" then
+          state = pane.display_state
+        end
+        local wanted = watch.details.wanted
+        ready = ready and (wanted[state] or state == "done" and wanted.idle)
+      end
+    end
   end
-  finish(watch, "done", "matched " .. watch.details.description)
+  watch.unreachable_since_ms = next(unreachable_since_ms) and unreachable_since_ms or nil
+  cancel_timer(link_timers, watch.id)
+  if due_ms then
+    link_timers[watch.id] = muster.at(due_ms, function() check_panes(watch) end)
+  end
+  if ready then finish(watch, "done", "matched " .. watch.details.description) end
 end
 
 conditions.pane = {
@@ -273,6 +359,7 @@ conditions.pane = {
     check_panes(watch)
   end,
   stop = function(watch)
+    cancel_timer(link_timers, watch.id)
     for _, ref in ipairs(watch.details.panes) do
       local held = pane_watches[ref.id]
       if held then
@@ -283,8 +370,17 @@ conditions.pane = {
   end,
 }
 
-muster.on({ "pane.changed", "pane.opened" }, { scope = "all" }, function(ev)
-  for _, watch in pairs(pane_watches[ev.pane] or {}) do check_panes(watch) end
+muster.on({ "pane.changed", "pane.opened", "pane.closed", "pane.forgotten" }, { scope = "all" }, function(ev)
+  local held = pane_watches[ev.pane]
+  if held then
+    for _, watch in pairs(held) do check_panes(watch, ev) end
+  end
+end)
+
+muster.on({ "machine.changed", "config.changed", "resync" }, { scope = "all" }, function()
+  for _, watch in ipairs(selected(nil, true)) do
+    if watch.condition == "pane" then check_panes(watch) end
+  end
 end)
 
 local function poll_condition(ctx)
@@ -308,9 +404,18 @@ local function command_options(watch)
   return { cwd = cwd ~= "" and cwd or nil, match = watch.details.match }
 end
 
+local function poll_options(watch)
+  local opts = command_options(watch)
+  opts.max_output_bytes = POLL_OUTPUT_BYTES
+  if watch.deadline_at_ms then
+    opts.timeout_ms = math.max(1, math.min(30000, watch.deadline_at_ms - muster.now_ms()))
+  end
+  return opts
+end
+
 local poll
 local function poll_result(watch, result, first)
-  if watches[watch.id] ~= watch or not active(watch) then return end
+  if watches[watch.id] ~= watch or not active(watch) or expire(watch) then return end
   if result.reason and (first or result.reason ~= "exec_limit") then
     local reason = "could not start " .. watch.details.cmd .. " (" .. (result.error or result.reason) .. ")"
     if first then return reason end
@@ -334,8 +439,8 @@ local function poll_result(watch, result, first)
 end
 
 poll = function(watch)
-  local opts = command_options(watch)
-  opts.max_output_bytes = POLL_OUTPUT_BYTES
+  if expire(watch) then return end
+  local opts = poll_options(watch)
   opts.on_exit = function(result) poll_result(watch, result, false) end
   local admitted = muster.exec(command_argv(watch), opts)
   if not admitted.ok then poll_result(watch, admitted, false) end
@@ -344,15 +449,11 @@ end
 conditions.every = {
   parse = poll_condition,
   start = function(watch)
-    local opts = command_options(watch)
-    opts.max_output_bytes = POLL_OUTPUT_BYTES
-    local result = muster.exec(command_argv(watch), opts)
+    local result = muster.exec(command_argv(watch), poll_options(watch))
     return poll_result(watch, result, true)
   end,
   stop = function(watch)
-    local timer = poll_timers[watch.id]
-    if timer then timer:cancel() end
-    poll_timers[watch.id] = nil
+    cancel_timer(poll_timers, watch.id)
   end,
 }
 
@@ -369,6 +470,7 @@ local add_flags = {
   wake = { type = "pane", help = "Wake this pane when the watch has news." },
   pane = { type = "pane", repeatable = true, help = "Watch this pane. Repeat to require each pane to match." },
   ["until"] = { type = "string", help = "Comma-separated states accepted for each watched pane." },
+  ["fail-on-close"] = { type = "bool", help = "Fail as soon as a watched pane closes." },
   cmd = { type = "string", help = "Shell command to monitor." },
   every = { type = "duration", help = "Repeat a command check after this duration." },
   match = { type = "string", help = "Match a stdout line with a Rust regex." },

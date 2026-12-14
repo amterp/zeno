@@ -82,6 +82,35 @@ fn watch_polling_waits_for_each_check_and_fires_on_a_matching_nonzero_exit() {
 }
 
 #[test]
+fn watch_polling_wakes_the_owner_when_a_later_exec_cannot_start() {
+    use muster_lua::host::IoFailure;
+    use muster_lua::loader::{Layer, PluginSource};
+    use serde_json::Value;
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/watch");
+    let source = PluginSource::from_dir(&path, Layer::Builtin).unwrap();
+    let mut harness = Harness::new(&source).unwrap();
+    let pane = harness.pane(&JsonMap::new()).unwrap();
+    harness.expect_exec(Duration::ZERO, ExecResult { exit_code: Some(127), ..Default::default() });
+    harness.expect_exec(
+        Duration::ZERO,
+        ExecResult { failure: Some(IoFailure::new("not_found")), ..Default::default() },
+    );
+    let argv = ["watch", "add", "--every", "2s", "--cmd", "check"].map(str::to_string);
+    harness.run_command(&argv, Some(&pane.id), None).unwrap();
+    let added = done(harness.resumed().unwrap());
+    assert_eq!(added.exit, 0, "{added:?}");
+    assert!(harness.intents().is_empty());
+    harness.advance(Duration::from_secs(2));
+    let tells = harness.intents();
+    assert_eq!(tells.len(), 1);
+    let body = tells[0].get("body").and_then(Value::as_str).unwrap();
+    assert!(body.contains("failed: could not start check (not_found)"), "{body:?}");
+    harness.advance(Duration::from_secs(10));
+    assert_eq!(harness.exec_requests().len(), 2);
+}
+
+#[test]
 fn exec_resumes_an_action_and_a_command_with_binary_output() {
     let mut harness = Harness::new(&plugin("subject", CALLS)).unwrap();
     let delay = Duration::from_millis(20);
