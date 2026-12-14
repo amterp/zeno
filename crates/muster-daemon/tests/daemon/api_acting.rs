@@ -264,11 +264,19 @@ fn a_pane_that_could_not_start_is_refused_and_can_be_asked_for_again() {
     written(&out);
 }
 
+fn daemon_holding_started_panes(environment: &[(&str, &str)]) -> Daemon {
+    let mut environment = environment.to_vec();
+    environment.push(("MUSTER_DAEMON_API_HOLD_STARTED_PANE", "1"));
+    let daemon = daemon_with(&environment);
+    std::fs::write(daemon.socket_path().with_extension("api-started.hold"), "").unwrap();
+    daemon
+}
+
 /// A command that started, whose pane was then lost to a handoff, may have done what it does:
 /// the client hears unknown, on the connection and from the successor, and it never runs again.
 #[test]
 fn a_command_that_ran_and_lost_its_pane_is_unknown_and_never_runs_again() {
-    let mut daemon = daemon_with(&[("MUSTER_DAEMON_API_STARTED_DELAY", "3000")]);
+    let mut daemon = daemon_holding_started_panes(&[]);
     let out = daemon.root().join("out");
     let mut api = daemon.api();
     let asked = writing("op-1", "lost", &out);
@@ -294,7 +302,7 @@ fn a_command_that_ran_and_lost_its_pane_is_unknown_and_never_runs_again() {
 /// refused.
 #[test]
 fn a_request_whose_connection_ends_before_its_answer_is_unknown_to_the_client() {
-    let mut daemon = daemon_with(&[("MUSTER_DAEMON_API_STARTED_DELAY", "3000")]);
+    let mut daemon = daemon_holding_started_panes(&[]);
     let out = daemon.root().join("out");
     let mut api = daemon.api();
     let handing = std::thread::spawn({
@@ -346,10 +354,8 @@ fn during_a_handoff_a_repeat_gets_its_result_and_only_a_new_operation_is_unavail
 /// command has run.
 #[test]
 fn during_a_handoff_a_repeat_of_an_operation_under_way_is_unknown() {
-    let mut daemon = daemon_with(&[
-        ("MUSTER_DAEMON_HANDOFF_FAULT", "pause-before-hold"),
-        ("MUSTER_DAEMON_API_STARTED_DELAY", "3000"),
-    ]);
+    let mut daemon =
+        daemon_holding_started_panes(&[("MUSTER_DAEMON_HANDOFF_FAULT", "pause-before-hold")]);
     let out = daemon.root().join("out");
     let starting = daemon.api();
     let mut writer = starting.writer();

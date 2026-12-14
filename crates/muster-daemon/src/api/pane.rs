@@ -11,7 +11,6 @@ pub(super) mod canvas;
 
 use std::convert::Infallible;
 use std::path::Path;
-use std::time::Duration;
 
 use muster_api as api;
 use muster_core::diagnostics::log;
@@ -26,11 +25,10 @@ use crate::clock;
 use crate::operations::{self, Begun};
 use crate::persist::Made;
 use crate::session::{Handled, Session, Shared, Starting};
+use crate::test_hold;
 
-/// How long a debug build holds a started pane before placing it, when set, in milliseconds: the
-/// one way a test gets a handoff between a command starting and its pane being placed. A shipped
-/// daemon never reads it.
-const STARTED_DELAY_SAID: &str = "MUSTER_DAEMON_API_STARTED_DELAY";
+/// Lets a debug build hold a pane between its command starting and its placement during a test.
+const HOLD_STARTED_PANE: &str = "MUSTER_DAEMON_API_HOLD_STARTED_PANE";
 const UNCERTAIN_STARTED_PANE: &str = "a request with this operation id started its pane's command, and the pane was then \
      lost, so whether the command did anything is unknown. Asking again with this id \
      never runs it again; a new id does";
@@ -73,8 +71,8 @@ fn made(
     // to change directory and exec.
     let started = starting.start();
     let ran = started.is_ok();
-    if ran && let Some(delay) = started_delay() {
-        std::thread::sleep(delay);
+    if ran && cfg!(debug_assertions) && std::env::var_os(HOLD_STARTED_PANE).is_some() {
+        test_hold::mark_and_wait(&shared.socket.path.with_extension("api-started.hold"));
     }
     let mut session = shared.lock();
     session.cause = Some(operation.cause.clone());
@@ -432,9 +430,4 @@ fn unknown(correlation: String, reason: &str) -> api::Answer {
         reason: reason.to_string(),
         ..api::Answer::default()
     }
-}
-
-fn started_delay() -> Option<Duration> {
-    let said = cfg!(debug_assertions).then(|| std::env::var(STARTED_DELAY_SAID).ok()).flatten()?;
-    said.parse().ok().map(Duration::from_millis)
 }
