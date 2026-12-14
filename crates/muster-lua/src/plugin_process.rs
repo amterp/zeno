@@ -7,19 +7,21 @@ use mlua::{Function, Lua, Table, Value};
 
 use crate::host::{
     DEFAULT_SPAWN_BATCH_BYTES, DEFAULT_SPAWN_COALESCE, DEFAULT_SPAWN_LINE_BYTES,
-    MAX_SPAWN_BATCH_BYTES, MAX_SPAWN_COALESCE, MAX_SPAWN_LINE_BYTES, OutputStream, Spawn,
-    SpawnBatch, SpawnExit, SpawnStreams,
+    MAX_SPAWN_BATCH_BYTES, MAX_SPAWN_COALESCE, MAX_SPAWN_LINE_BYTES, OutputStream, PidExit,
+    PidWatch, Spawn, SpawnBatch, SpawnExit, SpawnStreams,
 };
 use crate::plugin::{Shared, caller, located};
 use crate::plugin_io::{argv_of, byte_limit, env_of, failure_table, io_error, text_of};
 
 static LAST_PROCESS: AtomicU64 = AtomicU64::new(0);
 const SPAWN: &str = "muster.spawn";
+const WATCH_PID: &str = "muster.proc.watch_pid";
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq)]
 pub(crate) enum ProcessCallbackKind {
     Lines,
     SpawnExit,
+    PidExit,
 }
 
 impl ProcessCallbackKind {
@@ -27,6 +29,7 @@ impl ProcessCallbackKind {
         match self {
             Self::Lines => "muster.spawn on_lines",
             Self::SpawnExit => "muster.spawn on_exit",
+            Self::PidExit => "muster.proc.watch_pid on_exit",
         }
     }
 }
@@ -72,15 +75,8 @@ pub(crate) fn register_spawn(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> ml
             }
 
             let id = LAST_PROCESS.fetch_add(1, Ordering::Relaxed) + 1;
-            let handle = lua.create_table_with_capacity(0, 1)?;
             let owner = Arc::clone(&shared);
-            handle.raw_set(
-                "stop",
-                lua.create_function(move |_, ()| {
-                    owner.stop_spawn(id, "stopped");
-                    Ok(())
-                })?,
-            )?;
+            let handle = handle(lua, move || owner.stop_spawn(id, "stopped"))?;
             let at = caller(lua);
             let callback = |function: Function, kind| ProcessCallback {
                 function,
@@ -98,6 +94,95 @@ pub(crate) fn register_spawn(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> ml
             Ok((Some(handle), None))
         })?,
     )
+}
+
+fn handle(lua: &Lua, stop: impl Fn() + Send + 'static) -> mlua::Result<Table> {
+    let handle = lua.create_table_with_capacity(0, 1)?;
+    handle.raw_set(
+        "stop",
+        lua.create_function(move |_, ()| {
+            stop();
+            Ok(())
+        })?,
+    )?;
+    Ok(handle)
+}
+
+pub(crate) fn register_proc(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlua::Result<()> {
+    let proc = lua.create_table_with_capacity(0, 1)?;
+    let shared = Arc::clone(shared);
+    proc.raw_set(
+        "watch_pid",
+        located(lua, move |lua, (pid, opts): (Value, Table)| {
+            let (watch, function) = pid_watch(pid, opts)?;
+            let id = LAST_PROCESS.fetch_add(1, Ordering::Relaxed) + 1;
+            let owner = Arc::clone(&shared);
+            let handle = handle(lua, move || owner.stop_watching_pid(id))?;
+            let info = lua.create_table_with_capacity(0, 2)?;
+            info.raw_set("pid", watch.pid)?;
+            let result = shared.env.host().watch_pid(id, watch);
+            let observed = match result {
+                Ok(observed) => observed,
+                Err(failure) => return Ok((None, failure_table(lua, &failure)?)),
+            };
+            if let Err(error) = info.raw_set("start_time_ns", observed.start_time_ns) {
+                shared.env.host().stop_watching_pid(id);
+                return Err(error);
+            }
+            let callback = ProcessCallback {
+                function,
+                at: caller(lua),
+                kind: ProcessCallbackKind::PidExit,
+                pane: shared.state().process_pane.clone(),
+            };
+            shared.state().pid_watches.insert(id, callback);
+            Ok((Some(handle), info))
+        })?,
+    )?;
+    #[cfg(test)]
+    lua.set_named_registry_value("reference.proc", proc.clone())?;
+    raw.set("proc", proc)
+}
+
+fn pid_watch(pid: Value, opts: Table) -> mlua::Result<(PidWatch, Function)> {
+    let pid = match pid {
+        Value::Integer(pid) => i32::try_from(pid).ok().filter(|pid| *pid > 0),
+        _ => None,
+    }
+    .ok_or_else(|| io_error(WATCH_PID, "pid must be a positive process ID"))?;
+    let mut expected_start_time_ns = None;
+    let mut callback = None;
+    for pair in opts.pairs::<Value, Value>() {
+        let (key, value) = pair?;
+        let Value::String(key) = key else {
+            return Err(io_error(WATCH_PID, "options keys must be strings"));
+        };
+        let key = key.to_str()?;
+        match (&*key, value) {
+            ("expected_start_time_ns", Value::Integer(value)) if value >= 0 => {
+                expected_start_time_ns = Some(value.cast_unsigned());
+            }
+            ("expected_start_time_ns", _) => {
+                return Err(io_error(
+                    WATCH_PID,
+                    "expected_start_time_ns must be a non-negative integer",
+                ));
+            }
+            ("on_exit", Value::Function(function)) => callback = Some(function),
+            ("on_exit", _) => return Err(io_error(WATCH_PID, "on_exit must be a function")),
+            _ => return Err(io_error(WATCH_PID, format!("unknown option {key}"))),
+        }
+    }
+    let callback = callback.ok_or_else(|| io_error(WATCH_PID, "on_exit is required"))?;
+    Ok((PidWatch { pid, expected_start_time_ns }, callback))
+}
+
+pub(crate) fn pid_exit_table(lua: &Lua, exit: PidExit) -> mlua::Result<Table> {
+    let table = lua.create_table_with_capacity(0, 3)?;
+    table.raw_set("pid", exit.pid)?;
+    table.raw_set("already_gone", exit.already_gone)?;
+    table.raw_set("reason", exit.reason)?;
+    Ok(table)
 }
 
 fn spawn_of(

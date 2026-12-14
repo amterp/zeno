@@ -8,8 +8,8 @@ use muster_core::diagnostics::poison;
 
 use muster_lua::host::{
     Bound, Called, Clock, Exec, ExecId, FileStat, Host, Intent, IoFailure, JsonMap, Machine,
-    MachineStatus, PanePlacement, PluginId, PluginIdentity, ProcessId, Publication, RecordPane,
-    Refused, Spawn, SystemClock, World, WriteFile,
+    MachineStatus, PanePlacement, PidInfo, PidWatch, PluginId, PluginIdentity, ProcessId,
+    Publication, RecordPane, Refused, Spawn, SystemClock, World, WriteFile,
 };
 
 use crate::clock::{self, Moment};
@@ -53,6 +53,7 @@ pub(super) struct DaemonHost {
     pub(super) verbs: Arc<Verbs>,
     pub(super) exec: Arc<super::exec::Pool>,
     pub(super) spawns: Arc<super::spawn::Spawns>,
+    pub(super) pid_watches: Option<super::pid::PidWatches>,
     pub(super) clock: Arc<dyn Clock>,
     pub(super) cause: Arc<Mutex<Option<crate::api::Cause>>>,
 }
@@ -77,6 +78,19 @@ impl Host for DaemonHost {
 
     fn stop_spawn(&self, id: ProcessId, _reason: &'static str) {
         self.spawns.stop(id);
+    }
+
+    fn watch_pid(&self, id: ProcessId, request: PidWatch) -> Result<PidInfo, IoFailure> {
+        self.pid_watches
+            .as_ref()
+            .ok_or_else(|| IoFailure::new("watch_unavailable"))?
+            .watch(id, request)
+    }
+
+    fn stop_watching_pid(&self, id: ProcessId) {
+        if let Some(watches) = &self.pid_watches {
+            watches.stop(id);
+        }
     }
 
     fn read_file(&self, path: &str, max_bytes: usize) -> Result<Vec<u8>, IoFailure> {

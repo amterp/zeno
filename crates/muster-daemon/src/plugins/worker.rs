@@ -13,8 +13,8 @@ use muster_core::fields;
 use muster_daemon_proto as proto;
 use muster_lua::command::RunsOn;
 use muster_lua::host::{
-    DEFAULT_MAX_SPAWNS, ExecId, ExecResult, Kind, Machine, Observation, PluginId, PluginIdentity,
-    ProcessId, Settings, Subject,
+    DEFAULT_MAX_SPAWNS, ExecId, ExecResult, Kind, Machine, Observation, PidExit, PluginId,
+    PluginIdentity, ProcessEvent, ProcessId, Settings, Subject,
 };
 use muster_lua::loader::{Layer, Manifest, PluginSource};
 use muster_lua::runtime::{Health, LoadOutcome, PluginStatus, Stopped};
@@ -83,6 +83,7 @@ pub(crate) enum ToWorker {
         result: ExecResult,
     },
     SpawnReady(ProcessId),
+    PidExited(ProcessId, PidExit),
     /// Answers to banners plugins here raised in groups `home`, another machine, keeps. `all`
     /// says these are every answer `home` holds for this machine's plugins.
     BannerAnswers {
@@ -110,6 +111,7 @@ impl std::fmt::Debug for ToWorker {
             ToWorker::Completed(_) => "Completed",
             ToWorker::ExecFinished { .. } => "ExecFinished",
             ToWorker::SpawnReady(_) => "SpawnReady",
+            ToWorker::PidExited(..) => "PidExited",
             ToWorker::BannerAnswers { .. } => "BannerAnswers",
             ToWorker::CarryBannerAnswer(_) => "CarryBannerAnswer",
             ToWorker::ConnectionClosed(_) => "ConnectionClosed",
@@ -315,9 +317,21 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     let cause = Arc::new(std::sync::Mutex::new(None));
     let exec = Arc::new(super::exec::Pool::start(&sender));
     let spawns = Arc::new(super::spawn::Spawns::new(&sender));
+    let pid_watches = super::pid::PidWatches::new(&sender)
+        .map_err(|error| {
+            log::warn(
+                "plugin.pid_watch.unavailable",
+                fields! {
+                    "error" => error,
+                    "impact" => "plugins cannot watch local process exits",
+                },
+            );
+        })
+        .ok();
     let host = DaemonHost {
         exec: Arc::clone(&exec),
         spawns: Arc::clone(&spawns),
+        pid_watches,
         shared: shared.clone(),
         machine: machine_of(&shared),
         verbs,
@@ -883,6 +897,12 @@ impl Worker {
                     }
                 }
             }
+            ToWorker::PidExited(id, exit) => {
+                if self.phase == Phase::Serving {
+                    self.reconfigure();
+                    self.runtime.process_event(ProcessEvent::PidExited(id, exit));
+                }
+            }
             ToWorker::Completed(done) => match self.phase {
                 Phase::Serving => self.runtime.deliver(done),
                 Phase::Quiesced => self.held.push(done),
@@ -919,7 +939,7 @@ impl Worker {
                 }
             }
             ToWorker::Stop { save } => {
-                self.runtime.stop_execs();
+                self.runtime.stop_io();
                 if save {
                     self.save_everything();
                 }

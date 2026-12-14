@@ -86,3 +86,42 @@ fn stop_unload_and_handoff_drop_queued_callbacks() {
         assert_eq!(action(&mut harness, "view").json.unwrap(), serde_json::json!({}));
     }
 }
+
+#[test]
+fn offline_lua_case_watches_pid_identity_exit_and_stop() {
+    let main = r#"
+local observed = {}
+muster.action('watch', {title = 'Watch', args = {
+  pid = {type = 'int'}, expected = {type = 'int'}, stop = {type = 'bool', default = false}
+}}, function(ctx)
+  local handle, info = muster.proc.watch_pid(ctx.args.pid, {
+    expected_start_time_ns = ctx.args.expected,
+    on_exit = function(exit) observed[#observed + 1] = exit end,
+  })
+  assert(handle, info.reason)
+  if ctx.args.stop then handle:stop() end
+  return {json = info}
+end)
+muster.action('observed', {title = 'Observed'}, function() return {json = observed} end)
+"#;
+    let spec = r#"
+local t = require('muster.test')
+t.case('process watches use fake OS identities', function()
+  t.pid_fixture(10, 42, '5ms')
+  t.eq(t.run_action('watch', {pid = 10, expected = 41}).json, {pid = 10, start_time_ns = 42})
+  t.eq(t.run_action('watch', {pid = 11, expected = 1}).json, {pid = 11})
+  t.run_action('watch', {pid = 10, expected = 42, stop = true})
+  t.run_action('watch', {pid = 10, expected = 42})
+  local read = function() return t.run_action('observed', {}).json end
+  t.eq(read(), {
+    {pid = 10, already_gone = true, reason = 'pid_reused'},
+    {pid = 11, already_gone = true, reason = 'gone'},
+  })
+  t.advance('5ms')
+  t.eq(read()[3], {pid = 10, already_gone = false})
+  t.eq(#read(), 3)
+end)
+"#;
+    let report = run_files(&plugin("subject", main), &[("watch.lua", spec)], "test".into());
+    assert!(report.passed(), "{}", report.render());
+}

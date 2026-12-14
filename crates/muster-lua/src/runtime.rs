@@ -1326,7 +1326,7 @@ impl Runtime {
     fn cancel_for_panes_turned_off(&mut self, index: usize) {
         let Some(loaded) = &self.slots[index].loaded else { return };
         let id = loaded.shared.identity().clone();
-        let (cancelled, spawns): (Vec<_>, Vec<_>) = {
+        let (cancelled, spawns, pid_watches): (Vec<_>, Vec<_>, Vec<_>) = {
             let state = loaded.shared.state();
             let off = |pane: Option<&str>| pane.is_some() && !state.settings.enabled_for(pane);
             let in_flight =
@@ -1337,7 +1337,15 @@ impl Runtime {
                 .spawns
                 .iter()
                 .filter_map(|(id, spawn)| off(spawn.pane.as_deref()).then_some(*id));
-            (in_flight.map(|(name, _)| name.to_string()).collect(), spawns.collect())
+            let pid_watches = state
+                .pid_watches
+                .iter()
+                .filter_map(|(id, watch)| off(watch.pane.as_deref()).then_some(*id));
+            (
+                in_flight.map(|(name, _)| name.to_string()).collect(),
+                spawns.collect(),
+                pid_watches.collect(),
+            )
         };
         for operation in cancelled {
             self.env.host().cancel(&id, &operation);
@@ -1345,12 +1353,15 @@ impl Runtime {
         for spawn in spawns {
             loaded.shared.stop_spawn(spawn, "disabled");
         }
+        for watch in pid_watches {
+            loaded.shared.stop_watching_pid(watch);
+        }
     }
 
     /// Drops a plugin's state, saving its store first. A store that cannot be saved is kept
     /// for the plugin's next load, so a reload during a full disk loses nothing.
     fn unload(&mut self, index: usize) {
-        self.cancel_execs(index, "cancelled");
+        self.cancel_plugin_io(index, "cancelled");
         let Some(mut loaded) = self.slots[index].loaded.take() else { return };
         self.env.host().remove_plugin_records(loaded.shared.id());
         {
@@ -1578,12 +1589,14 @@ impl Runtime {
         if let Err(error) = &ran {
             shared.cancel_execs();
             shared.cancel_spawns("load_failed");
+            shared.cancel_pid_watches();
             self.env.host().remove_plugin_records(id);
             return Err(failed(describe(error)));
         }
         if spent.is_some() || out_of_memory {
             shared.cancel_execs();
             shared.cancel_spawns("load_failed");
+            shared.cancel_pid_watches();
             self.env.host().remove_plugin_records(id);
             return Err(failed("init.lua ran past its budget".to_string()));
         }
@@ -2215,7 +2228,7 @@ impl Runtime {
     }
 
     fn stop_for_memory(&mut self, index: usize) {
-        self.cancel_execs(index, "cancelled");
+        self.cancel_plugin_io(index, "cancelled");
         let limit = self.env.limits().memory_bytes;
         let slot = &mut self.slots[index];
         let Some(loaded) = &mut slot.loaded else { return };
@@ -2822,7 +2835,7 @@ impl Runtime {
     pub fn quiesce(&mut self) {
         self.quiesced = true;
         for index in 0..self.slots.len() {
-            self.cancel_execs(index, "handoff");
+            self.cancel_plugin_io(index, "handoff");
         }
         // A handler waiting on an intent would be resumed by the successor's runtime, which does
         // not have it. The intent itself is untouched and ends as any other.
@@ -2835,10 +2848,10 @@ impl Runtime {
         self.flush();
     }
 
-    /// Cancels subprocesses before the runtime's host is shut down.
-    pub fn stop_execs(&mut self) {
+    /// Cancels subprocesses and PID watches before the runtime's host is shut down.
+    pub fn stop_io(&mut self) {
         for index in 0..self.slots.len() {
-            self.cancel_execs(index, "cancelled");
+            self.cancel_plugin_io(index, "cancelled");
         }
     }
 
@@ -2848,10 +2861,11 @@ impl Runtime {
         }
     }
 
-    fn cancel_execs(&mut self, index: usize, reason: &'static str) {
+    fn cancel_plugin_io(&mut self, index: usize, reason: &'static str) {
         let Some(loaded) = self.slots[index].loaded.as_mut() else { return };
         loaded.shared.cancel_execs();
         loaded.shared.cancel_spawns(reason);
+        loaded.shared.cancel_pid_watches();
         loaded.parked.retain(|parked| {
             if !matches!(parked.waits, Waits::Exec(_)) {
                 return true;
@@ -3003,7 +3017,17 @@ impl Runtime {
                     self.call_process(index, callback, |lua| plugin_process::exit_table(lua, exit));
                 }
             }
-            ProcessEvent::PidExited(..) => {}
+            ProcessEvent::PidExited(id, exit) => {
+                let found = self.slots.iter().enumerate().find_map(|(index, slot)| {
+                    let loaded = slot.loaded.as_ref().filter(|loaded| loaded.stopped.is_none())?;
+                    Some((index, loaded.shared.state().pid_watches.remove(&id)?))
+                });
+                if let Some((index, callback)) = found {
+                    self.call_process(index, callback, |lua| {
+                        plugin_process::pid_exit_table(lua, exit)
+                    });
+                }
+            }
         }
         self.settle();
     }

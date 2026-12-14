@@ -659,6 +659,24 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     t.set(
+        "pid_fixture",
+        lua.create_function(
+            move |lua, (pid, start_time_ns, exit_after): (i32, u64, Option<String>)| {
+                let exit_after = exit_after
+                    .as_deref()
+                    .map(duration::parse)
+                    .transpose()
+                    .map_err(|error| failed(lua, format!("t.pid_fixture: {error}")))?;
+                with(lua, &this, |harness| {
+                    harness.fixture_pid(pid, start_time_ns, exit_after);
+                    Ok(())
+                })
+            },
+        )?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
         "advance",
         lua.create_function(move |lua, length: Value| {
             let length = match &length {

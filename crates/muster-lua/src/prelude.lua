@@ -400,6 +400,7 @@ muster = setmetatable_({
     return result
   end,
   spawn = raw.spawn,
+  proc = readonly(raw.proc, "muster.proc"),
 
   post = function(opts)
     opts = copied(opts, "muster.post")

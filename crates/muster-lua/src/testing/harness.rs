@@ -253,7 +253,7 @@ impl Harness {
 
     /// Replaces the runtime with a new one over `store`, as a daemon that starts does.
     fn replace_runtime(&mut self, store: MemoryStore, how: &str) -> Result<(), String> {
-        self.runtime.stop_execs();
+        self.runtime.stop_io();
         self.logged
             .append(&mut muster_core::diagnostics::poison::lock(&self.captured, "plugin.log"));
         self.daemon_instance += 1;
@@ -334,6 +334,10 @@ impl Harness {
 
     pub fn spawn_stops(&self) -> Vec<(ProcessId, &'static str)> {
         self.host.spawn_stops()
+    }
+
+    pub fn fixture_pid(&self, pid: i32, start_time_ns: u64, exit_after: Option<Duration>) {
+        self.host.fixture_pid(pid, start_time_ns, exit_after);
     }
 
     /// How the handler that has waited longest went on, once it has.

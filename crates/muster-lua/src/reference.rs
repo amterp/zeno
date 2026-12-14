@@ -38,6 +38,8 @@ const FUNCTIONS: &[Item] = items![
     V01 "muster.every" "(duration, fn)" "Run a handler at an interval. Returns a cancellable timer.";
     V05 "muster.exec" "(argv, [opts])" "Run a command on this daemon. Pass `on_exit` for a callback, or omit it in an action or command to await the result.";
     V05 "muster.spawn" "(argv, [opts])" "Start a subprocess on this daemon. Deliver output to `on_lines` and the exit to `on_exit`. Returns a handle with `:stop()`, or nil and an error.";
+    V05 "muster.proc" "" "Watch a process on the daemon running this plugin.";
+    V05 "muster.proc.watch_pid" "(pid, opts)" "Watch a PID until it exits. Pass `on_exit` and an optional `expected_start_time_ns`. Returns a handle and the process identity, or nil and an error.";
     V05 "muster.fs" "" "Read, write and inspect local files on the daemon running this plugin.";
     V05 "muster.fs.read" "(path, [opts])" "Read a regular file, up to 4 MiB. Returns a result with bytes and content.";
     V05 "muster.fs.write" "(path, content, [opts])" "Write up to 4 MiB, atomically by default. Options are atomic, append and create_parents.";
@@ -147,6 +149,7 @@ const TEST_FUNCTIONS: &[Item] = items![
     V02 "t.dismiss_prompt" "([asked])" "The person dismisses a prompt, and the handler gets nil. Returns what `t.run_action` does.";
     V05 "t.resumed" "()" "How the handler that has waited longest on an intent went on after `t.finish` ended it: what `t.run_action` returns, or nil while every waiting handler still waits.";
     V05 "t.spawn_fixture" "(events)" "Give the next spawn scripted output and exit on the fake clock. Each event has an optional duration `at` from launch and one of `stdout`, `stderr`, or `exit_code`.";
+    V05 "t.pid_fixture" "(pid, start_time_ns, [exit_after])" "Make a process available to `muster.proc.watch_pid` with the given start time and an optional duration until it exits.";
     V01 "t.run_command" "(argv, [{ pane, cwd }])" "Run a command as typed after `muster`: a string, or a list of words. Returns `{ waits = true }` when the handler waits on an intent.";
     V01 "t.fail_saves" "(failing)" "Make saving the store fail, as a full disk does.";
     V01 "t.now_ms" "()" "The fake clock's time.";
@@ -631,6 +634,8 @@ mod tests {
         exported.extend(names(&muster.get("log").unwrap(), "muster.log."));
         let fs: Table = lua.named_registry_value("reference.fs").unwrap();
         exported.extend(names(&fs, "muster.fs."));
+        let proc: Table = lua.named_registry_value("reference.proc").unwrap();
+        exported.extend(names(&proc, "muster.proc."));
         exported.extend(names(&muster.get("pane").unwrap(), "muster.pane."));
         // `muster.canvas` only holds its functions, so it has no row of its own.
         assert!(exported.remove("muster.canvas"));

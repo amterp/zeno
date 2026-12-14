@@ -31,7 +31,7 @@ use crate::host::{
 };
 use crate::loader::PluginSource;
 use crate::operations::{self, Calling, Operation, Retry, WatchRun};
-use crate::plugin_process::{ProcessCallbackKind, SpawnHandlers};
+use crate::plugin_process::{ProcessCallback, ProcessCallbackKind, SpawnHandlers};
 use crate::prompt::{Asks, MOST_WAITING};
 use crate::sandbox;
 use crate::store::{Kept, StoredTimer};
@@ -434,6 +434,7 @@ pub(crate) struct State {
     pub(crate) process_pane: Option<String>,
     pub(crate) process_breakers: HashMap<(ProcessCallbackKind, String), Breaker>,
     pub(crate) spawns: HashMap<ProcessId, SpawnHandlers>,
+    pub(crate) pid_watches: HashMap<ProcessId, ProcessCallback>,
     next_ticker: u64,
     pub(crate) kept: Kept,
     /// What every other plugin's store holds, for the limit on all of them together.
@@ -491,6 +492,7 @@ impl Shared {
             process_pane: None,
             process_breakers: HashMap::new(),
             spawns: HashMap::new(),
+            pid_watches: HashMap::new(),
             next_ticker: 0,
             kept,
             others_bytes: 0,
@@ -552,6 +554,19 @@ impl Shared {
         let spawns = std::mem::take(&mut self.state().spawns);
         for id in spawns.into_keys() {
             self.env.host().stop_spawn(id, reason);
+        }
+    }
+
+    pub(crate) fn stop_watching_pid(&self, id: ProcessId) {
+        if self.state().pid_watches.remove(&id).is_some() {
+            self.env.host().stop_watching_pid(id);
+        }
+    }
+
+    pub(crate) fn cancel_pid_watches(&self) {
+        let watches = std::mem::take(&mut self.state().pid_watches);
+        for id in watches.into_keys() {
+            self.env.host().stop_watching_pid(id);
         }
     }
 
@@ -1645,6 +1660,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     crate::plugin_io::register_exec(lua, &raw, shared)?;
     crate::plugin_io::register_fs(lua, &raw, shared)?;
     crate::plugin_process::register_spawn(lua, &raw, shared)?;
+    crate::plugin_process::register_proc(lua, &raw, shared)?;
 
     let this = Arc::clone(shared);
     raw.set("spent", lua.create_function(move |_, ()| Ok(this.state().budget.message()))?)?;

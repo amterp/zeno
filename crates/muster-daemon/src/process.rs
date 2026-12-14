@@ -35,18 +35,26 @@ pub(crate) fn cwd(pid: i32) -> Option<PathBuf> {
 /// Effective uid and parent, without reading argv or environment.
 #[cfg(target_os = "macos")]
 pub(crate) fn uid_and_parent(pid: i32) -> Option<(u32, i32)> {
+    let info = bsd_info(pid).ok()?;
+    Some((info.pbi_uid, i32::try_from(info.pbi_ppid).ok()?))
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn bsd_info(pid: i32) -> std::io::Result<libc::proc_bsdinfo> {
     let mut info = std::mem::MaybeUninit::<libc::proc_bsdinfo>::uninit();
-    let size = i32::try_from(size_of::<libc::proc_bsdinfo>()).ok()?;
+    let size = i32::try_from(size_of::<libc::proc_bsdinfo>()).expect("a small kernel struct");
     // SAFETY: the destination holds exactly the buffer this query is allowed to write.
     let written = unsafe {
         libc::proc_pidinfo(pid, libc::PROC_PIDTBSDINFO, 0, info.as_mut_ptr().cast(), size)
     };
+    if written <= 0 {
+        return Err(std::io::Error::last_os_error());
+    }
     if written != size {
-        return None;
+        return Err(std::io::ErrorKind::InvalidData.into());
     }
     // SAFETY: proc_pidinfo filled the struct.
-    let info = unsafe { info.assume_init() };
-    Some((info.pbi_uid, i32::try_from(info.pbi_ppid).ok()?))
+    Ok(unsafe { info.assume_init() })
 }
 
 #[cfg(target_os = "linux")]

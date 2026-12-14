@@ -3192,3 +3192,76 @@ fn spawn_handoff_reaps_the_old_process_group() {
         (process_exiting(leader) && process_exiting(child)).then_some(())
     });
 }
+
+#[test]
+fn spawn_pid_watch_observes_real_exit_and_refuses_a_stale_identity() {
+    use std::process::{Command, Stdio};
+
+    let init = r#"
+local ended = {}
+muster.action("watch-pid", { title = "Watch", args = {
+  pid = { type = "int" }, expected = { type = "int" }, stop = { type = "bool", default = false },
+}}, function(ctx)
+  local handle, info = muster.proc.watch_pid(ctx.args.pid, {
+    expected_start_time_ns = ctx.args.expected,
+    on_exit = function(result) ended[#ended + 1] = result end,
+  })
+  if ctx.args.stop and handle then handle:stop() end
+  return { json = info }
+end)
+muster.action("pid-exits", {title = "Exits"}, function() return {json = ended} end)
+"#;
+    let files: &[(&str, &str)] = &[("plugin.toml", SPAWN_MANIFEST), ("init.lua", init)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    let mut child =
+        Command::new("/bin/cat").stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
+    let pid = child.id();
+    let mut control = daemon.connect();
+    let watch = |control: &mut Control, expected_start_time_ns: Option<u64>, stop: bool| {
+        let mut args = serde_json::json!({"pid": pid, "stop": stop});
+        if let Some(start_time_ns) = expected_start_time_ns {
+            args["expected"] = start_time_ns.into();
+        }
+        exec_json(
+            control
+                .ask(session(S::RunPluginAction(proto::RunPluginAction {
+                    action: "fixture.watch-pid".into(),
+                    args_json: args.to_string(),
+                    ..Default::default()
+                })))
+                .answer,
+        )
+    };
+    let info = watch(&mut control, None, false);
+    assert_eq!(info["pid"], pid, "{info:?}");
+    let stamp_ns = info["start_time_ns"].as_u64().expect("the process identity");
+    assert!(stamp_ns > 1_000_000_000);
+    assert_eq!(watch(&mut control, Some(stamp_ns - 1), false), info);
+    assert_eq!(watch(&mut control, Some(stamp_ns), true), info);
+    let expected = |gone, reason| {
+        let mut event = serde_json::json!({"pid": pid, "already_gone": gone});
+        if let Some(why) = reason {
+            event["reason"] = Value::String(why);
+        }
+        event
+    };
+    let reused = expected(true, Some("pid_reused".to_string()));
+    until_some("the stale identity to be reported while the process lives", || {
+        (fixture_action(&mut control, "pid-exits")[0] == reused).then_some(())
+    });
+    drop(child.stdin.take());
+    assert!(child.wait().unwrap().success());
+    let natural = expected(false, None);
+    until_some("the kernel exit to reach Lua", || {
+        (fixture_action(&mut control, "pid-exits")[1] == natural).then_some(())
+    });
+    let gone = watch(&mut control, Some(stamp_ns), false);
+    assert_eq!(gone, serde_json::json!({"pid": pid}));
+    let missing = expected(true, Some("gone".to_string()));
+    let exits = until_some("the reaped process to be reported immediately", || {
+        let exits = fixture_action(&mut control, "pid-exits");
+        (exits.as_array()?.len() >= 3).then_some(exits)
+    });
+    assert_eq!(exits, serde_json::json!([reused, natural, missing]));
+}
