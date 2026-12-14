@@ -2,7 +2,7 @@
 //! file. Nothing here writes or deletes: several apps copy one daemon's files, each at its own
 //! pace.
 
-use std::io;
+use std::io::{self, ErrorKind};
 use std::os::unix::fs::FileExt;
 use std::path::Path;
 use std::time::Duration;
@@ -44,13 +44,17 @@ fn pulled(directory: &Path, asked: &proto::PullTelemetry) -> io::Result<proto::T
     let mut pull = proto::TelemetryPull::default();
     for file in held(directory)? {
         let name = file.name();
-        if let Some(cursor) = asked.cursors.iter().find(|cursor| cursor.name == name)
-            // One file that cannot be read, or was deleted since it was listed, costs the others
-            // nothing.
-            && let Ok(Some(chunk)) = chunk(&file, cursor, room)
-        {
-            room -= chunk.bytes.len();
-            pull.chunks.push(chunk);
+        if let Some(cursor) = asked.cursors.iter().find(|cursor| cursor.name == name) {
+            match chunk(&file, cursor, room) {
+                Ok(Some(chunk)) => {
+                    room -= chunk.bytes.len();
+                    pull.chunks.push(chunk);
+                }
+                // Deleted since it was listed.
+                Err(error) if error.kind() == ErrorKind::NotFound => continue,
+                // It costs the others nothing, and naming it with no chunk says so.
+                Ok(None) | Err(_) => {}
+            }
         }
         pull.available_files.push(name);
     }

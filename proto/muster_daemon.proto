@@ -1297,7 +1297,8 @@ message TelemetryFileCursor {
 
 // Since 1.23.
 message TelemetryPull {
-  // One for each cursor whose file is there and can be read, oldest month first.
+  // One for each cursor whose file is there and can be read, oldest month first. A file that
+  // cannot be read is in available_files and has none.
   repeated TelemetryFileChunk chunks = 1;
   // Every usage file this daemon holds, oldest month first.
   repeated string available_files = 2;

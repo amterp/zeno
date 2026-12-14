@@ -16,7 +16,7 @@ use muster_core::composition::DaemonId;
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_core::mirror::backend::Health;
-use muster_core::telemetry::{Cursor, Mirror, Part, TelemetrySettings, is_kept};
+use muster_core::telemetry::{Cursor, Locked, Mirror, Part, TelemetrySettings, is_kept};
 use muster_daemon_proto as proto;
 use proto::connection;
 
@@ -137,7 +137,7 @@ fn keep_gathering(generation: u64) {
         for machine in machines().into_iter().filter(|machine| machine.connected) {
             // A thread each, so that a machine that has stopped answering holds up no other.
             let directory = directory.clone();
-            on_a_thread(move || gather_if_idle(&machine, &directory, settings.retain_days));
+            on_a_thread(move || gather_if_idle(&machine, &directory, generation));
         }
     }
 }
@@ -186,26 +186,44 @@ fn turn(daemon: &DaemonId) -> Arc<Mutex<()>> {
     Arc::clone(gathering().turns.entry(daemon.clone()).or_default())
 }
 
-fn gather_if_idle(machine: &Machine, directory: &Path, retain_days: u32) {
+fn gather_if_idle(machine: &Machine, directory: &Path, generation: u64) {
     let turn = turn(&machine.daemon);
     let _turn = match turn.try_lock() {
         Ok(turn) => turn,
         Err(TryLockError::Poisoned(poisoned)) => poisoned.into_inner(),
         Err(TryLockError::WouldBlock) => return,
     };
-    gather(machine, directory, retain_days);
+    gather(machine, directory, Asker { generation, asked_for: false });
+}
+
+/// What a copy goes on for, read again before each part, since a save of the config file may have
+/// turned recording off or shortened what is kept.
+#[derive(Debug, Clone, Copy)]
+struct Asker {
+    generation: u64,
+    /// By the person, which goes on while recording is off.
+    asked_for: bool,
+}
+
+impl Asker {
+    /// The `retain_days` to copy by now, or none once the copy is no longer wanted.
+    fn retain_days(self) -> Option<u32> {
+        let gathering = gathering();
+        (gathering.generation == self.generation && (self.asked_for || gathering.settings.enabled))
+            .then_some(gathering.settings.retain_days)
+    }
 }
 
 /// Copies from every SSH machine now, and says what came of each, by its name in the config file.
 /// Done even while recording is turned off, since the person asked for it.
 pub(crate) fn sync() -> Result<Vec<TelemetrySyncedMachine>, String> {
-    let (directory, retain_days) = {
+    let (directory, asker) = {
         let gathering = gathering();
         let directory = gathering
             .directory
             .clone()
             .ok_or("This Muster keeps no usage records, so it copied none from other machines.")?;
-        (directory, gathering.settings.retain_days)
+        (directory, Asker { generation: gathering.generation, asked_for: true })
     };
     let (answers, answered) = mpsc::channel();
     let mut synced: BTreeMap<String, TelemetrySyncedMachine> = machine_links::machines()
@@ -220,7 +238,7 @@ pub(crate) fn sync() -> Result<Vec<TelemetrySyncedMachine>, String> {
             on_a_thread(move || {
                 let turn = turn(&machine.daemon);
                 let _turn = poison::lock(&turn, "telemetry gathering of one machine");
-                let copied = gather(&machine, &directory, retain_days);
+                let copied = gather(&machine, &directory, asker);
                 let _ = answers.send((machine.daemon.to_string(), copied));
             });
             (daemon, "It is still being copied, which goes on in the background.")
@@ -264,9 +282,9 @@ struct Copied {
     failure: Option<Failure>,
 }
 
-fn gather(machine: &Machine, directory: &Path, retain_days: u32) -> Copied {
+fn gather(machine: &Machine, directory: &Path, asker: Asker) -> Copied {
     let mut copied = Copied::default();
-    copied.failure = copy(&machine.socket, directory, retain_days, &mut copied).err();
+    copied.failure = copy(&machine.socket, directory, asker, &mut copied).err();
     let mut gathering = gathering();
     match &copied.failure {
         None => {
@@ -305,6 +323,8 @@ enum Failure {
     Unanswered(String),
     Refused(String),
     Unnamed,
+    /// The name of a file its daemon has and did not send.
+    Unreadable(String),
     Unwritable(io::Error),
 }
 
@@ -316,7 +336,7 @@ impl Failure {
             Failure::TooOld(_) => "its daemon is too old".to_string(),
             Failure::Unanswered(_) => "its daemon did not answer".to_string(),
             Failure::Refused(_) => "its daemon refused".to_string(),
-            Failure::Unnamed => self.to_string(),
+            Failure::Unnamed | Failure::Unreadable(_) => self.to_string(),
             Failure::Unwritable(error) => {
                 format!("the copy could not be written: {}", error.kind())
             }
@@ -332,6 +352,7 @@ impl fmt::Display for Failure {
             Failure::Unnamed => {
                 formatter.write_str("its daemon gave no name of the kind Muster draws for one")
             }
+            Failure::Unreadable(name) => write!(formatter, "its daemon could not read {name}"),
             Failure::Unwritable(error) => {
                 write!(formatter, "the copy here could not be written: {error}")
             }
@@ -342,12 +363,7 @@ impl fmt::Display for Failure {
 /// Copies what is new in each file of the daemon at `socket`, counting into `copied` as it goes.
 ///
 /// On a connection of its own, so that nothing typed waits behind a part of a file.
-fn copy(
-    socket: &Path,
-    directory: &Path,
-    retain_days: u32,
-    copied: &mut Copied,
-) -> Result<(), Failure> {
+fn copy(socket: &Path, directory: &Path, asker: Asker, copied: &mut Copied) -> Result<(), Failure> {
     let unanswered = |error: &dyn fmt::Display| Failure::Unanswered(error.to_string());
     let (mut stream, welcome) =
         muster_daemon_client::dial(socket, proto::ConnectionKind::Control, "muster telemetry")
@@ -371,32 +387,46 @@ fn copy(
     let held = pull(&mut stream, Vec::new())?;
     let mirror = Mirror::of(directory, &held.daemon).ok_or(Failure::Unnamed)?;
     copied.machine = held.daemon;
-    let now_ms = now_ms();
     let mut wanted = held.available_files;
-    wanted.retain(|name| is_kept(name, now_ms, retain_days));
 
     // One file that cannot be copied does not cost the others.
-    let mut unwritable = None;
-    loop {
+    let mut failure = None;
+    while let Some(retain_days) = asker.retain_days() {
+        let now_ms = now_ms();
+        wanted.retain(|name| is_kept(name, now_ms, retain_days));
+        if wanted.is_empty() {
+            break;
+        }
+        let locked = mirror.lock().map_err(Failure::Unwritable)?;
         let mut cursors = BTreeMap::new();
         for name in wanted.drain(..) {
-            match mirror.cursor(&name) {
+            match locked.cursor(&name) {
                 Ok(cursor) => drop(cursors.insert(name, cursor)),
-                Err(error) => drop(unwritable.get_or_insert(error)),
+                Err(error) => drop(failure.get_or_insert(Failure::Unwritable(error))),
             }
         }
         if cursors.is_empty() {
             break;
         }
-        let asked = cursors.iter().map(|(name, cursor)| proto::TelemetryFileCursor {
+        let parts = cursors.iter().map(|(name, cursor)| proto::TelemetryFileCursor {
             name: name.clone(),
             offset: cursor.offset,
             file_id: cursor.file_id.clone(),
         });
+        let pulled = pull(&mut stream, parts.collect())?;
+        if asker.retain_days().is_none() {
+            break;
+        }
+        let unsent = pulled.available_files.iter().find(|name| {
+            cursors.contains_key(*name) && !pulled.chunks.iter().any(|chunk| chunk.name == **name)
+        });
+        if let Some(name) = unsent {
+            failure.get_or_insert(Failure::Unreadable(name.clone()));
+        }
         let mut grew = false;
-        for chunk in pull(&mut stream, asked.collect())?.chunks {
+        for chunk in pulled.chunks {
             let Some(cursor) = cursors.get(&chunk.name) else { continue };
-            match add(&mirror, cursor, &chunk) {
+            match add(&locked, cursor, &chunk) {
                 Ok(true) => {
                     grew = true;
                     copied.bytes += chunk.bytes.len() as u64;
@@ -404,7 +434,7 @@ fn copy(
                 }
                 Ok(false) => {}
                 Err(error) => {
-                    unwritable.get_or_insert(error);
+                    failure.get_or_insert(Failure::Unwritable(error));
                     continue;
                 }
             }
@@ -417,15 +447,15 @@ fn copy(
             break;
         }
     }
-    unwritable.map_or(Ok(()), |error| Err(Failure::Unwritable(error)))
+    failure.map_or(Ok(()), Err)
 }
 
-fn add(mirror: &Mirror, cursor: &Cursor, chunk: &proto::TelemetryFileChunk) -> io::Result<bool> {
+fn add(locked: &Locked, cursor: &Cursor, chunk: &proto::TelemetryFileChunk) -> io::Result<bool> {
     let from = if chunk.reset { 0 } else { cursor.offset };
     if from + chunk.bytes.len() as u64 != chunk.next_offset {
         return Err(io::Error::new(ErrorKind::InvalidData, "its daemon sent another part"));
     }
-    mirror.add(
+    locked.add(
         cursor,
         Part {
             name: &chunk.name,

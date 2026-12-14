@@ -194,6 +194,11 @@ fn deleting_a_copy_says_that_it_comes_back() {
     let home = Home::new("copy");
     let (_, out, _) = home.muster(&["clear", "--all", "--machine", FAR]);
     assert!(out.contains("Muster copies back"), "{out}");
+
+    let home = Home::new("copy-json");
+    let (_, out, _) = home.muster(&["clear", "--all", "--json", "--machine", FAR]);
+    let note = serde_json::from_str::<Value>(&out).unwrap()["note"].clone();
+    assert!(note.as_str().unwrap().contains("Muster copies back"), "{out}");
 }
 
 #[test]

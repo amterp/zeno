@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use muster::proto::{
-    OpenWindow, Request, Response, Startup, SyncTelemetry, TelemetrySyncedMachine, request,
-    response,
+    OpenWindow, ReloadConfig, Request, Response, Startup, SyncTelemetry, TelemetrySyncedMachine,
+    request, response,
 };
 use muster::testing::assert_ok;
 use muster_core::names::is_spelled_as_minted;
@@ -122,11 +122,42 @@ fn a_file_that_cannot_be_copied_is_reported_and_costs_the_others_nothing() {
 }
 
 #[test]
+fn a_file_its_daemon_cannot_read_is_reported() {
+    let _turn = muster::testing::fresh_session();
+    let machines = Machines::new();
+    machines.far_records(now_ms(), 2);
+    fs::write(machines.far_directory().join("app-2026-12.jsonl"), "no header\n").unwrap();
+    machines.start("[telemetry]\nenabled = false\nretain_days = 36500\n");
+    let synced = sync();
+    assert_eq!(synced.problem, "its daemon could not read app-2026-12.jsonl");
+    assert_eq!(synced.events, 2);
+}
+
+#[test]
+fn turning_recording_off_stops_a_copy_that_was_under_way() {
+    let _turn = muster::testing::fresh_session();
+    let machines = Machines::new();
+    machines.far_records(now_ms(), 2);
+    machines.start(OFF);
+    machines.signal_far(libc::SIGSTOP);
+    machines.reload(RECORDING);
+    // Long enough for a copy to have begun, which waits for the stopped daemon's greeting.
+    std::thread::sleep(Duration::from_millis(300));
+    machines.reload(OFF);
+    machines.signal_far(libc::SIGCONT);
+    // There is no event for a copy that stops without copying anything.
+    std::thread::sleep(Duration::from_millis(700));
+    assert!(machines.copies().is_empty(), "{:?}", names(&machines.copies()));
+    let synced = sync();
+    assert!(synced.events >= 2 && synced.problem.is_empty(), "copied when asked: {synced:?}");
+}
+
+#[test]
 fn a_machine_that_is_not_connected_is_still_named() {
     let _turn = muster::testing::fresh_session();
     let machines = Machines::new();
     machines.start(OFF);
-    machines.stop_far();
+    machines.signal_far(libc::SIGKILL);
     until(
         "the machine to be reported as gone",
         || sync().problem == "Muster is not connected to it.",
@@ -198,12 +229,14 @@ impl Machines {
         Machines { laptop, far, config }
     }
 
+    fn reload(&self, settings: &str) {
+        self.write(settings);
+        assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig {})));
+    }
+
     /// A window showing both machines, with `settings` in its config.
     fn start(&self, settings: &str) {
-        let socket = self.far.socket_path().display();
-        let far =
-            format!("[[daemon]]\nid = \"devenv\"\nhost = \"devenv\"\nsocket = \"{socket}\"\n");
-        self.write(settings, &far);
+        self.write(settings);
         assert_ok(&answer(request::Payload::Startup(Startup {
             config_path: self.config.to_string_lossy().into_owned(),
             log_path: self.log().to_string_lossy().into_owned(),
@@ -225,10 +258,12 @@ impl Machines {
         );
     }
 
-    fn write(&self, settings: &str, far: &str) {
-        let here = self.laptop.socket_path().display();
-        let contents =
-            format!("{settings}\n[[daemon]]\nid = \"laptop\"\nsocket = \"{here}\"\n\n{far}");
+    fn write(&self, settings: &str) {
+        let (here, far) = (self.laptop.socket_path().display(), self.far.socket_path().display());
+        let contents = format!(
+            "{settings}\n[[daemon]]\nid = \"laptop\"\nsocket = \"{here}\"\n\n\
+             [[daemon]]\nid = \"devenv\"\nhost = \"devenv\"\nsocket = \"{far}\"\n"
+        );
         fs::write(&self.config, contents).unwrap();
     }
 
@@ -276,9 +311,9 @@ impl Machines {
         contents(&self.far_directory())
     }
 
-    fn stop_far(&self) {
+    fn signal_far(&self, signal: libc::c_int) {
         // SAFETY: the pid is of a daemon this test holds and has not reaped.
-        let sent = unsafe { libc::kill(self.far.pid().cast_signed(), libc::SIGKILL) };
+        let sent = unsafe { libc::kill(self.far.pid().cast_signed(), signal) };
         assert_eq!(sent, 0, "the far daemon could not be signaled");
     }
 }

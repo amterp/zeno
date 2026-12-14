@@ -5,21 +5,16 @@
 //! is a copy of. Nothing else is written down, so a crash cannot leave a note that disagrees with
 //! the copy.
 
-use std::fs::{self, OpenOptions};
+use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Write};
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
 
 use super::GATHERED;
 use super::files::{
-    Header, Month, delete_before, header_of, oldest_kept_ms, open_to_read, prepare_directory,
+    Header, Held, Month, delete_before, header_of, oldest_kept_ms, open_to_read, prepare_directory,
 };
-use crate::diagnostics::poison;
 use crate::names::is_spelled_as_minted;
-
-/// Held from checking a copy's length to adding to it, since two threads may be copying one file.
-static WRITING: Mutex<()> = Mutex::new(());
 
 /// One machine's copies.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,6 +22,16 @@ pub struct Mirror {
     /// What the machine's daemon named itself.
     pub machine: String,
     pub directory: PathBuf,
+}
+
+/// One machine's copies, for as long as no other thread or process adds to them or clears them.
+///
+/// Held from reading where a copy ends to adding what its daemon answered. A part that was on its
+/// way while the copies were cleared would otherwise bring back records the person deleted.
+#[derive(Debug)]
+pub struct Locked<'a> {
+    mirror: &'a Mirror,
+    _directory: File,
 }
 
 /// Where the next part of a copy starts.
@@ -60,8 +65,17 @@ impl Mirror {
 
     /// Every machine there are copies from, by name.
     pub fn all(app_directory: &Path) -> io::Result<Vec<Mirror>> {
-        let listed = fs::read_dir(app_directory.join(GATHERED))
-            .and_then(Iterator::collect::<io::Result<Vec<_>>>);
+        let gathered = app_directory.join(GATHERED);
+        // Deleting through a link would delete what some other directory holds.
+        for directory in [app_directory, &gathered] {
+            if fs::symlink_metadata(directory).is_ok_and(|found| found.is_symlink()) {
+                return Err(io::Error::new(
+                    ErrorKind::PermissionDenied,
+                    format!("{} is a link", directory.display()),
+                ));
+            }
+        }
+        let listed = fs::read_dir(gathered).and_then(Iterator::collect::<io::Result<Vec<_>>>);
         let entries = match listed {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
             entries => entries?,
@@ -74,8 +88,42 @@ impl Mirror {
         Ok(mirrors)
     }
 
+    /// Waits for whoever else has them.
+    pub fn lock(&self) -> io::Result<Locked<'_>> {
+        if let Some(gathered) = self.directory.parent() {
+            prepare_directory(gathered)?;
+        }
+        prepare_directory(&self.directory)?;
+        let directory = File::open(&self.directory)?;
+        directory.lock()?;
+        Ok(Locked { mirror: self, _directory: directory })
+    }
+
+    /// Deletes the copies of months that ended before `ts_ms`, or every one, once nothing is
+    /// being added to them, and says what went.
+    pub fn clear(&self, ts_ms: Option<u64>) -> io::Result<Vec<Held>> {
+        let _locked = self.lock()?;
+        delete_before(&self.directory, ts_ms)
+    }
+
+    /// Deletes the copies of months that ended more than `retain_days` before `now_ms`. Without
+    /// waiting, since nothing is being added to those.
+    pub fn prune(&self, now_ms: u64, retain_days: u32) -> io::Result<()> {
+        delete_before(&self.directory, Some(oldest_kept_ms(now_ms, retain_days))).map(drop)
+    }
+
+    /// The name came from another machine, so it is held to the names telemetry files have.
+    fn path(&self, name: &str) -> io::Result<PathBuf> {
+        match Month::of_file(name) {
+            Some(_) => Ok(self.directory.join(name)),
+            None => Err(io::Error::new(ErrorKind::InvalidInput, "it is no telemetry file's name")),
+        }
+    }
+}
+
+impl Locked<'_> {
     pub fn cursor(&self, name: &str) -> io::Result<Cursor> {
-        let file = match open_to_read(&self.path(name)?) {
+        let file = match open_to_read(&self.mirror.path(name)?) {
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Cursor::default()),
             opened => opened?,
         };
@@ -89,10 +137,9 @@ impl Mirror {
     }
 
     /// Adds `part`, which was asked for with `cursor`, to the copy. False when the copy has
-    /// changed since, which makes the part the wrong one: another thread added to it, or
-    /// `muster telemetry clear` deleted it.
+    /// changed since, which makes the part the wrong one.
     pub fn add(&self, cursor: &Cursor, part: Part<'_>) -> io::Result<bool> {
-        let path = self.path(part.name)?;
+        let path = self.mirror.path(part.name)?;
         if part.bytes.is_empty() {
             return Ok(false);
         }
@@ -102,11 +149,6 @@ impl Mirror {
         if from_the_start && !begins(part) {
             return Err(io::Error::new(ErrorKind::InvalidData, "its first line is no header"));
         }
-        let _writing = poison::lock(&WRITING, "telemetry.mirror");
-        if let Some(gathered) = self.directory.parent() {
-            prepare_directory(gathered)?;
-        }
-        prepare_directory(&self.directory)?;
         let opened = OpenOptions::new()
             .append(true)
             .create(cursor.length == 0)
@@ -125,19 +167,6 @@ impl Mirror {
         }
         file.write_all(part.bytes)?;
         Ok(true)
-    }
-
-    /// Deletes the copies of months that ended more than `retain_days` before `now_ms`.
-    pub fn prune(&self, now_ms: u64, retain_days: u32) -> io::Result<()> {
-        delete_before(&self.directory, Some(oldest_kept_ms(now_ms, retain_days))).map(drop)
-    }
-
-    /// The name came from another machine, so it is held to the names telemetry files have.
-    fn path(&self, name: &str) -> io::Result<PathBuf> {
-        match Month::of_file(name) {
-            Some(_) => Ok(self.directory.join(name)),
-            None => Err(io::Error::new(ErrorKind::InvalidInput, "it is no telemetry file's name")),
-        }
     }
 }
 
@@ -186,12 +215,12 @@ mod tests {
         let scratch = Scratch::new("mirror-grows");
         let mirror = mirror(&scratch);
         let start = file("aa", "{}\n");
-        assert_eq!(mirror.cursor(NAME).unwrap(), Cursor::default());
-        assert!(mirror.add(&Cursor::default(), part("aa", &start)).unwrap());
+        assert_eq!(mirror.lock().unwrap().cursor(NAME).unwrap(), Cursor::default());
+        assert!(mirror.lock().unwrap().add(&Cursor::default(), part("aa", &start)).unwrap());
 
-        let cursor = mirror.cursor(NAME).unwrap();
+        let cursor = mirror.lock().unwrap().cursor(NAME).unwrap();
         assert_eq!((cursor.offset, cursor.file_id.as_str()), (start.len() as u64, "aa"));
-        assert!(mirror.add(&cursor, part("aa", "[]\n")).unwrap());
+        assert!(mirror.lock().unwrap().add(&cursor, part("aa", "[]\n")).unwrap());
         assert_eq!(copy(&mirror), format!("{start}[]\n"));
 
         let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
@@ -206,10 +235,14 @@ mod tests {
         let scratch = Scratch::new("mirror-cut-short");
         let mirror = mirror(&scratch);
         let whole = file("aa", "{\"v\":1}\n{\"v\":2}\n");
-        mirror.add(&Cursor::default(), part("aa", &whole[..whole.len() - 4])).unwrap();
-        let cursor = mirror.cursor(NAME).unwrap();
+        mirror
+            .lock()
+            .unwrap()
+            .add(&Cursor::default(), part("aa", &whole[..whole.len() - 4]))
+            .unwrap();
+        let cursor = mirror.lock().unwrap().cursor(NAME).unwrap();
         let at = usize::try_from(cursor.offset).unwrap();
-        assert!(mirror.add(&cursor, part("aa", &whole[at..])).unwrap());
+        assert!(mirror.lock().unwrap().add(&cursor, part("aa", &whole[at..])).unwrap());
         assert_eq!(copy(&mirror), whole);
     }
 
@@ -219,10 +252,10 @@ mod tests {
         let mirror = mirror(&scratch);
         fs::create_dir_all(&mirror.directory).unwrap();
         fs::write(mirror.directory.join(NAME), "{\"header\":1,\"fi").unwrap();
-        let cursor = mirror.cursor(NAME).unwrap();
+        let cursor = mirror.lock().unwrap().cursor(NAME).unwrap();
         assert_eq!((cursor.offset, cursor.file_id.as_str()), (0, ""));
         let whole = file("aa", "{}\n");
-        assert!(mirror.add(&cursor, part("aa", &whole)).unwrap());
+        assert!(mirror.lock().unwrap().add(&cursor, part("aa", &whole)).unwrap());
         assert_eq!(copy(&mirror), whole);
     }
 
@@ -230,10 +263,20 @@ mod tests {
     fn a_file_begun_again_replaces_its_copy() {
         let scratch = Scratch::new("mirror-reset");
         let mirror = mirror(&scratch);
-        mirror.add(&Cursor::default(), part("aa", &file("aa", "{}\n{}\n"))).unwrap();
-        let cursor = mirror.cursor(NAME).unwrap();
+        mirror
+            .lock()
+            .unwrap()
+            .add(&Cursor::default(), part("aa", &file("aa", "{}\n{}\n")))
+            .unwrap();
+        let cursor = mirror.lock().unwrap().cursor(NAME).unwrap();
         let begun_again = file("bb", "[]\n");
-        assert!(mirror.add(&cursor, Part { reset: true, ..part("bb", &begun_again) }).unwrap());
+        assert!(
+            mirror
+                .lock()
+                .unwrap()
+                .add(&cursor, Part { reset: true, ..part("bb", &begun_again) })
+                .unwrap()
+        );
         assert_eq!(copy(&mirror), begun_again);
     }
 
@@ -242,15 +285,54 @@ mod tests {
         let scratch = Scratch::new("mirror-changed");
         let mirror = mirror(&scratch);
         let start = file("aa", "");
-        let nothing_yet = mirror.cursor(NAME).unwrap();
-        mirror.add(&nothing_yet, part("aa", &start)).unwrap();
-        assert!(!mirror.add(&nothing_yet, part("aa", &start)).unwrap(), "another thread was first");
+        let nothing_yet = mirror.lock().unwrap().cursor(NAME).unwrap();
+        mirror.lock().unwrap().add(&nothing_yet, part("aa", &start)).unwrap();
+        assert!(
+            !mirror.lock().unwrap().add(&nothing_yet, part("aa", &start)).unwrap(),
+            "another thread was first"
+        );
         assert_eq!(copy(&mirror), start);
 
-        let cursor = mirror.cursor(NAME).unwrap();
+        let cursor = mirror.lock().unwrap().cursor(NAME).unwrap();
         fs::remove_file(mirror.directory.join(NAME)).unwrap();
-        assert!(!mirror.add(&cursor, part("aa", "{}\n")).unwrap(), "the copy was deleted");
+        assert!(
+            !mirror.lock().unwrap().add(&cursor, part("aa", "{}\n")).unwrap(),
+            "the copy was deleted"
+        );
         assert!(!mirror.directory.join(NAME).exists());
+    }
+
+    #[test]
+    fn clearing_waits_for_a_part_on_its_way_and_takes_it_too() {
+        let scratch = Scratch::new("mirror-clear");
+        let mirror = mirror(&scratch);
+        let locked = mirror.lock().unwrap();
+        let cursor = locked.cursor(NAME).unwrap();
+        std::thread::scope(|scope| {
+            let cleared = scope.spawn(|| mirror.clear(None).unwrap());
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            assert!(locked.add(&cursor, part("aa", &file("aa", "{}\n"))).unwrap());
+            drop(locked);
+            assert_eq!(cleared.join().unwrap().len(), 1);
+        });
+        assert!(super::super::held(&mirror.directory).unwrap().is_empty());
+    }
+
+    #[test]
+    fn copies_behind_a_link_are_refused_rather_than_deleted() {
+        let scratch = Scratch::new("mirror-link");
+        let elsewhere = scratch.path().join("elsewhere");
+        fs::create_dir_all(elsewhere.join(GATHERED).join(MACHINE)).unwrap();
+        let app = scratch.path().join("app");
+        fs::create_dir(&app).unwrap();
+        std::os::unix::fs::symlink(elsewhere.join(GATHERED), app.join(GATHERED)).unwrap();
+        let linked = scratch.path().join("linked");
+        std::os::unix::fs::symlink(&elsewhere, &linked).unwrap();
+        for through_a_link in [&app, &linked] {
+            assert!(Mirror::all(through_a_link).is_err(), "{}", through_a_link.display());
+        }
+        assert!(Mirror::of(&app, MACHINE).unwrap().lock().is_err());
+        assert_eq!(Mirror::all(&elsewhere).unwrap().len(), 1);
     }
 
     #[test]
@@ -259,10 +341,11 @@ mod tests {
         let mirror = mirror(&scratch);
         let other = file("bb", "{}\n");
         for bytes in ["{}\n", &other] {
-            let refused = mirror.add(&Cursor::default(), part("aa", bytes)).unwrap_err();
+            let refused =
+                mirror.lock().unwrap().add(&Cursor::default(), part("aa", bytes)).unwrap_err();
             assert_eq!(refused.kind(), ErrorKind::InvalidData);
         }
-        assert!(scratch.names().is_empty());
+        assert!(super::super::held(&mirror.directory).unwrap().is_empty());
     }
 
     #[test]
@@ -274,12 +357,18 @@ mod tests {
         let mirror = mirror(&scratch);
         let escaping = format!("../{NAME}");
         for name in [escaping.as_str(), "disabled", "", "notes.jsonl"] {
-            assert!(mirror.cursor(name).is_err(), "{name:?}");
+            assert!(mirror.lock().unwrap().cursor(name).is_err(), "{name:?}");
             let bytes = file("aa", "");
-            assert!(mirror.add(&Cursor::default(), Part { name, ..part("aa", &bytes) }).is_err());
+            assert!(
+                mirror
+                    .lock()
+                    .unwrap()
+                    .add(&Cursor::default(), Part { name, ..part("aa", &bytes) })
+                    .is_err()
+            );
         }
         fs::create_dir_all(scratch.path().join(GATHERED).join("devenv")).unwrap();
-        assert_eq!(Mirror::all(scratch.path()).unwrap(), []);
+        assert_eq!(Mirror::all(scratch.path()).unwrap(), [mirror]);
     }
 
     #[test]

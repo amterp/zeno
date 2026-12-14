@@ -15,7 +15,9 @@ muster telemetry clear --before 90d
 ```
 
 All but `sync` read and delete files, so they need no window and no daemon. Run in a pane, they use
-the records of the daemon that pane runs on and of that daemon's app.
+the records of the daemon that pane runs on and of that daemon's app. A daemon you gave a `socket` of
+its own in `config.toml` has no app these commands can find, so a pane on it sees that daemon's
+records alone. Run them outside Muster for the app's.
 
 ## Which machine
 
@@ -71,7 +73,8 @@ is counted.
 
 A command counts as an agent's when `$AI_AGENT` was set, or when a harness had been seen in its pane
 by the time it ran. One in a pane where no harness had been seen counts as yours. One outside every
-pane is counted apart, since it may be a script's.
+pane is counted apart, since it may be a script's. A plugin's command goes by its pane alone, because the
+daemon that records it is not told about `$AI_AGENT`.
 
 Nothing records an agent quitting. Commands you type in a pane's shell after its agent has quit
 still count as that agent's.

@@ -41,7 +41,13 @@ impl Machine {
     pub(super) fn delete(&self, before_ms: Option<u64>) -> Result<Vec<Held>, Trouble> {
         let mut deleted = Vec::new();
         for directory in &self.directories {
-            let went = telemetry::delete_before(directory, before_ms).map_err(|error| {
+            let deleting = if self.is_local() {
+                telemetry::delete_before(directory, before_ms)
+            } else {
+                let (machine, directory) = (self.name.clone(), directory.clone());
+                Mirror { machine, directory }.clear(before_ms)
+            };
+            let went = deleting.map_err(|error| {
                 Trouble::Refused(format!(
                     "the usage records in {} could not all be deleted ({error}). Some may be gone.",
                     directory.display()

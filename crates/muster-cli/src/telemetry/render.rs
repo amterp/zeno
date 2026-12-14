@@ -66,6 +66,14 @@ pub(super) fn skipped(lines: u64) -> String {
     )
 }
 
+/// What to know of deleting another machine's records here, when any were.
+pub(super) fn comes_back(cleared: &[Cleared]) -> Option<&'static str> {
+    cleared.iter().any(|machine| !machine.local).then_some(
+        "Only this machine's copy of another machine's records is gone. Muster copies back what \
+         that machine still holds; run `muster telemetry clear` there to delete it.",
+    )
+}
+
 pub(super) fn cleared(cleared: &[Cleared]) -> String {
     if cleared.is_empty() {
         return "Nothing to delete.".to_string();
@@ -81,13 +89,7 @@ pub(super) fn cleared(cleared: &[Cleared]) -> String {
             )
         })
         .collect();
-    if cleared.iter().any(|machine| !machine.local) {
-        lines.push(
-            "Only this machine's copy of another machine's records is gone. Muster copies back \
-             what that machine still holds; run `muster telemetry clear` there to delete it."
-                .to_string(),
-        );
-    }
+    lines.extend(comes_back(cleared).map(str::to_string));
     lines.join("\n")
 }
 

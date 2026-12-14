@@ -297,7 +297,14 @@ fn clear(
             });
         }
     }
-    Ok(if json { json!({ "deleted": cleared }).to_string() } else { render::cleared(&cleared) })
+    if !json {
+        return Ok(render::cleared(&cleared));
+    }
+    let mut answer = json!({ "deleted": cleared });
+    if let Some(note) = render::comes_back(&cleared) {
+        answer["note"] = json!(note);
+    }
+    Ok(answer.to_string())
 }
 
 fn as_json(summary: &Summary) -> String {
