@@ -460,3 +460,6 @@ Each stage leaves `main` working.
 - 2026-10-03 Stages 3b and 4 built. The open question on a `--window` flag settled.
 - 2026-10-04 `muster window close`, through the close button's own path, refusing the last window.
   `muster window new --daemon` and `--tab`.
+- 2026-12-14 Decisions migrated to Fencil: `one-process-for-all-windows`,
+  `shared-core-session-per-process`, `window-routing-in-protobuf-and-one-socket`, and
+  `quitting-is-not-closing`.

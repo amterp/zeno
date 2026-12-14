@@ -1,0 +1,24 @@
+id = "shared-core-session-per-process"
+question = "Inside Muster's single app process, does the core keep one shared session across all windows or one core session per window?"
+tags = ["architecture", "core", "session", "window", "process"]
+paths = ["crates/muster-seam/src/session/mod.rs", "crates/muster-seam/src/session/window.rs", "crates/muster-seam/src/session/attention.rs", "crates/muster-seam/src/session/publish.rs"]
+
+[[revisions]]
+id = "qi94phff"
+date = 2026-12-14
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The core keeps one shared session per process for daemon connections, mirrors, bridge links, and configuration. Each window keeps its own composition, chrome, and focus history beside that shared session. App-wide attention and pane focus are fed from the front window only, so background windows never overwrite which agents have been seen.
+'''
+why = '''
+Every window follows the same daemons, so one shared session avoids duplicate daemon subscriptions, mirrors, and SSH connections. Keeping all windows under one session lets cross-window tab moves update both windows in memory without forwarding over sockets. Feeding attention from the front window only prevents a background window from clearing unread states while another window holds focus. Rejected: running one core session per window inside one process keeps duplicate daemon connections and cross-window reconciliation costs in memory.
+'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-10-03
+  source = "docs/mip/0006-one-process.md"
+  note = "Chosen in MIP-6 (commit f40982b9a) with no owner quote."

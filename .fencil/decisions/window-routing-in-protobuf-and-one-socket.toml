@@ -1,0 +1,24 @@
+id = "window-routing-in-protobuf-and-one-socket"
+question = "How does a multi-window Muster process identify which window a request or event is for, and how many command sockets does it listen on?"
+tags = ["architecture", "window", "seam", "protobuf", "cli", "ipc"]
+paths = ["proto/muster.proto", "crates/muster-proto/src/lib.rs", "crates/muster-seam/src/handler.rs", "crates/muster-seam/src/session/navigation.rs", "crates/muster-seam/src/command.rs", "crates/muster-cli/src/args.rs", "crates/muster-cli/src/dial.rs", "Sources/MusterMac/Core.swift"]
+
+[[revisions]]
+id = "mirc8wbz"
+date = 2026-12-14
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Window identity travels in protobuf fields on requests and events rather than in the C ABI (shell-core-seam). Each app process listens on one Unix command socket ($MUSTER_SOCKET) for all its windows, and the CLI exposes a global --window flag. A per-window request naming a tab or pane routes to the open window holding it, while focusing a tab or pane in a closed window reopens that window.
+'''
+why = '''
+Carrying window identity in protobuf keeps the C ABI narrow and lets the shell, CLI, and tests share one schema. Using one command socket per process lets a pane whose tab moved to another window keep reaching the right window through its existing $MUSTER_SOCKET. Rejected: adding a window handle to the C ABI creates a second contract surface every request has to pass. Rejected: keeping one command socket per window breaks existing panes whenever their tab moves between windows.
+'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-10-03
+  source = "docs/mip/0006-one-process.md"
+  note = "Chosen in MIP-6 (commit f40982b9a) and stage 4 for --window with no owner quote."

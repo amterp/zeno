@@ -1,0 +1,24 @@
+id = "quitting-is-not-closing"
+question = "How does quitting Muster differ from closing a window, and which windows reopen on relaunch?"
+tags = ["architecture", "window", "lifecycle", "durability", "mac"]
+paths = ["crates/muster-seam/src/session/mod.rs", "crates/muster-seam/src/session/lifecycle.rs", "crates/muster-seam/src/holding.rs", "Sources/MusterMac/MusterWindow.swift", "Sources/MusterMac/LaunchRequest.swift", "Sources/muster/main.swift"]
+
+[[revisions]]
+id = "zgr2o5vs"
+date = 2026-12-14
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+An ordinary quit (or crash or upgrade) leaves open windows open so a plain relaunch reopens every one of them, whereas Quit and Close Sessions marks windows closed and ends their sessions. Closing a window marks only that window closed while keeping the app running and the window reopenable with its tabs. Closing the last open window through the UI quits the app so relaunch still has a window to open. The CLI refuses to close the last open window so a script cannot quit Muster by closing a window.
+'''
+why = '''
+In a single-process app, quitting ends every window at once, so treating quit as close would lose extra windows on every quit, crash, or upgrade. Tracking open and closed state on each window change handles crashes and forced kills without relying on a shutdown write. Rejected: AppKit's NSWindowRestoration keeps window truth outside the core and is skipped when macOS closes windows on quit. Rejected: writing a separate list of open windows during shutdown fails on crashes and forced kills.
+'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-10-03
+  source = "docs/mip/0006-one-process.md"
+  note = "Chosen in MIP-6 (folding kan a_2KAFWbZBa) with no owner quote."
