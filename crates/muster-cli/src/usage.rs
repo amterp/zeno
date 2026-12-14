@@ -79,7 +79,7 @@ fn ran(argv: &[String], environment: &BTreeMap<String, String>, exit: i32) -> Op
             // not tell, since `action run` exits with whatever the plugin's action did.
             let refused = exit == UNREADABLE
                 && matches!(args::parse(argv, environment, None), Err(args::Failure::Usage(_)));
-            (Some(matches).filter(|_| !refused), refused)
+            ((!refused).then_some(matches), refused)
         }
         Err(error) => (None, error.use_stderr()),
     };
