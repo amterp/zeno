@@ -270,7 +270,8 @@ Muster's principles, adapted to that evidence:
   settings, so nobody's own hooks take part; with neither it fails and says which is missing. It also has two
   sessions message each other through the daemon, the second woken from idle by its wake socket, and holds how
   Claude Code treats a wake from outside the session to the newest recording under `corpus/claude-code-*/`, which
-  `MUSTER_RECORD_CLAUDE_WAKE_SOCKET=1` rewrites (`docs/observations/claude-code-2.1.283.md`). `--codex` does the same
+  `MUSTER_RECORD_CLAUDE_WAKE_SOCKET=1` rewrites (`docs/observations/claude-code-2.1.283.md`). It checks that the
+  prompt is still found in a 24-column pane and in shell mode. `--codex` does the same
   for the Codex installed here: a pane with `extras/harnesses/codex`'s hooks and one without read working and then idle,
   Esc mid-turn and the end of a typed `/compact` read idle from Codex's own reports, and a message posted to an idle
   Codex rings it and is answered.

@@ -5,7 +5,8 @@
 //! read blocked at the dialog asking to go ahead with a plan. Both panes compact when the daemon
 //! asks. A pane of its own checks that the pane's name and the session's follow each other, and
 //! another that a hooked session comes back resumed after a restart in its pane and after a
-//! daemon restart.
+//! daemon restart. Two more check that the prompt box is still found where that is hardest: in a
+//! narrow pane, and in shell mode.
 //!
 //! Out of the gate, because it reaches the network and spends a turn of a real model. It runs
 //! with `ANTHROPIC_API_KEY` if that is set, and otherwise with the login `claude` already has;
@@ -327,6 +328,152 @@ fn a_pane_and_its_claude_code_session_take_each_others_names() {
     let screen = read_text(&mut control, "named", 0, 0).text;
     let renames: Vec<&str> = screen.lines().filter(|line| line.starts_with("❯ /rename")).collect();
     assert_eq!(renames, ["❯ /rename 🤖 live", "❯ /rename named in claude"], "{screen}");
+}
+
+/// Claude Code's prompt is found where its box is hardest to: 24 columns wide, with a session name
+/// clipped into its top border and a status line that draws a rule of its own under it. The daemon
+/// types `/rename` only at a prompt it reads as empty, so a rename going in says the prompt was
+/// found, and one held says what was in it was seen. No turn is taken.
+#[test]
+#[ignore = "reaches the network with the real Claude Code; run through ./dev --claude-code"]
+fn a_narrow_claude_prompt_under_a_clipped_name_and_over_a_drawn_rule_is_still_read() {
+    let Some((daemon, arguments)) = live_daemon() else { return };
+    let project = daemon.root().join("project");
+    let settings = serde_json::json!({
+        "statusLine": {
+            "type": "command",
+            "command": "printf 'background shells\\nsleep 600\\n──────────\\n'",
+        }
+    })
+    .to_string();
+    let mut control = daemon.connect();
+    make(
+        &mut control,
+        proto::pane_request::Create {
+            command: Some(format!(
+                "claude {} --settings {}",
+                arguments.join(" "),
+                quoted(&settings)
+            )),
+            directory: Some(project.display().to_string()),
+            grid: Some(proto::Grid { cols: 24, rows: 40, width_px: 240, height_px: 800 }),
+            name: Some("First name, longer than the pane".to_string()),
+            ..create("alone", in_new_tab("t1"))
+        },
+    );
+    let mut input = Input::connect(daemon.socket_path());
+    until_ready(&mut control, &mut input, "alone");
+
+    until_renamed(&mut control, "First");
+    until_screen(&mut control, "the clipped name and the drawn rule", |screen| {
+        let lines: Vec<&str> = screen.lines().collect();
+        let caret = lines.iter().rposition(|line| line.starts_with('❯'));
+        let clipped = caret.and_then(|caret| lines.get(caret.checked_sub(1)?)).is_some_and(|top| {
+            top.starts_with(' ') && top.contains("First") && top.trim_end().ends_with(" ─")
+        });
+        clipped && lines.iter().any(|line| line.starts_with("  ─────"))
+    });
+
+    let mut press = |text: &str, key: Option<&str>| {
+        let keys = key.into_iter().map(str::to_string).collect();
+        let send = input_event::Send { text: text.to_string(), keys, ..Default::default() };
+        input.send("alone", Event::Send(send));
+    };
+    let holds = [
+        ("a draft", "half typed", "❯\u{a0}half typed", "ctrl+u", "Second"),
+        ("shell mode", "!", "! for shell mode", "backspace", "Third"),
+    ];
+    for (what, typed, shown, leave, name) in holds {
+        press(typed, None);
+        until_screen(&mut control, what, |screen| screen.contains(shown));
+        let rename = proto::pane_request::Rename {
+            pane: "alone".to_string(),
+            name: Some(format!("{name} name, longer than the pane")),
+        };
+        expect(
+            &mut control,
+            pane(proto::pane_request::Request::Rename(rename)),
+            proto::Outcome::Done,
+        );
+        // Past the quiet the daemon waits out after a key before it types.
+        std::thread::sleep(Duration::from_secs(8));
+        let screen = read_text(&mut control, "alone", 0, 0).text;
+        assert!(screen.contains(shown), "{what} was typed over: {screen}");
+        assert!(!screen.contains(name), "a rename was typed over {what}: {screen}");
+        press("", Some(leave));
+        until_renamed(&mut control, name);
+    }
+}
+
+/// A session whose turn ended with a shell of its own still running reads as waiting on it, and
+/// goes on reading so with shell mode open, where the box under that line has `!` for its caret.
+#[test]
+#[ignore = "reaches the network with the real Claude Code; run through ./dev --claude-code"]
+fn claude_code_in_shell_mode_still_reads_as_waiting_on_its_background_shell() {
+    let Some((daemon, arguments)) = live_daemon() else { return };
+    let project = daemon.root().join("project");
+    let mut control = daemon.connect();
+    make(
+        &mut control,
+        proto::pane_request::Create {
+            command: Some(format!("claude {} --allowedTools 'Bash(sleep *)'", arguments.join(" "))),
+            directory: Some(project.display().to_string()),
+            grid: Some(proto::Grid { cols: 100, rows: 30, width_px: 1000, height_px: 600 }),
+            ..create("alone", in_new_tab("t1"))
+        },
+    );
+    let mut input = Input::connect(daemon.socket_path());
+    until_ready(&mut control, &mut input, "alone");
+    std::thread::sleep(Duration::from_secs(4));
+    let text =
+        "Run the command `sleep 120` with the Bash tool's run_in_background, and then reply \
+                with the single word ready."
+            .to_string();
+    input.send("alone", Event::Send(input_event::Send { text, enter: true, ..Default::default() }));
+
+    let waiting = |control: &mut Control| {
+        let record = snapshot(control).panes.into_iter().find(|record| record.pane == "alone")?;
+        record.facts?.waiting
+    };
+    let shells = Some("its background shells".to_string());
+    let deadline = Instant::now() + TURN;
+    while waiting(&mut control) != shells {
+        let screen = read_text(&mut control, "alone", 0, 0).text;
+        assert!(Instant::now() < deadline, "the wait on its shell was never read: {screen}");
+        std::thread::sleep(Duration::from_millis(500));
+    }
+
+    let bang = input_event::Send { text: "!".to_string(), ..Default::default() };
+    input.send("alone", Event::Send(bang));
+    until_screen(&mut control, "shell mode", |screen| screen.contains("! for shell mode"));
+    std::thread::sleep(Duration::from_secs(5));
+    let screen = read_text(&mut control, "alone", 0, 0).text;
+    assert!(screen.contains("still running"), "the shell ended too soon to tell: {screen}");
+    assert_eq!(waiting(&mut control), shells, "shell mode hid the wait: {screen}");
+}
+
+/// Waits until the session in `alone` has taken a rename to a name starting `name`, and its
+/// prompt is empty of it.
+fn until_renamed(control: &mut Control, name: &str) {
+    until_screen(control, &format!("the session to be renamed {name}"), |screen| {
+        let carets: Vec<&str> = screen.lines().filter(|line| line.starts_with('❯')).collect();
+        carets.split_last().is_some_and(|(prompt, taken)| {
+            !prompt.contains("/rename")
+                && taken.iter().any(|line| line.contains(&format!("/rename {name}")))
+        })
+    });
+}
+
+fn until_screen(control: &mut Control, what: &str, shows: impl Fn(&str) -> bool) {
+    let deadline = Instant::now() + Duration::from_mins(1);
+    loop {
+        let screen = read_text(control, "alone", 0, 0).text;
+        if shows(&screen) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "the pane never showed {what}: {screen}");
+        std::thread::sleep(Duration::from_millis(500));
+    }
 }
 
 /// What `muster pane compact` types compacts a real session, which says Claude Code still takes

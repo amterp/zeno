@@ -369,7 +369,8 @@ update has broken neither - and that a pane's name and its session's follow each
 through the daemon. It restarts a hooked one in its pane, checking it ends when asked rather than being killed, and
 then restarts the daemon under it, checking each time that it comes back as `claude <its flags> --resume <id>` on the
 same conversation. It also has two sessions message each other through the daemon, and holds how Claude Code treats
-a message from outside the session to the newest recording in `corpus/claude-code-*/`. It needs
+a message from outside the session to the newest recording in `corpus/claude-code-*/`. It checks that the prompt is
+found in a 24-column pane and in shell mode. It needs
 `ANTHROPIC_API_KEY` or `claude`'s own login, and fails saying which is missing when it has neither, since a tier
 that checked nothing has not passed.
 

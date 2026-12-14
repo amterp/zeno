@@ -702,7 +702,7 @@ SKIPPED_SUITES = [
       "note": "needs a quiet machine; ./dev --perf runs it" },
     { "language": "Rust", "suite": "muster-daemon's tool-call hook cost", "skipped": 1,
       "note": "needs a quiet machine; ./dev --perf runs it" },
-    { "language": "Rust", "suite": "muster-daemon's live Claude Code checks", "skipped": 13,
+    { "language": "Rust", "suite": "muster-daemon's live Claude Code checks", "skipped": 15,
       "note": "reach the network and spend model turns; ./dev --claude-code runs them" },
     { "language": "Rust", "suite": "muster-daemon's live Codex checks", "skipped": 9,
       "note": "reach the network and spend model turns; ./dev --codex runs them" },
