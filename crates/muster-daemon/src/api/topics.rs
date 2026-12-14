@@ -36,6 +36,10 @@ pub(super) fn join_under_session(
         snapshot.reopenable_panes = Some(session.api_reopenable_panes());
         shared.api.join(joining, api::Topic::Panes);
     }
+    if topics.contains(&api::Topic::Workspace) {
+        snapshot.workspace = session.workspace().map(super::workspace::snapshot);
+        shared.api.join(joining, api::Topic::Workspace);
+    }
 }
 
 /// The parts published under the messages lock, in one acquisition of it, for a connection that

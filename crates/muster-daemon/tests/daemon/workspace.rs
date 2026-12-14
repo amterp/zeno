@@ -354,3 +354,68 @@ fn a_handoff_that_fails_leaves_the_old_daemon_changing_its_workspace() {
     assert_eq!(get(&mut control), held);
     assert_eq!(put(&mut control, "window-2", &[]).workspace_rev, held.workspace_rev + 1);
 }
+
+fn api_get() -> api::request::Request {
+    api::request::Request::Workspace(api::WorkspaceRequest {
+        request: Some(api::workspace_request::Request::Get(api::workspace_request::Get {})),
+    })
+}
+
+#[test]
+fn the_api_of_a_daemon_no_app_configured_tells_of_no_workspace() {
+    let daemon = daemon();
+    let mut client = Api::connect(daemon.socket_path());
+
+    let subscribed = client.subscribe(&[api::Topic::Workspace]);
+
+    assert_eq!(subscribed.outcome(), api::Outcome::Done, "{}", subscribed.answer.reason);
+    assert_eq!(subscribed.snapshot().workspace, None);
+    let refused = client.ask(api_get());
+    assert_eq!(refused.refusal(), api::Refusal::Unavailable);
+    assert!(refused.answer.reason.contains("keeps no workspace"), "{}", refused.answer.reason);
+}
+
+#[test]
+fn the_api_of_a_workstation_tells_of_its_workspace_and_each_change() {
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    put(&mut control, "window-1", &["a", "b"]);
+    let mut client = Api::connect(daemon.socket_path());
+
+    let subscribed = client.subscribe(&[api::Topic::Workspace]);
+
+    let held = subscribed.snapshot().workspace.clone().expect("a workspace");
+    assert_eq!(held.workspace_rev, 1);
+    assert_eq!(held.windows[0].window_id, "window-1");
+    let tabs: Vec<&str> = held.windows[0].tabs.iter().map(|tab| tab.id.as_str()).collect();
+    assert_eq!(tabs, ["a", "b"]);
+    assert_eq!(held.windows[0].presentation.as_ref().unwrap().frame.unwrap().width_points, 1400.0);
+
+    report_displays(&mut control);
+    let event = client.next_event();
+    let Some(api::event::Event::WorkspaceChanged(changed)) = event.event else {
+        panic!("the event is not the workspace's: {event:?}")
+    };
+    let now = changed.workspace.expect("a workspace");
+    assert_eq!(now.workspace_rev, 2);
+    assert_eq!(now.displays[0].name, "Built-in Retina Display");
+
+    let got = client.ask(api_get());
+    assert_eq!(got.outcome(), api::Outcome::Done, "{}", got.answer.reason);
+    assert_eq!(got.answer.detail, Some(api::answer::Detail::Workspace(now)));
+}
+
+#[test]
+fn a_program_subscribed_before_the_daemon_kept_a_workspace_is_told_when_it_does() {
+    let daemon = daemon();
+    let mut client = Api::connect(daemon.socket_path());
+    client.subscribe(&[api::Topic::Workspace]);
+
+    configure(&mut daemon.connect());
+
+    let event = client.next_event();
+    let Some(api::event::Event::WorkspaceChanged(changed)) = event.event else {
+        panic!("the event is not the workspace's: {event:?}")
+    };
+    assert_eq!(changed.workspace, Some(api::WorkspaceSnapshot::default()));
+}

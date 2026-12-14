@@ -17,6 +17,7 @@ mod plugins;
 mod posting;
 mod reading;
 mod topics;
+mod workspace;
 
 pub(crate) use hub::{Api, Cause};
 pub(crate) use intents::intent_ended;
@@ -46,7 +47,7 @@ use crate::control::{Budget, Farewell, Outbox};
 use crate::session::Shared;
 
 /// Every request this daemon serves, by the name a client tests for in Welcome's features.
-const REQUESTS: [&str; 27] = [
+const REQUESTS: [&str; 28] = [
     "api.cancel",
     "api.operation",
     "api.read_pane",
@@ -74,16 +75,18 @@ const REQUESTS: [&str; 27] = [
     "plugin.list_actions",
     "plugin.run_action",
     "plugin.run_command",
+    "workspace.get",
 ];
 
 /// Every topic a subscription may name.
-const TOPICS: [api::Topic; 6] = [
+const TOPICS: [api::Topic; 7] = [
     api::Topic::Panes,
     api::Topic::Machines,
     api::Topic::Messages,
     api::Topic::Attention,
     api::Topic::Places,
     api::Topic::Plugins,
+    api::Topic::Workspace,
 ];
 
 /// What a connection another machine's daemon opened over the link may ask for: its panes, and
@@ -408,6 +411,9 @@ fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
         Some(Namespace::Plugin(api::PluginRequest {
             request: Some(api::plugin_request::Request::ListActions(_)),
         })) => plugins::list_actions(shared, caller, correlation),
+        Some(Namespace::Workspace(api::WorkspaceRequest {
+            request: Some(api::workspace_request::Request::Get(_)),
+        })) => workspace::get(shared, caller, correlation),
         Some(Namespace::Pane(api::PaneRequest { request: Some(asked) })) => {
             pane_request(shared, caller, correlation, asked);
         }

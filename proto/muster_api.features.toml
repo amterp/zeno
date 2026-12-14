@@ -72,3 +72,18 @@ entry = "msg.peer_plugin_holdings"
 field = "muster.api.NewPane.env"
 minor = 11
 entry = "pane.new.env"
+
+[[fields]]
+field = "muster.api.Snapshot.workspace"
+minor = 11
+entry = "workspace"
+
+[[fields]]
+field = "muster.api.Event.workspace_changed"
+minor = 11
+entry = "workspace"
+
+[[fields]]
+field = "muster.api.Answer.workspace"
+minor = 11
+entry = "workspace"

@@ -12,18 +12,26 @@ use proto::answer::Detail;
 use proto::workspace_request::Ask;
 
 use super::{HANDING_OVER, Payload, Reply, Session, Shared};
+use crate::api::Api;
 use crate::clock;
 use crate::workspace::{self, NotChanged, Refused};
 
-const KEEPS_NONE: &str = "this daemon keeps no workspace: no app has given it its SSH \
+pub(crate) const KEEPS_NONE: &str = "this daemon keeps no workspace: no app has given it its SSH \
                           configuration, which is what makes a daemon the workstation's";
 
 impl Session {
-    /// Takes the workspace as it is now, and tells subscribers when that is news.
-    fn workspace_is(&mut self, workspace: proto::WorkspaceSnapshot) {
+    /// The workspace as it was last said to be, or nothing while this daemon keeps none.
+    pub(crate) fn workspace(&self) -> Option<&proto::WorkspaceSnapshot> {
+        self.workspace.as_ref()
+    }
+
+    /// Takes the workspace as it is now, and tells both protocols' subscribers when that is
+    /// news.
+    fn workspace_is(&mut self, workspace: proto::WorkspaceSnapshot, api: &Api) {
         if self.workspace.as_ref() == Some(&workspace) {
             return;
         }
+        api.workspace_changed(&workspace);
         self.workspace = Some(workspace.clone());
         self.emit_volatile(Payload::WorkspaceChanged(proto::WorkspaceEvent {
             workspace: Some(workspace),
@@ -47,7 +55,7 @@ pub(crate) fn publish(shared: &Arc<Shared>) {
     }
     let mut session = shared.lock();
     if let Ok(state) = shared.workspace.now() {
-        session.workspace_is(workspace::snapshot(&state));
+        session.workspace_is(workspace::snapshot(&state), &shared.api);
     }
 }
 
@@ -90,7 +98,7 @@ fn answer(shared: &Arc<Shared>, base_rev: Option<u64>, ask: Ask) -> (Reply, bool
     let at_ms = i64::try_from(clock::now_ms()).unwrap_or(i64::MAX);
     match shared.workspace.apply(ask, at_ms) {
         Ok(Some(state)) => {
-            session.workspace_is(workspace::snapshot(&state));
+            session.workspace_is(workspace::snapshot(&state), &shared.api);
             (carrying(Reply::done(), &state), true)
         }
         Ok(None) => (carrying(Reply::already(), &now), false),

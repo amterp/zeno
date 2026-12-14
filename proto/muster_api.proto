@@ -403,6 +403,8 @@ message Request {
     MsgRequest msg = 12;
     // Since 0.8. Lua plugin actions.
     PluginRequest plugin = 13;
+    // Since 0.11. What the workstation's windows hold.
+    WorkspaceRequest workspace = 14;
   }
 }
 
@@ -440,6 +442,163 @@ enum Topic {
   TOPIC_PLACES = 5;
   // Since 0.8. Records and events published by this daemon's plugins.
   TOPIC_PLUGINS = 6;
+  // Since 0.11. What the workstation's windows hold: which window holds each tab, in what
+  // order, and where each window sits. Only the local daemon an app gave its SSH configuration
+  // to keeps one, even when that configuration names no machine. Every other daemon accepts
+  // the subscription, sends a snapshot with no workspace, and sends no event for it. Never
+  // sent over a link to another machine's daemon.
+  TOPIC_WORKSPACE = 7;
+}
+
+message WorkspaceRequest {
+  oneof request {
+    // "workspace.get": answered with the workspace (Answer.workspace), or refused UNAVAILABLE
+    // by a daemon that keeps none.
+    Get get = 1;
+  }
+
+  message Get {}
+}
+
+// Since 0.11. The workspace after a change, whole. A client compares workspace_rev with the
+// one it holds and keeps the higher. Also sent when a daemon begins keeping a workspace.
+message WorkspaceEvent {
+  WorkspaceSnapshot workspace = 1;
+}
+
+// Since 0.11. Every window of one install, whole.
+message WorkspaceSnapshot {
+  // Rises by one with each change. Two snapshots from one daemon instance with the same number
+  // are the same state, and it survives a restart and a handoff.
+  uint64 workspace_rev = 1;
+  // The daemons the windows were attached to, as they were asked for.
+  repeated Daemon daemons = 2;
+  repeated Window windows = 3;
+  // The window the keyboard is in, when one is.
+  optional string focused_window = 4;
+  // How far each pane's text is from the configured size, for the panes somebody sized.
+  repeated FontSize font_sizes = 5;
+  // Panes taken out of a tab while their machine was unreachable, until it answers.
+  repeated RemovedPane removed = 6;
+  // Tab parts taken out of the configuration that have yet to return in tabs of their own.
+  repeated DepartedPart departed_parts = 7;
+  // The screens the attached shell last reported. Never kept across a restart.
+  repeated Display displays = 8;
+
+  message Daemon {
+    string id = 1;
+    oneof endpoint {
+      Local local = 2;
+      Ssh ssh = 3;
+    }
+
+    message Local {
+      optional string socket_path = 1;
+    }
+
+    message Ssh {
+      string host = 1;
+      repeated string options = 2;
+      optional string socket_path = 3;
+    }
+  }
+
+  message Window {
+    string window_id = 1;
+    optional string title = 2;
+    // The tabs it holds, in the order they are walked. No tab is in two windows.
+    repeated Tab tabs = 3;
+    // The tab it shows, which is one of `tabs`.
+    optional string active_tab = 4;
+    Presentation presentation = 5;
+    optional string display_id = 6;
+    // When it last came to the front, in milliseconds since the epoch.
+    int64 last_focused_at_ms = 7;
+    // The panes floating over whichever tab it shows.
+    repeated Float floating = 8;
+  }
+
+  message Tab {
+    string id = 1;
+    // One per machine holding panes in it, in the order they are laid out.
+    repeated Region regions = 2;
+  }
+
+  message Region {
+    string daemon = 1;
+    // Its share of the tab's width, only for a tab whose machines keep no tree of it.
+    optional float weight = 2;
+    // The pane its keyboard was on.
+    optional string pane = 3;
+    // Whether the keyboard was in this region. At most one region of a tab says so.
+    bool keyboard = 4;
+  }
+
+  message Presentation {
+    bool sidebar = 1;
+    double sidebar_width_points = 2;
+    // Where the window sits when it is not full-screen. Absent for one that never settled.
+    Frame frame = 3;
+    bool full_screen = 4;
+    bool hidden_collapsed = 5;
+    repeated string folded_tabs = 6;
+    bool needs_you_folded = 7;
+  }
+
+  // A rectangle in logical points.
+  message Frame {
+    double x_points = 1;
+    double y_points = 2;
+    double width_points = 3;
+    double height_points = 4;
+  }
+
+  message Float {
+    string pane_id = 1;
+    // The machine the pane runs on.
+    string daemon = 2;
+    // Fractions of the window's content area, with a top-left origin.
+    Bounds bounds = 3;
+    bool minimized = 4;
+    // Higher is nearer the front.
+    uint32 z_order = 5;
+    // Rises with each edit of this entry.
+    uint64 rev = 6;
+  }
+
+  message Bounds {
+    float x_fraction = 1;
+    float y_fraction = 2;
+    float width_fraction = 3;
+    float height_fraction = 4;
+  }
+
+  message FontSize {
+    string daemon = 1;
+    string pane = 2;
+    int32 offset_points = 3;
+  }
+
+  message RemovedPane {
+    string tab = 1;
+    string pane = 2;
+  }
+
+  message DepartedPart {
+    string tab = 1;
+    string daemon = 2;
+  }
+
+  message Display {
+    string display_id = 1;
+    string name = 2;
+    Frame frame = 3;
+    // The frame less the menu bar, the Dock and their kind.
+    Frame visible_frame = 4;
+    // Pixels per logical point.
+    double scale = 5;
+    bool primary = 6;
+  }
 }
 
 message PluginRequest {
@@ -1095,6 +1254,8 @@ message Answer {
     PluginActionOutcome plugin_command_outcome = 21;
     // "plugin.list_actions".
     PluginActions plugin_actions = 61;
+    // Since 0.11. "workspace.get".
+    WorkspaceSnapshot workspace = 64;
   }
   // An unreleased answer to the verbs, which VerbStanding replaced.
   reserved 19;
@@ -1163,6 +1324,8 @@ message Snapshot {
   ReopenablePanes reopenable_panes = 18;
   // Since 1.23. For daemon peers only, on TOPIC_MESSAGES.
   repeated PluginHoldings plugin_holdings = 19;
+  // TOPIC_WORKSPACE, since 0.11. Absent from a daemon that keeps no workspace.
+  WorkspaceSnapshot workspace = 20;
 }
 
 // Since 1.23. The unread plugin posts for panes here, in one group. A peer replaces the
@@ -1261,6 +1424,8 @@ message Event {
     PluginRecord plugin_record_set = 65;
     PluginRecordRemoved plugin_record_removed = 66;
     PluginEvent plugin_event = 67;
+    // TOPIC_WORKSPACE, since 0.11.
+    WorkspaceEvent workspace_changed = 70;
     // Since 0.8.
     IntentEnded intent_ended = 107;
   }

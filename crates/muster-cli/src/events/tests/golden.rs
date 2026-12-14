@@ -171,6 +171,7 @@ fn json_recording_covers_each_streamed_event_once() {
         "places",
         "machine_changed",
         "pane_forgotten",
+        "workspace_changed",
     ];
     let expected: BTreeSet<_> = payload
         .fields()
