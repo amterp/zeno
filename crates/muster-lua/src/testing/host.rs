@@ -2,17 +2,20 @@
 
 use std::collections::{BTreeMap, HashSet, VecDeque};
 use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
 
 use muster_core::diagnostics::poison;
 use muster_verbs::asked::{self, Bindings, Change, Effect, Standing};
 use muster_verbs::{Ending, Reason, Rules, UseId, lines};
 
 use super::FixtureWorld;
+use super::io::{Execs, Files};
 use crate::host::{
     Bound, Called, Clock, Decoration, FakeClock, Holding, Host, Intent, Json, JsonMap, Observation,
     PanePlacement, PluginId, PluginIdentity, Publication, RecordPane, Refused, World, caps,
     intent_ended,
 };
+use crate::host::{Exec, ExecId, ExecResult, FileStat, IoFailure, WriteFile};
 use crate::plugin::expect_to_json;
 
 type LinkedSettings = BTreeMap<String, JsonMap>;
@@ -298,6 +301,8 @@ fn cannot_be_typed(intent: &Intent) -> bool {
 pub struct RecordingHost {
     recorded: Arc<Mutex<Recorded>>,
     clock: Arc<FakeClock>,
+    execs: Arc<Mutex<Execs>>,
+    files: Arc<Mutex<Files>>,
 }
 
 impl RecordingHost {
@@ -316,12 +321,55 @@ impl RecordingHost {
         host
     }
 
+    pub fn expect_exec(&self, delay: Duration, result: ExecResult) {
+        poison::lock(&self.execs, "plugin.test.exec").answers.push_back((delay, result));
+    }
+
+    pub fn exec_requests(&self) -> Vec<(ExecId, Exec)> {
+        poison::lock(&self.execs, "plugin.test.exec").requests.clone()
+    }
+
+    pub fn take_exec(&self) -> Option<(ExecId, ExecResult)> {
+        poison::lock(&self.execs, "plugin.test.exec").take(self.clock.monotonic())
+    }
+
     pub fn recorded(&self) -> MutexGuard<'_, Recorded> {
         poison::lock(&self.recorded, "plugin.test.host")
     }
 }
 
 impl Host for RecordingHost {
+    fn exec(&self, _: &PluginIdentity, id: ExecId, exec: Exec) -> Result<(), IoFailure> {
+        poison::lock(&self.execs, "plugin.test.exec").submit(id, exec, self.clock.monotonic())
+    }
+
+    fn cancel_exec(&self, id: ExecId) {
+        poison::lock(&self.execs, "plugin.test.exec").waiting.retain(|(job, _, _)| *job != id);
+    }
+
+    fn read_file(&self, path: &str, max_bytes: usize) -> Result<Vec<u8>, IoFailure> {
+        poison::lock(&self.files, "plugin.test.fs").read(
+            path,
+            &self.recorded().world.machine.home,
+            max_bytes,
+        )
+    }
+
+    fn write_file(&self, path: &str, content: &[u8], options: WriteFile) -> Result<(), IoFailure> {
+        let home = self.recorded().world.machine.home.clone();
+        poison::lock(&self.files, "plugin.test.fs").write(
+            path,
+            &home,
+            content,
+            options,
+            self.clock.now_ms(),
+        )
+    }
+
+    fn stat_file(&self, path: &str) -> Result<Option<FileStat>, IoFailure> {
+        poison::lock(&self.files, "plugin.test.fs").stat(path, &self.recorded().world.machine.home)
+    }
+
     fn world(&self) -> World {
         let recorded = self.recorded();
         let mut world = recorded.world.project();

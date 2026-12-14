@@ -7,6 +7,7 @@
 mod fixtures;
 mod harness;
 mod host;
+mod io;
 mod library;
 mod project;
 

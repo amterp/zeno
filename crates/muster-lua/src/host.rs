@@ -14,13 +14,13 @@ use crate::store::{StoreError, Stored};
 pub type Json = serde_json::Value;
 pub type JsonMap = serde_json::Map<String, Json>;
 
+pub use crate::host_io::*;
 pub use crate::identity::PluginIdentity;
 pub use muster_core::plugin_manifest::PluginId;
 
 /// Everything the runtime asks of whatever it runs inside: a daemon, or a test.
 ///
-/// Every method returns at once. None may call back into the runtime, and none may wait on a
-/// lock another thread holds for long: a handler's wall-time budget cannot interrupt native code.
+/// Methods return at once except for bounded file operations. None calls back into the runtime.
 pub trait Host: Send {
     /// The panes, groups and machines as they stand. Called at most once per handler, when the
     /// handler first reads.
@@ -68,6 +68,29 @@ pub trait Host: Send {
     fn set_plugin_order(&self, _plugins: &[PluginId]) {}
     fn pane_records(&self, _pane: &str, _state: RecordPane) {}
     fn reconcile_records(&self, _world: &World) {}
+
+    fn exec(&self, _plugin: &PluginIdentity, _id: ExecId, _exec: Exec) -> Result<(), IoFailure> {
+        Err(IoFailure::new("exec_unavailable"))
+    }
+
+    fn cancel_exec(&self, _id: ExecId) {}
+
+    fn read_file(&self, _path: &str, _max_bytes: usize) -> Result<Vec<u8>, IoFailure> {
+        Err(IoFailure::new("fs_unavailable"))
+    }
+
+    fn write_file(
+        &self,
+        _path: &str,
+        _content: &[u8],
+        _options: WriteFile,
+    ) -> Result<(), IoFailure> {
+        Err(IoFailure::new("fs_unavailable"))
+    }
+
+    fn stat_file(&self, _path: &str) -> Result<Option<FileStat>, IoFailure> {
+        Err(IoFailure::new("fs_unavailable"))
+    }
 }
 
 pub trait Clock: Send + Sync {
