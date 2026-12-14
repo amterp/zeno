@@ -1287,8 +1287,9 @@ asks the person with `ui.pick` or `ui.input`. Either kind of handler may call a 
 `await = true` and be suspended until it ends (5.4).
 
 A command's flag with `repeatable = true` may be given more than once, and its last positional
-argument with `variadic = true` takes every word left, including everything after `--`. The
-handler gets a list for either, empty when nothing was given.
+argument with `variadic = true` takes every word left. Everything after `--` is that argument's,
+even when an earlier one was left out. The handler gets a list for either, empty when nothing was
+given.
 
 A command with a `--pane` flag runs on the daemon that owns the pane named, and one without runs
 on the daemon asked. A command with `target = "caller"`, or with a repeatable `--pane`, runs on
