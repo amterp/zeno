@@ -231,7 +231,10 @@ pub(super) fn focus_pane(
         return update(shared, |_, state| state.focus_float(&pane.owner.id, &pane_id, now_ms()));
     }
     if pane.part.hidden {
-        return Err(refused(Reason::NoPane, format!("pane {id} is in a hidden tab")));
+        return Err(refused(
+            Reason::NoPane,
+            format!("pane {id} is hidden; `muster pane show {id}` brings it back"),
+        ));
     }
     if let Some((index, entry, total)) = tab_float_entry(&pane.part, id) {
         let mut edits = Vec::new();

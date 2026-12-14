@@ -1438,3 +1438,39 @@ fn pane_move_to_a_named_tab_uses_the_windows_keyboard_when_no_pane_is_named() {
         String::new,
     );
 }
+
+/// Going to a pane shows it wherever it is, and the CLI asks the window even where the daemon
+/// keeps a workspace that could be asked instead (docs/cli/agents.md, "Out of sight").
+#[test]
+fn focusing_a_hidden_pane_brings_it_back_into_the_window() {
+    use muster_harness::requests::{create, in_new_tab, make};
+
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, create("p2", in_new_tab("t2")));
+    let mut environment = canvas_window(&daemon, &daemon.muster_config());
+    environment.retain(|(name, _)| *name != "MUSTER_PANE");
+    environment.push(("MUSTER_DAEMON_SOCKET", daemon.socket_path().to_string_lossy().into_owned()));
+    let row = |pane: &str| -> Value {
+        let window = json_from(&run(&["window", "--json"], &environment));
+        let rows = window["panes"].as_array().cloned().unwrap_or_default();
+        rows.into_iter().find(|row| row["pane"] == json!(pane)).unwrap_or(Value::Null)
+    };
+
+    let hid = run(&["pane", "hide", "p2"], &environment);
+    assert_eq!(hid.code, 0, "{}", hid.errors);
+    until("the window to list p2 as hidden", || row("p2")["layout"] == "hidden", String::new);
+
+    let focused = run(&["focus", "p2"], &environment);
+    assert_eq!(focused.code, 0, "{}", focused.errors);
+    until(
+        "p2 to be back in the window with the keyboard",
+        || {
+            row("p2")["layout"] == "tiled"
+                && json_from(&run(&["window", "--json"], &environment))["keyboard"] == "p2"
+        },
+        || format!("{}", row("p2")),
+    );
+}

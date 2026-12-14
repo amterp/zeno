@@ -69,7 +69,10 @@ pub(crate) fn verb(request: &Request, headless: bool) -> Option<(&'static str, V
                 index: None,
             }),
         ),
-        Payload::FocusPane(focus) if focus.daemon_id.is_empty() && !focus.pane_id.is_empty() => {
+        // An open window is asked itself, since going to a hidden pane brings it back there.
+        Payload::FocusPane(focus)
+            if headless && focus.daemon_id.is_empty() && !focus.pane_id.is_empty() =>
+        {
             ("pane.focus", Verb::PaneFocus(wire::PaneFocus { pane: focus.pane_id.clone() }))
         }
         Payload::ArrangePane(moved)

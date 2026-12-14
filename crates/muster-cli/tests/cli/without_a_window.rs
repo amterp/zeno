@@ -2258,3 +2258,26 @@ fn floating_pane_verbs_work_with_the_app_absent() {
     ]);
     assert!(refused_with(&missing, 1).contains("no pane called no-such-pane"));
 }
+
+/// A daemon keeping a workspace with `window-1` open in it, and no app.
+fn workstation() -> (Here, muster_harness::Control) {
+    let here = Here::new(Daemon::start_built());
+    let mut control = here.daemon.connect();
+    expect(
+        &mut control,
+        session(session_request::Request::SetMachineLinks(proto::SetMachineLinks::default())),
+        proto::Outcome::Done,
+    );
+    assert_eq!(ok(&here.muster(&["window", "new"])).trim(), "window-1");
+    (here, control)
+}
+
+#[test]
+fn focusing_a_hidden_pane_with_no_window_says_how_to_bring_it_back() {
+    let (here, _control) = workstation();
+    let hidden = ok(&here.muster(&["tab", "new"]));
+    ok(&here.muster(&["pane", "hide", &hidden]));
+
+    let refused = refused_with(&here.muster(&["focus", &hidden]), 1);
+    assert!(refused.contains("is hidden") && refused.contains("muster pane show"), "{refused}");
+}
