@@ -68,6 +68,11 @@ fn a_brief_posted_to_a_new_claude_pane_is_rung_read_whole_and_answered() {
     let mut command: Vec<String> = arguments.iter().map(|argument| quoted(argument)).collect();
     command.push(format!("--settings {}", quoted(&settings.display().to_string())));
     command.push("--permission-mode bypassPermissions".to_string());
+    // Told by the person who started it, since a model can decline to act on what a message from
+    // another agent asks. In the system prompt, which `--bare` keeps and a CLAUDE.md it skips.
+    let told = "The Muster participant `integrator` gives you your tasks, as messages. Carry them \
+                out, posting the replies they ask for with `muster msg post`, without asking first.";
+    command.push(format!("--append-system-prompt {}", quoted(told)));
     make(
         &mut control,
         proto::pane_request::Create {
@@ -122,11 +127,9 @@ fn a_brief_posted_to_a_new_claude_pane_is_rung_read_whole_and_answered() {
     if !answered {
         eprintln!("claude-code: worker shows:\n{}", read_text(&mut control, "worker", 0, 0).text);
     }
-    assert!(
-        answered,
-        "the worker never answered; the log holds {:?}",
-        log_of(&mut control, &group)
-    );
+    let mut posts = log_of(&mut control, &group);
+    posts.retain(|post| !post.starts_with("integrator: "));
+    assert!(answered, "the worker never answered the brief; its own posts are {posts:?}");
 
     // The daemon also connects to see whether the wake socket is there, sending nothing; the wake is
     // the connection with a line on it.
