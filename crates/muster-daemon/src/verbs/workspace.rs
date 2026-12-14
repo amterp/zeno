@@ -108,32 +108,12 @@ impl Job {
             Work::New(work) => {
                 let state = shared.workspace.now().map_err(|why| refused(Reason::Cannot, why))?;
                 if !self.guards.expect.is_empty() || !self.guards.unless.is_empty() {
-                    let id = work
-                        .helper_of
-                        .clone()
-                        .or_else(|| {
-                            let target_tab =
-                                work.placement.tab.as_deref().map(TabId::new).or_else(|| {
-                                    work.placement
-                                        .window
-                                        .as_deref()
-                                        .map(WindowName::new)
-                                        .or_else(|| state.parts().focused_window.clone())
-                                        .and_then(|win| state.window(&win))
-                                        .and_then(|record| record.active_tab.clone())
-                                });
-                            target_tab
-                                .as_ref()
-                                .and_then(|tab| state.tab(tab))
-                                .and_then(selected_pane)
-                                .map(ToString::to_string)
-                        })
-                        .ok_or_else(|| {
-                            refused(
-                                Reason::Invalid,
-                                "the requested workspace target has no pane to guard",
-                            )
-                        })?;
+                    let id = new_pane_guard(&state, work).ok_or_else(|| {
+                        refused(
+                            Reason::Invalid,
+                            "the requested workspace target has no pane to guard",
+                        )
+                    })?;
                     check_guards(shared, &id, &self.guards)?;
                 }
                 if crate::clock::machine_now() >= self.deadline {
@@ -225,7 +205,16 @@ fn perform(
     validate(change)?;
     let pane = change.pane().map(|pane| pane_target(shared, &state, pane)).transpose()?;
     let guarded = !guards.expect.is_empty() || !guards.unless.is_empty();
-    let before = guarded.then(|| guard_pane(&state, change)).flatten();
+    // Named here because resolving it takes the session's lock, which `update` holds when the
+    // guard is checked again.
+    let machine = match change {
+        Change::TabNew { machine: Some(machine), .. } if guarded => {
+            Some(Owner::id_of(shared, &state, machine))
+        }
+        _ => None,
+    };
+    let machine = machine.as_ref();
+    let before = guarded.then(|| guard_pane(&state, change, machine)).flatten();
     if guarded {
         let id = change.pane().or(before.as_deref()).ok_or_else(|| {
             refused(Reason::Invalid, "the requested workspace target has no pane to guard")
@@ -242,11 +231,11 @@ fn perform(
         | Change::WindowSetFrame { .. } => {
             let state = shared.workspace.now().map_err(|why| refused(Reason::Cannot, why))?;
             window::perform(shared, &state, change, |state| {
-                revalidate_guard(state, change, before.as_deref(), guarded)
+                revalidate_guard(state, change, machine, before.as_deref(), guarded)
             })
         }
         Change::TabFocus { tab } => update(shared, |_, state| {
-            revalidate_guard(state, change, before.as_deref(), guarded)?;
+            revalidate_guard(state, change, machine, before.as_deref(), guarded)?;
             state.focus_tab(&TabId::new(tab), None, now_ms())
         }),
         Change::PaneFocus { pane: id } => {
@@ -261,7 +250,7 @@ fn perform(
         }
         Change::TabReorder { tab, window, before: anchor, after, index } => {
             update(shared, |_, state| {
-                revalidate_guard(state, change, before.as_deref(), guarded)?;
+                revalidate_guard(state, change, machine, before.as_deref(), guarded)?;
                 state.reorder_tab(
                     &TabId::new(tab),
                     window.as_deref().map(WindowName::new).as_ref(),
@@ -273,7 +262,7 @@ fn perform(
         }
         _ => {
             let state = shared.workspace.now().map_err(|why| refused(Reason::Cannot, why))?;
-            revalidate_guard(&state, change, before.as_deref(), guarded)
+            revalidate_guard(&state, change, machine, before.as_deref(), guarded)
                 .map_err(|why| state_refusal(&why))?;
             layout::perform(shared, &state, change, pane)
         }
@@ -352,10 +341,12 @@ fn validate(change: &Change) -> Result<(), Ending> {
 fn revalidate_guard(
     state: &WorkspaceState,
     change: &Change,
+    machine: Option<&DaemonId>,
     before: Option<&str>,
     guarded: bool,
 ) -> Result<(), Refused> {
-    if guarded && change.pane().is_none() && guard_pane(state, change).as_deref() != before {
+    if guarded && change.pane().is_none() && guard_pane(state, change, machine).as_deref() != before
+    {
         return Err(Refused::InvalidPlacement(
             "the guarded pane changed during the request".into(),
         ));
@@ -363,28 +354,84 @@ fn revalidate_guard(
     Ok(())
 }
 
-fn guard_pane(state: &WorkspaceState, change: &Change) -> Option<String> {
-    let active = |window: Option<&str>| {
-        let window =
-            window.map(WindowName::new).or_else(|| state.parts().focused_window.clone())?;
-        state.window(&window)?.active_tab.clone()
+/// The pane a guard on `change` is about. `machine` is the one a new tab was asked for on.
+fn guard_pane(
+    state: &WorkspaceState,
+    change: &Change,
+    machine: Option<&DaemonId>,
+) -> Option<String> {
+    let keyboard = |window: Option<&str>| {
+        keyboard_pane(state, &window_named(state, window)?)?.1.map(|pane| pane.to_string())
     };
     let tab = match change {
-        Change::WindowNew { tab: Some(tab), .. } => TabId::new(tab),
-        Change::WindowNew { tab: None, .. } => active(None)?,
-        Change::TabNew { window, .. } => active(window.as_deref())?,
+        Change::TabNew { pane: Some(pane), .. } => return Some(pane.clone()),
+        Change::TabNew { window, .. } => {
+            let held = window_named(state, window.as_deref())?;
+            let (_, pane) =
+                new_tab_source(state, &held, machine).or_else(|| keyboard_pane(state, &held))?;
+            return pane.map(|pane| pane.to_string());
+        }
+        Change::WindowNew { tab: None, .. } => return keyboard(None),
         Change::WindowClose { window }
         | Change::WindowFocus { window }
-        | Change::WindowSetFrame { window, .. } => {
-            let held = state.window(&WindowName::new(window))?;
-            if let Some(pane) = &held.focused_float {
-                return Some(pane.to_string());
-            }
-            held.active_tab.clone()?
-        }
+        | Change::WindowSetFrame { window, .. } => return keyboard(Some(window)),
+        Change::WindowNew { tab: Some(tab), .. } => TabId::new(tab),
         _ => TabId::new(change.target()),
     };
     selected_pane(state.tab(&tab)?).map(ToString::to_string)
+}
+
+/// The pane a guard on a placed `pane.new` is about.
+fn new_pane_guard(state: &WorkspaceState, work: &NewPaneWork) -> Option<String> {
+    if let Some(parent) = &work.helper_of {
+        return Some(parent.clone());
+    }
+    let placement = &work.placement;
+    if let Some(named) = &placement.tab {
+        return match state.tab(&TabId::new(named)) {
+            Some(tab) => selected_pane(tab).map(ToString::to_string),
+            None => Some(named.clone()),
+        };
+    }
+    let window = window_named(state, placement.window.as_deref())?;
+    keyboard_pane(state, &window)?.1.map(|pane| pane.to_string())
+}
+
+fn window_named(state: &WorkspaceState, named: Option<&str>) -> Option<WindowName> {
+    named.map(WindowName::new).or_else(|| state.parts().focused_window.clone())
+}
+
+/// A machine with the keyboard, and its pane when the workspace says which.
+type KeyboardPlace = (DaemonId, Option<PaneId>);
+
+/// Where the keyboard is in `window`: a float over it before a pane in its tab.
+fn keyboard_pane(state: &WorkspaceState, window: &WindowName) -> Option<KeyboardPlace> {
+    let record = state.window(window)?;
+    record
+        .focused_float
+        .as_ref()
+        .and_then(|pane| record.floating.iter().find(|entry| &entry.pane_id == pane))
+        .map(|entry| (entry.daemon.clone(), Some(entry.pane_id.clone())))
+        .or_else(|| tab_keyboard_pane(state, window))
+}
+
+fn tab_keyboard_pane(state: &WorkspaceState, window: &WindowName) -> Option<KeyboardPlace> {
+    let tab = state.tab(state.window(window)?.active_tab.as_ref()?)?;
+    let region = tab.regions.iter().find(|region| region.keyboard)?;
+    Some((region.daemon.clone(), region.pane.clone()))
+}
+
+/// The pane a new tab in `window` takes its machine and directory from when the request names no
+/// pane. With `machine`, only a pane there will do.
+fn new_tab_source(
+    state: &WorkspaceState,
+    window: &WindowName,
+    machine: Option<&DaemonId>,
+) -> Option<KeyboardPlace> {
+    let there = |source: &KeyboardPlace| machine.is_none_or(|machine| &source.0 == machine);
+    keyboard_pane(state, window)
+        .filter(there)
+        .or_else(|| tab_keyboard_pane(state, window).filter(there))
 }
 
 fn selected_pane(tab: &SavedTab) -> Option<&PaneId> {
@@ -479,17 +526,22 @@ impl Owner {
         Ok(Self { id, link: Some(link) })
     }
 
-    fn named(shared: &Shared, state: &WorkspaceState, name: &str) -> Result<Self, Ending> {
-        let local = Self::local(shared, state);
-        if name == local.id.as_str() || name == shared.api.source().daemon {
-            return Ok(local);
+    fn id_of(shared: &Shared, state: &WorkspaceState, name: &str) -> DaemonId {
+        let local = Self::local(shared, state).id;
+        if name == local.as_str() || name == shared.api.source().daemon {
+            return local;
         }
-        let id = shared
+        shared
             .api
             .linked
             .machine(name)
-            .map_or_else(|| DaemonId::new(name), |known| DaemonId::new(known.peer.name));
-        Self::remote(shared, id)
+            .map_or_else(|| DaemonId::new(name), |known| DaemonId::new(known.peer.name))
+    }
+
+    fn named(shared: &Shared, state: &WorkspaceState, name: &str) -> Result<Self, Ending> {
+        let local = Self::local(shared, state);
+        let id = Self::id_of(shared, state, name);
+        if id == local.id { Ok(local) } else { Self::remote(shared, id) }
     }
 
     fn ask(

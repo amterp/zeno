@@ -11,8 +11,8 @@ use muster_lua::workspace::Change;
 use muster_verbs::{Detail, Ending, Reason};
 
 use super::{
-    Owner, PaneTarget, Request, Shared, WorkspaceState, now_ms, pane_target, refused,
-    selected_pane, uncertain, update,
+    Owner, PaneTarget, Request, Shared, WorkspaceState, new_tab_source, now_ms, pane_target,
+    refused, selected_pane, uncertain, update,
 };
 
 pub(super) fn perform(
@@ -63,27 +63,21 @@ fn new_tab(shared: &Shared, state: &WorkspaceState, change: &Change) -> Result<E
         unreachable!("tab creation takes a create request");
     };
     let window = window_id(state, window.as_deref())?;
-    let front = state
-        .window(&window)
-        .and_then(|record| record.active_tab.as_ref())
-        .and_then(|id| state.tab(id))
-        .and_then(|tab| tab.regions.iter().find(|region| region.keyboard));
-    let source = pane.as_ref().map(|pane| pane_target(shared, state, pane)).transpose()?;
-    let owner = match (machine, &source, front) {
-        (Some(machine), _, _) => Owner::named(shared, state, machine)?,
-        (_, Some(source), _) => source.owner.clone(),
-        (_, _, Some(region)) => Owner::named(shared, state, region.daemon.as_str())?,
-        _ => Owner::local(shared, state),
-    };
-    if source.is_some_and(|source| source.owner.id != owner.id) {
+    let named = pane.as_ref().map(|pane| pane_target(shared, state, pane)).transpose()?;
+    let machine = machine.as_ref().map(|name| Owner::named(shared, state, name)).transpose()?;
+    if let (Some(machine), Some(named)) = (&machine, &named)
+        && machine.id != named.owner.id
+    {
         return Err(refused(Reason::Invalid, "the source pane is on a different daemon"));
     }
-    let source = pane.clone().or_else(|| {
-        front
-            .filter(|region| region.daemon == owner.id)
-            .and_then(|region| region.pane.as_ref())
-            .map(ToString::to_string)
-    });
+    let front = new_tab_source(state, &window, machine.as_ref().map(|machine| &machine.id));
+    let owner = match (machine, named, &front) {
+        (Some(machine), _, _) => machine,
+        (_, Some(named), _) => named.owner,
+        (_, _, Some((daemon, _))) => Owner::named(shared, state, daemon.as_str())?,
+        _ => Owner::local(shared, state),
+    };
+    let source = pane.clone().or_else(|| front?.1.map(|pane| pane.to_string()));
     let (saved, pane, callsign) =
         create_tab(shared, owner, source, run.as_deref(), directory.as_deref(), name.as_deref())?;
     let tab = saved.id.clone();

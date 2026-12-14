@@ -4,7 +4,7 @@
 use crate::persistence::{record, state_file, stop, until_restored, until_saved};
 use crate::reopen::reopened;
 use crate::support::*;
-use crate::workspace::{asking, carried, get, put, workstation};
+use crate::workspace::{asking, carried, eval, get, put, workstation};
 use muster_core::window_float::{Claim, Entry, Owner, OwnerAsk, Verdict, reconcile};
 use proto::session_request::Request as S;
 use proto::window_float_request::{self, Ask, Then};
@@ -394,8 +394,9 @@ fn a_refused_move_to_a_stale_tree_keeps_the_window_float() {
     assert!(api_pane(&daemon, "b").hidden);
 }
 
-#[test]
-fn a_guarded_window_close_checks_the_focused_window_float() {
+/// A workstation whose `window-1` shows an idle agent in tab `work`, under a float with the
+/// keyboard, `b`, whose agent is working.
+fn a_working_float_over_an_idle_tab() -> (Daemon, Control) {
     let daemon = Daemon::start_detecting();
     let mut control = daemon.connect();
     expect(
@@ -411,14 +412,30 @@ fn a_guarded_window_close_checks_the_focused_window_float() {
     daemon.run_agent("b");
     daemon.set_agent_state("b", proto::AgentState::Working);
     expect(&mut control, put_float("local", "b", "window-1", 0), proto::Outcome::Done);
-    expect(
-        &mut control,
-        asking(W::SetFocusedFloat(workspace_request::SetFocusedFloat {
-            window_id: "window-1".into(),
-            pane_id: Some("b".into()),
-        })),
-        proto::Outcome::Done,
-    );
+    focus_float(&mut control, "b");
+    (daemon, control)
+}
+
+/// Brings `window-1` to the front with the keyboard on its float `pane`.
+fn focus_float(control: &mut Control, pane: &str) {
+    let front = workspace_request::FocusWindow { window_id: "window-1".into() };
+    for ask in [W::FocusWindow(front), W::SetFocusedFloat(keyboard_on(pane))] {
+        let asked = control.ask(asking(ask));
+        assert!(
+            matches!(asked.outcome(), proto::Outcome::Done | proto::Outcome::AlreadySo),
+            "{:?}",
+            asked.answer
+        );
+    }
+}
+
+fn keyboard_on(pane: &str) -> workspace_request::SetFocusedFloat {
+    workspace_request::SetFocusedFloat { window_id: "window-1".into(), pane_id: Some(pane.into()) }
+}
+
+#[test]
+fn a_guarded_window_close_checks_the_focused_window_float() {
+    let (daemon, mut control) = a_working_float_over_an_idle_tab();
 
     let before = get(&mut control);
     let idle = api::Guards {
@@ -436,6 +453,83 @@ fn a_guarded_window_close_checks_the_focused_window_float() {
     };
     let closed = close_workspace_window(&daemon, "window-1", Some(working));
     assert_eq!(closed.outcome(), api::Outcome::Done, "{:?}", closed.answer);
+}
+
+/// Runs a creation written in Lua while its guard expects `state`, and answers with its ending.
+fn created_while(
+    control: &mut Control,
+    call: &str,
+    options: &str,
+    state: &str,
+) -> (String, String) {
+    let operation = format!("{call}-{options}-{state}").replace(['\'', ' ', '=', ','], "-");
+    let ended = eval(
+        control,
+        &format!(
+            "local r = muster.{call}.new{{ operation = '{operation}', await = true, {options}
+               expect = {{ state = '{state}' }} }}
+             return {{ outcome = r.outcome, reason = r.reason or '', guard = r.guard or '' }}"
+        ),
+    );
+    let word = |field: &str| ended[field].as_str().unwrap_or_default().to_string();
+    (word("outcome"), word("guard"))
+}
+
+#[test]
+fn a_guarded_creation_checks_the_pane_it_starts_from() {
+    let (_daemon, mut control) = a_working_float_over_an_idle_tab();
+    let creations = [
+        ("window", "", "working"),
+        ("tab", "", "working"),
+        ("tab", "window = 'window-1',", "working"),
+        ("tab", "pane = 'pane-of-work',", "idle"),
+        ("pane", "floating = true,", "working"),
+        ("pane", "window = 'window-1',", "working"),
+        ("pane", "tab = 'work',", "idle"),
+        ("pane", "tab = 'pane-of-work',", "idle"),
+        ("pane", "tab = 'b', floating = true, scope = 'window',", "working"),
+    ];
+    for (call, options, state) in creations {
+        let other = if state == "idle" { "working" } else { "idle" };
+        let panes = snapshot(&mut control).panes.len();
+        let refused = created_while(&mut control, call, options, other);
+        assert_eq!(refused, ("refused".into(), "state".into()), "{call}.new {options}");
+        assert_eq!(snapshot(&mut control).panes.len(), panes, "{call}.new {options} made a pane");
+
+        let made = created_while(&mut control, call, options, state);
+        assert_eq!(made, ("done".into(), String::new()), "{call}.new {options}");
+        // A new window or tab can take the keyboard, and the next creation starts from the float.
+        focus_float(&mut control, "b");
+    }
+}
+
+#[test]
+fn a_new_tab_starts_where_the_float_with_the_keyboard_is() {
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    let directory = daemon.root().join("of-the-float");
+    std::fs::create_dir(&directory).unwrap();
+    let directory = directory.canonicalize().unwrap().to_string_lossy().into_owned();
+    make(&mut control, create("pane-of-work", in_new_tab("work")));
+    make(
+        &mut control,
+        pane_request::Create {
+            directory: Some(directory.clone()),
+            ..create("b", beside("pane-of-work", proto::Side::Right))
+        },
+    );
+    put(&mut control, "window-1", &["work"]);
+    expect(&mut control, put_float("local", "b", "window-1", 0), proto::Outcome::Done);
+    focus_float(&mut control, "b");
+
+    let made = eval(
+        &mut control,
+        "local r = muster.tab.new{ operation = 'beside-the-float', await = true }
+         return { outcome = r.outcome, reason = r.reason, pane = r.pane }",
+    );
+    assert_eq!(made["outcome"], "done", "{made}");
+    let pane = made["pane"].as_str().expect("the new tab's pane");
+    assert_eq!(api_pane(&daemon, pane).directory, directory);
 }
 
 #[test]

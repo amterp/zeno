@@ -120,7 +120,7 @@ fn workspace_events(events: &[proto::Event]) -> Vec<u64> {
         .collect()
 }
 
-fn eval(control: &mut Control, source: &str) -> serde_json::Value {
+pub(crate) fn eval(control: &mut Control, source: &str) -> serde_json::Value {
     let asked = session(S::RunLua(proto::session_request::RunLua {
         source: source.to_string(),
         ..Default::default()

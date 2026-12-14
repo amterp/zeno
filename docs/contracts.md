@@ -964,9 +964,15 @@ which link or workstation is missing.
 | Tab zoom | `tab.zoom`, `tab.unzoom` | Choose ordered tiled panes to show, or show all of them |
 | Pane layout | `pane.focus`, `pane.move`, `pane.set_rect` | Select a pane (restoring and raising a float), move or float it without moving its process, or resize a floating pane |
 
-These verbs accept the operation options of 4.3 and 4.4. A pane guard checks the named pane, the
-selected pane in the addressed tab or window, or the selected pane at a creation target. A guard
-that needs a pane is refused when none is selected. Lua creation calls require `operation`.
+These verbs accept the operation options of 4.3 and 4.4. A pane guard checks the pane the request
+names, or the selected pane of the tab it names. A request that names neither, a creation included,
+is checked against the pane with the keyboard in the addressed window, or in the focused window when
+it addresses none. That is the window's floating pane when the keyboard is on one. A guard that needs
+a pane is refused when there is none.
+
+`tab.new` takes its machine and directory from the pane its guard would check. With a `machine` and
+no `pane`, it takes the directory only from a pane on that machine: the one with the keyboard, else
+the active tab's selected pane. Lua creation calls require `operation`.
 `window.new` returns the window ID. `tab.new` returns the tab ID, pane ID and callsign. Listeners
 hear completion through `intent.ended`, and a yieldable handler may await the same result.
 

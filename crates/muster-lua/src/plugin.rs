@@ -1574,7 +1574,10 @@ fn check_intent_guards(name: &str, intent: &Intent, what: &str) -> mlua::Result<
     // checked against, and a post or a notice may be about none.
     let about_pane = !guards.expect.pane_words().is_empty()
         || guards.unless.iter().any(|unless| *unless != Unless::OutOfReach);
-    if about_pane && intent.pane().is_none() && !matches!(intent, Intent::Workspace { .. }) {
+    // The workstation finds the pane a workspace change or a placed pane starts from.
+    let finds_its_own =
+        matches!(intent, Intent::Workspace { .. } | Intent::New { placement: Some(_), .. });
+    if about_pane && intent.pane().is_none() && !finds_its_own {
         let how = match name {
             "post" => "`about`, or `to` to be one pane",
             "banner" => "`about`",
