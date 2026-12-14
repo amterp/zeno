@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "offline-canvases",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1797216394624,
+  "creator": "Alexander Terp",
+  "description": "Pages without the network (Markdown, image, offline and no-scripts HTML canvases) load in a data store built from _WKWebsiteDataStoreConfiguration with allowsServerPreconnect = false, because WebKit otherwise opens a TCP connection for a link before the navigation is decided. Where a WebKit lacks the class or the switch, the canvas shows an error instead of the page, so a macOS update that removes it breaks those canvases until a release. The alternative is to show the page and lose the offline guarantee. Decide which, and measure whether a DNS lookup still precedes the stopped connection (not measured). Recommendation: keep failing closed, and add a check to the release checklist against each new macOS. See docs/observations/webkit-22625.2.8.11.9.md.",
+  "id": "a_3GxpZAbtO",
+  "position": "b48",
+  "provenance": "ai-proposed",
+  "title": "Offline canvases depend on a private WebKit switch to stop preconnect",
+  "type": "chore",
+  "updated_at_millis": 1797216394624,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797216394624}
+  ]
+}
