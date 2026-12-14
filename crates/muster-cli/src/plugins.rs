@@ -1132,7 +1132,7 @@ mod tests {
         let report = &json["plugins"][0];
         let expected = json!({
             "invocations_total": 8, "errors_total": 1, "breaker_trips_total": 2,
-            "slow_handlers_total": 3, "cpu_us_total": 120000, "cpu_us_max": 30000,
+            "slow_handlers_total": 3, "cpu_us_total": 120_000, "cpu_us_max": 30_000,
             "memory_peak_bytes": 4000, "exec_active": 1, "exec_total": 4, "exec_failed": 2,
             "exec_timed_out": 1, "exec_slowest_ms": 200, "intents_called": 6, "intents_refused": 3,
             "recent_errors": [{

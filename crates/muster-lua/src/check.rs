@@ -91,7 +91,7 @@ pub fn check(source: &PluginSource) -> Checked {
                             format!(
                                 "{file}:{line}: pass on_exit to muster.exec in a muster.on listener"
                             )
-                        }))
+                        }));
                     }
                     Err(error) => errors.push(describe(&error)),
                 }

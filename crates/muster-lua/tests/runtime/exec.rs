@@ -170,14 +170,15 @@ fn exec_rejects_invalid_input_before_submission_and_honors_admission_refusal() {
 fn exec_status_counts_admitted_jobs_and_cpu_for_each_resume() {
     let mut bench = Bench::running(CALLS);
     let call = Call::from(Caller::Cli);
-    let duration = Duration::from_millis(40);
+    let duration_ms = 40;
+    let duration = Duration::from_millis(duration_ms);
     for (index, timed_out) in [false, true].into_iter().enumerate() {
         bench.host.expect_exec(
             duration,
             ExecResult {
                 exit_code: (!timed_out).then_some(0),
                 timed_out,
-                duration_ms: duration.as_millis() as u64,
+                duration_ms,
                 ..ExecResult::default()
             },
         );
@@ -196,7 +197,7 @@ fn exec_status_counts_admitted_jobs_and_cpu_for_each_resume() {
     assert_eq!(status.exec_total, 2);
     assert_eq!(status.exec_failed, 1);
     assert_eq!(status.exec_timed_out, 1);
-    assert_eq!(status.exec_slowest_ms, duration.as_millis() as u64);
+    assert_eq!(status.exec_slowest_ms, duration_ms);
     assert_eq!(status.invocations_total, 4);
     assert_eq!(status.cpu_us_total, 0);
     assert_eq!(status.slow_handlers_total, 0);
