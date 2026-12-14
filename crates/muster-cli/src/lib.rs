@@ -43,6 +43,7 @@ mod reload;
 pub mod render;
 mod schedule;
 mod starting;
+mod telemetry;
 mod themes;
 pub mod usage;
 pub mod windowless;
@@ -225,6 +226,9 @@ fn run_command<W: Write>(
             let asked =
                 schedule::Asked { socket: named.as_deref(), no_window, environment, here, json };
             return schedule::run(&task, &asked, out, errors);
+        }
+        args::Asking::Telemetry(task) => {
+            return telemetry::run(&task, environment, json, out, errors);
         }
         args::Asking::Reload { request, all } => {
             let result = if no_window {

@@ -594,6 +594,7 @@ fn answers_here(asking: &Asking) -> Option<Value> {
         Asking::ListThemes => Some(json!("reading the themes on this machine")),
         Asking::Action(_) => Some(json!("asking this machine's daemon about plugin actions")),
         Asking::Schedule(_) => Some(json!("asking a daemon about its schedules")),
+        Asking::Telemetry(_) => Some(json!("reading the usage records on this machine")),
         Asking::Forward(_) => Some(json!("asking the SSH coordinator for a forward")),
         Asking::Links(_) => Some(json!("asking the SSH coordinator to reconnect a machine")),
         Asking::OpenForward(_) => Some(json!("opening a pane's port in the browser")),

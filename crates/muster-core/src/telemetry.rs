@@ -21,6 +21,10 @@ pub use files::{
 pub use reader::{Contents, Skipped, each, read};
 pub use recorder::Recorder;
 
+/// The directory, inside the app's own, that holds what it gathered from other machines: one
+/// directory for each, named by the identity Muster drew for that machine's daemon.
+pub const GATHERED: &str = "remote";
+
 /// `[telemetry]`: whether usage is recorded, and how much of it is kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TelemetrySettings {

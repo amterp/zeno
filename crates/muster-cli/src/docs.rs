@@ -53,6 +53,11 @@ pub const TOPICS: &[Topic] = &[
         text: include_str!("../../../docs/cli/schedule.md"),
     },
     Topic {
+        name: "telemetry",
+        about: "what is used, by whom, and what fails, from the records Muster keeps of its use",
+        text: include_str!("../../../docs/cli/telemetry.md"),
+    },
+    Topic {
         name: "api",
         about: "the daemon's API, for a program rather than an agent; --schema prints it",
         text: include_str!("../../../docs/cli/api.md"),

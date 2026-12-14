@@ -23,6 +23,7 @@ mod packages;
 mod plugins;
 mod schedule;
 mod ssh_links;
+mod telemetry;
 mod two_windows;
 mod unknown_harness;
 mod upgrading;

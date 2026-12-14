@@ -1,0 +1,78 @@
+# Usage records
+
+`muster telemetry` adds up, exports and deletes the records Muster keeps of how it is used: which
+actions, commands and plugins are used, who runs the commands, and what fails. `[telemetry]` in
+`config.toml` turns recording on or off and says how long records are kept, and `muster docs
+configuration` lists what they hold. They never hold what you typed, and they stay on your machines.
+
+```sh
+muster telemetry summary
+muster telemetry summary --since 30d --by action
+muster telemetry summary --json
+muster telemetry export --since 7d | jq -c '.event'
+muster telemetry clear --before 90d
+```
+
+These commands read and delete files, so they need no window and no daemon. Run in a pane, they use
+the records of the daemon that pane runs on and of that daemon's app.
+
+## Which machine
+
+A record belongs to a machine. `local` is the one the command runs on. Any other is an id such as
+`d1w3r07bsd`, which Muster drew for that machine's daemon; the name you gave the machine in
+`config.toml` is in no record. `--machine` takes `local` or one of those ids, and the first line of
+a summary names every machine it counts.
+
+## What is used
+
+`summary` prints the most used rows of each part. `--by` prints one part in full, and `--json`
+always holds every part in full.
+
+| `--by` | What it counts |
+|---|---|
+| `action` | each action by how it was run (`chord`, `menu`, `omni_bar`, `api`, `plugin`), then every action of Muster's own with no record |
+| `cli` | each command, who ran it, and how often it exited with anything but 0 |
+| `feature` | commands by their first word, each plugin's actions and commands together, and what happened to panes |
+| `failure` | what Muster failed to do, such as load a plugin, then the commands that failed, the highest rate first |
+| `harness` | commands run by each harness's agents, and how many panes it was seen in |
+
+With no `--by`, a summary ends with how the app and each daemon were last set up.
+
+An action with no record may still be one you use. The mouse's back and forward buttons leave no
+record, and neither do chords that a text box or a conversation handles. An action picked by chord,
+menu or omni bar is recorded before it runs, so `refused` counts only actions that a program ran.
+
+`--since` takes days as well as the other units: `30d`, `12h`, `90m`. Without it, every record held
+is counted.
+
+## Who ran a command
+
+A command counts as an agent's when `$AI_AGENT` was set, or when a harness had been seen in its pane
+by the time it ran. One in a pane where no harness had been seen counts as yours. One outside every
+pane is counted apart, since it may be a script's.
+
+Nothing records an agent quitting. Commands you type in a pane's shell after its agent has quit
+still count as that agent's.
+
+## The records themselves
+
+`export` prints one JSON object a line, with `machine` added to the record as it was written:
+
+```json
+{"machine":"local","v":1,"ts_ms":1797217590144,"event":{"kind":"cli_command","command":{"core":{"path":["docs"]}},"flag_names":[],"usage_error":false,"blocking":false,"in_pane":true,"pane_id":"p1w3r07bsd","caller":"unknown","exit_code":0,"duration_ms":1}}
+```
+
+`ts_ms` is milliseconds since 1970, in UTC. Records are in order within each file but not across
+machines, so sort by `ts_ms` for one timeline. `caller` is what the command knew of itself; only a
+summary works out from the pane whether an agent ran it.
+
+A line that was cut short, or that a newer Muster wrote, is left out and counted: in a summary as
+`skipped_lines`, and after an export on stderr.
+
+## Deleting records
+
+`clear` takes `--before DURATION` or `--all`, and refuses without one of them. Records are kept in a
+file for each month, and a file is deleted whole once its last day is older than `--before`.
+Deleting does not turn recording off: the `clear` command itself is the next thing recorded.
+
+`clear` deletes from this machine only.

@@ -740,8 +740,9 @@ The plugins and harnesses named include your own, and so do the plugin actions, 
 A record never holds what you typed, the value of a flag, a pane's text, a message, an error's text,
 a path, a URL, or the name of a theme, pane, tab or machine. A pane is recorded by the id Muster
 gave it. `enabled = false`
-stops the app and every daemon it is attached to, and keeps the files already written. Delete those
-directories to remove them. `retain_days` and `max_disk_mb` apply to each directory separately, and
+stops the app and every daemon it is attached to, and keeps the files already written. `muster
+telemetry summary` adds the records up and `muster telemetry clear` deletes them (`muster docs
+telemetry`). `retain_days` and `max_disk_mb` apply to each directory separately, and
 both must be whole numbers of at least 1. Files are deleted a whole month at a time, and the current
 month's goes too if it alone is over `max_disk_mb`. Saving the file is enough. If the config file is
 refused when Muster starts, the app records nothing until a save fixes it, since the file may be the

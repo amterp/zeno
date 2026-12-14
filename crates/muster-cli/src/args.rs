@@ -35,6 +35,7 @@ use muster_proto::{
     ToggleSidebar, UpgradeMuster, WatchPanes, WriteCanvas, ZoomPane, request,
 };
 
+use crate::telemetry::TelemetryTask;
 use crate::{docs, environment};
 
 /// What one command line asked for.
@@ -107,6 +108,7 @@ pub enum Asking {
     ListThemes,
     Action(ActionTask),
     Schedule(ScheduleTask),
+    Telemetry(TelemetryTask),
     Reload {
         request: Box<Request>,
         all: bool,
@@ -560,6 +562,12 @@ enum What {
     Schedule {
         #[command(subcommand)]
         doing: ScheduleTask,
+    },
+
+    /// What Muster has recorded of how it is used, all of it kept on your machines
+    Telemetry {
+        #[command(subcommand)]
+        doing: TelemetryTask,
     },
 
     /// Print a completion script for a shell
@@ -2542,6 +2550,7 @@ pub fn parse(
         What::Theme { doing: WithTheme::List } => Asking::ListThemes,
         What::Action { doing } => Asking::Action(doing.clone()),
         What::Schedule { doing } => Asking::Schedule(doing.clone()),
+        What::Telemetry { doing } => Asking::Telemetry(doing.clone()),
         What::PluginCommand(words) => Asking::PluginCommand(words.clone()),
         What::Completions { shell } => Asking::Print(completions(*shell, &[])),
     };
@@ -2755,6 +2764,7 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
         | Asking::ListThemes
         | Asking::Action(_)
         | Asking::Schedule(_)
+        | Asking::Telemetry(_)
         | Asking::PluginCommand(_)
         | Asking::Forward(_)
         | Asking::Links(_)

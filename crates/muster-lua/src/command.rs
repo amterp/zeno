@@ -62,6 +62,7 @@ pub const CORE_CLI_COMMANDS: &[&str] = &[
     "schedule",
     "sidebar",
     "tab",
+    "telemetry",
     "theme",
     "upgrade",
     "window",
