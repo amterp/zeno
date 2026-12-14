@@ -653,7 +653,7 @@ kinds!(
     PersonReach => "person.reach" ["in_reach"] "The person came into or went out of reach.",
     MachineChanged => "machine.changed" ["daemon", "state"] "Link state changed. A first too_old contact can have no daemon ID.",
     BannerAnswered => "banner.answered" ["operation", "data", "answer", "reply", "question", "entry"] "The person answered a banner this plugin raised. Answer is the option picked and reply the text typed. Group is the conversation, and question and entry the numbers of the banner and of its answer there.",
-    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data", "program", "killed", "typed", "pane", "callsign", "revision"] "An intent this plugin submitted ended.",
+    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data", "program", "killed", "typed", "callsign", "revision"] "An intent this plugin submitted ended.",
     Timer => "timer" ["key", "data", "late_ms", "attempt"] "A durable timer came due.",
     Resync => "resync" ["dropped"] "Events were dropped or a plugin was enabled.",
     ConfigChanged => "config.changed" [] "This plugin's settings changed.",
@@ -1322,7 +1322,8 @@ impl Bound {
 }
 
 /// The ending an `intent.ended` carries, read back off its fields.
-pub fn ending_of(body: &JsonMap) -> Option<Ending> {
+pub fn ending_of(ended: &Observation) -> Option<Ending> {
+    let body = &ended.body;
     let word = |name: &str| body.get(name).and_then(Json::as_str);
     Some(Ending {
         outcome: muster_verbs::Outcome::parse(word("outcome")?)?,
@@ -1331,11 +1332,15 @@ pub fn ending_of(body: &JsonMap) -> Option<Ending> {
         step: word("step").and_then(muster_verbs::Step::parse).unwrap_or(muster_verbs::Step::Line),
         already: body.get("already").and_then(Json::as_bool).unwrap_or(false),
         detail: word("intent").and_then(Verb::parse).and_then(|verb| {
-            Detail::of_fields(verb, |name| match body.get(name)? {
-                Json::String(text) => Some(Scalar::Text(text.clone())),
-                Json::Bool(flag) => Some(Scalar::Bool(*flag)),
-                Json::Number(number) => number.as_i64().map(Scalar::Int),
-                _ => None,
+            Detail::of_fields(verb, |name| match (name, &ended.subject) {
+                // The pane a verb made is the event's pane, which is no field of its body.
+                ("pane", Subject::Pane(pane)) => Some(Scalar::Text(pane.clone())),
+                _ => match body.get(name)? {
+                    Json::String(text) => Some(Scalar::Text(text.clone())),
+                    Json::Bool(flag) => Some(Scalar::Bool(*flag)),
+                    Json::Number(number) => number.as_i64().map(Scalar::Int),
+                    _ => None,
+                },
             })
         }),
     })
@@ -1353,7 +1358,14 @@ pub fn intent_ended(
     at_ms: u64,
 ) -> Observation {
     let word = |name: &str| described.get(name).and_then(Json::as_str).map(str::to_string);
+    // A verb that made a pane is about no pane until it ends, and its ending is about that one.
+    let detail = || ending.detail.iter().flat_map(Detail::fields);
+    let made = detail().find_map(|(name, value)| match value {
+        Scalar::Text(pane) if name == "pane" => Some(pane),
+        _ => None,
+    });
     let subject = word("pane")
+        .or(made)
         .or_else(|| word("about"))
         .map(Subject::Pane)
         .or_else(|| word("group").map(Subject::Group))
@@ -1374,7 +1386,7 @@ pub fn intent_ended(
     if ending.already {
         ended = ended.with("already", true);
     }
-    for (name, value) in ending.detail.iter().flat_map(Detail::fields) {
+    for (name, value) in detail().filter(|(name, _)| *name != "pane") {
         ended = match value {
             Scalar::Text(text) => ended.with(name, text),
             Scalar::Bool(flag) => ended.with(name, flag),

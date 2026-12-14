@@ -1729,7 +1729,7 @@ impl Runtime {
         let loaded = slot.loaded.as_ref()?;
         let operation = observation.body.get("operation").and_then(Json::as_str);
         let submission = observation.body.get("submission").and_then(Json::as_u64);
-        let ending = ending_of(&observation.body);
+        let ending = ending_of(observation);
         let now_ms = self.env.clock.now_ms();
         let mut state = loaded.shared.state();
         // An ending a load already read back is told as the memory has it.
