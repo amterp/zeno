@@ -685,3 +685,23 @@ pub(crate) fn of_daemon(socket: &Path, instance: u64) -> Arc<Api> {
         features: Some(features()),
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn asking(topic: api::Topic) -> api::Subscribe {
+        api::Subscribe { topics: vec![topic.into()] }
+    }
+
+    #[test]
+    fn another_machines_daemon_cannot_subscribe_to_the_workspace() {
+        let asked = asking(api::Topic::Workspace);
+
+        assert!(topics_of(&asked, hub::Reach::OwnOnly).is_err());
+        assert_eq!(
+            topics_of(&asked, hub::Reach::Linked),
+            Ok(BTreeSet::from([api::Topic::Workspace]))
+        );
+    }
+}
