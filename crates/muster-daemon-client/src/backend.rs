@@ -101,6 +101,7 @@ impl DaemonBackend {
                     stdout: outcome.stdout,
                     stderr: outcome.stderr,
                     exit: outcome.exit,
+                    json: outcome.json,
                 }))
             }
             Some(answer::Detail::PluginPrompt(prompt)) => {
@@ -810,6 +811,11 @@ impl BackendChannel for DaemonBackend {
             ActionCaller::OmniBar => proto::PluginCaller::Omni,
             ActionCaller::Key => proto::PluginCaller::Key,
             ActionCaller::Program => proto::PluginCaller::Cli,
+            ActionCaller::Canvas => {
+                // An older daemon reads a caller it does not know as a program at a shell.
+                self.speaks_since(proto::version::CANVAS_BRIDGE, "run an action for a canvas")?;
+                proto::PluginCaller::Canvas
+            }
         };
         self.step_plugin_action(session_request::Request::RunPluginAction(proto::RunPluginAction {
             action: action.to_string(),

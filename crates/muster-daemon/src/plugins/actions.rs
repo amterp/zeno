@@ -11,6 +11,8 @@ use crate::api::Cause;
 use crate::session::{Reply, Shared};
 
 const ACTION_BYTES: usize = 1024 * 1024;
+/// The most arguments a canvas's page may hand an action.
+const CANVAS_ARGS_BYTES: usize = 64 * 1024;
 
 #[derive(Clone, Debug)]
 pub(crate) struct Invocation {
@@ -52,6 +54,7 @@ pub(crate) fn caller(said: proto::PluginCaller) -> Caller {
         proto::PluginCaller::Key => Caller::Key,
         proto::PluginCaller::Api => Caller::Api,
         proto::PluginCaller::Plugin => Caller::Plugin,
+        proto::PluginCaller::Canvas => Caller::Canvas,
         proto::PluginCaller::Cli | proto::PluginCaller::Unspecified => Caller::Cli,
     }
 }
@@ -63,12 +66,54 @@ pub(crate) fn said(caller: Caller) -> proto::PluginCaller {
         Caller::Cli => proto::PluginCaller::Cli,
         Caller::Api => proto::PluginCaller::Api,
         Caller::Plugin => proto::PluginCaller::Plugin,
+        Caller::Canvas => proto::PluginCaller::Canvas,
     }
 }
 
-/// Whether `caller` is a person at a window: the omni bar or a key, and nothing else.
+/// Whether a person at a window is there to answer for `caller`: the omni bar, a key, or a
+/// canvas, whose page only runs while a window draws it.
 pub(crate) fn person_at_window(caller: Caller) -> bool {
-    matches!(caller, Caller::Omni | Caller::Key)
+    matches!(caller, Caller::Omni | Caller::Key | Caller::Canvas)
+}
+
+/// Why a canvas's page may not make this call, if it may not. The page chose the action, its
+/// arguments and the pane acted on, so each is held to what a canvas is allowed here, whatever
+/// the window that drew the page already checked.
+fn refused_for_a_canvas(shared: &Shared, asked: &Invocation) -> Option<Reply> {
+    if asked.action.starts_with("core.") {
+        return Some(Reply::refused(format!(
+            "{} is one of Muster's own actions, and a canvas runs plugin actions only",
+            asked.action
+        )));
+    }
+    if asked.args_json.len() > CANVAS_ARGS_BYTES {
+        return Some(Reply::refused(format!(
+            "the action's arguments are {} bytes, over the {CANVAS_ARGS_BYTES} a canvas may pass",
+            asked.args_json.len()
+        )));
+    }
+    if asked.tab.is_some() {
+        return Some(Reply::refused("a canvas cannot run a tab action"));
+    }
+    let Some(canvas) = &asked.caller_pane else {
+        return Some(Reply::refused("an action run for a canvas names the canvas"));
+    };
+    if let Err(reason) = crate::messages::html_canvas(shared, canvas) {
+        return Some(reason);
+    }
+    let pane = asked.pane.as_ref()?;
+    let resolved = {
+        let session = shared.lock();
+        session.resolve_pane_name(pane).map(|name| (session.runs(&name), name))
+    };
+    match resolved {
+        Ok((true, _)) => None,
+        Ok((false, name)) if shared.api.linked.holding(&name).is_some() => {
+            Some(Reply::refused(format!("pane {pane} is on another machine than this canvas")))
+        }
+        Ok((false, _)) => Some(Reply::not_there(format!("no pane called {pane}"))),
+        Err(reason) => Some(reason),
+    }
 }
 
 impl Invocation {
@@ -94,6 +139,11 @@ impl Invocation {
 }
 
 pub(crate) fn control(shared: &Shared, mut asked: Invocation) -> Reply {
+    if asked.caller == Caller::Canvas
+        && let Some(reason) = refused_for_a_canvas(shared, &asked)
+    {
+        return reason;
+    }
     if let Some(tab) = &asked.tab {
         if !asked.interactive || asked.pane.is_some() || tab.daemon.as_str().is_empty() {
             return Reply::refused("a tab action needs a window and a tab with a daemon");

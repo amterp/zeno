@@ -2477,6 +2477,9 @@ enum PluginCaller {
   // Since 1.20, in a CarriedAction only.
   PLUGIN_CALLER_API = 43;
   PLUGIN_CALLER_PLUGIN = 44;
+  // Since 1.23. A canvas's page, through `window.muster`; `caller_pane` is the canvas. It runs
+  // plugin actions only, is never carried to another machine, and may ask the person.
+  PLUGIN_CALLER_CANVAS = 45;
 }
 
 message PluginActions {

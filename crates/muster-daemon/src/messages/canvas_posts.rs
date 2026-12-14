@@ -13,28 +13,35 @@ use proto::answer::Detail;
 use super::{Panes, delivering_checked, now_ms, refused, told, words};
 use crate::session::{Reply, Shared};
 
-/// What a canvas's record says of it, for a post.
-struct Poster {
-    callsign: Option<String>,
-    html: bool,
-    opened_by: Option<String>,
+/// What an HTML canvas's record says of it, for a call its page makes.
+pub(crate) struct HtmlCanvas {
+    pub(crate) callsign: Option<String>,
+    pub(crate) opened_by: Option<String>,
 }
 
-pub(crate) fn post_from_canvas(shared: &Arc<Shared>, asked: &proto::PostFromCanvas) -> Reply {
-    let found = shared.lock().each_pane(|pane| {
-        (pane.record.pane == asked.pane).then(|| {
-            pane.record.canvas().map(|canvas| Poster {
-                callsign: pane.record.callsign.clone().filter(|callsign| !callsign.is_empty()),
-                html: canvas.kind() == proto::CanvasKind::Html,
-                opened_by: canvas.opened_by.clone().filter(|opener| !opener.is_empty()),
-            })
+/// The HTML canvas open on this daemon under the id `pane`, or why a page's call naming it is
+/// refused. Only an HTML canvas has a page that can call.
+pub(crate) fn html_canvas(shared: &Shared, pane: &str) -> Result<HtmlCanvas, Reply> {
+    let found = shared.lock().each_pane(|open| {
+        (open.record.pane == pane).then(|| {
+            open.record.canvas().filter(|canvas| canvas.kind() == proto::CanvasKind::Html).map(
+                |canvas| HtmlCanvas {
+                    callsign: open.record.callsign.clone().filter(|callsign| !callsign.is_empty()),
+                    opened_by: canvas.opened_by.clone().filter(|opener| !opener.is_empty()),
+                },
+            )
         })
     });
     let Some(canvas) = found.into_iter().flatten().next() else {
-        return Reply::not_there(format!("no pane called {}", asked.pane));
+        return Err(Reply::not_there(format!("no pane called {pane}")));
     };
-    let Some(canvas) = canvas.filter(|canvas| canvas.html) else {
-        return Reply::refused(format!("pane {} is not an HTML canvas", asked.pane));
+    canvas.ok_or_else(|| Reply::refused(format!("pane {pane} is not an HTML canvas")))
+}
+
+pub(crate) fn post_from_canvas(shared: &Arc<Shared>, asked: &proto::PostFromCanvas) -> Reply {
+    let canvas = match html_canvas(shared, &asked.pane) {
+        Ok(canvas) => canvas,
+        Err(reason) => return reason,
     };
     let delivery = match asked.delivery.as_deref() {
         None => None,

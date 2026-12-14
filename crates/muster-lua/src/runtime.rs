@@ -309,6 +309,8 @@ pub enum Caller {
     Cli,
     Api,
     Plugin,
+    /// A canvas's page, which the person looking at it can answer for.
+    Canvas,
 }
 
 impl Caller {
@@ -319,6 +321,7 @@ impl Caller {
             Caller::Cli => "cli",
             Caller::Api => "api",
             Caller::Plugin => "plugin",
+            Caller::Canvas => "canvas",
         }
     }
 }

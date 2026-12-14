@@ -715,6 +715,8 @@ pub struct PluginActionOutcome {
     pub stdout: String,
     pub stderr: String,
     pub exit: i32,
+    /// What the handler returned as data, as JSON text.
+    pub json: Option<String>,
 }
 
 /// Lua a program gave to run once on a backend.
@@ -758,12 +760,15 @@ pub struct LuaWatched {
     pub expires_at_ms: Option<u64>,
 }
 
-/// Who runs a plugin's action. Its handler may ask the person only when they ran it themselves.
+/// Who runs a plugin's action. Its handler may ask the person only when they ran it themselves,
+/// or when a canvas they are looking at did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActionCaller {
     OmniBar,
     Key,
     Program,
+    /// A canvas's page, through `window.muster`.
+    Canvas,
 }
 
 /// How a run of a plugin's action stands: finished, or waiting on the person.

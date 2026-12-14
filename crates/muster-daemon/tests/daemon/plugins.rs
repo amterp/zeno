@@ -2250,6 +2250,220 @@ fn an_action_carried_to_another_machine_keeps_who_called_it() {
     }
 }
 
+fn run_for_canvas(
+    canvas: Option<&str>,
+    action: &str,
+    pane: Option<&str>,
+    args_json: &str,
+) -> proto::request::Service {
+    running(proto::RunPluginAction {
+        action: action.to_string(),
+        args_json: args_json.to_string(),
+        pane: pane.map(str::to_string),
+        caller: proto::PluginCaller::Canvas.into(),
+        caller_pane: canvas.map(str::to_string),
+        tab: None,
+    })
+}
+
+fn running(run: proto::RunPluginAction) -> proto::request::Service {
+    session(proto::session_request::Request::RunPluginAction(run))
+}
+
+/// A JSON object of exactly `bytes` bytes.
+fn args_of(bytes: usize) -> String {
+    let empty = r#"{"filler":""}"#;
+    format!(r#"{{"filler":"{}"}}"#, "x".repeat(bytes - empty.len()))
+}
+
+/// A canvas's page runs a plugin's action as the canvas, about a pane open beside it, with the
+/// person looking at the page there to be asked.
+#[test]
+fn a_canvas_runs_a_plugin_action_as_itself() {
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", CALLERS_INIT)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    let mut control = daemon.connect();
+    make(&mut control, create("acted", in_new_tab("t1")));
+    crate::canvas::open_for(&mut control, "form", Some("acted"), crate::canvas::html("<p>"));
+
+    let outcome = |answer: proto::Answer| match answer.detail {
+        Some(proto::answer::Detail::PluginActionOutcome(outcome)) => outcome,
+        other => panic!("no outcome: {other:?}"),
+    };
+    for pane in [Some("acted"), None] {
+        let ran = expect(
+            &mut control,
+            run_for_canvas(Some("form"), "fixture.who", pane, ""),
+            proto::Outcome::Done,
+        );
+        let outcome = outcome(ran.answer);
+        assert_eq!(outcome.exit, 0, "{}", outcome.stderr);
+        let said: Value = serde_json::from_str(outcome.json.as_deref().unwrap()).unwrap();
+        assert_eq!(
+            said,
+            serde_json::json!({
+                "caller": "canvas", "interactive": true, "pane": pane, "caller_pane": "form"
+            })
+        );
+    }
+
+    // The most arguments a page may pass get as far as the action, which takes none.
+    let largest = expect(
+        &mut control,
+        run_for_canvas(Some("form"), "fixture.who", None, &args_of(64 * 1024)),
+        proto::Outcome::Done,
+    );
+    assert_eq!(outcome(largest.answer).stderr, "`fixture.who` takes no argument `filler`");
+}
+
+/// Everything a page chose is held to what a canvas may do: Muster's own actions, more
+/// arguments than a page may pass, a tab, a caller that is not an HTML canvas open here, and a
+/// pane that is not open here are each refused with the reason, and nothing runs.
+#[test]
+fn a_canvas_is_refused_what_only_a_person_or_a_program_may_run() {
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", CALLERS_INIT)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    let mut control = daemon.connect();
+    make(&mut control, create("acted", in_new_tab("t1")));
+    crate::canvas::open_for(&mut control, "form", Some("acted"), crate::canvas::html("<p>"));
+    let mut notes = crate::canvas::html("# Notes");
+    notes.kind = proto::CanvasKind::Markdown.into();
+    crate::canvas::open_for(&mut control, "notes", Some("acted"), notes);
+
+    let over = args_of(64 * 1024 + 1);
+    for (canvas, action, pane, args, outcome, reason) in [
+        (
+            Some("form"),
+            "core.split_right",
+            Some("acted"),
+            "",
+            proto::Outcome::Refused,
+            "core.split_right is one of Muster's own actions, and a canvas runs plugin actions \
+             only",
+        ),
+        (
+            Some("form"),
+            "core.nothing_by_this_name",
+            None,
+            "",
+            proto::Outcome::Refused,
+            "core.nothing_by_this_name is one of Muster's own actions, and a canvas runs plugin \
+             actions only",
+        ),
+        (
+            Some("form"),
+            "fixture.who",
+            None,
+            &*over,
+            proto::Outcome::Refused,
+            "the action's arguments are 65537 bytes, over the 65536 a canvas may pass",
+        ),
+        (
+            None,
+            "fixture.who",
+            None,
+            "",
+            proto::Outcome::Refused,
+            "an action run for a canvas names the canvas",
+        ),
+        (
+            Some("acted"),
+            "fixture.who",
+            None,
+            "",
+            proto::Outcome::Refused,
+            "pane acted is not an HTML canvas",
+        ),
+        (
+            Some("notes"),
+            "fixture.who",
+            None,
+            "",
+            proto::Outcome::Refused,
+            "pane notes is not an HTML canvas",
+        ),
+        (Some("gone"), "fixture.who", None, "", proto::Outcome::NotThere, "no pane called gone"),
+        (
+            Some("form"),
+            "fixture.who",
+            Some("nowhere"),
+            "",
+            proto::Outcome::NotThere,
+            "no pane called nowhere",
+        ),
+    ] {
+        let refused = expect(&mut control, run_for_canvas(canvas, action, pane, args), outcome);
+        assert_eq!(refused.answer.reason, reason, "{action} for {canvas:?} about {pane:?}");
+    }
+
+    let on_a_tab = running(proto::RunPluginAction {
+        action: "fixture.tab".into(),
+        caller: proto::PluginCaller::Canvas.into(),
+        caller_pane: Some("form".into()),
+        tab: Some(proto::PluginActionTab { id: "t1".into(), daemon: "local".into() }),
+        ..Default::default()
+    });
+    let refused = expect(&mut control, on_a_tab, proto::Outcome::Refused);
+    assert_eq!(refused.answer.reason, "a canvas cannot run a tab action");
+}
+
+/// A page's action about a pane another machine runs is refused here, where an omni bar's is
+/// carried there: what a canvas may reach stops at the daemon that holds it.
+#[test]
+fn a_canvas_action_is_never_carried_to_another_machine() {
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", CALLERS_INIT)];
+    let far =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    make(&mut far.connect(), create("owned", in_new_tab("t")));
+    let near = daemon();
+    let mut near_log = following(&near);
+    let mut api = near.api();
+    api.subscribe(&[api::Topic::Panes]);
+    let _link = crate::linked::link(&near, &far, &mut near_log, 1);
+    api.event_matching("owned pane", |event| {
+        matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "owned"))
+    });
+
+    let mut control = near.connect();
+    crate::canvas::open_for(&mut control, "form", None, crate::canvas::html("<p>"));
+    let refused = expect(
+        &mut control,
+        run_for_canvas(Some("form"), "fixture.who", Some("owned"), ""),
+        proto::Outcome::Refused,
+    );
+    assert_eq!(refused.answer.reason, "pane owned is on another machine than this canvas");
+}
+
+/// What a canvas's action asks comes back to the window that drew the page, and the outcome
+/// follows the last answer.
+#[test]
+fn a_canvas_action_asks_the_person_at_its_window() {
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", ASKING_INIT)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    let mut window = daemon.connect();
+    crate::canvas::open_for(&mut window, "form", None, crate::canvas::html("<p>"));
+
+    let asked = expect(
+        &mut window,
+        run_for_canvas(Some("form"), "fixture.ask", None, ""),
+        proto::Outcome::Done,
+    );
+    let pick = question(asked.answer.detail.expect("a question"));
+    assert_eq!(pick.title, "Which color?");
+    let answered = expect(&mut window, answer_prompt(pick.id, Some("green")), proto::Outcome::Done);
+    let input = question(answered.answer.detail.expect("the second question"));
+    let answered =
+        expect(&mut window, answer_prompt(input.id, Some("otter")), proto::Outcome::Done);
+    let Some(proto::answer::Detail::PluginActionOutcome(outcome)) = answered.answer.detail else {
+        panic!("no outcome");
+    };
+    assert_eq!((outcome.exit, outcome.stdout.as_str()), (0, "green otter"));
+}
+
 /// Asks the person twice, and writes down the first answer before asking the second.
 const ASKING_INIT: &str = r#"
 muster.action("ask", { title = "Ask", interactive = true }, function()

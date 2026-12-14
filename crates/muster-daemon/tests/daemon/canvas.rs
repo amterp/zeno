@@ -868,12 +868,17 @@ fn a_post_addressed_to_a_canvas_is_refused() {
     }
 }
 
-fn html(text: &str) -> proto::CanvasDocument {
+pub(crate) fn html(text: &str) -> proto::CanvasDocument {
     proto::CanvasDocument { kind: proto::CanvasKind::Html.into(), ..markdown("Form", text) }
 }
 
 /// Opens the canvas `name` beside nothing, as the pane `opener` asked for it.
-fn open_for(control: &mut Control, name: &str, opener: Option<&str>, doc: proto::CanvasDocument) {
+pub(crate) fn open_for(
+    control: &mut Control,
+    name: &str,
+    opener: Option<&str>,
+    doc: proto::CanvasDocument,
+) {
     let p::Request::CreateCanvas(mut create) = opening(name, in_new_tab(name), doc) else {
         unreachable!()
     };

@@ -28,7 +28,7 @@ mod typist;
 mod waits;
 mod wire;
 
-pub(crate) use canvas_posts::post_from_canvas;
+pub(crate) use canvas_posts::{html_canvas, post_from_canvas};
 pub(crate) use doorbell::{Doorbell, read_accepted};
 pub(crate) use helper_facts::RestWitness;
 
