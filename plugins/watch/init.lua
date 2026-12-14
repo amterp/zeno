@@ -80,10 +80,13 @@ local function finish(watch, state, reason)
   watch.state = state
   watch.reason = reason
   watch.ended_at_ms = muster.now_ms()
-  conditions[watch.condition].stop(watch)
+  local kind = conditions[watch.condition]
   badge(watch.owner)
-  post(watch, "watch " .. watch.id .. " " .. reason, watch.id .. ":ended")
-  muster.after("1h", function() watches[watch.id] = nil end)
+  if not (kind.finish and kind.finish(watch)) then
+    kind.stop(watch)
+    post(watch, "watch " .. watch.id .. " " .. reason, watch.id .. ":ended")
+  end
+  muster.after("1h", function() clear(watch) end)
 end
 
 local function capacity(owner)
@@ -152,6 +155,7 @@ local function add(ctx)
     clear(watch)
     return refuse(failed)
   end
+  if watches[watch.id] ~= watch then return refuse(watch.id .. " was cancelled before it started") end
   if not active(watch) then return watch.id .. " " .. watch.reason end
 
   local lifecycle = watch.owner and "stops when " .. watch.owner_name .. " closes for good"
@@ -220,7 +224,9 @@ local function pane_condition(ctx)
     if until_states then return nil, "--until requires --pane" end
     return
   end
-  if flags.cmd or flags.every or flags.match then return nil, "--pane cannot be combined with a command check" end
+  if flags.cmd or flags.every or flags.match or flags["on-line"] or flags.once or flags.throttle then
+    return nil, "--pane cannot be combined with a command check"
+  end
   if not until_states then return nil, "--pane requires --until <states>" end
   local wanted = {}
   for word in (until_states .. ","):gmatch("(.-),") do
@@ -286,6 +292,7 @@ local function poll_condition(ctx)
   if not flags.every then return end
   if flags.every == 0 then return nil, "--every must be greater than zero" end
   if not flags.cmd or flags.cmd == "" then return nil, "--every requires --cmd <shell-command>" end
+  if flags["on-line"] or flags.once or flags.throttle then return nil, "--every cannot be combined with stream options" end
   return {
     cmd = flags.cmd, cwd = ctx.cwd, match = flags.match, interval_ms = flags.every,
     description = flags.cmd .. " every " .. flags.every .. "ms",
@@ -349,6 +356,11 @@ conditions.every = {
   end,
 }
 
+conditions.stream = require("stream"){
+  command_options = command_options, command_argv = command_argv,
+  readable_output = readable_output, post = post, finish = finish,
+}
+
 local pane_arg = { type = "pane", help = "Filter by the pane that owns the watch." }
 local add_flags = {
   detached = { type = "bool", help = "Keep the watch when the calling pane closes." },
@@ -360,6 +372,9 @@ local add_flags = {
   cmd = { type = "string", help = "Shell command to monitor." },
   every = { type = "duration", help = "Repeat a command check after this duration." },
   match = { type = "string", help = "Match a stdout line with a Rust regex." },
+  ["on-line"] = { type = "bool", help = "Wake for lines from the command." },
+  once = { type = "bool", help = "End the stream after its first matching batch." },
+  throttle = { type = "duration", help = "Minimum time between wakes from this stream." },
 }
 
 muster.command("watch", {

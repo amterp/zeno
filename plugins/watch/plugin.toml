@@ -7,3 +7,6 @@ impact = "Active condition watches stop and muster watch is unavailable"
 [settings]
 max_per_pane = { type = "int", default = 8, scope = "root" }
 max_total = { type = "int", default = 32, scope = "root" }
+stream_min_interval_ms = { type = "int", default = 5000, scope = "root" }
+stream_buffer_lines = { type = "int", default = 200, scope = "root" }
+stream_max_bytes = { type = "int", default = 8192, scope = "root" }

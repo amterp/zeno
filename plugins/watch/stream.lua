@@ -1,0 +1,201 @@
+local function parse(ctx)
+  local flags = ctx.flags
+  if not flags.cmd then
+    if flags["on-line"] or flags.once or flags.throttle or flags.match then
+      return nil, "stream options require --cmd <shell-command>"
+    end
+    return
+  end
+  if flags.cmd == "" then return nil, "--cmd requires a nonempty shell command" end
+  if not (flags["on-line"] or flags.match or flags.once) then
+    return nil, "--cmd requires --on-line, --match, or --once"
+  end
+  return {
+    cmd = flags.cmd, cwd = ctx.cwd, match = flags.match, once = flags.once,
+    throttle_ms = flags.throttle, description = flags.cmd,
+  }
+end
+
+local function discard_oldest(stream)
+  local line = stream.lines[stream.first]
+  stream.lines[stream.first] = nil
+  stream.first = stream.first + 1
+  stream.bytes = stream.bytes - (#line + 1)
+  stream.dropped = stream.dropped + 1
+end
+
+local function trim(stream, config)
+  while stream.first <= stream.last and (
+    stream.last - stream.first + 1 > config.stream_buffer_lines or stream.bytes > config.stream_max_bytes
+  ) do
+    discard_oldest(stream)
+  end
+end
+
+local function append(stream, batch)
+  stream.dropped = stream.dropped + batch.dropped
+  stream.truncated = stream.truncated or batch.truncated
+  for _, line in ipairs(batch.lines) do
+    stream.last = stream.last + 1
+    stream.lines[stream.last] = line
+    stream.bytes = stream.bytes + #line + 1
+  end
+  trim(stream, muster.config)
+end
+
+local function drain(stream)
+  local lines = {}
+  if stream.dropped > 0 then
+    lines[1] = "[+" .. stream.dropped .. " earlier matching lines dropped]"
+  end
+  if stream.truncated then lines[#lines + 1] = "[output clipped]" end
+  for index = stream.first, stream.last do
+    lines[#lines + 1] = stream.lines[index]
+  end
+  stream.lines, stream.first, stream.last = {}, 1, 0
+  stream.bytes, stream.dropped, stream.truncated = 0, 0, false
+  return table.concat(lines, "\n")
+end
+
+local function output_waiting(stream)
+  return stream.first <= stream.last or stream.dropped > 0 or stream.truncated
+end
+
+local function held_unread(wake, sent)
+  for _, held in ipairs(muster.holding{ pane = wake }) do
+    if not sent.group or (held.group == sent.group and held.first <= sent.entry) then return true end
+  end
+  return false
+end
+
+local function stop_child(stream)
+  if stream.handle then stream.handle:stop() end
+  stream.handle = nil
+end
+
+local function stop_timer(stream)
+  if stream.timer then stream.timer:cancel() end
+  stream.timer = nil
+end
+
+local function exit_reason(result)
+  if result.exit_code then return "exited with status " .. result.exit_code end
+  if result.signal then return "exited on signal " .. result.signal end
+  return "ended"
+end
+
+return function(ops)
+  local running = {}
+
+  local function flush(stream)
+    stop_timer(stream)
+    local watch = stream.watch
+    if not stream.ended and not output_waiting(stream) then return end
+    if stream.sent then
+      if not stream.sent.ended or held_unread(watch.wake, stream.sent) then return end
+      stream.sent = nil
+    end
+    if stream.last_wake_at_ms then
+      local interval_ms = watch.details.throttle_ms or muster.config.stream_min_interval_ms
+      local due_ms = stream.last_wake_at_ms + math.min(interval_ms, math.maxinteger - stream.last_wake_at_ms)
+      if muster.now_ms() < due_ms then
+        stream.timer = muster.at(due_ms, function() flush(stream) end)
+        return
+      end
+    end
+
+    trim(stream, muster.config)
+    local body = ops.readable_output(drain(stream))
+    if body ~= "" then body = "\n" .. body end
+    local operation, heading
+    if stream.ended then
+      operation, heading = watch.id .. ":ended", watch.reason
+      running[watch.id] = nil
+    else
+      stream.sequence = stream.sequence + 1
+      operation, heading = watch.id .. ":wake:" .. stream.sequence, "output #" .. stream.sequence
+    end
+    stream.last_wake_at_ms = muster.now_ms()
+    local intent = ops.post(watch, "watch " .. watch.id .. " " .. heading .. body, operation)
+    if not stream.ended then
+      stream.sent = { ended = not intent or intent.outcome ~= nil }
+    end
+  end
+
+  local function refresh(ev)
+    local held = ev.holding
+    for _, stream in pairs(running) do
+      if not held or not held.pane or held.pane == stream.watch.wake then flush(stream) end
+    end
+  end
+
+  muster.on({ "msg.holding", "msg.read", "resync", "config.changed" }, { scope = "all" }, refresh)
+
+  muster.on("msg.posted", { scope = "all" }, function(ev)
+    local entry = ev.entry
+    if not entry or not entry.post or entry.post.author ~= "@muster" then return end
+    local id, sequence = entry.post.body:match("^watch (w_%d+) output #(%d+)")
+    local stream = running[id]
+    if not stream or not stream.sent or tonumber(sequence) ~= stream.sequence then return end
+    stream.sent.group, stream.sent.entry = ev.group, entry.number
+    flush(stream)
+  end)
+
+  muster.on("intent.ended", function(ev)
+    local id, sequence = ev.operation:match("^(w_%d+):wake:(%d+)$")
+    local stream = running[id]
+    if not stream or not stream.sent or tonumber(sequence) ~= stream.sequence then return end
+    stream.sent.ended = true
+    flush(stream)
+  end)
+
+  return {
+    parse = parse,
+    start = function(watch)
+      local stream = {
+        watch = watch, lines = {}, first = 1, last = 0, bytes = 0,
+        dropped = 0, truncated = false, sequence = 0,
+      }
+      running[watch.id] = stream
+      local opts = ops.command_options(watch)
+      opts.await = true
+      opts.on_lines = function(batch)
+        append(stream, batch)
+        if watch.details.once then
+          ops.finish(watch, "done", "matched " .. watch.details.description)
+        else
+          flush(stream)
+        end
+      end
+      opts.on_exit = function(result)
+        stream.handle = nil
+        if result.reason == "handoff" then
+          ops.finish(watch, "done", "stopped because daemon restarted")
+        elseif result.reason == "error" then
+          ops.finish(watch, "failed", "failed: " .. (result.error or "stream error"))
+        else
+          ops.finish(watch, "done", exit_reason(result))
+        end
+      end
+      local handle, err = muster.spawn(ops.command_argv(watch), opts)
+      if not handle then return "could not start " .. watch.details.cmd .. " (" .. (err.error or err.reason) .. ")" end
+      if running[watch.id] ~= stream then handle:stop() return end
+      stream.handle = handle
+    end,
+    stop = function(watch)
+      local stream = running[watch.id]
+      if not stream then return end
+      stop_child(stream)
+      stop_timer(stream)
+      running[watch.id] = nil
+    end,
+    finish = function(watch)
+      local stream = running[watch.id]
+      if not stream then return false end
+      stop_child(stream)
+      stream.ended = true
+      flush(stream)
+      return true
+    end,
+  }
+end
