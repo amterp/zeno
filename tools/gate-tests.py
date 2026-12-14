@@ -27,6 +27,8 @@ TESTS = {
         "tools/failed_tests.py", "tools/test_environment.py"),
     "tools/linux-run/test-ci-shard.py": (
         "tools/linux-run/ci", "tools/verify-ci-shards.py", "tools/failed_tests.py", "tools/gate-report.py"),
+    "tools/linux-run/test-build-tests.py": (
+        "tools/linux-run/build-tests", "tools/zig", "deps/zig.pin"),
     "tools/run-tests-shard-test.py": (
         "tools/run-tests.py", "tools/run-tests-owned", "tools/pack-macos-tests.py", "tools/verify-ci-shards.py",
         "tools/failed_tests.py", "tools/test_environment.py"),
