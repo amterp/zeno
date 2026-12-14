@@ -285,7 +285,10 @@ fn a_first_prompt_is_kept_when_restarting_the_agent_ends_its_run_command() {
 
     // Restarting ends the `--run` command (emitting RunEnded) and resumes the agent in its
     // session without `dialog`, so it starts idle and should receive the held first prompt.
-    let restart = proto::pane_request::Restart { pane: "p1".to_string(), env: Default::default() };
+    let restart = proto::pane_request::Restart {
+        pane: "p1".to_string(),
+        env: std::collections::HashMap::new(),
+    };
     expect(
         &mut control,
         pane(proto::pane_request::Request::Restart(restart)),

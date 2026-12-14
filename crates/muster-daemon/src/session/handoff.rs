@@ -795,7 +795,7 @@ mod tests {
         let restart_req = Service::Pane(proto::PaneRequest {
             request: Some(pane_request::Request::Restart(pane_request::Restart {
                 pane: "p1".to_string(),
-                env: Default::default(),
+                env: HashMap::new(),
             })),
         });
         let restart_handled = session.handle(restart_req, &outbox);

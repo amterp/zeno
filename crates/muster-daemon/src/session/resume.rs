@@ -596,7 +596,7 @@ impl Session {
         if restarting.target.group.is_none() {
             self.crash_restarting(&restarting.pane);
         }
-        restarting._guard = Some(self.restarts.enter());
+        restarting.guard = Some(self.restarts.enter());
         Ok(restarting)
     }
 
@@ -667,7 +667,7 @@ impl Session {
             line,
             env,
             target: restart::Live { io: Arc::clone(&terminal.io), group, shell },
-            _guard: None,
+            guard: None,
         })
     }
 

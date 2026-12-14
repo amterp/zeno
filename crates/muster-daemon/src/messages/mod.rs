@@ -1074,7 +1074,8 @@ fn handle_inner(
         By::Token(auth) => Some(auth),
         By::Anyone | By::Agent | By::LeftRunning(_) => None,
     };
-    let reply = respond(shared, &caller, asked, hung_up, &panes, api, delegated, connection);
+    let context = RequestContext { api, delegated, connection };
+    let reply = respond(shared, &caller, asked, hung_up, &panes, context);
     let handed = std::mem::take(&mut shared.messages().handed);
     for (name, authors) in handed {
         waits::heard(shared, &name, &authors);
@@ -1424,8 +1425,15 @@ pub(crate) fn carried(
         }
         caller.elsewhere = Some(peer.inward(agent));
     }
-    let reply = respond(shared, &caller, asked, hung_up, &panes, FromApi::default(), None, None);
+    let reply = respond(shared, &caller, asked, hung_up, &panes, RequestContext::default());
     naming_the_panes(shared, reply, &panes)
+}
+
+#[derive(Clone, Copy, Default)]
+struct RequestContext<'a> {
+    api: FromApi<'a>,
+    delegated: Option<&'a crate::delegation::Authenticated>,
+    connection: Option<u64>,
 }
 
 /// Answers `asked` on this machine, as `caller`.
@@ -1435,14 +1443,12 @@ fn respond(
     asked: Asked,
     hung_up: &dyn Fn() -> bool,
     panes: &Panes,
-    api: FromApi<'_>,
-    delegated: Option<&crate::delegation::Authenticated>,
-    connection: Option<u64>,
+    context: RequestContext<'_>,
 ) -> Reply {
     let reply = match asked {
-        Asked::Post(post) => posting(shared, caller, &post, panes, api),
+        Asked::Post(post) => posting(shared, caller, &post, panes, context.api),
         Asked::Resume(resume) => resuming(shared, caller, &resume.group, panes),
-        Asked::Wait(wait) => waiting(shared, caller, &wait, hung_up, panes, delegated),
+        Asked::Wait(wait) => waiting(shared, caller, &wait, hung_up, panes, context.delegated),
         Asked::Log(log) if log.follow => following(shared, log, hung_up),
         Asked::Join(join) => joining(shared, caller, &join, panes),
         Asked::Leave(leave) => leaving(shared, caller, &leave, panes),
@@ -1462,8 +1468,8 @@ fn respond(
             let hook = matches!(&asked, Asked::Read(read) if read.hook() != proto::msg_request::read::Hook::None);
             let (reply, told, telling) = {
                 let mut messages = shared.messages();
-                messages.cause = api.cause.cloned();
-                let reply = messages.answer(caller, asked, panes, connection);
+                messages.cause = context.api.cause.cloned();
+                let reply = messages.answer(caller, asked, panes, context.connection);
                 messages.appended();
                 messages.cause = None;
                 // A ring still in a prompt is taken back once what it was for is read, before the

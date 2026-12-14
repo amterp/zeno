@@ -267,7 +267,7 @@ pub(crate) struct Restarting {
     /// The variables the line sets, which the pane's resume keeps once the agent is ended.
     pub(crate) env: crate::persist::Environment,
     pub(crate) target: Live,
-    pub(crate) _guard: Option<Guard>,
+    pub(crate) guard: Option<Guard>,
 }
 
 /// Without its line, which can hold a variable's value.
@@ -376,7 +376,7 @@ impl Restarting {
     /// an agent goes through here, so none of them forgets them.
     pub(crate) fn carried_out_for(self, shared: &crate::session::Shared) -> (Reply, bool) {
         let (pane, env) = (self.pane.clone(), self.env.clone());
-        let Restarting { program, session, line, target, _guard, .. } = self;
+        let Restarting { program, session, line, target, guard, .. } = self;
         // Taken while the pane still holds the agent, so that it says which harness.
         let restarted = shared.lock().pane_event(&pane, PaneEvent::Restarted);
         let outcome = restart(&target, &line, Timing::daemon());
@@ -396,7 +396,7 @@ impl Restarting {
             Coming::StillRunning => target.io.discards().set_ended_by_restart(false),
             Coming::NothingEnded => {}
         }
-        drop(_guard);
+        drop(guard);
         (said(&pane, &program, &session, &line, &outcome), changed_the_pane(&outcome))
     }
 }

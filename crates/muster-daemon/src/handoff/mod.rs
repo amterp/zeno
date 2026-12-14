@@ -162,23 +162,10 @@ impl From<String> for Failure {
     }
 }
 
-/// Hands every pane to the daemon `replacement` names. Done means it serves the socket, and
-/// this daemon is to exit; anything short of that is undone, and refused with the reason.
-///
-/// The program is run once first, with the session unlocked and taking changes: the first run
-/// of a new binary can take seconds on macOS, and nothing is refused until the panes are being
-/// handed over.
-pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Reply {
-    let started = clock::machine_now();
-    let faults = Faults::read();
-    let patience = if faults.has("short-launch") { Duration::from_secs(1) } else { LAUNCH };
-    if let Err(why) = launch(&replacement.program, patience) {
-        return failed(shared, replacement, why.into());
-    }
-    faults.pause("after-launch", &shared.socket.path);
-    // Wait for any in-flight agent restart to finish typing its resume line before freezing the
-    // session. During draining only new restarts and a second handoff are refused; unrelated
-    // panes, hook reports, plugins, and SSH links continue normally.
+/// Waits for any in-flight agent restart to finish typing its resume line before freezing the
+/// session. During draining only new restarts and a second handoff are refused; unrelated panes,
+/// hook reports, plugins, and SSH links continue normally.
+fn drain_restarts(shared: &Arc<Shared>, replacement: &Replacement) -> Result<(), Reply> {
     if let Err(why) = shared.lock().begin_draining() {
         log::info(
             "daemon.handoff.refused",
@@ -189,7 +176,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
                              on",
             },
         );
-        return Reply::refused(why);
+        return Err(Reply::refused(why));
     }
     let drain_limit = crate::restart::Timing::daemon().drain_limit();
     if let crate::restart::Drain::TimedOut(remaining) = shared.restarts.drain(drain_limit) {
@@ -206,6 +193,26 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
                             resume or restart the agent by hand if it did not come back",
             },
         );
+    }
+    Ok(())
+}
+
+/// Hands every pane to the daemon `replacement` names. Done means it serves the socket, and
+/// this daemon is to exit; anything short of that is undone, and refused with the reason.
+///
+/// The program is run once first, with the session unlocked and taking changes: the first run
+/// of a new binary can take seconds on macOS, and nothing is refused until the panes are being
+/// handed over.
+pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Reply {
+    let started = clock::machine_now();
+    let faults = Faults::read();
+    let patience = if faults.has("short-launch") { Duration::from_secs(1) } else { LAUNCH };
+    if let Err(why) = launch(&replacement.program, patience) {
+        return failed(shared, replacement, why.into());
+    }
+    faults.pause("after-launch", &shared.socket.path);
+    if let Err(reply) = drain_restarts(shared, replacement) {
+        return reply;
     }
     // Refused as the request would have been had it come now: nothing failed, and whatever the
     // daemon is doing instead goes on.
