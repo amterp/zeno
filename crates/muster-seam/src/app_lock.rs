@@ -26,7 +26,22 @@ use muster_proto::{AskForWindow, Request, Response, request, response};
 use prost::Message;
 
 /// The lock this process holds, kept open so that it stays held.
-static HELD: Mutex<Option<File>> = Mutex::new(None);
+static HELD: Mutex<Option<Lock>> = Mutex::new(None);
+
+/// The lock file, locked until this is dropped.
+///
+/// Unlocked rather than only closed: a child this process is starting holds a copy of the
+/// descriptor until it becomes another program, and the kernel keeps the lock while any copy is
+/// open.
+#[derive(Debug)]
+struct Lock(File);
+
+impl Drop for Lock {
+    fn drop(&mut self) {
+        // SAFETY: the descriptor is open until `self.0` is dropped, which is after this.
+        unsafe { libc::flock(self.0.as_raw_fd(), libc::LOCK_UN) };
+    }
+}
 
 /// How long one exchange with the app holding the lock may take.
 const PATIENCE: Duration = Duration::from_secs(5);
@@ -55,12 +70,12 @@ pub(crate) fn claim(home: &str, socket: &str, ask: AskForWindow) -> Result<Claim
     }
     let home = Path::new(home);
     match lock(home, INSTALL, socket) {
-        Ok(Some(file)) => Ok(claimed(home, file)),
+        Ok(Some(lock)) => Ok(claimed(home, lock)),
         Ok(None) => {
             let ask = AskForWindow { install: INSTALL.to_string(), ..ask };
             match hand_over(home, INSTALL, socket, ask, HANDOVER_PATIENCE)? {
                 Handed::Over => Ok(Claim::HandedOver),
-                Handed::Back(file) => Ok(claimed(home, file)),
+                Handed::Back(lock) => Ok(claimed(home, lock)),
             }
         }
         // Not knowing whether another app runs is not a reason to refuse to be one: a home
@@ -82,9 +97,9 @@ pub(crate) fn claim(home: &str, socket: &str, ask: AskForWindow) -> Result<Claim
     }
 }
 
-/// This process as the app, holding `file`.
-fn claimed(home: &Path, file: File) -> Claim {
-    *poison::lock(&HELD, "app-lock") = Some(file);
+/// This process as the app, holding `lock`.
+fn claimed(home: &Path, lock: Lock) -> Claim {
+    *poison::lock(&HELD, "app-lock") = Some(lock);
     let state = state_directory(home, INSTALL);
     // A launch that cannot make its state directory still runs: it writes nothing, as a launch
     // with no home does, and says so where the arrangement fails to save.
@@ -108,12 +123,12 @@ fn lock_path(home: &Path, install: &str) -> PathBuf {
 ///
 /// The socket is written after the lock is taken, so a launch reading the file while it is empty
 /// is one that came between the two, and tries again.
-fn lock(home: &Path, install: &str, socket: &str) -> std::io::Result<Option<File>> {
+fn lock(home: &Path, install: &str, socket: &str) -> std::io::Result<Option<Lock>> {
     let path = lock_path(home, install);
     if let Some(directory) = path.parent() {
         std::fs::create_dir_all(directory)?;
     }
-    let mut file =
+    let file =
         OpenOptions::new().create(true).read(true).write(true).truncate(false).open(&path)?;
     // SAFETY: the descriptor is open for the life of `file`, which this owns.
     if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
@@ -123,10 +138,11 @@ fn lock(home: &Path, install: &str, socket: &str) -> std::io::Result<Option<File
             _ => Err(refused),
         };
     }
-    file.set_len(0)?;
-    file.seek(SeekFrom::Start(0))?;
-    file.write_all(socket.as_bytes())?;
-    Ok(Some(file))
+    let mut lock = Lock(file);
+    lock.0.set_len(0)?;
+    lock.0.seek(SeekFrom::Start(0))?;
+    lock.0.write_all(socket.as_bytes())?;
+    Ok(Some(lock))
 }
 
 /// The socket the app holding the lock wrote into it, or empty before it has.
@@ -143,7 +159,7 @@ enum Handed {
     /// The app holding the lock took the request.
     Over,
     /// The app holding the lock ended before it answered, and this process took the lock.
-    Back(File),
+    Back(Lock),
 }
 
 /// Sends `ask` to the app holding the lock, trying until it answers or `patience` runs out.
@@ -456,6 +472,16 @@ mod tests {
         drop(first);
         assert!(lock(&home, "i1", "/s/command-5.sock").expect("the lock opens").is_some());
         assert_eq!(socket_of_holder(&home, "i1"), "/s/command-5.sock");
+    }
+
+    #[test]
+    fn a_claim_let_go_is_free_while_a_child_being_started_still_has_the_file() {
+        let home = home();
+        let first = lock(&home, "i1", "/s/command-1.sock").expect("the lock opens");
+        // Shares the lock as a forked child's copy does.
+        let _childs = first.as_ref().unwrap().0.try_clone().unwrap();
+        drop(first);
+        assert!(lock(&home, "i1", "/s/command-2.sock").expect("the lock opens").is_some());
     }
 
     /// A holder whose socket never answers is given up on with what to do about it, rather than
