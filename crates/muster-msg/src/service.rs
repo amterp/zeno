@@ -1738,7 +1738,7 @@ impl<S: Store> Messaging<S> {
                 author_kind: Some(AuthorKind::Canvas),
             };
             let seq = service.append(&group, message, now_ms)?;
-            if let Some(callsign) = post.callsign.filter(|_| split_machine(&author).is_none()) {
+            if let Some(callsign) = post.callsign {
                 service.called_elsewhere.insert(author.clone(), callsign.to_string());
             }
             let urgent = delivery.is_immediate();
@@ -5220,7 +5220,7 @@ pub struct MusterPost {
 /// What a canvas's page posts ([`Messaging::post_from_canvas`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CanvasPost<'a> {
-    /// The canvas's pane, and what it is called.
+    /// The canvas's pane. Both its id and callsign include the machine for a linked canvas.
     pub canvas: &'a str,
     pub callsign: Option<&'a str>,
     /// The pane that opened the canvas, open on this machine.

@@ -49,7 +49,7 @@ pub(crate) fn post_from_canvas(shared: &Arc<Shared>, asked: &proto::PostFromCanv
     };
     let panes = Panes::of(shared);
     let posted = if panes.has_pane(&opener) {
-        keep(shared, &panes, asked, &opener, &asked.pane, canvas.callsign.as_deref(), None)
+        keep(shared, &panes, asked, &opener, &asked.pane, canvas.callsign.as_deref())
     } else if let Some(there) = shared.api.linked.holding(&opener) {
         let mut post = asked.clone();
         if let Some((base, machine)) = post.group.as_deref().and_then(muster_msg::split_machine)
@@ -106,15 +106,8 @@ pub(super) fn receive(
     if !panes.has_pane(&asked.opener) {
         return Err(Reply::refused(format!("opening pane {} is closed", asked.opener)));
     }
-    keep(
-        shared,
-        &panes,
-        post,
-        &asked.opener,
-        &peer.inward(&post.pane),
-        canvas.callsign.as_deref(),
-        Some(peer),
-    )
+    let callsign = canvas.callsign.as_deref().map(|callsign| peer.inward(callsign));
+    keep(shared, &panes, post, &asked.opener, &peer.inward(&post.pane), callsign.as_deref())
 }
 
 fn keep(
@@ -124,7 +117,6 @@ fn keep(
     opener: &str,
     author: &str,
     callsign: Option<&str>,
-    peer: Option<&Peer>,
 ) -> Result<proto::CanvasPosted, Reply> {
     let delivery = match asked.delivery.as_deref() {
         None => None,
@@ -142,14 +134,10 @@ fn keep(
         delivery,
     };
     let delivered = delivering_checked(shared, panes, None, |messages| {
-        let posted = messages
+        messages
             .service
             .post_from_canvas(&post, panes, now_ms())
-            .map_err(|refusal| refused_for_a_page(&refusal, &opener_called))?;
-        if let (Some(peer), Some(callsign)) = (peer, callsign) {
-            messages.service.heard_callsigns(peer, [(asked.pane.clone(), callsign.to_string())]);
-        }
-        Ok(posted)
+            .map_err(|refusal| refused_for_a_page(&refusal, &opener_called))
     })?;
     let posted = told("msg.canvas.posted", Some(asked.body.len()), &delivered);
     Ok(proto::CanvasPosted { group: posted.group, seq: posted.seq })
