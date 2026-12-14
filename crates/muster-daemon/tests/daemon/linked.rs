@@ -1877,6 +1877,14 @@ fn a_helpers_notice_goes_in_the_group_it_shares_with_its_parent_on_the_linked_ma
     expect(&mut near_control, post(&in_pane("p1"), None, &["p2"], "on it"), proto::Outcome::Done);
 }
 
+/// [`Daemon::run_agent`] in place of the pane's shell, for a test that needs no shell after it. One
+/// the shell forks can stop with SIGTTIN at its first read, before macOS has it in the foreground.
+fn exec_agent(daemon: &Daemon, pane: &str) {
+    until_text(&mut daemon.connect(), pane, "$");
+    daemon.type_into(pane, &format!("exec {}", daemon.agent_path().display()));
+    daemon.until_agent_started(pane, proto::AgentState::Idle);
+}
+
 #[test]
 fn a_helper_handoff_retries_a_notice_whose_home_saved_it_but_did_not_answer() {
     let mut near = Daemon::start_detecting();
@@ -1901,16 +1909,10 @@ fn a_helper_handoff_retries_a_notice_whose_home_saved_it_but_did_not_answer() {
     let (mut near_control, mut far_control) = (near.connect(), far.connect());
     let (mut near_log, mut far_log) = (following(&near), following(&far));
     let holding = link_at(&near, relay.socket_path(), &mut near_log, 1);
-    let exec_agent = |daemon: &Daemon, control: &mut Control, pane: &str| {
-        // A forked reader can stop with SIGTTIN before macOS puts it in the foreground.
-        until_text(control, pane, "$");
-        daemon.type_into(pane, &format!("exec {}", daemon.agent_path().display()));
-        daemon.until_agent_started(pane, proto::AgentState::Idle);
-    };
     make(&mut far_control, create("p1", in_new_tab("t1")));
-    exec_agent(&far, &mut far_control, "p1");
+    exec_agent(&far, "p1");
     make(&mut near_control, helper("p2", "p1", among_helpers("t1", "p1's helpers")));
-    exec_agent(&near, &mut near_control, "p2");
+    exec_agent(&near, "p2");
     expect(&mut far_control, post(&in_pane("p1"), None, &["p2"], "a brief"), proto::Outcome::Done);
     read(&mut near_control, &in_pane("p2"));
     near.set_agent_state("p2", proto::AgentState::Blocked);
@@ -3074,7 +3076,7 @@ fn a_post_about_a_pane_says_so_in_a_group_kept_elsewhere() {
 #[test]
 fn a_sent_posts_repeat_whose_guard_now_fails_is_answered_with_the_first_post() {
     let mut sent = SentPost::sent();
-    sent.near.run_agent("p1");
+    exec_agent(&sent.near, "p1");
 
     let again = sent.post();
     assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
@@ -3110,7 +3112,7 @@ fn a_sent_posts_repeat_after_a_restart_is_answered_with_the_first_post() {
         sent.near.socket_path(),
         api::Client { name: "lookout".to_string(), version: String::new() },
     );
-    sent.near.run_agent("p1");
+    exec_agent(&sent.near, "p1");
 
     let again = sent.post();
     assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
@@ -3122,7 +3124,7 @@ fn a_sent_posts_repeat_after_a_restart_is_answered_with_the_first_post() {
 #[test]
 fn a_sent_posts_repeat_is_answered_with_its_home_out_of_reach() {
     let mut sent = SentPost::sent();
-    sent.near.run_agent("p1");
+    exec_agent(&sent.near, "p1");
     let holding = sent.holding.take().expect("the link is up");
     cut(holding, &mut sent.near_log, &mut following(&sent.far), 1);
 
