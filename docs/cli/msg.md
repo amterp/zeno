@@ -265,12 +265,12 @@ never rung. Until then the wake waits in the daemon, and is rung as soon as the 
 allows. A pane is rung one wake at a time: while it holds a ring its agent has not yet taken, a
 wake for it waits, whichever group each is for.
 
-**Only Claude Code, Codex and OpenCode are rung.** Reading an empty prompt needs a rule for it in
-the harness's manifest, and so far only theirs have one; `muster docs harnesses` says what Muster
-gets from each harness. An agent of any other harness in a pane is not woken, and the post says
-`its prompt cannot be read`. A post delivered at once rings Claude Code or Codex at work unless
-their hooks hand it over (below); OpenCode holds a line typed at work until its turn ends, so it
-is rung once idle.
+**Claude Code, Codex, OpenCode and Antigravity are rung.** Reading an empty prompt needs a rule for
+it in the harness's manifest, and so far only theirs have one; `muster docs harnesses` says what
+Muster gets from each harness. An agent of any other harness in a pane is not woken, and the post
+says `its prompt cannot be read`. A post delivered at once rings Claude Code or Codex at work unless
+their hooks hand it over (below). OpenCode holds a line typed at work until its turn ends, and
+Antigravity can leave one unsent, so both are rung once idle.
 
 **Codex wakes are typed into its visible composer.** A draft holds the ring until it is sent or
 cleared, as it does for any typed wake (`muster docs limits`). A ring at work still joins the

@@ -19,9 +19,9 @@ holds on to the pane after it closes should keep:
 
 A message to a pane reaches the agent in it however long it is, and whenever the agent is ready:
 it is rung once it is idle at an empty prompt, reads the message whole with `muster msg read`,
-and can answer with a message of its own that wakes you. Claude Code and Codex are rung so far,
-and never while a dialog is open (`muster docs limits`); `muster docs harnesses` says what Muster
-gets from each harness. `muster docs msg` is all of it. `pane send`, below, is the keyboard: for
+and can answer with a message of its own that wakes you. Claude Code, Codex, OpenCode and
+Antigravity are rung, and never while a dialog is open (`muster docs limits`); `muster docs
+harnesses` says what Muster gets from each harness. `muster docs msg` is all of it. `pane send`, below, is the keyboard: for
 answering a prompt, not for telling an agent something.
 
 Neither split moved the keyboard. Making a pane is not the same act as looking at one, and an

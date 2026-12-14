@@ -347,9 +347,10 @@ says so before you restart it.
 daemon types only into a prompt it has just read as empty (`muster docs msg`). Three things
 follow that a sender has to plan around.
 
-**Only Claude Code and Codex are rung.** Reading an empty prompt needs a rule in the harness's
-manifest, and only theirs have one (`muster docs harnesses`). An agent of another harness in a
-pane is not woken: the post says `its prompt cannot be read`, and exits 6 if nobody else heard it.
+**Only Claude Code, Codex, OpenCode and Antigravity are rung.** Reading an empty prompt needs a rule
+in the harness's manifest, and only theirs have one (`muster docs harnesses`). An agent of another
+harness in a pane is not woken: the post says `its prompt cannot be read`, and exits 6 if nobody
+else heard it.
 Tell that agent with `muster pane send`, or have it run `muster msg read` on its own.
 
 **An agent at a dialog is not rung until somebody answers it.** A permission prompt, a trust
