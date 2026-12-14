@@ -216,17 +216,35 @@ impl CanvasPolicy {
     }
 }
 
-/// `canvas_scripts`: whether an HTML canvas runs the scripts its document carries. A Markdown
-/// or image canvas is a page Muster builds, and it never needs them.
+/// `canvas_policy`: what an HTML canvas may do. A Markdown or image canvas is a page Muster
+/// builds, and it is held to the same rules under every value.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum CanvasScripts {
+pub enum CanvasPolicyMode {
     #[default]
-    On,
-    Off,
+    Unrestricted,
+    Offline,
+    NoScripts,
+}
+
+impl CanvasPolicyMode {
+    pub const ALL: [Self; 3] = [Self::Unrestricted, Self::Offline, Self::NoScripts];
+
+    /// The value as `config.toml` spells it.
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Unrestricted => "unrestricted",
+            Self::Offline => "offline",
+            Self::NoScripts => "no-scripts",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|mode| mode.name() == name)
+    }
 }
 
 /// Render the document as HTML. The daemon validates the image bytes before they get here.
-pub fn render(document: &CanvasDocument, scripts: CanvasScripts) -> Result<CanvasPage, Utf8Error> {
+pub fn render(document: &CanvasDocument, mode: CanvasPolicyMode) -> Result<CanvasPage, Utf8Error> {
     let html = match document.kind {
         CanvasDocumentKind::Markdown => {
             let source = from_utf8(&document.bytes)?;
@@ -258,7 +276,8 @@ pub fn render(document: &CanvasDocument, scripts: CanvasScripts) -> Result<Canva
             finish_page(page)
         }
     };
-    let scripts_enabled = document.kind == CanvasDocumentKind::Html && scripts == CanvasScripts::On;
+    let scripts_enabled =
+        document.kind == CanvasDocumentKind::Html && mode != CanvasPolicyMode::NoScripts;
     Ok(CanvasPage { html, policy: CanvasPolicy::offline(scripts_enabled) })
 }
 

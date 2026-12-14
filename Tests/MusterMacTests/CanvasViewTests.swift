@@ -146,7 +146,7 @@ struct CanvasViewTests {
     await until("the initial page") { !browser.view.isHidden }
     #expect(browser.installed == canvasPolicy)
 
-    // What a saved `canvas_scripts = false` sends an open HTML canvas.
+    // What a saved change of `canvas_policy` sends an open HTML canvas.
     source.notify(1, reset: true)
     #expect(browser.view.isHidden)
     #expect(browser.installed == nil)

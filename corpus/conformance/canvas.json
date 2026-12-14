@@ -77,9 +77,9 @@
       }
     },
     {
-      "name": "canvas_scripts off keeps an HTML page's scripts from running",
-      "why": "A person who turns canvas_scripts off gets the same page with its scripts left inert; nothing else about the page or its policy changes.",
-      "given": {"kind": "html", "body": "<p id=\"x\">Static</p><script>x.textContent = 'Scripted'</script>", "title": "", "canvas_scripts": false},
+      "name": "canvas_policy no-scripts keeps an HTML page's scripts from running",
+      "why": "A person who sets canvas_policy to no-scripts gets the same page with its scripts left inert.",
+      "given": {"kind": "html", "body": "<p id=\"x\">Static</p><script>x.textContent = 'Scripted'</script>", "title": "", "canvas_policy": "no-scripts"},
       "expect": {
         "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title></title></head><body><p id=\"x\">Static</p><script>x.textContent = 'Scripted'</script></body></html>",
         "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false}

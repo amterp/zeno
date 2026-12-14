@@ -1,6 +1,6 @@
 use conformance::{CaseError, Conformance, Outcome};
 use muster_core::canvas::{
-    self, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasScripts,
+    self, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasPolicyMode,
 };
 use serde_json::{Value, json};
 
@@ -31,12 +31,14 @@ fn render_case(given: &Value) -> Outcome {
         _ => return Err(CaseError::new("body must be text or bytes")),
     };
     let title = given["title"].as_str().ok_or_else(|| CaseError::new("missing title"))?.into();
-    let scripts = match given.get("canvas_scripts") {
-        None | Some(Value::Bool(true)) => CanvasScripts::On,
-        Some(Value::Bool(false)) => CanvasScripts::Off,
-        Some(_) => return Err(CaseError::new("canvas_scripts must be true or false")),
+    let mode = match given.get("canvas_policy") {
+        None => CanvasPolicyMode::default(),
+        Some(name) => name
+            .as_str()
+            .and_then(CanvasPolicyMode::from_name)
+            .ok_or_else(|| CaseError::new("canvas_policy must be one of its three values"))?,
     };
-    let page = match canvas::render(&CanvasDocument { kind, bytes, title }, scripts) {
+    let page = match canvas::render(&CanvasDocument { kind, bytes, title }, mode) {
         Ok(page) => page,
         Err(error) => return Ok(json!({ "invalid_utf8_at": error.valid_up_to() })),
     };
@@ -74,7 +76,7 @@ fn theme_and_image_controls_are_defined_in_the_page() {
             bytes: Vec::new(),
             title: String::new(),
         },
-        CanvasScripts::On,
+        CanvasPolicyMode::default(),
     )
     .unwrap();
     let (_, style, _) = split_stylesheet(&markdown.html).unwrap();
@@ -103,7 +105,7 @@ fn theme_and_image_controls_are_defined_in_the_page() {
             bytes: b"<svg/>".to_vec(),
             title: String::new(),
         },
-        CanvasScripts::On,
+        CanvasPolicyMode::default(),
     )
     .unwrap();
     let (_, style, _) = split_stylesheet(&image.html).unwrap();

@@ -458,7 +458,7 @@ final class CanvasView: NSView, PaneContent {
     browser.view.isHidden = true
     // A hidden page is one being replaced or one that failed. Its scripts must not keep running
     // while its replacement is fetched, or at all if that fetch fails: the replacement may be the
-    // same document with `canvas_scripts` turned off.
+    // same document under a stricter `canvas_policy`.
     browser.discardPage()
   }
 }

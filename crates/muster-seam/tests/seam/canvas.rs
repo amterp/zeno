@@ -59,11 +59,11 @@ extern "C" fn record_resets(bytes: *const u8, len: usize) {
     }
 }
 
-/// Only an HTML page runs its own scripts, and only while `canvas_scripts` allows it. Saving a
-/// change has the shell fetch each open HTML canvas again, so a page stops or starts running
-/// its scripts then rather than at its next write.
+/// Only an HTML page runs its own scripts, and only while `canvas_policy` allows it. Saving a
+/// change has the shell fetch each open HTML canvas again, so a page comes under the new
+/// setting then rather than at its next write.
 #[test]
-fn canvas_scripts_decides_html_page_scripts_and_reaches_open_canvases_on_save() {
+fn canvas_policy_decides_html_page_scripts_and_reaches_open_canvases_on_save() {
     let _turn = muster::testing::fresh_session();
     RESETS.lock().unwrap().clear();
     muster::ffi::muster_set_event_callback(Some(record_resets));
@@ -82,7 +82,7 @@ fn canvas_scripts_decides_html_page_scripts_and_reaches_open_canvases_on_save() 
         assert!(matches!(reloaded, response::Payload::Ok(_)), "{reloaded:?}");
         std::mem::take(&mut *RESETS.lock().unwrap())
     };
-    let resets = reload(format!("canvas_scripts = false\n{base}"));
+    let resets = reload(format!("canvas_policy = \"no-scripts\"\n{base}"));
     assert_eq!(
         resets.iter().map(|reset| reset.pane_id.as_str()).collect::<Vec<_>>(),
         [html.as_str()],
@@ -92,9 +92,9 @@ fn canvas_scripts_decides_html_page_scripts_and_reaches_open_canvases_on_save() 
     assert!(!page(&html).scripts_enabled);
     assert!(!page(&markdown).scripts_enabled);
 
-    let unchanged = reload(format!("canvas_scripts = false\n{base}"));
+    let unchanged = reload(format!("canvas_policy = \"no-scripts\"\n{base}"));
     assert!(unchanged.is_empty(), "a save that changes nothing refetches nothing: {unchanged:?}");
-    assert_eq!(reload(base).len(), 1, "turning scripts back on refetches the HTML canvas");
+    assert_eq!(reload(base).len(), 1, "the default again refetches the HTML canvas");
     assert!(page(&html).scripts_enabled);
     muster::ffi::muster_set_event_callback(None);
 }

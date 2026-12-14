@@ -15,7 +15,7 @@ use std::path::Path;
 use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 
 use muster_core::attention::{Attention, GroupKey};
-use muster_core::canvas::CanvasScripts;
+use muster_core::canvas::CanvasPolicyMode;
 use muster_core::composition::{
     Daemon, DaemonId, Endpoint, FontSizes, PaneKey, RegionId, Saved, WindowName, zoom_filling,
 };
@@ -199,16 +199,16 @@ pub(crate) fn open_urls_allowed() -> bool {
     poison::lock(&SESSION, "session").open_urls.allowed()
 }
 
-/// Records `canvas_scripts` from `config.toml`, and says whether that changed it.
-pub(crate) fn set_canvas_scripts(scripts: CanvasScripts) -> bool {
+/// Records `canvas_policy` from `config.toml`, and says whether that changed it.
+pub(crate) fn set_canvas_policy(mode: CanvasPolicyMode) -> bool {
     let mut session = poison::lock(&SESSION, "session");
-    let changed = session.canvas_scripts != scripts;
-    session.canvas_scripts = scripts;
+    let changed = session.canvas_policy != mode;
+    session.canvas_policy = mode;
     changed
 }
 
-pub(crate) fn canvas_scripts() -> CanvasScripts {
-    poison::lock(&SESSION, "session").canvas_scripts
+pub(crate) fn canvas_policy() -> CanvasPolicyMode {
+    poison::lock(&SESSION, "session").canvas_policy
 }
 
 /// Where the first window's arrangement is written, as Startup says.
@@ -308,9 +308,8 @@ pub(crate) struct Session {
     /// Whether `muster open` may open URLs in the desktop browser (`open_urls` in `config.toml`).
     open_urls: muster_core::config::OpenUrls,
 
-    /// Whether an HTML canvas runs the scripts in its document (`canvas_scripts` in
-    /// `config.toml`).
-    canvas_scripts: CanvasScripts,
+    /// What an HTML canvas may do (`canvas_policy` in `config.toml`).
+    canvas_policy: CanvasPolicyMode,
 
     /// Nested rather than keyed by a pair, so that finding the pane a keystroke is for costs
     /// two lookups and no allocation - a pair key would have to be built, and building one

@@ -3824,7 +3824,7 @@ fn canvas_page(page: &proto::CanvasPage) -> Response {
     }
     let read = session::read_canvas(&DaemonId::new(&page.daemon_id), &PaneId::new(&page.pane_id));
     relayed(read.and_then(|read| {
-        let page = canvas::render(&read.document, session::canvas_scripts())
+        let page = canvas::render(&read.document, session::canvas_policy())
             .map_err(|_| Refusal::Declined("canvas text must be UTF-8".into()))?;
         Ok(Response {
             payload: Some(response::Payload::CanvasRendered(proto::CanvasRendered {
@@ -4159,7 +4159,7 @@ fn apply_config(path: &str) {
     session::set_notifications(config.notifications);
     session::ssh_latency::set(config.ssh_latency);
     session::set_open_urls(config.open_urls);
-    session::set_canvas_scripts(config.canvas_scripts);
+    session::set_canvas_policy(config.canvas_policy);
     // Before following, so each daemon is told these the moment it is reached. Set after, a
     // pane opened in that moment would run last launch's shell.
     session::set_daemon_settings(daemon_settings(&config, path));
@@ -4487,7 +4487,7 @@ fn reload_config() -> Response {
     session::set_notifications(config.notifications);
     session::ssh_latency::set(config.ssh_latency);
     session::set_open_urls(config.open_urls);
-    if session::set_canvas_scripts(config.canvas_scripts) {
+    if session::set_canvas_policy(config.canvas_policy) {
         session::refetch_html_canvases();
     }
     // Recorded even though it is not acted on, so the next reload compares against this file

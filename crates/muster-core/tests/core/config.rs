@@ -7,7 +7,7 @@
 use crate::support::backend::describe_daemon;
 use conformance::Conformance;
 use muster_core::attention::Notifications;
-use muster_core::canvas::CanvasScripts;
+use muster_core::canvas::CanvasPolicyMode;
 use muster_core::config::{self, GivenUp, TakenBy};
 use muster_core::input::{Action, Bindings, Chord, Modifiers};
 use muster_core::link_latency::SshLatency;
@@ -976,18 +976,31 @@ fn a_setting_for_a_plugin_whose_manifest_does_not_read_does_not_refuse_the_file(
 }
 
 #[test]
-fn canvas_scripts_defaults_to_on_and_refuses_anything_but_a_boolean() {
-    assert_eq!(config::parse("").unwrap().canvas_scripts, CanvasScripts::On);
-    assert_eq!(config::parse("canvas_scripts = true\n").unwrap().canvas_scripts, CanvasScripts::On);
-    assert_eq!(
-        config::parse("canvas_scripts = false\n").unwrap().canvas_scripts,
-        CanvasScripts::Off
-    );
-    for wrong in ["canvas_scripts = \"off\"\n", "canvas_scripts = 0\n"] {
-        let refused = config::parse(wrong).unwrap_err();
-        assert!(refused.contains("`canvas_scripts`"), "{wrong}: {refused}");
-        assert!(refused.contains("true or false"), "{wrong}: {refused}");
+fn canvas_policy_defaults_to_unrestricted_and_takes_only_its_three_values() {
+    assert_eq!(config::parse("").unwrap().canvas_policy, CanvasPolicyMode::Unrestricted);
+    for mode in CanvasPolicyMode::ALL {
+        let file = format!("canvas_policy = \"{}\"\n", mode.name());
+        assert_eq!(config::parse(&file).unwrap().canvas_policy, mode, "{file}");
     }
+    for wrong in ["canvas_policy = \"lockdown\"\n", "canvas_policy = false\n"] {
+        let refused = config::parse(wrong).unwrap_err();
+        assert!(refused.contains("`canvas_policy`"), "{wrong}: {refused}");
+        assert!(refused.contains("\"no-scripts\""), "{wrong}: {refused}");
+    }
+}
+
+/// The key `canvas_policy` replaced is refused whatever it says, and the refusal names the key
+/// to write: its `true` meant scripts without the network, which is no longer the default.
+#[test]
+fn canvas_scripts_is_refused_with_the_key_that_replaced_it() {
+    for retired in ["canvas_scripts = true\n", "canvas_scripts = false\n"] {
+        let refused = config::parse(retired).unwrap_err();
+        assert!(refused.contains("`canvas_scripts`"), "{retired}: {refused}");
+        assert!(refused.contains("`canvas_policy = \"no-scripts\"`"), "{retired}: {refused}");
+        assert!(refused.contains("`canvas_policy = \"offline\"`"), "{retired}: {refused}");
+    }
+    let both = config::parse("canvas_scripts = false\ncanvas_policy = \"offline\"\n");
+    assert!(both.unwrap_err().contains("replaced by `canvas_policy`"));
 }
 
 #[test]

@@ -30,7 +30,7 @@ use crate::input::{
 };
 
 use crate::attention::Notifications;
-use crate::canvas::CanvasScripts;
+use crate::canvas::CanvasPolicyMode;
 use crate::compaction::is_directory_path;
 use crate::composition::{Daemon, DaemonId, Endpoint};
 use crate::link_latency::SshLatency;
@@ -78,9 +78,9 @@ pub struct Config {
     /// Whether `muster open` (including from attached SSH machines) may open URLs in the
     /// desktop browser (`open_urls`). Allowed unless the file says `deny`.
     pub open_urls: OpenUrls,
-    /// Whether an HTML canvas runs the scripts in its document (`canvas_scripts`). On unless
-    /// the file says `false`.
-    pub canvas_scripts: CanvasScripts,
+    /// What an HTML canvas may do (`canvas_policy`). Unrestricted unless the file says
+    /// otherwise.
+    pub canvas_policy: CanvasPolicyMode,
     /// What messages between agents call you where they show you (`human_name`), beside the
     /// address `@human`. None when the file names nobody, which the app reads as your login
     /// name.
@@ -690,6 +690,7 @@ const ROOT_KEYS: [&str; 35] = [
     "scrollback_bytes",
     "clipboard_write",
     "open_urls",
+    "canvas_policy",
     "canvas_scripts",
     "name_sessions",
     "harness",
@@ -864,7 +865,7 @@ fn config_from_table(
         ssh_latency: read_ssh_latency(block(root, "ssh_latency", &SSH_LATENCY_KEYS)?.as_ref())?,
         telemetry: read_telemetry(block(root, "telemetry", &TELEMETRY_KEYS)?.as_ref())?,
         open_urls: read_open_urls(root)?,
-        canvas_scripts: read_canvas_scripts(root)?,
+        canvas_policy: read_canvas_policy(root)?,
         human_name: read_human_name(root)?,
         sync_harnesses: read_switch(
             root,
@@ -896,17 +897,34 @@ fn read_switch(root: &toml::Table, key: &str, does: &str) -> Result<bool, String
     })
 }
 
-fn read_canvas_scripts(root: &toml::Table) -> Result<CanvasScripts, String> {
-    let Some(value) = root.get("canvas_scripts") else { return Ok(CanvasScripts::On) };
-    match value.as_bool() {
-        Some(true) => Ok(CanvasScripts::On),
-        Some(false) => Ok(CanvasScripts::Off),
-        None => Err(format!(
-            "`canvas_scripts` in the config file is {}, and it has to be true or false. None of \
-             the file was applied. `false` keeps the scripts in an HTML canvas from running.",
-            described(value)
-        )),
+fn read_canvas_policy(root: &toml::Table) -> Result<CanvasPolicyMode, String> {
+    read_retired_canvas_scripts(root)?;
+    let Some(value) = root.get("canvas_policy") else { return Ok(CanvasPolicyMode::default()) };
+    value.as_str().and_then(CanvasPolicyMode::from_name).ok_or_else(|| {
+        format!(
+            "`canvas_policy` in the config file is {}, and it has to be \"unrestricted\", \
+             \"offline\" or \"no-scripts\". None of the file was applied. \"offline\" keeps an \
+             HTML canvas off the network, and \"no-scripts\" also keeps its scripts from running.",
+            value.as_str().map_or_else(|| described(value).to_string(), |name| format!("{name:?}")),
+        )
+    })
+}
+
+/// `canvas_scripts`, the boolean `canvas_policy` replaced.
+///
+/// Still a key the parser knows, so that a file carrying it is told which key to write
+/// rather than that the key is unknown. It is refused whatever it says: `true` used to mean
+/// scripts without the network, which is no longer the default.
+fn read_retired_canvas_scripts(root: &toml::Table) -> Result<(), String> {
+    if !root.contains_key("canvas_scripts") {
+        return Ok(());
     }
+    Err("`canvas_scripts` in the config file was replaced by `canvas_policy`, so none of the \
+         file was applied. Write `canvas_policy = \"no-scripts\"` where the file said \
+         `canvas_scripts = false`, and `canvas_policy = \"offline\"` to keep what `true` did: \
+         scripts that cannot reach the network. Deleting the line gives the default, \
+         \"unrestricted\", where an HTML canvas runs its scripts and may use the network."
+        .to_string())
 }
 
 fn read_open_urls(root: &toml::Table) -> Result<OpenUrls, String> {

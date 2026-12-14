@@ -631,7 +631,7 @@ pub(crate) fn canvas_opened_by(from: &str, daemon: &str) -> Result<PaneKey, Stri
 }
 
 /// Has the shell fetch every open HTML canvas's page again, so that each runs under the
-/// `canvas_scripts` setting just read rather than the one its page was rendered with. A Markdown
+/// `canvas_policy` setting just read rather than the one its page was rendered with. A Markdown
 /// or image page renders the same either way, so it is left alone.
 pub(crate) fn refetch_html_canvases() {
     let canvases: Vec<(DaemonId, PaneId, u64)> = {
