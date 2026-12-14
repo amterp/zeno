@@ -24,7 +24,6 @@ use crate::ready_line;
 use crate::screen::Screen;
 use crate::spawn;
 
-use super::lifecycle::End;
 use super::{
     Deferred, Handled, Launched, Locked, ProgramLaunch, Reopening, Replacing, Reply, Session,
     Shared, Started, StartedPane, Target, applying, close_facts, grid, sync_episodes,
@@ -1018,9 +1017,7 @@ impl Session {
                 terminal.last_save = self.scrollback.closing(pane);
             }
         }
-        if ending {
-            self.record_pane_end(pane, PaneEvent::Closed, End::exited(exit_status));
-        }
+        self.record_closed(pane, exit_status);
         self.emit(Payload::PaneClosed(proto::PaneClosed {
             pane: pane.to_string(),
             reason: reason.into(),

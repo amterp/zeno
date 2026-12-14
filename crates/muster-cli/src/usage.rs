@@ -44,7 +44,7 @@ fn event(
     exit: i32,
     took: Duration,
 ) -> Option<TelemetryEvent> {
-    let Ran { command, flag_names, usage_error } = ran(argv, exit)?;
+    let Ran { command, flag_names, usage_error } = ran(argv, environment, exit)?;
     let set = |name: &str| environment.get(name).filter(|value| !value.is_empty());
     let pane = set(environment::PANE_NAME);
     Some(TelemetryEvent::CliCommand {
@@ -69,21 +69,28 @@ struct Ran {
 
 /// What a command line asked for, in names the grammar declares. None for a plugin's command,
 /// whose name is whatever was typed.
-fn ran(argv: &[String], exit: i32) -> Option<Ran> {
+fn ran(argv: &[String], environment: &BTreeMap<String, String>, exit: i32) -> Option<Ran> {
     let mut grammar = args::grammar();
     let words = std::iter::once("muster").chain(argv.iter().map(String::as_str));
-    let (matches, refused) = match grammar.try_get_matches_from_mut(words) {
-        Ok(matches) => (Some(matches), false),
+    let (matches, usage_error) = match grammar.try_get_matches_from_mut(words) {
+        Ok(matches) => {
+            grammar.find_subcommand(matches.subcommand_name()?)?;
+            // Some lines clap reads are refused by a rule of Muster's own. The status alone does
+            // not tell, since `action run` exits with whatever the plugin's action did.
+            let refused = exit == UNREADABLE
+                && matches!(args::parse(argv, environment, None), Err(args::Failure::Usage(_)));
+            (Some(matches).filter(|_| !refused), refused)
+        }
         Err(error) => (None, error.use_stderr()),
     };
-    let Some(matches) = matches.filter(|_| exit != UNREADABLE) else {
+    let Some(matches) = matches else {
         // Any word but the first may be a value, so only the first is compared.
         let declared = argv.first().and_then(|word| grammar.find_subcommand(word));
         let path = declared.and_then(|command| CommandWord::new(command.get_name()));
         return Some(Ran {
             command: path.map_or(CommandRef::Unknown, |word| CommandRef::Core { path: vec![word] }),
             flag_names: Vec::new(),
-            usage_error: refused || exit == UNREADABLE,
+            usage_error,
         });
     };
 
@@ -191,14 +198,24 @@ mod tests {
         assert_eq!(said(&["--hunter2"], 2), refused("Unknown"));
         assert_eq!(said(&[], 2), refused("Unknown"));
         // Read by clap, and refused by a rule Muster keeps of its own.
-        assert_eq!(said(&["pane", "new", "--down"], 2), refused("pane"));
+        assert_eq!(said(&["pane", "send"], 2), refused("pane"));
         let asked = ("pane".to_string(), Vec::new(), false, false);
         assert_eq!(said(&["pane", "new", "--help"], 0), asked, "asking for help is no mistake");
     }
 
     #[test]
     fn a_word_this_grammar_does_not_declare_is_left_to_the_daemon() {
-        assert_eq!(line(&["hunter2", "--secret", "x"], &[], 0), None);
+        for exit in [0, 2] {
+            assert_eq!(line(&["hunter2", "--secret", "x"], &[], exit), None);
+        }
+    }
+
+    #[test]
+    fn an_action_that_ends_with_the_status_of_a_usage_error_was_not_one() {
+        let (command, flags, usage_error, _) =
+            said(&["action", "run", "fixture.greet", "--pane", "otter"], 2);
+        assert_eq!((command.as_str(), usage_error), ("action run", false));
+        assert_eq!(flags, ["pane"]);
     }
 
     #[test]

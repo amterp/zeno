@@ -5,6 +5,7 @@ use muster_core::telemetry::TelemetryEvent;
 use muster_core::telemetry::event::{HarnessName, MintedPaneId, PaneEvent, PaneKind};
 
 use super::Session;
+use super::handoff::Replacing;
 
 /// How an agent or a pane's program ended, as far as its exit status says.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -14,7 +15,7 @@ pub(super) struct End {
 }
 
 impl End {
-    pub(super) fn exited(exit_status: Option<i32>) -> End {
+    fn exited(exit_status: Option<i32>) -> End {
         End { exit_code: exit_status, signal: None }
     }
 
@@ -27,8 +28,12 @@ impl End {
     }
 }
 
+/// The harness is the one that crashed, for a crash: by then the pane holds no agent.
+///
 /// None for a pane whose id Muster did not mint, which can be any text at all.
 pub(super) fn record(pane: &api::Pane, event: PaneEvent, end: End) -> Option<TelemetryEvent> {
+    let crashed = pane.crash.as_ref().filter(|_| event == PaneEvent::Crashed);
+    let harness = crashed.map(|crash| crash.harness.as_str()).or(pane.harness.as_deref());
     Some(TelemetryEvent::PaneLifecycle {
         event,
         pane_id: MintedPaneId::new(&pane.pane)?,
@@ -37,7 +42,7 @@ pub(super) fn record(pane: &api::Pane, event: PaneEvent, end: End) -> Option<Tel
             api::pane::Kind::Canvas(_) => PaneKind::Canvas,
             api::pane::Kind::Conversation(_) => PaneKind::Conversation,
         },
-        harness: pane.harness.as_deref().and_then(HarnessName::new),
+        harness: harness.and_then(HarnessName::new),
         duration_ms: None,
         exit_code: end.exit_code,
         signal: end.signal,
@@ -76,12 +81,27 @@ pub(super) fn between(before: &api::Pane, now: &api::Pane) -> Vec<(PaneEvent, En
 impl Session {
     /// Records `event` of an open pane that has been placed in a tab.
     pub(crate) fn record_pane(&self, pane: &str, event: PaneEvent) {
-        self.record_pane_end(pane, event, End::default());
+        if let Some(event) = self.pane_event(pane, event) {
+            self.telemetry.record(event);
+        }
     }
 
-    pub(super) fn record_pane_end(&self, pane: &str, event: PaneEvent, end: End) {
-        if let Some(event) = self.api_panes.get(pane).and_then(|pane| record(pane, event, end)) {
-            self.telemetry.record(event);
+    /// What would be recorded of `event` as the pane is now.
+    pub(crate) fn pane_event(&self, pane: &str, event: PaneEvent) -> Option<TelemetryEvent> {
+        record(self.api_panes.get(pane)?, event, End::default())
+    }
+
+    /// Records a pane as closed, unless this daemon is stopping or has handed it on. One whose
+    /// program ends while a handoff is under way is gone only if the handoff fails.
+    pub(super) fn record_closed(&mut self, pane: &str, exit_status: Option<i32>) {
+        if self.stopping || self.replacing == Replacing::HandedOff {
+            return;
+        }
+        let end = End::exited(exit_status);
+        let closed = self.api_panes.get(pane).and_then(|pane| record(pane, PaneEvent::Closed, end));
+        match self.replacing {
+            Replacing::Underway => self.deferred_closes.extend(closed),
+            _ => closed.into_iter().for_each(|closed| self.telemetry.record(closed)),
         }
     }
 }
@@ -110,6 +130,7 @@ mod tests {
                 exit_status,
                 signal: signal.to_string(),
                 report_pending,
+                harness: "claude".to_string(),
                 ..api::PaneCrash::default()
             }),
             ..pane()
@@ -122,6 +143,11 @@ mod tests {
         assert!(
             events(&crash(1, 139, "SIGSEGV", true), &crash(1, 139, "SIGSEGV", false)).is_empty()
         );
+        let recorded = record(&crash(1, 139, "SIGSEGV", true), PaneEvent::Crashed, killed);
+        let Some(TelemetryEvent::PaneLifecycle { harness, .. }) = recorded else {
+            panic!("{recorded:?}")
+        };
+        assert_eq!(harness, HarnessName::new("claude"), "though the pane holds no agent by then");
         let exited = End { exit_code: Some(3), signal: None };
         assert_eq!(
             between(&crash(1, 139, "SIGSEGV", false), &crash(2, 3, "", false)),

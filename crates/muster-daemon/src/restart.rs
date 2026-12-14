@@ -271,12 +271,15 @@ impl Restarting {
     pub(crate) fn carried_out_for(self, shared: &crate::session::Shared) -> (Reply, bool) {
         let (pane, env) = (self.pane.clone(), self.env.clone());
         let Restarting { program, session, line, target, .. } = self;
+        // Taken while the pane still holds the agent, so that it says which harness.
+        let restarted = shared.lock().pane_event(&pane, PaneEvent::Restarted);
         let outcome = restart(&target, &line, Timing::daemon());
         match resume_coming(&outcome) {
             Coming::Typed => {
-                let mut held = shared.lock();
-                held.restarted_with(&pane, env);
-                held.record_pane(&pane, PaneEvent::Restarted);
+                shared.lock().restarted_with(&pane, env);
+                if let Some(restarted) = restarted {
+                    shared.telemetry.record(restarted);
+                }
             }
             Coming::EndedUntyped => {
                 let mut held = shared.lock();

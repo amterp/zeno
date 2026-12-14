@@ -308,6 +308,7 @@ impl Shared {
                     replacing: Replacing::No,
                     stop_deferred: false,
                     deferred_verb_endings: Vec::new(),
+                    deferred_closes: Vec::new(),
                     api: Arc::clone(&api),
                     api_panes: BTreeMap::new(),
                     cause: None,
@@ -591,6 +592,8 @@ pub(crate) struct Session {
     /// Verb endings from panes that exited while a handoff was under way: flushed if the handoff
     /// fails (`not_replaced`), and discarded if it succeeds (`replaced`).
     deferred_verb_endings: Vec<(String, Vec<compaction::Event>, Vec<ready_line::Ended>)>,
+    /// What to record of those panes, kept and discarded the same way.
+    deferred_closes: Vec<muster_core::telemetry::TelemetryEvent>,
     /// Active delegated attachment tokens (`MUSTER_PANE_TOKEN`), bound to live terminal clients.
     delegations: crate::delegation::Delegations,
     /// What the Lua plugins were last told of each pane.

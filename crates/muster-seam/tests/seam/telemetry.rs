@@ -232,7 +232,9 @@ fn an_action_the_person_picks_is_recorded_with_how_they_picked_it() {
     scratch.start("");
     assert_ok(&answer(used("split_right", Said::Chord)));
     assert_ok(&answer(used("new_window", Said::Menu)));
-    assert_ok(&answer(used("zoom", Said::OmniBar)));
+    // As the omni bar names its rows, the second one holding the name a person gave a machine.
+    assert_ok(&answer(used("core.zoom", Said::OmniBar)));
+    assert_ok(&answer(used("core.split_down@hunter2", Said::OmniBar)));
     // Neither is an action of Muster's or of any plugin here, so neither name is written down.
     assert_ok(&answer(used("set_pane_color", Said::Menu)));
     assert_ok(&answer(used("fixture.whoami", Said::OmniBar)));
@@ -245,6 +247,7 @@ fn an_action_the_person_picks_is_recorded_with_how_they_picked_it() {
             ("split_right", ActionSource::Chord, None),
             ("new_window", ActionSource::Menu, None),
             ("zoom", ActionSource::OmniBar, None),
+            ("split_down", ActionSource::OmniBar, None),
         ],
     );
 }

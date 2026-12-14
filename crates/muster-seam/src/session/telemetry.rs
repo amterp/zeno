@@ -73,7 +73,12 @@ pub(crate) fn failed(subsystem: Subsystem, code: ErrorCode) {
 /// that is neither one of Muster's actions nor one an attached daemon's plugins register is not
 /// recorded.
 pub(crate) fn action_picked(name: &str, source: ActionSource) {
-    let action = Action::parse(name)
+    // The omni bar's are spelled `core.zoom`, and `core.split_right@<machine>` for one onto a
+    // machine, whose name is the person's.
+    let core = name
+        .strip_prefix("core.")
+        .map_or(name, |core| core.split_once('@').map_or(core, |(action, _machine)| action));
+    let action = Action::parse(core)
         .map(|action| ActionRef::Core(CoreAction(action)))
         .or_else(|| super::registers_plugin_action(name).then(|| ActionRef::of_plugin(name))?);
     if let Some(action) = action {

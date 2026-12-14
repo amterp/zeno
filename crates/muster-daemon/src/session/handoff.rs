@@ -280,6 +280,7 @@ impl Session {
     pub(crate) fn replaced(&mut self, pid: u32, daemon_version: String) -> Vec<Outbox> {
         self.replacing = Replacing::HandedOff;
         self.deferred_verb_endings.clear();
+        self.deferred_closes.clear();
         self.emit(Payload::Replaced(proto::Replaced { pid, daemon_version }));
         self.subscribers.clone()
     }
@@ -291,6 +292,9 @@ impl Session {
         for (pane, events, ready) in std::mem::take(&mut self.deferred_verb_endings) {
             self.verb_events(&pane, events);
             self.ready_lines_ended(&pane, ready);
+        }
+        for closed in std::mem::take(&mut self.deferred_closes) {
+            self.telemetry.record(closed);
         }
         std::mem::take(&mut self.stop_deferred)
     }
@@ -648,6 +652,28 @@ mod tests {
 
         let block = handing.panes[0].block.expect("the pane is at a dialog");
         assert_eq!(block.notice, BlockNotice::Posted);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_pane_exiting_during_a_handoff_counts_as_closed_only_if_the_handoff_fails() {
+        let dir = scratch("ho-closed");
+        let (shared, _events) = session(&dir.join("daemon.state.json"));
+        let mut session = shared.lock();
+        for (pane, tab, fails) in [("p1w3r07bsd", "t1", true), ("p1w3r07bsf", "t2", false)] {
+            let _slave = adopt_test_pane(&mut session, pane, tab);
+            session.api_panes_changed(&[pane.to_string()]);
+            session.replacing = Replacing::Underway;
+            session.remove(pane, proto::CloseReason::Exited, Some(0));
+            assert_eq!(session.deferred_closes.len(), 1);
+            if fails {
+                session.not_replaced();
+            } else {
+                session.replaced(99, "0.30.0".into());
+            }
+            assert!(session.deferred_closes.is_empty());
+        }
+        drop(session);
         let _ = std::fs::remove_dir_all(dir);
     }
 
