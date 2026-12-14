@@ -1,5 +1,7 @@
 //! Where a test can stop a daemon part way through something it otherwise does too fast to see.
 
+use std::fs::OpenOptions;
+use std::io::Write;
 use std::path::Path;
 use std::time::Duration;
 
@@ -22,8 +24,22 @@ pub(crate) fn wait(variable: &str) {
         return;
     }
     let Some(hold) = std::env::var_os(variable) else { return };
+    wait_for_removal(Path::new(&hold));
+}
+
+/// Marks that the daemon has reached a hold, if the test requested one by creating the file.
+pub(crate) fn mark_and_wait(hold: &Path) {
+    if !cfg!(debug_assertions) {
+        return;
+    }
+    let Ok(mut file) = OpenOptions::new().write(true).open(hold) else { return };
+    file.write_all(b"held").expect("could not mark the test hold");
+    wait_for_removal(hold);
+}
+
+fn wait_for_removal(hold: &Path) {
     let until = clock::machine_now() + PATIENCE;
-    while Path::new(&hold).exists() && clock::machine_now() < until {
+    while hold.exists() && clock::machine_now() < until {
         std::thread::sleep(Duration::from_millis(10));
     }
 }

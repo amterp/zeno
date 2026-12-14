@@ -373,30 +373,31 @@ pub(crate) fn journal(daemon: &Daemon, name: &str) -> String {
     std::fs::read_to_string(path).unwrap_or_default()
 }
 
-/// Asks for a person's compaction, and for a pane, while `fault` holds up the write that puts
-/// `written` in `asked.log` for a program's line.
-fn a_person_is_answered_before(written: &str, fault: &str) {
+fn a_person_is_answered_while_a_journal_is_held(fault: &str) {
     let daemon = with_agent(&[(FAULT, fault)], proto::AgentState::Working);
+    let journals = daemon.socket_path().with_extension("verbs");
+    std::fs::create_dir_all(&journals).unwrap();
+    let hold = journals.join("asked.hold");
+    std::fs::write(&hold, "").unwrap();
     daemon.api().send(line("p1", "carry on", guards("slow")));
-    until_some("the line to be bound", || {
-        journal(&daemon, "asked.log").contains("unsent").then_some(())
+    until_some("the journal to reach the hold", || {
+        (journal(&daemon, "asked.hold") == "held").then_some(())
     });
     let mut control = daemon.connect();
     expect(&mut control, compact_as_a_person("tidy"), proto::Outcome::Done);
     make(&mut control, create("p2", in_new_tab("t2")));
-    let journal = journal(&daemon, "asked.log");
-    assert!(!journal.contains(written), "the person waited for the write: {journal}");
+    std::fs::remove_file(&hold).unwrap();
 }
 
 /// A person's request, which is bound under the session's lock, waits for no other verb's write.
 #[test]
 fn a_persons_request_is_answered_while_a_journal_is_written() {
-    a_person_is_answered_before(r#""standing":"sent""#, "slow-at:sent");
+    a_person_is_answered_while_a_journal_is_held("hold-at:sent");
 }
 
 #[test]
 fn a_persons_request_is_answered_while_a_journal_is_rewritten() {
-    a_person_is_answered_before("gave_up", "fail-at:sent,slow-at:rewrite");
+    a_person_is_answered_while_a_journal_is_held("fail-at:sent,hold-at:rewrite");
 }
 
 #[test]

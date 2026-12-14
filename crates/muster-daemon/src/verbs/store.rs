@@ -23,11 +23,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::clock;
 use crate::persist;
+use crate::test_hold;
 
 /// Test-only faults, a comma-separated list. `exit-after:<record>` ends the daemon as soon as a
 /// line of that kind is on the disk, which is a crash between a record and the step it covers.
-/// `fail-at:<record>` fails the write of one. `slow-at:<record>` makes it take [`SLOW`], and
-/// `slow-at:rewrite` a rewrite.
+/// `fail-at:<record>` fails the write of one. `slow-at:<record>` makes it take [`SLOW`].
+/// `hold-at:<record>` pauses until the test removes the journal's `.hold` file. Use
+/// `hold-at:rewrite` to pause a rewrite.
 const FAULT: &str = "MUSTER_DAEMON_VERBS_FAULT";
 
 const SLOW: Duration = Duration::from_secs(3);
@@ -173,6 +175,12 @@ impl<T: Kept> Journal<T> {
         self.faults.iter().any(|fault| fault.strip_prefix(kind) == Some(record))
     }
 
+    fn hold_at(&self, record: &str) {
+        if self.faulted("hold-at:", record) {
+            test_hold::mark_and_wait(&self.path.with_extension("hold"));
+        }
+    }
+
     /// Writes `lines` and syncs them. An error means none of them is on the disk, and no step one
     /// of them covers may be taken.
     pub(crate) fn append(&mut self, lines: Vec<Unwritten>) -> Result<(), String> {
@@ -198,6 +206,7 @@ impl<T: Kept> Journal<T> {
             if self.faulted("slow-at:", record) {
                 std::thread::sleep(SLOW);
             }
+            self.hold_at(record);
             bytes.extend(line?);
         }
         let created = append(&self.path, &bytes).map_err(|error| error.to_string())?;
@@ -217,9 +226,7 @@ impl<T: Kept> Journal<T> {
         if self.sealed {
             return;
         }
-        if self.faulted("slow-at:", "rewrite") {
-            std::thread::sleep(SLOW);
-        }
+        self.hold_at("rewrite");
         let mut bytes = Vec::new();
         let lines = std::iter::once(Line::Mark(mark)).chain(kept.into_iter().map(Line::Put));
         for line in lines {
