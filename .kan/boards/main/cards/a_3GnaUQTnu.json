@@ -6,19 +6,28 @@
     "backend",
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3GtuWkjro",
+      "body": "Landed on main (six commits, feat(lua): validate where plugin actions appear ... feat(mac): show plugin actions in context menus). muster.action(name, spec, fn) takes menus, when and run_on; core filters against its mirrors and hands Swift finished items; a tab item passes ctx.tab and ctx.daemon. run_on is carried and validated only; routing is M2.4. To check: register an action with menus = { 'pane' } and when = { harness = 'claude' } in init.lua and right-click a Claude pane and a shell pane.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797207052063
+    }
+  ],
   "created_at_millis": 1797191982278,
   "creator": "Alexander Terp",
   "description": "Extend `muster.action` (`lua-ui-and-cli-surfaces@si5z4ay2`) with declarative right-click context menu placement, `when` filters evaluated in `muster-core`, and `run_on` daemon routing metadata.\n\n## Scope\n- Extend `ActionSpec` (`crates/muster-lua/src/command.rs`), `PluginAction` (`proto/muster_api.proto`), and the C-ABI seam with:\n  - `menus`: list of `\"omni\" | \"pane\" | \"agent_row\" | \"tab\"`. Omitting `menus` defaults to `{ \"omni\" }` (preserving existing behavior). Providing `menus = { \"pane\" }` removes the action from the omni bar unless `\"omni\"` is explicitly included.\n  - `when`: declarative predicate table supporting `kind` (`\"terminal\" | \"canvas\" | \"conversation\"`), `harness` (string or list), `state` (string or list), `floating` (bool), `hidden` (bool), `quiet` (bool), `daemon` (`\"local\" | \"remote\"` | daemon name), `has_decoration` (decoration key).\n  - `run_on`: `\"pane\"` (default, existing behavior) | `\"workstation\"` (metadata carried now; M2.4 wires workstation routing for workspace actions).\n- Evaluate `when` predicates synchronously in `muster-core` against already-mirrored pane/tab state and pass finished menu items across the seam to `Sources/MusterMac/ContextMenus.swift` (`ContextMenuModel`), so right-click menus have zero IPC lag and future OS shells do not re-implement predicate logic.\n- Place matching plugin actions in a flat section after a divider below built-in items. Tab menu actions (`menus = { \"tab\" }`) pass `{ tab = tab_id, daemon = daemon_id }` in `ctx`.\n- Static validation in `muster plugin check` and plugin loader rejecting unknown `menus`, `run_on`, or `when` keys loudly.\n\n## Verification \u0026 Docs\n- Unit tests in `crates/muster-lua` (schema validation, default vs explicit `menus`), `crates/muster-core` (`when` predicate evaluation), and Swift `ContextMenuModel` tests.\n- Update `docs/contracts.md` (section 5.11) and `crates/muster-lua/src/reference.rs`.",
   "id": "a_3GnaUQTnu",
   "parent": "a_3Geyn6iew",
-  "position": "Zz",
+  "position": "ZX",
   "provenance": "approved",
   "title": "M1.2: Declarative context menus and run_on routing on muster.action",
   "type": "feature",
-  "updated_at_millis": 1797204333845,
+  "updated_at_millis": 1797207052259,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797191982278},
-    {"field":"column","value":"in-progress","at":1797204333845}
+    {"field":"column","value":"in-progress","at":1797204333845},
+    {"field":"column","value":"review","at":1797207051861}
   ]
 }
