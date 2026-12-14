@@ -154,6 +154,10 @@ split-debuginfo = "off"
 [profile.dev.package."*"]
 debug = false
 
+# Starting the SSH fixture hashes the debug daemon and CLI on every attach.
+[profile.dev.package.sha2]
+opt-level = 3
+
 # The perf harness measures this core, and a debug build describes a binary nobody runs.
 # Line tables kept so a profile names functions instead of addresses.
 [profile.release]

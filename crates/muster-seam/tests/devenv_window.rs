@@ -56,7 +56,6 @@ fn a_devenv_pane_drives_the_window_it_is_drawn_in() {
         .expect("under ~/.muster")
         .to_string_lossy()
         .into_owned();
-    let daemons = installed.socket.parent().expect("a socket is in a directory").to_owned();
     let _cleaned = Finally(Box::new(|| {
         let _ = over_ssh(&host, &options, &format!("rm -rf {}", muster_ssh::quoted(&far_home)));
     }));
@@ -65,7 +64,7 @@ fn a_devenv_pane_drives_the_window_it_is_drawn_in() {
     let log = home.join("muster.jsonl");
     open_a_window(&home, &socket, &log, &host, &options);
 
-    let (first, callsign) = a_tab_on_the_devenv(&socket);
+    let (first, callsign) = a_tab_on_the_devenv(&socket, &log);
     let near = muster_daemon_proto::install::socket_path(&home);
     let link = muster_harness::requests::machine_link(
         &mut muster_harness::Control::connect(&near),
@@ -109,7 +108,7 @@ fn a_devenv_pane_drives_the_window_it_is_drawn_in() {
 
     // The connection drops and comes back, and the same pane can still reach the window. What it
     // was told is a path on the devenv, and the reopened master forwards the window there again.
-    let forwarded = forwards_so_far(&log);
+    let forwarded = forwarded_window_paths(&log).len();
     let ended = Command::new("ssh")
         .arg("-O")
         .arg("exit")
@@ -122,7 +121,7 @@ fn a_devenv_pane_drives_the_window_it_is_drawn_in() {
     until_within(
         "the tunnel to reopen and forward the window again",
         LAUNCH_PATIENCE,
-        || forwards_so_far(&log) > forwarded,
+        || forwarded_window_paths(&log).len() > forwarded,
         || format!("The window's log is {}", log.display()),
     );
     // The daemon's own connection rides the same master and comes back on its own schedule,
@@ -142,17 +141,14 @@ fn a_devenv_pane_drives_the_window_it_is_drawn_in() {
     let control = restart_implicit_coordinator(&near, &log);
     quitting_keeps_the_master(Path::new(&control), &host);
 
-    // And its socket is off the devenv, so what is left there does not look like a window that
-    // might answer.
-    let left = over_ssh(
+    let paths = forwarded_window_paths(&log);
+    let window_socket = paths.last().expect("the window had forwarded its socket");
+    let gone = over_ssh(
         &host,
         &options,
-        &format!(
-            "ls {}/window-*.sock 2>/dev/null || true",
-            muster_ssh::quoted(&daemons.to_string_lossy())
-        ),
+        &format!("test ! -e {} && echo gone", muster_ssh::quoted(window_socket)),
     );
-    assert!(left.trim().is_empty(), "the window's socket outlived it on the devenv: {left}");
+    assert_eq!(gone.trim(), "gone", "could not verify removal of {window_socket}");
 }
 
 fn restart_implicit_coordinator(near: &Path, log: &Path) -> String {
@@ -172,21 +168,25 @@ fn restart_implicit_coordinator(near: &Path, log: &Path) -> String {
 }
 
 /// A tab on the devenv's daemon, made through the window: its pane's id and callsign.
-fn a_tab_on_the_devenv(socket: &Path) -> (String, String) {
-    // Asked until it lands, because the first ask can arrive while the window is still
-    // installing and starting the devenv's daemon.
-    until_some("the devenv's daemon to make a tab", || {
-        let asked = request::Payload::CreateTab(CreateTab {
-            daemon_id: "devenv".to_string(),
+fn a_tab_on_the_devenv(socket: &Path, log: &Path) -> (String, String) {
+    until_shows(socket, log, "the devenv connected before making its first tab", |window| {
+        window
+            .daemons
+            .iter()
+            .any(|machine| machine.daemon_id == "devenv" && machine.state == "connected")
+    });
+    let reply = dialed(
+        socket,
+        request::Payload::CreateTab(CreateTab {
+            daemon_id: "devenv".into(),
             take_focus: true,
             ..CreateTab::default()
-        });
-        if let Some(response::Payload::Made(made)) = dialed(socket, asked).payload {
-            return Some((made.pane_id, made.callsign));
-        }
-        std::thread::sleep(Duration::from_millis(500));
-        None
-    })
+        }),
+    );
+    match reply.payload {
+        Some(response::Payload::Made(made)) => (made.pane_id, made.callsign),
+        other => panic!("CreateTab answered {other:?}. The window's log is {}", log.display()),
+    }
 }
 
 /// Quits the app while leaving the sessions and the daemon's SSH master running.
@@ -309,17 +309,7 @@ fn an_image_upload_crosses_ssh_before_the_panes_held_input() {
     let socket = home.join("command.sock");
     let log = home.join("image-paste.jsonl");
     open_a_window(&home, &socket, &log, &host, &options);
-    let pane = until_some("the remote daemon to make an image destination", || {
-        let asked = request::Payload::CreateTab(CreateTab {
-            daemon_id: "devenv".into(),
-            take_focus: true,
-            ..CreateTab::default()
-        });
-        match dialed(&socket, asked).payload {
-            Some(response::Payload::Made(made)) => Some(made.pane_id),
-            _ => None,
-        }
-    });
+    let (pane, _) = a_tab_on_the_devenv(&socket, &log);
     let near = muster_daemon_proto::install::socket_path(&home);
     let link = muster_harness::requests::machine_link(
         &mut muster_harness::Control::connect(&near),
@@ -459,13 +449,17 @@ fn ending_sessions_keeps_far_daemon_stopped(
     assert!(Path::new(&link.control_socket).exists(), "the local daemon still holds the link");
 }
 
-/// How many times the window's log says it forwarded itself to a machine.
-fn forwards_so_far(log: &Path) -> usize {
+fn forwarded_window_paths(log: &Path) -> Vec<String> {
     std::fs::read_to_string(log)
         .unwrap_or_default()
         .lines()
-        .filter(|line| line.contains("\"tunnel.reverse\""))
-        .count()
+        .filter_map(|line| {
+            let record: serde_json::Value = serde_json::from_str(line).ok()?;
+            (record["event"] == "tunnel.reverse")
+                .then(|| record["remote"].as_str().map(str::to_owned))
+                .flatten()
+        })
+        .collect()
 }
 
 fn until_shows(socket: &Path, log: &Path, what: &str, ready: impl Fn(&Window) -> bool) {
@@ -608,17 +602,7 @@ fn a_devenv_shell(
     let socket = home.join("command.sock");
     let log = home.join(log_name);
     open_a_window(home, &socket, &log, host, options);
-    let pane = until_some("the remote daemon to make a pane", || {
-        let asked = request::Payload::CreateTab(CreateTab {
-            daemon_id: "devenv".into(),
-            take_focus: true,
-            ..CreateTab::default()
-        });
-        match dialed(&socket, asked).payload {
-            Some(response::Payload::Made(made)) => Some(made.pane_id),
-            _ => None,
-        }
-    });
+    let (pane, _) = a_tab_on_the_devenv(&socket, &log);
     let near = muster_daemon_proto::install::socket_path(home);
     let link = muster_harness::requests::machine_link(
         &mut muster_harness::Control::connect(&near),
