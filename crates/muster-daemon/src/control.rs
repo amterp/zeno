@@ -491,6 +491,9 @@ pub(crate) fn serve(
                 request: Some(session_request::Request::StopLinkedDaemon(asked)),
             })) => Handled::Reply(shared.machine_links.stop_linked_daemon(&asked)),
             Some(Service::Session(proto::SessionRequest {
+                request: Some(session_request::Request::PullTelemetry(asked)),
+            })) => Handled::Reply(crate::telemetry::pull::serve(shared, &asked)),
+            Some(Service::Session(proto::SessionRequest {
                 request: Some(session_request::Request::Forward(asked)),
             })) => Handled::Reply(shared.machine_links.forward(asked)),
             Some(Service::Session(proto::SessionRequest {

@@ -16,7 +16,8 @@ mod recorder;
 
 pub use event::{Envelope, TelemetryEvent};
 pub use files::{
-    DISABLED, Files, Header, Held, MAXIMUM_LINE_BYTES, Role, append_once, delete_before, held,
+    DISABLED, Files, Header, Held, MAXIMUM_LINE_BYTES, Role, append_once, delete_before, header_of,
+    held, open_to_read,
 };
 pub use reader::{Contents, Skipped, each, read};
 pub use recorder::Recorder;

@@ -251,6 +251,10 @@ pub const PERSISTS_SCROLLBACK: u32 = 22;
 /// (`SetTelemetry`). An older one records nothing and does not know the request.
 pub const TELEMETRY: u32 = 23;
 
+/// The first minor whose daemon hands out its usage records (`PullTelemetry`). An older one does
+/// not know the request.
+pub const PULL_TELEMETRY: u32 = 23;
+
 /// The refusal for asking `daemon` to do `what` when it greeted with `speaks`, which is older
 /// than `since`, the first minor that does it; nothing when it is not. A greeting that named no
 /// protocol is read as the oldest there is. `done` says what was therefore not done.

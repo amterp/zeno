@@ -849,7 +849,8 @@ impl Session {
                 | S::ReconnectMachineLink(_)
                 | S::StopLinkedDaemon(_)
                 | S::Forward(_)
-                | S::ForwardLease(_) => Reply::unsupported(),
+                | S::ForwardLease(_)
+                | S::PullTelemetry(_) => Reply::unsupported(),
                 S::ReadGrids(_) => self.grids(),
                 S::ReadHarnesses(_) => Reply {
                     detail: Some(Box::new(Detail::Harnesses(self.detecting.harnesses()))),

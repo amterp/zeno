@@ -15,6 +15,8 @@ use muster_daemon_proto::install;
 
 use crate::clock;
 
+pub(crate) mod pull;
+
 /// How long a daemon that is stopping waits for what it recorded to reach the disk.
 pub(crate) const LAST_WRITE: Duration = Duration::from_secs(1);
 
@@ -123,6 +125,10 @@ impl Telemetry {
         {
             recorder.record_setup(setup);
         }
+    }
+
+    pub(crate) fn directory(&self) -> &Path {
+        self.files.directory()
     }
 
     pub(crate) fn flush(&self, within: Duration) -> bool {

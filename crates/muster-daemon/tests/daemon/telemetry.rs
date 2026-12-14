@@ -11,7 +11,9 @@ use muster_core::telemetry::event::{
     ActionRef, ActionSource, CommandRef, ConfigSnapshot, ErrorCode, FlagName, MintedPaneId,
     Outcome, PaneEvent, PaneKind, SnapshotTrigger, Subsystem,
 };
-use muster_core::telemetry::{Contents, Role, Skipped, TelemetryEvent, read};
+use muster_core::telemetry::{
+    Contents, Envelope, Files, Role, Skipped, TelemetryEvent, header_of, read,
+};
 use proto::CoreActionEnding as Ending;
 use proto::pane_request::{self, Request as P};
 use proto::session_request::{self, Request as S};
@@ -534,4 +536,161 @@ fn a_plugin_that_cannot_load_is_one_failure_however_often_plugins_are_looked_at(
     make(&mut control, create(PANE, in_new_tab("t1")));
     expect_lives(&daemon, &[(PaneEvent::Created, PANE, PaneKind::Terminal)]);
     expect_failures(&daemon, &[(Subsystem::PluginLoad, ErrorCode::Failed)]);
+}
+
+/// A file beside the daemon's own, such as the `muster` commands write, with `events` in it.
+fn written_by_commands(daemon: &Daemon, events: u64) -> (String, PathBuf) {
+    let files = Files::new(&directory(daemon), Role::Cli, "dev-test");
+    let now_ms = u64::try_from(
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_millis(),
+    )
+    .unwrap();
+    for _ in 0..events {
+        let event =
+            TelemetryEvent::FeatureError { subsystem: Subsystem::Canvas, code: ErrorCode::Failed };
+        files.append(&Envelope::new(now_ms, event)).unwrap();
+    }
+    let name = pull(&mut daemon.connect(), &[], 0).available_files.pop().unwrap();
+    let path = directory(daemon).join(&name);
+    (name, path)
+}
+
+/// Asks for what follows each cursor: a file's name, an offset and a `file_id`.
+fn pull(control: &mut Control, from: &[(&str, u64, &str)], most: u32) -> proto::TelemetryPull {
+    let cursors = from
+        .iter()
+        .map(|(name, offset, file_id)| proto::TelemetryFileCursor {
+            name: (*name).to_string(),
+            offset: *offset,
+            file_id: (*file_id).to_string(),
+        })
+        .collect();
+    let asked = proto::PullTelemetry { cursors, max_bytes: most };
+    let answer = control.ask(session(S::PullTelemetry(asked))).answer;
+    let Some(proto::answer::Detail::TelemetryPull(pulled)) = answer.detail else {
+        panic!("nothing was pulled: {}", answer.reason);
+    };
+    pulled
+}
+
+/// Copies one file through `control`, at most `most` bytes at a time, and how many answers that
+/// took.
+fn copied(control: &mut Control, name: &str, most: u32) -> (Vec<u8>, usize) {
+    let (mut copy, mut file_id, mut answers) = (Vec::new(), String::new(), 0);
+    loop {
+        let offset = copy.len() as u64;
+        let chunk = pull(control, &[(name, offset, &file_id)], most).chunks.remove(0);
+        answers += 1;
+        assert!(chunk.bytes.len() <= most as usize && chunk.bytes.ends_with(b"\n"));
+        copy.extend_from_slice(&chunk.bytes);
+        assert_eq!((chunk.next_offset, chunk.reset), (copy.len() as u64, false));
+        file_id = chunk.file_id;
+        if !chunk.has_more {
+            return (copy, answers);
+        }
+    }
+}
+
+#[test]
+fn two_apps_each_copy_a_file_exactly_and_the_daemon_keeps_it() {
+    let daemon = daemon();
+    let (name, path) = written_by_commands(&daemon, 200);
+    let whole = fs::read(&path).unwrap();
+    let (mut first, mut second) = (daemon.connect(), daemon.connect());
+    let (copy, answers) = copied(&mut first, &name, 4096);
+    assert!(answers > 2, "{} bytes came in {answers} answers", whole.len());
+    assert_eq!(copy, whole);
+    assert_eq!(copied(&mut second, &name, 256 * 1024), (whole.clone(), 1));
+    assert_eq!(fs::read(&path).unwrap(), whole);
+}
+
+#[test]
+fn asking_for_no_file_names_the_daemon_and_what_it_holds() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let empty = pull(&mut control, &[], 0);
+    assert!(empty.chunks.is_empty() && empty.available_files.is_empty(), "{empty:?}");
+    let identity = fs::read_to_string(daemon.socket_path().with_extension("identity")).unwrap();
+    assert_eq!(empty.daemon, identity.trim());
+
+    let (name, _) = written_by_commands(&daemon, 1);
+    let named = pull(&mut control, &[], 0);
+    assert!(named.chunks.is_empty());
+    assert_eq!(named.available_files, [name]);
+}
+
+#[test]
+fn a_line_still_being_written_is_held_back_until_it_ends() {
+    let daemon = daemon();
+    let (name, path) = written_by_commands(&daemon, 2);
+    let whole = fs::read(&path).unwrap();
+    fs::write(&path, [&whole[..], b"{\"v\":1,"].concat()).unwrap();
+    let mut control = daemon.connect();
+    let chunk = pull(&mut control, &[(&name, 0, "")], 4096).chunks.remove(0);
+    assert_eq!((&chunk.bytes, chunk.has_more), (&whole, true));
+    let at = chunk.next_offset;
+    let held = pull(&mut control, &[(&name, at, &chunk.file_id)], 4096).chunks.remove(0);
+    assert_eq!((held.bytes.len(), held.next_offset), (0, at));
+
+    fs::write(&path, [&whole[..], b"{\"v\":1,}\n"].concat()).unwrap();
+    let ended = pull(&mut control, &[(&name, at, &chunk.file_id)], 4096).chunks.remove(0);
+    assert_eq!((&ended.bytes[..], ended.has_more), (&b"{\"v\":1,}\n"[..], false));
+}
+
+#[test]
+fn a_line_too_long_to_fit_an_answer_is_copied_in_parts() {
+    let daemon = daemon();
+    let (name, path) = written_by_commands(&daemon, 1);
+    let mut whole = fs::read(&path).unwrap();
+    whole.extend_from_slice(&[b'x'; 10_000]);
+    whole.extend_from_slice(b"\n{}\n");
+    fs::write(&path, &whole).unwrap();
+    let (mut control, mut copy, mut file_id) = (daemon.connect(), Vec::new(), String::new());
+    until(
+        "the whole file to be copied",
+        || {
+            let from = [(&name[..], copy.len() as u64, &file_id[..])];
+            let chunk = pull(&mut control, &from, 4096).chunks.remove(0);
+            copy.extend_from_slice(&chunk.bytes);
+            file_id = chunk.file_id;
+            !chunk.has_more
+        },
+        || "there is always more".to_string(),
+    );
+    assert_eq!(copy, whole);
+}
+
+#[test]
+fn a_file_deleted_and_begun_again_is_sent_from_its_start() {
+    let daemon = daemon();
+    let (name, path) = written_by_commands(&daemon, 5);
+    let had = fs::metadata(&path).unwrap().len();
+    let before = header_of(&fs::File::open(&path).unwrap()).unwrap().unwrap().file_id;
+    fs::remove_file(&path).unwrap();
+    // Longer than the copy, so that its size alone would not give it away.
+    written_by_commands(&daemon, 9);
+    let mut control = daemon.connect();
+    let chunk = pull(&mut control, &[(&name, had, &before)], 65_536).chunks.remove(0);
+    assert!(chunk.reset && chunk.file_id != before);
+    assert_eq!(chunk.bytes, fs::read(&path).unwrap());
+
+    let past = chunk.next_offset + 1;
+    let shorter = pull(&mut control, &[(&name, past, &chunk.file_id)], 65_536).chunks.remove(0);
+    assert!(shorter.reset, "the same file, cut short under its copy");
+}
+
+#[test]
+fn only_usage_files_are_handed_out() {
+    let daemon = daemon();
+    let (name, path) = written_by_commands(&daemon, 1);
+    let linked = "app-2026-01.jsonl";
+    std::os::unix::fs::symlink(&path, directory(&daemon).join(linked)).unwrap();
+    fs::write(directory(&daemon).join("app-2026-02.jsonl"), "no header\n").unwrap();
+    let identity = "../daemon.identity";
+    assert!(directory(&daemon).join(identity).exists());
+    let absent = "cli-2020-01.jsonl";
+    let from = [(identity, 0, ""), (linked, 0, ""), ("app-2026-02.jsonl", 0, ""), (absent, 0, "")];
+    let pulled = pull(&mut daemon.connect(), &from, 4096);
+    assert!(pulled.chunks.is_empty(), "{:?}", pulled.chunks);
+    assert_eq!(pulled.available_files, ["app-2026-02.jsonl".to_string(), name]);
 }

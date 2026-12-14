@@ -97,6 +97,10 @@ impl Held {
     pub fn ended_before(&self, ts_ms: u64) -> bool {
         self.month < Month::of(ts_ms)
     }
+
+    pub fn name(&self) -> String {
+        self.month.file_name(self.role)
+    }
 }
 
 /// The records in a directory, the oldest month first. None in one that does not exist.
@@ -286,6 +290,19 @@ fn ends_mid_line(file: &File) -> io::Result<bool> {
     let Some(last) = file.metadata()?.len().checked_sub(1) else { return Ok(false) };
     let mut byte = [0];
     Ok(file.read_at(&mut byte, last)? == 1 && byte != *b"\n")
+}
+
+/// Opens a telemetry file to read, and never what a link in its place leads to.
+pub fn open_to_read(path: &Path) -> io::Result<File> {
+    OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW).open(path)
+}
+
+/// The header `file` begins with. None when its first line is not one, or is not whole.
+pub fn header_of(file: &File) -> io::Result<Option<Header>> {
+    let mut start = vec![0; MAXIMUM_LINE_BYTES];
+    let read = file.read_at(&mut start, 0)?;
+    let line = start[..read].split_inclusive(|byte| *byte == b'\n').next();
+    Ok(line.filter(|line| line.ends_with(b"\n")).and_then(|line| serde_json::from_slice(line).ok()))
 }
 
 fn open_to_append(path: &Path) -> io::Result<File> {

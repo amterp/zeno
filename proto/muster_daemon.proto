@@ -253,6 +253,9 @@ message SessionRequest {
     WatchLua watch_lua = 115;
     // Since 1.23.
     StopPlugin stop_plugin = 116;
+    // Since 1.23. Copies out part of this daemon's usage records, for the app to keep beside its
+    // own. Answered with TelemetryPull. A read: it changes nothing and produces no event.
+    PullTelemetry pull_telemetry = 125;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -1273,6 +1276,51 @@ message SetTelemetry {
   uint32 max_disk_mb = 3;
 }
 
+// The next part of each usage file named, from where the asker's copy of it ends. With no
+// cursors the answer only names the files there are. Since 1.23.
+message PullTelemetry {
+  repeated TelemetryFileCursor cursors = 1;
+  // The most file content the answer may hold, over all its chunks. The daemon keeps it between
+  // 4 KiB and 256 KiB.
+  uint32 max_bytes = 2;
+}
+
+// Since 1.23.
+message TelemetryFileCursor {
+  // As TelemetryPull.available_files spells it.
+  string name = 1;
+  // How many bytes of the file the asker has.
+  uint64 offset = 2;
+  // The `file_id` in the header of the asker's copy; empty while it has none.
+  string file_id = 3;
+}
+
+// Since 1.23.
+message TelemetryPull {
+  // One for each cursor whose file is there and can be read, oldest month first.
+  repeated TelemetryFileChunk chunks = 1;
+  // Every usage file this daemon holds, oldest month first.
+  repeated string available_files = 2;
+  // The name the daemon drew for itself, as the API's Source.daemon gives it.
+  string daemon = 3;
+}
+
+// Since 1.23.
+message TelemetryFileChunk {
+  string name = 1;
+  string file_id = 2;
+  // Where `bytes` ends in the file, which is the offset to ask from next.
+  uint64 next_offset = 3;
+  // Whole lines, exactly as the file holds them. Empty when there is nothing new, or when the
+  // chunks before this one used up `max_bytes`.
+  bytes bytes = 4;
+  // The file is not the one the asker has the start of: it was deleted and begun again. `bytes`
+  // starts at its beginning and replaces all the asker has.
+  bool reset = 5;
+  // The file goes on after `next_offset`.
+  bool has_more = 6;
+}
+
 // How long a pane closed from now on can be reopened (`PaneRequest.Reopen`), in minutes; 0
 // remembers none. ALREADY_SO when it already is. Since 1.10.
 message SetReopenClosed {
@@ -2201,6 +2249,8 @@ message Answer {
     MachineLinks machine_links = 65;
     // Since 1.23. What a RunLua's chunk printed and returned.
     PluginActionOutcome lua_ran = 66;
+    // Since 1.23.
+    TelemetryPull telemetry_pull = 75;
   }
 }
 
