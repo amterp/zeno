@@ -9,18 +9,19 @@
   "blocked_by": [
     "a_3GnaX9fij"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1797191984551,
   "creator": "Alexander Terp",
   "description": "Wire `muster-core` and `MusterMac` to the local daemon's `WorkspaceState` while preserving 0 ms synchronous local navigation (`local-daemon-workspace-state@59msy41d`, `window-action-order@ti2inhz6`).\n\n## Scope\n- **Coordinates \u0026 cross-platform boundary:** All daemon window/display frames use top-left `(0, 0)` logical points (`visible_frame` excluding menu bar/dock/taskbar). `MusterMac` converts to/from AppKit bottom-left Y-up coordinates at the shell boundary.\n- **Shell -\u003e Daemon reports:** `ReportDisplays` (on attach \u0026 `didChangeScreenParametersNotification`), `ReportWindowFrame` (debounced after drag/resize settles), `ReportWindowFocus`, `ReportWindowClosed`.\n- **Optimistic synchronous navigation (`window-action-order`):** Keep `muster-core`'s local `Composition` copy applying user keyboard chords, numbered switches, tab switches, and clicks synchronously (0 ms daemon wait), immediately sending the corresponding `WorkspaceRequest` (with `base_rev`) to the local daemon.\n- **Reconciliation \u0026 echo suppression:** Reconcile daemon-broadcast `WorkspaceSnapshot` / `WorkspaceEvent` via monotonic `workspace_rev`, suppressing stale echoes of the core's own pending optimistic updates while applying external daemon-side mutations (Lua/CLI `tab.focus`, `window.new`, `window.set_frame`) immediately. On monitor plug/unplug, clamp off-screen frames onto visible displays without clobbering user intent (leaving normal restoration to the OS) and emit `displays.changed`.\n- **Daemon restart / rollback resilience:** While the local daemon restarts or is unreachable, the shell holds its last `WorkspaceSnapshot` and continues routing local navigation without blanking. If an app attaches to an older daemon without `Features.workspace`, fall back cleanly to local composition.\n\n## Verification \u0026 Docs\n- Unit/seam tests in `crates/muster-core` for `workspace_rev` reconciliation, echo suppression, and off-screen clamping.\n- Add tab-switch and pane-focus checks to `./dev --latency` confirming 0 ms daemon wait.\n- Add real-app `--contract` test covering window open/frame/tab reconciliation and display-unplug clamping.",
   "id": "a_3GnaY5vJF",
   "parent": "a_3Geyqm6yy",
-  "position": "b3k",
+  "position": "Zo",
   "provenance": "approved",
   "title": "M2.2: Shell-to-daemon workspace sync with optimistic navigation and latency guard",
   "type": "feature",
-  "updated_at_millis": 1797191984551,
+  "updated_at_millis": 1797227863272,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797191984551}
+    {"field":"column","value":"backlog-hi","at":1797191984551},
+    {"field":"column","value":"in-progress","at":1797227863272}
   ]
 }
