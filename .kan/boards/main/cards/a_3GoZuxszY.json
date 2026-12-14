@@ -8,18 +8,19 @@
   "blocked_by": [
     "a_3GnaVMjvx"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1797194343632,
   "creator": "Alexander Terp",
   "description": "Implement streaming `muster.spawn(argv, opts)` and OS-native `muster.proc.watch_pid(pid, opts)` in `muster-lua` and `muster-daemon` (`condition-monitoring-watch-plugin@58its2vj`). Bump `PLUGIN_API` from `0.4` to `0.5` (`crates/muster-core/src/plugin_manifest.rs`).\n\n## Scope\n- **`muster.spawn(argv, opts)`:**\n  - Shares `muster.exec`'s daemon login-shell resolved environment (Launch Services safe) and `Host` trait mocking for offline `muster plugin test`.\n  - Options: `cwd` (optional, defaults to pane cwd or daemon home), `env` (merged onto daemon login-shell env), `streams = \"stdout\"|\"stderr\"|\"both\"` (default `\"stdout\"`), `match` (optional compiled Rust regex with bounded NFA size run on the daemon reader thread - zero Lua wakeups for non-matching lines), `coalesce_ms` (default 500, max 10_000, 0 disables), `max_batch_bytes` (default 4096, max 65536), `max_line_bytes` (default 16384, truncates with `line_truncated = true`), `on_lines(batch)` (`{ lines, stream, dropped, truncated }`), `on_exit(res)` (`{ exit_code, signal, reason? }`).\n  - Returns cancellable `handle` with `handle:stop()` killing the child process group (`SIGTERM` -\u003e 2s -\u003e `SIGKILL` via `killpg`) and suppressing further callbacks.\n  - Configurable host cap `[plugins].max_spawns` (default 32 per plugin, separate from one-shot `exec` concurrency cap; refuses with `reason = \"spawn_limit\"`).\n  - **Config-reload survival:** Saving `config.toml` or changing plugin settings calls `Runtime::configure()` without unloading unchanged plugins (`crates/muster-lua/src/runtime.rs:666-672`), so active `muster.spawn` children survive config edits intact. Process groups are killed only on `handle:stop()`, plugin code reload/disable/unload, global `[plugins]` runtime-limit change, ephemeral expiry, or daemon handoff/quiesce.\n  - **Offline telemetry:** Add `spawn_active`, `spawn_total`, `spawn_lines_delivered`, `spawn_lines_dropped` to `PluginStatus` and emit `plugin.spawn.started`, `plugin.spawn.stopped`, `plugin.spawn.exited` run-log events.\n- **`muster.proc.watch_pid(pid, opts)`:**\n  - `opts = { expected_start_time_ns?, on_exit = fn(res) }`; returns `handle, { pid, start_time_ns }` (or `nil, err`).\n  - Captures OS process start timestamp (`proc_pidinfo(PROC_PIDTBSDINFO)` on macOS; `/proc/\u003cpid\u003e/stat` field 22 + boot time on Linux).\n  - Watches process exit natively (`kqueue EVFILT_PROC` on macOS; `pidfd_open` + poll or `/proc/\u003cpid\u003e` check on Linux).\n  - If the PID is already gone OR `expected_start_time_ns` is given and does not match (PID reused after exit/reboot), fires `on_exit({ pid, already_gone = true, reason = \"gone\"|\"pid_reused\" })` immediately.\n  - Mockable via `Host` in `muster plugin test`.\n\n## Verification \u0026 Docs\n- `muster-lua` unit tests with mock `Host` + `FakeClock` for `muster.spawn` (streaming, regex pre-filter, burst coalescing, overflow `dropped`, cap, `stop()`, kill-on-unload/handoff) and `muster.proc.watch_pid` (including `start_time_ns` mismatch / PID reuse).\n- `muster-daemon` integration tests on macOS and `./dev --linux` for real process streaming (using deterministic injected test `PATH`), `killpg` teardown, config-reload survival (saving `config.toml` / plugin settings does NOT kill an active spawn), and real `watch_pid` exit detection.\n- Update `crates/muster-lua/src/reference.rs`, `docs/contracts.md`, and `docs/lua-plugins.md` (explicitly noting `--cmd`/spawn runs with daemon login-shell env, not pane-local unexported shell vars).",
   "id": "a_3GoZuxszY",
   "parent": "a_3GezHCwgW",
-  "position": "b3t",
+  "position": "Zt",
   "provenance": "approved",
   "title": "T2.1: Streaming muster.spawn and OS muster.proc.watch_pid primitives",
   "type": "feature",
-  "updated_at_millis": 1797194343632,
+  "updated_at_millis": 1797210133017,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797194343632}
+    {"field":"column","value":"backlog-hi","at":1797194343632},
+    {"field":"column","value":"in-progress","at":1797210133017}
   ]
 }
