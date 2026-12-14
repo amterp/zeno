@@ -557,3 +557,39 @@ impl Session {
             .collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{adopt_test_pane, scratch, session};
+    use super::*;
+    use proto::AgentState::{Blocked, Idle, Working};
+
+    /// A change is dated, and what it opens is worked out a moment later.
+    #[test]
+    fn what_a_change_of_state_opens_is_dated_with_the_change() {
+        let dir = scratch("episodes-dated");
+        let (shared, _events) = session(&dir.join("daemon.state.json"));
+        let mut session = shared.lock();
+        let _slave = adopt_test_pane(&mut session, "p1", "t1");
+        let pane = session.panes.last_mut().unwrap();
+        let goes = |pane: &mut Pane, state, at_ms| {
+            pane.record.set_agent_state(state);
+            pane.record.state_since_ms = Some(at_ms);
+            sync_episodes(pane, None, at_ms + 1);
+        };
+        goes(pane, Working, 10);
+        assert_eq!(pane.record.rest, None);
+        goes(pane, Idle, 20);
+        assert_eq!(pane.record.rest.unwrap().since_ms, 20);
+        goes(pane, Blocked, 30);
+        assert_eq!(pane.record.block.unwrap().since_ms, 30);
+
+        goes(pane, Idle, 40);
+        pane.record.unread_input = Some(proto::UnreadInput::default());
+        sync_episodes(pane, None, 50);
+        assert_eq!(pane.record.rest, None);
+        pane.record.unread_input = None;
+        sync_episodes(pane, None, 60);
+        assert_eq!(pane.record.rest.unwrap().since_ms, 60, "opened by input read, not the state");
+    }
+}
