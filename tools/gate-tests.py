@@ -39,6 +39,7 @@ TESTS = {
     "tools/dev-deps-test.py": ("dev",),
     "tools/dev-proto-test.py": ("dev",),
     "tools/dev-data-test.py": ("dev",),
+    "tools/devenv-test.py": ("devenv/devenv",),
     "tools/dev-timing-test.py": ("dev",),
     "tools/run-swift-tests-test.py": (
         "tools/run-swift-tests.py", "tools/failed_tests.py", "tools/gate-report.py",

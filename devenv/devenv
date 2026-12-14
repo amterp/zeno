@@ -78,6 +78,29 @@ build() {
         -t "$IMAGE" -f "$REPO_ROOT/devenv/Dockerfile" "$@" "$REPO_ROOT"
 }
 
+build_fixture() {
+    local real="$HOME/.docker"
+    if [[ ! -f "$real/config.json" || -n "${DOCKER_CONFIG:-}${DOCKER_HOST:-}${DOCKER_CONTEXT:-}" ]]; then
+        build "$@"
+        return
+    fi
+
+    local config context shared
+    context="$(docker context show)"
+    config="$REPO_ROOT/target/devenv-docker/$context"
+    mkdir -p "$config"
+    for shared in contexts cli-plugins; do
+        if [[ -e "$real/$shared" ]]; then
+            ln -sfn "$real/$shared" "$config/$shared"
+        fi
+    done
+    # An empty auths map lets Docker discover the system credential helper again.
+    printf '{"currentContext":"%s","auths":{"https://index.docker.io/v1/":{}}}\n' \
+        "$context" > "$config/config.json.$$"
+    mv -f "$config/config.json.$$" "$config/config.json"
+    DOCKER_CONFIG="$config" build "$@"
+}
+
 # Whether the running container runs the image `build` just produced. A running container keeps
 # the image it started from, so an edited Dockerfile reaches it only once it is recreated.
 image_matches() {
@@ -110,7 +133,7 @@ case "${1:-}" in
         # an edited Dockerfile did nothing at all until somebody thought to say `rebuild`,
         # and a keypair generated in a second worktree produced a container that refused
         # every login with no hint that a stale image was why.
-        build >/dev/null
+        build_fixture >/dev/null
         if [[ -n "$(docker ps -q -f "name=^${CONTAINER}$")" ]]; then
             # The rebuild above does not reach a container that is already running, so one
             # started before this checkout's key or image changed still holds the old one.
@@ -184,7 +207,7 @@ case "${1:-}" in
     rebuild)
         need_docker
         docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-        build --no-cache
+        build_fixture --no-cache
         exec "$0" up
         ;;
     port)
