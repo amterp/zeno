@@ -24,9 +24,10 @@ use crate::convert::{json_to_lua, lua_to_json, map_to_lua, mark_array, readonly_
 use crate::duration;
 use crate::filter::Filter;
 use crate::host::{
-    Clock, Decoration, DecorationKind, Delivery, ExecId, Guards, Host, Intent, Json, JsonMap, Kind,
-    Observation, PanePlacement, PluginId, PluginIdentity, Publication, Raise, Refused, Subject,
-    Tone, TurnBy, World, caps, pane_facts,
+    Beside, CanvasDocument, CanvasText, Clock, Decoration, DecorationKind, Delivery, ExecId,
+    Guards, Host, Intent, Json, JsonMap, Kind, Observation, PanePlacement, PluginId,
+    PluginIdentity, Publication, Raise, Refused, Side, Subject, Tone, TurnBy, World, caps,
+    pane_facts,
 };
 use crate::loader::PluginSource;
 use crate::operations::{self, Calling, Operation, Retry, WatchRun};
@@ -997,6 +998,49 @@ impl Opts {
         }
     }
 
+    /// The `kind`, `body` and `title` of a canvas document, which a plugin writes as text.
+    fn canvas_document(&mut self) -> mlua::Result<CanvasDocument> {
+        let kind = self.required("kind")?;
+        let Some(kind) = CanvasText::parse(&kind) else {
+            return Err(wrong(format!(
+                "{}: `kind` must be \"markdown\" or \"html\", and is \"{kind}\". A plugin \
+                 writes text; an image is written with `muster canvas write`",
+                self.what
+            )));
+        };
+        // The options of a call hold at most 4 MiB of text, which is the daemon's limit on a
+        // document too, so a body over it never gets this far.
+        let body = self.required("body")?;
+        Ok(CanvasDocument { kind, body, title: self.string("title")?.unwrap_or_default() })
+    }
+
+    fn side(&mut self) -> mlua::Result<Option<Side>> {
+        match self.string("side")? {
+            None => Ok(None),
+            Some(word) => Side::parse(&word).map(Some).ok_or_else(|| {
+                wrong(format!(
+                    "{}: `side` must be \"left\", \"right\", \"up\" or \"down\", and is \"{word}\"",
+                    self.what
+                ))
+            }),
+        }
+    }
+
+    /// `ratio`, the share of the split the existing pane keeps, as a whole percentage.
+    fn ratio_percent(&mut self) -> mlua::Result<Option<u8>> {
+        let Some(value) = self.take("ratio") else { return Ok(None) };
+        match value.as_f64() {
+            #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            Some(ratio) if ratio > 0.0 && ratio < 1.0 => {
+                Ok(Some(((ratio * 100.0).round() as u8).clamp(1, 99)))
+            }
+            _ => Err(wrong(format!(
+                "{}: `ratio` must be a number between 0 and 1, and is {value}",
+                self.what
+            ))),
+        }
+    }
+
     fn whole(&mut self, key: &str) -> mlua::Result<Option<u64>> {
         match self.take(key) {
             Some(value) => value.as_u64().map(Some).ok_or_else(|| {
@@ -1332,6 +1376,33 @@ fn intent_from(
                 guards: opts.guards(now_ms)?,
             }
         }
+        "canvas_open" => {
+            let beside = match opts.string("beside")? {
+                Some(pane) => {
+                    Some(Beside { pane, side: opts.side()?, ratio_percent: opts.ratio_percent()? })
+                }
+                None => {
+                    if opts.fields.contains_key("side") || opts.fields.contains_key("ratio") {
+                        return Err(wrong(format!(
+                            "{}: `side` and `ratio` say how to split `beside`, which is not given",
+                            opts.what
+                        )));
+                    }
+                    None
+                }
+            };
+            Intent::CanvasOpen {
+                name: opts.string("name")?,
+                document: opts.canvas_document()?,
+                beside,
+                guards: opts.guards(now_ms)?,
+            }
+        }
+        "canvas_write" => Intent::CanvasWrite {
+            pane: needs_pane(pane)?,
+            document: opts.canvas_document()?,
+            guards: opts.guards(now_ms)?,
+        },
         other => return Err(wrong(format!("`{other}` is not an intent"))),
     };
     let guards = intent.guards();
@@ -2162,6 +2233,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 "post" | "ring" => format!("muster.{name}"),
                 "banner" => "ui.banner".to_string(),
                 "compact" | "clear" | "type" | "close" => format!("pane:{name}"),
+                "canvas_open" => "muster.canvas.open".to_string(),
+                "canvas_write" => "muster.canvas.write".to_string(),
                 _ => format!("muster.pane.{name}"),
             };
             let mut opts = Opts::new(&what, &opts)?;
@@ -2184,7 +2257,8 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 return Err(wrong(format!("{what}: `operation` is a name, and is empty")));
             }
             // An unnamed call is a new use each time, so a reload would make a second one.
-            if operation.is_none() && intent.verb() == muster_verbs::Verb::New {
+            let makes = matches!(intent, Intent::New { .. } | Intent::CanvasOpen { .. });
+            if operation.is_none() && makes {
                 return Err(wrong(format!(
                     "{what}: `operation` is required, so that calling again after a reload \
                      makes nothing twice"
@@ -2203,9 +2277,10 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             }
             let call = operations::Call {
                 work: intent.work(),
-                // A new pane's intent names the pane it made, once it has, and not its parent.
+                // A new pane's intent names the pane it made, once it has, and not the pane it
+                // was made beside.
                 pane: match intent {
-                    Intent::New { .. } => None,
+                    Intent::New { .. } | Intent::CanvasOpen { .. } => None,
                     _ => intent.pane().map(str::to_string),
                 },
                 retry,
@@ -2277,6 +2352,25 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             let operation = operation_arg(&what, &operation)?;
             this.env.host().cancel(this.identity(), &operation);
             Ok(())
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "read_canvas",
+        located(lua, move |lua, pane: String| match this.env.host().read_canvas(&pane) {
+            Ok(read) => {
+                let document = lua.create_table()?;
+                document.set("revision", read.revision)?;
+                document.set("kind", read.kind)?;
+                document.set("body", lua.create_string(&read.body)?)?;
+                if !read.image_type.is_empty() {
+                    document.set("image_type", read.image_type)?;
+                }
+                document.set("title", read.title)?;
+                Ok((Value::Table(document), Value::Nil))
+            }
+            Err(reason) => Ok((Value::Nil, Value::String(lua.create_string(reason.as_str())?))),
         })?,
     )?;
 

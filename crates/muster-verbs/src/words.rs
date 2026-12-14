@@ -74,6 +74,8 @@ words! {
         Show => "show",
         Restart => "restart",
         New => "new",
+        CanvasOpen => "canvas_open",
+        CanvasWrite => "canvas_write",
     }
 }
 
@@ -180,6 +182,10 @@ pub enum Detail {
     Restarted { program: String, killed: bool, typed: String },
     /// The pane a `new` made, by its id and its callsign.
     Made { pane: String, callsign: String },
+    /// The canvas a `canvas_open` made, and the revision its document began at.
+    MadeCanvas { pane: String, callsign: String, revision: u64 },
+    /// The revision a `canvas_write` became.
+    CanvasWritten { revision: u64 },
 }
 
 impl Detail {
@@ -195,6 +201,12 @@ impl Detail {
                 ("pane", Scalar::Text(pane.clone())),
                 ("callsign", Scalar::Text(callsign.clone())),
             ],
+            Detail::MadeCanvas { pane, callsign, revision } => vec![
+                ("pane", Scalar::Text(pane.clone())),
+                ("callsign", Scalar::Text(callsign.clone())),
+                ("revision", revision_field(*revision)),
+            ],
+            Detail::CanvasWritten { revision } => vec![("revision", revision_field(*revision))],
         }
     }
 
@@ -205,6 +217,10 @@ impl Detail {
             _ => None,
         };
         let flag = |name: &str| matches!(field(name), Some(Scalar::Bool(true)));
+        let revision = || match field("revision") {
+            Some(Scalar::Int(revision)) => u64::try_from(revision).ok(),
+            _ => None,
+        };
         match verb {
             Verb::Restart => Some(Detail::Restarted {
                 program: text("program")?,
@@ -212,9 +228,19 @@ impl Detail {
                 typed: text("typed")?,
             }),
             Verb::New => Some(Detail::Made { pane: text("pane")?, callsign: text("callsign")? }),
+            Verb::CanvasOpen => Some(Detail::MadeCanvas {
+                pane: text("pane")?,
+                callsign: text("callsign")?,
+                revision: revision()?,
+            }),
+            Verb::CanvasWrite => Some(Detail::CanvasWritten { revision: revision()? }),
             _ => None,
         }
     }
+}
+
+fn revision_field(revision: u64) -> Scalar {
+    Scalar::Int(i64::try_from(revision).unwrap_or(i64::MAX))
 }
 
 impl Ending {

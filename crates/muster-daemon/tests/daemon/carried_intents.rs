@@ -131,6 +131,12 @@ muster.on("msg.posted", function(ev)
   elseif verb == "new" then
     at_call(op, muster.pane.new{ operation = op, machine = pane.source.daemon, helper_of = pane,
       name = words[4], data = { made = true } })
+  elseif verb == "canvas" then
+    at_call(op, muster.canvas.open{ operation = op, kind = "markdown", body = "far",
+      beside = pane, data = { made = true } })
+  elseif verb == "read" then
+    local _, why = muster.canvas.read(pane)
+    muster.store:set("read", { why })
   end
 end)
 muster.on("msg.holding", function()
@@ -655,6 +661,28 @@ fn a_plugin_makes_a_pane_on_the_linked_machine() {
     assert_eq!(pane.name.as_deref(), Some("reviewer"));
     assert_eq!(pane.parent.as_deref(), Some("f1"));
     assert!(snapshot(&mut near_control).panes.iter().all(|pane| pane.pane != made[0]));
+}
+
+/// A canvas opened beside a pane on the linked machine is made there, by that machine's daemon,
+/// and the plugin hears which pane it is. A plugin reads only the canvases its own daemon runs.
+#[test]
+fn a_plugin_opens_a_canvas_beside_a_pane_on_the_linked_machine() {
+    let Linked { near, far, mut near_control, holding: _holding, .. } = linked();
+    tell(&mut near_control, "canvas f1 c1");
+    assert_eq!(heard(&near, 1), ["c1:line:done:"]);
+    let made = written(&near, "made", "the canvas it made", |made| made.len() == 2);
+    let held = snapshot(&mut far.connect());
+    let canvas = held.panes.iter().find(|pane| pane.pane == made[0]).expect("made on the far one");
+    assert_eq!(canvas.callsign.as_deref(), Some(made[1].as_str()));
+    assert_eq!(canvas.canvas().map(|canvas| canvas.revision), Some(1), "{canvas:?}");
+    assert_eq!(held.tabs.len(), 1, "it split the pane it was opened beside");
+    assert!(snapshot(&mut near_control).panes.iter().all(|pane| pane.pane != made[0]));
+
+    tell(&mut near_control, "read f1 r1");
+    assert_eq!(
+        written(&near, "read", "the read's reason", |read| !read.is_empty()),
+        ["unreachable"]
+    );
 }
 
 /// A linked daemon from before the verbs on a pane that came after the first six is never sent

@@ -48,6 +48,12 @@ pub trait Host: Send {
     /// Ends the plugin's use of a name: a cancel, as above, and the name is free at once, so the
     /// next call under it begins a new use. Returns once the name is free.
     fn forget(&self, plugin: &PluginIdentity, operation: &str);
+    /// A canvas's document as it was last written, for a pane this host runs. The reason is
+    /// `no_pane` for a pane nobody knows, `cannot` for one that holds no canvas or whose
+    /// document could not be read, and `unreachable` for a canvas on another machine.
+    fn read_canvas(&self, _pane: &str) -> Result<CanvasRead, Reason> {
+        Err(Reason::NoPane)
+    }
     /// Gives `heir` every operation kept under its name alone, as [`PluginStore::adopt`] gives it
     /// the stored state.
     fn adopt(&self, heir: &PluginIdentity);
@@ -647,7 +653,7 @@ kinds!(
     PersonReach => "person.reach" ["in_reach"] "The person came into or went out of reach.",
     MachineChanged => "machine.changed" ["daemon", "state"] "Link state changed. A first too_old contact can have no daemon ID.",
     BannerAnswered => "banner.answered" ["operation", "data", "answer", "reply", "question", "entry"] "The person answered a banner this plugin raised. Answer is the option picked and reply the text typed. Group is the conversation, and question and entry the numbers of the banner and of its answer there.",
-    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data", "program", "killed", "typed", "pane", "callsign"] "An intent this plugin submitted ended.",
+    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data", "program", "killed", "typed", "pane", "callsign", "revision"] "An intent this plugin submitted ended.",
     Timer => "timer" ["key", "data", "late_ms", "attempt"] "A durable timer came due.",
     Resync => "resync" ["dropped"] "Events were dropped or a plugin was enabled.",
     ConfigChanged => "config.changed" [] "This plugin's settings changed.",
@@ -941,6 +947,113 @@ pub enum Intent {
         #[serde(flatten)]
         guards: Guards,
     },
+    /// Makes a canvas pane holding `document`, as `muster canvas open` does. Its guards are
+    /// about the pane it is placed beside.
+    CanvasOpen {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        name: Option<String>,
+        document: CanvasDocument,
+        /// None is a tab of its own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        beside: Option<Beside>,
+        #[serde(flatten)]
+        guards: Guards,
+    },
+    /// Replaces a canvas's document whole.
+    CanvasWrite {
+        pane: String,
+        document: CanvasDocument,
+        #[serde(flatten)]
+        guards: Guards,
+    },
+}
+
+/// A canvas document a plugin writes. A plugin writes text; an image is written by a program
+/// or the CLI, since an intent is kept as JSON and an image's bytes are not text.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CanvasDocument {
+    pub kind: CanvasText,
+    pub body: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CanvasText {
+    Markdown,
+    Html,
+}
+
+impl CanvasText {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CanvasText::Markdown => "markdown",
+            CanvasText::Html => "html",
+        }
+    }
+
+    pub fn parse(word: &str) -> Option<CanvasText> {
+        match word {
+            "markdown" => Some(CanvasText::Markdown),
+            "html" => Some(CanvasText::Html),
+            _ => None,
+        }
+    }
+}
+
+/// Where a new canvas goes when it splits a pane.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Beside {
+    pub pane: String,
+    /// None is `right`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub side: Option<Side>,
+    /// The share of the split the existing pane keeps. None is half.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ratio_percent: Option<u8>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Side {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+impl Side {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Side::Left => "left",
+            Side::Right => "right",
+            Side::Up => "up",
+            Side::Down => "down",
+        }
+    }
+
+    pub fn parse(word: &str) -> Option<Side> {
+        match word {
+            "left" => Some(Side::Left),
+            "right" => Some(Side::Right),
+            "up" => Some(Side::Up),
+            "down" => Some(Side::Down),
+            _ => None,
+        }
+    }
+}
+
+/// A canvas's document as a plugin reads it. `body` is bytes, since a canvas may hold an image.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CanvasRead {
+    pub revision: u64,
+    /// `markdown`, `html` or `image`.
+    pub kind: &'static str,
+    pub body: Vec<u8>,
+    /// An image's media type. Empty otherwise.
+    pub image_type: String,
+    pub title: String,
 }
 
 /// What a program's post says that a plugin's cannot.
@@ -1030,6 +1143,8 @@ impl Intent {
             Intent::Hidden { hidden: false, .. } => Verb::Show,
             Intent::Restart { .. } => Verb::Restart,
             Intent::New { .. } => Verb::New,
+            Intent::CanvasOpen { .. } => Verb::CanvasOpen,
+            Intent::CanvasWrite { .. } => Verb::CanvasWrite,
         }
     }
 
@@ -1049,9 +1164,11 @@ impl Intent {
             | Intent::Quiet { pane, .. }
             | Intent::Seen { pane, .. }
             | Intent::Hidden { pane, .. }
-            | Intent::Restart { pane, .. } => Some(pane),
+            | Intent::Restart { pane, .. }
+            | Intent::CanvasWrite { pane, .. } => Some(pane),
             Intent::Post { about, .. } => about.as_deref(),
             Intent::New { helper_of, .. } => helper_of.as_deref(),
+            Intent::CanvasOpen { beside, .. } => beside.as_ref().map(|beside| beside.pane.as_str()),
             Intent::Ring { .. } => None,
         }
     }
@@ -1070,7 +1187,9 @@ impl Intent {
             | Intent::Seen { guards, .. }
             | Intent::Hidden { guards, .. }
             | Intent::Restart { guards, .. }
-            | Intent::New { guards, .. } => guards,
+            | Intent::New { guards, .. }
+            | Intent::CanvasOpen { guards, .. }
+            | Intent::CanvasWrite { guards, .. } => guards,
         }
     }
 
@@ -1105,7 +1224,11 @@ impl Intent {
             | Intent::Quiet { pane, .. }
             | Intent::Seen { pane, .. }
             | Intent::Hidden { pane, .. }
-            | Intent::Restart { pane, .. } => pane.clone(),
+            | Intent::Restart { pane, .. }
+            | Intent::CanvasWrite { pane, .. } => pane.clone(),
+            Intent::CanvasOpen { beside, .. } => {
+                beside.as_ref().map(|beside| beside.pane.clone()).unwrap_or_default()
+            }
             Intent::Post { to, group, between, .. } => {
                 let sorted = |names: &[String]| {
                     let mut names = names.to_vec();
@@ -1174,7 +1297,8 @@ pub struct Bound {
 
 impl Bound {
     pub fn of(binding: &asked::Binding) -> Bound {
-        let on_a_pane = !matches!(binding.work.verb, Verb::Post | Verb::Ring | Verb::New);
+        let on_a_pane =
+            !matches!(binding.work.verb, Verb::Post | Verb::Ring | Verb::New | Verb::CanvasOpen);
         Bound {
             work: binding.work.clone(),
             pane: on_a_pane.then(|| binding.work.target.clone()),

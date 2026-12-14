@@ -313,7 +313,9 @@ pub fn admits(verb: Verb, expect: &Expect, unless: &[Unless]) -> Result<(), Guar
         | Verb::Hide
         | Verb::Show
         | Verb::Restart
-        | Verb::New => (true, false, &[Unless::Holding]),
+        | Verb::New
+        | Verb::CanvasOpen
+        | Verb::CanvasWrite => (true, false, &[Unless::Holding]),
         Verb::Post => (true, true, &[Unless::Pending, Unless::Holding, Unless::OutOfReach]),
         Verb::Ring => (false, true, &[]),
     };

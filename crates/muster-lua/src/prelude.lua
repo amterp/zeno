@@ -241,6 +241,34 @@ local pane_verbs = setmetatable_({
   __metatable = false,
 })
 
+-- The id of a pane given as a record, an id or a callsign.
+local function pane_id(reference, what)
+  local id = id_of(reference)
+  if type_(id) ~= "string" then error_(what .. ": expected a pane, its id or its callsign", 3) end
+  local named = raw.pane(id)
+  return named and named.pane or id
+end
+
+local canvas = setmetatable_({
+  open = function(opts)
+    opts = copied(opts, "muster.canvas.open")
+    if opts.beside ~= nil then opts.beside = pane_id(opts.beside, "muster.canvas.open") end
+    return call("canvas_open", nil, opts)
+  end,
+  write = function(reference, opts)
+    opts = copied(opts, "muster.canvas.write")
+    return call("canvas_write", pane_id(reference, "muster.canvas.write"), opts)
+  end,
+  read = function(reference)
+    local document, reason = raw.read_canvas(pane_id(reference, "muster.canvas.read"))
+    if document == nil then return nil, reason end
+    return readonly(document, "a canvas document")
+  end,
+}, {
+  __newindex = function() error_("muster.canvas is read-only", 2) end,
+  __metatable = false,
+})
+
 -- An action's and a command's handler is given the pane it runs for, not that pane's id.
 local function with_pane(handler, what)
   if type_(handler) ~= "function" then error_(what .. ": expected a function", 3) end
@@ -333,6 +361,7 @@ muster = setmetatable_({
   group_defaults = raw.group_defaults,
   panes = panes,
   pane = pane_verbs,
+  canvas = canvas,
   groups = function() return readonly(raw.groups(), "a group") end,
   group = function(name)
     for _, group in ipairs_(raw.groups()) do

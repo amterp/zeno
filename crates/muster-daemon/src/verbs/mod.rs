@@ -19,6 +19,7 @@
 //! holds it throughout ([`Verbs::step`]), and the lock on [`State`] only to make its change, so
 //! that a thread holding the session's lock can take that one and never wait on a disk.
 
+pub(crate) mod canvas;
 mod carry;
 mod far;
 mod program;

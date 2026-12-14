@@ -1,7 +1,7 @@
-//! The verbs under `muster.pane`: each reaches the host as its intent, under the operation and
+//! The verbs under `muster.pane` and `muster.canvas`: each reaches the host as its intent, under the operation and
 //! the guards every verb takes.
 
-use muster_lua::host::{Guards, Intent};
+use muster_lua::host::{Beside, CanvasDocument, CanvasRead, CanvasText, Guards, Intent, Side};
 use muster_lua::runtime::{Call, Caller};
 use muster_verbs::{Detail, Ending, Expect, Reason, Unless, Want};
 
@@ -265,4 +265,131 @@ fn a_new_pane_needs_an_operation_and_one_way_to_say_its_command() {
     assert!(said[2].contains("a guard on a pane needs a pane"), "{said:?}");
     assert!(said[3].contains("`cwd` is not an option it takes"), "{said:?}");
     assert!(asked(&bench).is_empty());
+}
+
+const DRAWS: &str = "
+muster.on('intent.ended', function(ev)
+  print('ended', ev.intent, ev.outcome, ev.pane, ev.callsign, ev.revision)
+end)
+muster.on('pane.facts', function(ev)
+  local opened = muster.canvas.open{ operation = 'report', kind = 'markdown', body = '# Hi',
+    title = 'Report', name = 'report', beside = 'otter', side = 'right', ratio = 0.6 }
+  if opened.pane then
+    local written = muster.canvas.write(opened.pane,
+      { operation = 'report-2', kind = 'html', body = '<p>done</p>' })
+    print(opened.revision, written.revision)
+  end
+end)
+";
+
+#[test]
+fn a_canvas_is_opened_once_and_written_and_each_ending_carries_its_revision() {
+    let mut bench = Bench::running(DRAWS);
+    let otter = bench.pane("otter");
+    bench.facts(&otter, serde_json::json!({}));
+    let open = Intent::CanvasOpen {
+        name: Some("report".into()),
+        document: CanvasDocument {
+            kind: CanvasText::Markdown,
+            body: "# Hi".into(),
+            title: "Report".into(),
+        },
+        beside: Some(Beside {
+            pane: "id-otter".into(),
+            side: Some(Side::Right),
+            ratio_percent: Some(60),
+        }),
+        guards: Guards::default(),
+    };
+    assert_eq!(asked(&bench), [open.clone()], "{:?}", errors(&bench));
+    bench.finish(
+        1,
+        Ending::done().with(Detail::MadeCanvas {
+            pane: "id-heron".into(),
+            callsign: "heron".into(),
+            revision: 1,
+        }),
+    );
+    bench.facts(&otter, serde_json::json!({}));
+    let write = Intent::CanvasWrite {
+        pane: "id-heron".into(),
+        document: CanvasDocument {
+            kind: CanvasText::Html,
+            body: "<p>done</p>".into(),
+            title: String::new(),
+        },
+        guards: Guards::default(),
+    };
+    assert_eq!(asked(&bench), [open, write], "{:?}", errors(&bench));
+    bench.finish(2, Ending::done().with(Detail::CanvasWritten { revision: 2 }));
+    bench.facts(&otter, serde_json::json!({}));
+    assert_eq!(
+        bench.printed(),
+        [
+            "ended\tcanvas_open\tdone\tid-heron\theron\t1",
+            "1\tnil",
+            "ended\tcanvas_write\tdone\tid-heron\tnil\t2",
+            "1\t2",
+        ]
+    );
+}
+
+#[test]
+fn a_canvas_call_that_cannot_be_carried_out_raises_before_anything_is_asked() {
+    let mut bench = Bench::running(
+        "local function raised(f, ...) local ok, problem = pcall(f, ...) return tostring(problem) end
+         muster.action('wrong', { title = 'Wrong' }, function()
+           local doc = { kind = 'markdown', body = 'x' }
+           local function with(more)
+             local opts = { operation = 'a', kind = 'markdown', body = 'x' }
+             for key, value in pairs(more) do opts[key] = value end
+             return opts
+           end
+           return table.concat({
+             raised(muster.canvas.open, doc),
+             raised(muster.canvas.open, with{ kind = 'image' }),
+             raised(muster.canvas.open, with{ body = string.rep('x', 4 * 1024 * 1024 + 1) }),
+             raised(muster.canvas.open, with{ side = 'left' }),
+             raised(muster.canvas.open, with{ beside = 'otter', ratio = 2 }),
+             raised(muster.canvas.write, 'otter', { kind = 'markdown' }),
+           }, '\\n')
+         end)",
+    );
+    bench.pane("otter");
+    let outcome = bench.runtime.run_action("subject.wrong", &Call::from(Caller::Cli));
+    let said: Vec<&str> = outcome.stdout.lines().collect();
+    assert_eq!(said.len(), 6, "{outcome:?}");
+    assert!(said[0].contains("muster.canvas.open: `operation` is required"), "{said:?}");
+    assert!(said[1].contains("`kind` must be \"markdown\" or \"html\""), "{said:?}");
+    assert!(said[2].contains("or 4194304 bytes of text"), "{said:?}");
+    assert!(said[3].contains("`side` and `ratio` say how to split `beside`"), "{said:?}");
+    assert!(said[4].contains("`ratio` must be a number between 0 and 1"), "{said:?}");
+    assert!(said[5].contains("muster.canvas.write: `body` is required"), "{said:?}");
+    assert!(asked(&bench).is_empty());
+}
+
+#[test]
+fn a_canvas_is_read_with_its_revision_and_a_pane_with_none_gives_a_reason() {
+    let mut bench = Bench::running(
+        "muster.action('read', { title = 'Read' }, function()
+           local doc = muster.canvas.read('otter')
+           local none, why = muster.canvas.read('heron')
+           return table.concat({ doc.revision, doc.kind, doc.body, doc.title, tostring(none), why },
+             '|')
+         end)",
+    );
+    let otter = bench.pane("otter");
+    bench.pane("heron");
+    bench.host.recorded().canvases.insert(
+        otter.id.clone(),
+        CanvasRead {
+            revision: 3,
+            kind: "markdown",
+            body: b"# Hi".to_vec(),
+            image_type: String::new(),
+            title: "Report".into(),
+        },
+    );
+    let outcome = bench.runtime.run_action("subject.read", &Call::from(Caller::Cli));
+    assert_eq!(outcome.stdout.trim(), "3|markdown|# Hi|Report|nil|no_pane", "{outcome:?}");
 }

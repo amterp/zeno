@@ -16,7 +16,9 @@ use muster_daemon_proto::peer_frame::Frame;
 use muster_daemon_proto::peer_reply::Reply as Replied;
 use muster_daemon_proto::verb_record::{Live, Standing as Said};
 use muster_daemon_proto::{self as proto, expect, verb_ended, verb_try};
-use muster_lua::host::{Delivery, Guards, Intent, Raise, TurnBy};
+use muster_lua::host::{
+    Beside, CanvasDocument, CanvasText, Delivery, Guards, Intent, Raise, Side, TurnBy,
+};
 use muster_msg::Peer;
 use muster_verbs::acting::{Arrival, Standing, Told};
 use muster_verbs::{
@@ -413,6 +415,16 @@ fn ending_out(speaks: u32, use_id: &UseId, try_number: u32, ending: &Ending) -> 
                 pane: pane.clone(),
                 callsign: callsign.clone(),
             }),
+            Detail::MadeCanvas { pane, callsign, revision } => {
+                verb_ended::Detail::MadeCanvas(verb_ended::MadeCanvas {
+                    pane: pane.clone(),
+                    callsign: callsign.clone(),
+                    revision: *revision,
+                })
+            }
+            Detail::CanvasWritten { revision } => {
+                verb_ended::Detail::WroteCanvas(verb_ended::WroteCanvas { revision: *revision })
+            }
         }),
     }
 }
@@ -644,6 +656,14 @@ fn ending_in(ended: &proto::VerbEnded) -> Option<Ending> {
             verb_ended::Detail::Made(made) => {
                 Detail::Made { pane: made.pane, callsign: made.callsign }
             }
+            verb_ended::Detail::MadeCanvas(made) => Detail::MadeCanvas {
+                pane: made.pane,
+                callsign: made.callsign,
+                revision: made.revision,
+            },
+            verb_ended::Detail::WroteCanvas(written) => {
+                Detail::CanvasWritten { revision: written.revision }
+            }
         }),
     })
 }
@@ -751,7 +771,45 @@ fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb
                 quiet: *quiet,
             })
         }
+        Intent::CanvasOpen { name, document, beside, .. } => {
+            verb_try::Verb::CanvasOpen(verb_try::CanvasOpen {
+                name: name.clone(),
+                document: Some(document_out(document)),
+                beside: beside.as_ref().map(|beside| beside.pane.clone()),
+                side: beside
+                    .as_ref()
+                    .and_then(|beside| beside.side)
+                    .map(|side| side.as_str().to_string()),
+                ratio_percent: beside
+                    .as_ref()
+                    .and_then(|beside| beside.ratio_percent)
+                    .map(u32::from),
+            })
+        }
+        Intent::CanvasWrite { pane, document, .. } => {
+            verb_try::Verb::CanvasWrite(verb_try::CanvasWrite {
+                pane: pane.clone(),
+                document: Some(document_out(document)),
+            })
+        }
     }
+}
+
+fn document_out(document: &CanvasDocument) -> verb_try::Document {
+    verb_try::Document {
+        kind: document.kind.as_str().to_string(),
+        body: document.body.clone(),
+        title: document.title.clone(),
+    }
+}
+
+fn document_in(document: Option<verb_try::Document>) -> Option<CanvasDocument> {
+    let document = document?;
+    Some(CanvasDocument {
+        kind: CanvasText::parse(&document.kind)?,
+        body: document.body,
+        title: document.title,
+    })
 }
 
 fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
@@ -805,6 +863,25 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
             quiet: new.quiet,
             guards,
         },
+        verb_try::Verb::CanvasOpen(open) => {
+            let side = match open.side.as_deref() {
+                Some(word) => Some(Side::parse(word)?),
+                None => None,
+            };
+            let ratio_percent = match open.ratio_percent {
+                Some(percent) => Some(u8::try_from(percent).ok().filter(|p| (1..100).contains(p))?),
+                None => None,
+            };
+            Intent::CanvasOpen {
+                name: open.name,
+                document: document_in(open.document)?,
+                beside: open.beside.map(|pane| Beside { pane, side, ratio_percent }),
+                guards,
+            }
+        }
+        verb_try::Verb::CanvasWrite(write) => {
+            Intent::CanvasWrite { pane: write.pane, document: document_in(write.document)?, guards }
+        }
         verb_try::Verb::Post(post) => Intent::Post {
             about: post.about,
             to: post.to,
@@ -1113,6 +1190,24 @@ mod tests {
         };
         assert_eq!(crossed(&new(Some("devenv"))), Some(new(None)));
 
+        let document = |kind| CanvasDocument { kind, body: "# Hi".into(), title: "Report".into() };
+        let open = |beside| Intent::CanvasOpen {
+            name: Some("report".into()),
+            document: document(CanvasText::Markdown),
+            beside,
+            guards: Guards::default(),
+        };
+        let beside = Beside { pane: "p1".into(), side: Some(Side::Up), ratio_percent: Some(30) };
+        for open in [open(None), open(Some(beside))] {
+            assert_eq!(crossed(&open), Some(open));
+        }
+        let write = Intent::CanvasWrite {
+            pane: "p1".into(),
+            document: document(CanvasText::Html),
+            guards: Guards::default(),
+        };
+        assert_eq!(crossed(&write), Some(write));
+
         let post = |about: &str, to: &str, group: &str| Intent::Post {
             about: Some(about.into()),
             to: vec![to.into()],
@@ -1367,6 +1462,12 @@ mod tests {
             }),
             Ending::done()
                 .with(Detail::Made { pane: "p2ve6eydan".into(), callsign: "otter".into() }),
+            Ending::done().with(Detail::MadeCanvas {
+                pane: "p2ve6eydan".into(),
+                callsign: "otter".into(),
+                revision: 1,
+            }),
+            Ending::done().with(Detail::CanvasWritten { revision: 7 }),
         ];
         for ending in endings {
             assert_eq!(ending_in(&told(&ending)), Some(ending));

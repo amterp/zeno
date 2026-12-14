@@ -2916,3 +2916,70 @@ fn a_plugin_makes_a_pane_once_for_an_operation_and_hears_which() {
     assert!(made.quiet, "a helper is quiet unless asked otherwise: {made:?}");
     assert!(held.tabs.iter().any(|tab| tab.hidden), "a helper is made hidden");
 }
+
+const DRAWER_MANIFEST: &str = "name = \"drawer\"\nversion = \"1.0.0\"\napi = \"0.5\"\n";
+
+/// An action that opens a canvas beside its pane, writes it, and reads it back.
+const DRAWER_INIT: &str = r#"
+muster.action("draw", {
+  title = "Draw", pane = "required", args = { op = { type = "string" } },
+}, function(ctx)
+  local opened = muster.canvas.open{ operation = ctx.args.op, await = true, kind = "markdown",
+    body = "*One*", title = "Report", beside = ctx.pane, side = "right" }
+  if opened.outcome ~= "done" then return "open: " .. tostring(opened.reason) end
+  local written = muster.canvas.write(opened.pane,
+    { await = true, kind = "html", body = "<p>two</p>", title = "Report" })
+  local doc = muster.canvas.read(opened.pane)
+  local none, why = muster.canvas.read(ctx.pane)
+  return table.concat({ opened.pane, opened.callsign, tostring(opened.revision),
+    tostring(opened.already), written.outcome, tostring(written.revision), doc.kind, doc.body,
+    tostring(doc.revision), tostring(none), why }, "|")
+end)
+"#;
+
+/// A plugin opens a canvas and waits for it, writes it and reads it back: each ending carries
+/// the revision, and the read is the document as written. Asking again under the same operation
+/// opens nothing and names the same canvas.
+#[test]
+fn a_plugin_opens_a_canvas_once_for_an_operation_then_writes_and_reads_it() {
+    let files: &[(&str, &str)] = &[("plugin.toml", DRAWER_MANIFEST), ("init.lua", DRAWER_INIT)];
+    let daemon = Daemon::start_detecting_with_plugins(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("drawer", files)],
+    );
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let draw = || {
+        let run = api::RunPluginAction {
+            action: "drawer.draw".to_string(),
+            args_json: serde_json::json!({ "op": "report" }).to_string(),
+            pane: Some("p1".to_string()),
+            caller_pane: None,
+        };
+        let request = api::plugin_request::Request::RunAction(run);
+        let asked = daemon
+            .api()
+            .ask(api::request::Request::Plugin(api::PluginRequest { request: Some(request) }));
+        match asked.answer.detail {
+            Some(api::answer::Detail::PluginActionOutcome(outcome)) => outcome.stdout,
+            other => panic!("no action outcome: {other:?}"),
+        }
+    };
+
+    let first = draw();
+    let fields: Vec<&str> = first.split('|').collect();
+    assert_eq!(fields.len(), 11, "{first}");
+    let (pane, callsign) = (fields[0].to_string(), fields[1].to_string());
+    assert_eq!(fields[2..], ["1", "nil", "done", "2", "html", "<p>two</p>", "2", "nil", "cannot"]);
+    let held = snapshot(&mut control);
+    let canvas = held.panes.iter().find(|held| held.pane == pane).expect("the canvas it named");
+    assert_eq!(canvas.callsign.as_deref(), Some(callsign.as_str()));
+    assert_eq!(canvas.canvas().map(|canvas| canvas.revision), Some(2), "{canvas:?}");
+    assert_eq!(held.tabs.len(), 1, "the canvas split the pane it was opened beside");
+
+    let again = draw();
+    let fields: Vec<&str> = again.split('|').collect();
+    assert_eq!(fields[..4], [pane.as_str(), callsign.as_str(), "1", "true"], "{again}");
+    assert_eq!(fields[5], "3", "the second run wrote the same canvas again: {again}");
+    assert_eq!(snapshot(&mut control).panes.len(), 2, "a repeat opened a second canvas");
+}

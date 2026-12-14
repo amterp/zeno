@@ -226,6 +226,12 @@ fn act(
         | Intent::Hidden { .. } => Carried::Ended(set(shared, intent)),
         Intent::Restart { pane, env, .. } => restart(verbs, shared, use_id, pane, env),
         Intent::New { .. } => make(verbs, shared, use_id, intent),
+        Intent::CanvasOpen { name, document, beside, .. } => {
+            super::canvas::open(verbs, shared, use_id, name.as_deref(), document, beside.as_ref())
+        }
+        Intent::CanvasWrite { pane, document, .. } => {
+            super::canvas::write(verbs, shared, use_id, pane, document)
+        }
         // Each of these waits in its pane's queue, which `carry` asks.
         Intent::Compact { .. } | Intent::Clear { .. } | Intent::Type { .. } => {
             Carried::Ended(Ending::refused(Reason::Invalid))

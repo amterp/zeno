@@ -107,6 +107,8 @@ pub struct Recorded {
     pub refuse_all: bool,
     /// Refuses each call that would begin a try, with this reason.
     pub refuse_with: Option<Reason>,
+    /// The canvas documents a read finds, by pane id.
+    pub canvases: BTreeMap<String, crate::host::CanvasRead>,
     /// The operations a plugin forgot, in order.
     pub forgotten: Vec<String>,
     /// `intent.ended` observations that are ready and not yet delivered.
@@ -124,6 +126,7 @@ pub struct Recorded {
 impl Default for Recorded {
     fn default() -> Recorded {
         Recorded {
+            canvases: BTreeMap::new(),
             world: FixtureWorld::default(),
             linked_settings: BTreeMap::new(),
             holdings: Vec::new(),
@@ -388,6 +391,10 @@ impl Host for RecordingHost {
     fn linked_pane_settings(&self, placement: &PanePlacement) -> Option<LinkedSettings> {
         let key = (placement.harness.clone(), placement.directory.clone());
         self.recorded().linked_settings.get(&key).cloned()
+    }
+
+    fn read_canvas(&self, pane: &str) -> Result<crate::host::CanvasRead, Reason> {
+        self.recorded().canvases.get(pane).cloned().ok_or(Reason::NoPane)
     }
 
     fn call(&self, plugin: &PluginIdentity, operation: &str, intent: Intent) -> Called {

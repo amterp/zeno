@@ -60,6 +60,9 @@ const FUNCTIONS: &[Item] = items![
     V05 "muster.pane.show" "(pane, [opts])" "Show the hidden tab that holds a pane.";
     V05 "muster.pane.restart" "(pane, [opts])" "End a pane's agent and start it again in its session, as `muster pane restart` does. `env` in opts is a table of variables to set for it. The intent that ended `done` has `program`, `killed` and `typed`.";
     V05 "muster.pane.new" "{ operation, [run | command], [directory], [env], [name], [helper_of], [hidden], [quiet], [machine] }" "Make a pane, as `muster pane new` does with no window. `operation` is required. `run` is a shell line, and `command` a list of words quoted into one. `helper_of` is the pane it is a helper of, and the pane its guards are about. `machine` is the daemon to make it on, as a pane's `source.daemon` or a machine's `daemon` names it. The intent that ended `done` has the new pane's `pane` and `callsign`.";
+    V05 "muster.canvas.open" "{ operation, kind, body, [title], [name], [beside], [side], [ratio] }" "Make a canvas pane holding a document, as `muster canvas open` does. `operation` is required. `kind` is \"markdown\" or \"html\", and `body` its text; the options of a call hold at most 4 MiB of text, which is a document's limit too. `beside` is the pane it splits, and the pane its guards are about; `side` is \"left\", \"right\" (when not said), \"up\" or \"down\", and `ratio` the share of the split that pane keeps. With no `beside` it gets a tab of its own. The intent that ended `done` has the canvas's `pane`, `callsign` and `revision`.";
+    V05 "muster.canvas.write" "(pane, { kind, body, [title] })" "Replace a canvas's document whole. The intent that ended `done` has the `revision` the write became.";
+    V05 "muster.canvas.read" "(pane)" "Read a canvas's document as it was last written: `revision`, `kind`, `body`, `title`, and `image_type` for an image. Returns nil and a reason instead: `no_pane`, `cannot` for a pane that holds no canvas, or `unreachable` for a canvas on another machine, which a plugin cannot read.";
     V02 "muster.groups" "()" "Read groups this daemon knows.";
     V02 "muster.group" "(name)" "Read one group. Returns nil when absent.";
     V02 "muster.holding" "([filter])" "Read unread holdings. Filters are group, member and pane.";
@@ -324,7 +327,8 @@ const RECORDS: &[Record] = &[
             V02 "attempt" "integer" "Number of tries remembered for the operation.";
             V02 "retry_at_ms" "integer" "When a repeat may next submit a try, if known.";
             V02 "data" "value" "The data recorded when this try was submitted.";
-            V05 "callsign" "string" "The callsign of the pane a `new` that ended `done` made. Its ID is `pane`.";
+            V05 "callsign" "string" "The callsign of the pane a `new` or a `canvas_open` that ended `done` made. Its ID is `pane`.";
+            V05 "revision" "integer" "The revision of the document a `canvas_open` or a `canvas_write` that ended `done` wrote.";
             V05 "program" "string" "The program a restart that ended `done` ended.";
             V05 "killed" "boolean" "A restart's program did not end when asked, and was killed.";
             V05 "typed" "string" "The line a restart typed at the pane's shell to resume the session.";
@@ -626,6 +630,9 @@ mod tests {
         let fs: Table = lua.named_registry_value("reference.fs").unwrap();
         exported.extend(names(&fs, "muster.fs."));
         exported.extend(names(&muster.get("pane").unwrap(), "muster.pane."));
+        // `muster.canvas` only holds its functions, so it has no row of its own.
+        assert!(exported.remove("muster.canvas"));
+        exported.extend(names(&muster.get("canvas").unwrap(), "muster.canvas."));
         exported.extend(names(&muster.get("store").unwrap(), "store:"));
         exported.extend(names(&lua.globals().get("reference_timer").unwrap(), "timer."));
         exported.extend(names(&lua.globals().get("reference_watch").unwrap(), "watch:"));

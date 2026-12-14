@@ -118,6 +118,16 @@ impl Host for DaemonHost {
         self.verbs.forget(plugin, operation);
     }
 
+    fn read_canvas(
+        &self,
+        pane: &str,
+    ) -> Result<muster_lua::host::CanvasRead, muster_verbs::Reason> {
+        match self.shared.upgrade() {
+            Some(shared) => crate::verbs::canvas::read(&shared, pane),
+            None => Err(muster_verbs::Reason::Cannot),
+        }
+    }
+
     fn adopt(&self, heir: &PluginIdentity) {
         self.verbs.adopt(heir);
     }

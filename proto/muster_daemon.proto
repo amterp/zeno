@@ -4672,6 +4672,29 @@ message VerbTry {
     // Unset is quiet for a helper, and not quiet for any other pane.
     optional bool quiet = 7;
   }
+  // A canvas document as a verb carries one: text, in the verbs' own words.
+  message Document {
+    // `markdown` or `html`.
+    string kind = 1;
+    string body = 2;
+    string title = 3;
+  }
+  // A canvas pane to make on the receiving daemon, holding `document`.
+  message CanvasOpen {
+    optional string name = 1;
+    Document document = 2;
+    // The pane, by its id, that the canvas splits. Unset is a tab of its own.
+    optional string beside = 3;
+    // `left`, `right`, `up` or `down`. Unset is `right`.
+    optional string side = 4;
+    // The share of the split `beside` keeps afterwards, in percent. Unset is half.
+    optional uint32 ratio_percent = 5;
+  }
+  // Replaces the document of a canvas the receiving daemon holds.
+  message CanvasWrite {
+    string pane = 1;
+    Document document = 2;
+  }
 
   oneof verb {
     Compact compact = 9;
@@ -4694,6 +4717,10 @@ message VerbTry {
     Restart restart = 20;
     // Since 1.23.
     New new = 21;
+    // Since 1.23.
+    CanvasOpen canvas_open = 22;
+    // Since 1.23.
+    CanvasWrite canvas_write = 23;
   }
 }
 
@@ -4770,6 +4797,18 @@ message VerbEnded {
     string callsign = 2;
   }
 
+  // The canvas a `canvas_open` that ended `done` made, and its document's first revision.
+  message MadeCanvas {
+    string pane = 1;
+    string callsign = 2;
+    uint64 revision = 3;
+  }
+
+  // The revision a `canvas_write` that ended `done` became.
+  message WroteCanvas {
+    uint64 revision = 1;
+  }
+
   // What a `done` verb made or found, for a verb with something to say. An older daemon reads
   // the ending without it.
   oneof detail {
@@ -4777,6 +4816,10 @@ message VerbEnded {
     Restarted restarted = 8;
     // Since 1.23.
     Made made = 9;
+    // Since 1.23.
+    MadeCanvas made_canvas = 10;
+    // Since 1.23.
+    WroteCanvas wrote_canvas = 11;
   }
 }
 
