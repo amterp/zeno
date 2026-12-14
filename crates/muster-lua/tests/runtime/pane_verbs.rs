@@ -301,7 +301,7 @@ fn a_canvas_is_opened_once_and_written_and_each_ending_carries_its_revision() {
         }),
         guards: Guards::default(),
     };
-    assert_eq!(asked(&bench), [open.clone()], "{:?}", errors(&bench));
+    assert_eq!(asked(&bench), std::slice::from_ref(&open), "{:?}", errors(&bench));
     bench.finish(
         1,
         Ending::done().with(Detail::MadeCanvas {

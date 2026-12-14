@@ -1275,6 +1275,48 @@ fn registering(shared: &Shared, what: &str) -> mlua::Result<()> {
     }
 }
 
+fn new_pane(opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
+    let command = opts.strings("command")?;
+    let run = opts.string("run")?;
+    if run.is_some() && !command.is_empty() {
+        return Err(wrong(format!(
+            "{}: `run` is a shell line and `command` a list of words to quote into one, so give \
+             one of them",
+            opts.what
+        )));
+    }
+    Ok(Intent::New {
+        machine: opts.string("machine")?,
+        run: run.or_else(|| (!command.is_empty()).then(|| shell_line(&command))),
+        directory: opts.string("directory")?,
+        env: opts.strings_by_name("env")?,
+        name: opts.string("name")?,
+        helper_of: opts.string("helper_of")?,
+        hidden: opts.flag("hidden")?,
+        quiet: opts.said("quiet")?,
+        guards: opts.guards(now_ms)?,
+    })
+}
+
+fn canvas_open(opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
+    let beside = if let Some(pane) = opts.string("beside")? {
+        Some(Beside { pane, side: opts.side()?, ratio_percent: opts.ratio_percent()? })
+    } else if opts.fields.contains_key("side") || opts.fields.contains_key("ratio") {
+        return Err(wrong(format!(
+            "{}: `side` and `ratio` say how to split `beside`, which is not given",
+            opts.what
+        )));
+    } else {
+        None
+    };
+    Ok(Intent::CanvasOpen {
+        name: opts.string("name")?,
+        document: opts.canvas_document()?,
+        beside,
+        guards: opts.guards(now_ms)?,
+    })
+}
+
 fn intent_from(
     name: &str,
     pane: Option<String>,
@@ -1354,50 +1396,8 @@ fn intent_from(
             env: opts.strings_by_name("env")?,
             guards: opts.guards(now_ms)?,
         },
-        "new" => {
-            let command = opts.strings("command")?;
-            let run = opts.string("run")?;
-            if run.is_some() && !command.is_empty() {
-                return Err(wrong(format!(
-                    "{}: `run` is a shell line and `command` a list of words to quote into \
-                     one, so give one of them",
-                    opts.what
-                )));
-            }
-            Intent::New {
-                machine: opts.string("machine")?,
-                run: run.or_else(|| (!command.is_empty()).then(|| shell_line(&command))),
-                directory: opts.string("directory")?,
-                env: opts.strings_by_name("env")?,
-                name: opts.string("name")?,
-                helper_of: opts.string("helper_of")?,
-                hidden: opts.flag("hidden")?,
-                quiet: opts.said("quiet")?,
-                guards: opts.guards(now_ms)?,
-            }
-        }
-        "canvas_open" => {
-            let beside = match opts.string("beside")? {
-                Some(pane) => {
-                    Some(Beside { pane, side: opts.side()?, ratio_percent: opts.ratio_percent()? })
-                }
-                None => {
-                    if opts.fields.contains_key("side") || opts.fields.contains_key("ratio") {
-                        return Err(wrong(format!(
-                            "{}: `side` and `ratio` say how to split `beside`, which is not given",
-                            opts.what
-                        )));
-                    }
-                    None
-                }
-            };
-            Intent::CanvasOpen {
-                name: opts.string("name")?,
-                document: opts.canvas_document()?,
-                beside,
-                guards: opts.guards(now_ms)?,
-            }
-        }
+        "new" => new_pane(opts, now_ms)?,
+        "canvas_open" => canvas_open(opts, now_ms)?,
         "canvas_write" => Intent::CanvasWrite {
             pane: needs_pane(pane)?,
             document: opts.canvas_document()?,

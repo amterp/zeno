@@ -348,7 +348,7 @@ fn make(verbs: &Arc<Verbs>, shared: &Arc<Shared>, use_id: &UseId, intent: &Inten
             let reply = session.started(starting, started);
             session.state_changed();
             drop(session);
-            verbs.ended(use_id, made(pane, reply, ran));
+            verbs.ended(use_id, made(pane, &reply, ran));
         }
     };
     match std::thread::Builder::new().name("verb new".to_string()).spawn(work) {
@@ -359,7 +359,7 @@ fn make(verbs: &Arc<Verbs>, shared: &Arc<Shared>, use_id: &UseId, intent: &Inten
 
 /// How making a pane ended. `ran` says its command started, after which a pane that was lost
 /// may have done something, and a repeat must not run the command again.
-fn made(pane: String, reply: crate::session::Reply, ran: bool) -> Ending {
+fn made(pane: String, reply: &crate::session::Reply, ran: bool) -> Ending {
     if reply.outcome == proto::Outcome::Done {
         let callsign = match reply.detail.as_deref() {
             Some(proto::answer::Detail::Created(created)) => created.callsign.clone(),
@@ -369,7 +369,7 @@ fn made(pane: String, reply: crate::session::Reply, ran: bool) -> Ending {
     }
     log::info(
         "verb.refused",
-        fields! { "verb" => "new", "pane" => pane, "ran" => ran, "why" => reply.reason },
+        fields! { "verb" => "new", "pane" => pane, "ran" => ran, "why" => reply.reason.clone() },
     );
     if ran { Ending::unknown(Reason::Interrupted) } else { Ending::refused(Reason::Cannot) }
 }

@@ -772,19 +772,7 @@ fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb
             })
         }
         Intent::CanvasOpen { name, document, beside, .. } => {
-            verb_try::Verb::CanvasOpen(verb_try::CanvasOpen {
-                name: name.clone(),
-                document: Some(document_out(document)),
-                beside: beside.as_ref().map(|beside| beside.pane.clone()),
-                side: beside
-                    .as_ref()
-                    .and_then(|beside| beside.side)
-                    .map(|side| side.as_str().to_string()),
-                ratio_percent: beside
-                    .as_ref()
-                    .and_then(|beside| beside.ratio_percent)
-                    .map(u32::from),
-            })
+            canvas_open_out(name.as_ref(), document, beside.as_ref())
         }
         Intent::CanvasWrite { pane, document, .. } => {
             verb_try::Verb::CanvasWrite(verb_try::CanvasWrite {
@@ -793,6 +781,20 @@ fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb
             })
         }
     }
+}
+
+fn canvas_open_out(
+    name: Option<&String>,
+    document: &CanvasDocument,
+    beside: Option<&Beside>,
+) -> verb_try::Verb {
+    verb_try::Verb::CanvasOpen(verb_try::CanvasOpen {
+        name: name.cloned(),
+        document: Some(document_out(document)),
+        beside: beside.map(|beside| beside.pane.clone()),
+        side: beside.and_then(|beside| beside.side).map(|side| side.as_str().to_string()),
+        ratio_percent: beside.and_then(|beside| beside.ratio_percent).map(u32::from),
+    })
 }
 
 fn document_out(document: &CanvasDocument) -> verb_try::Document {
