@@ -1471,7 +1471,8 @@ public enum Core {
   static func applyTerminalAppearance(_ appearance: Appearance, to renderer: Renderer) {
     let proposed = proposedLinkRules(appearance.linkRules)
     let applied = renderer.apply(
-      appearance: rendererAppearance(appearance.pane, rules: proposed ?? activeLinkRules))
+      appearance: rendererAppearance(appearance.pane, rules: proposed ?? activeLinkRules),
+      keepingLinkRulesOnFailure: proposed != nil)
     if let proposed, applied || renderer.linkRegistrationProblem != nil {
       finishLinkRegistration(proposed, problem: renderer.linkRegistrationProblem)
     }

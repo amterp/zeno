@@ -255,7 +255,7 @@ public final class Renderer {
   private var padding: Double
   /// Where the derived config is written, kept so a reload writes to the same place.
   private let configPath: String
-  private var hasCustomLinkRules: Bool
+  private var customLinkPatterns: [String]
 
   /// Surfaces freed and still stopping their threads, which the app must outlive.
   private let frees = SurfaceFrees()
@@ -298,7 +298,7 @@ public final class Renderer {
         appearance.customLinkPatterns, labels: appearance.customLinkLabels, in: config)
     self.config = config
     self.configPath = configPath
-    self.hasCustomLinkRules = linkError == nil && !appearance.customLinkPatterns.isEmpty
+    self.customLinkPatterns = linkError == nil ? appearance.customLinkPatterns : []
     self.padding = surfacePadding(appearance)
     self.diagnostics = Renderer.complaints(about: config)
     self.linkRegistrationProblem = linkError
@@ -378,10 +378,10 @@ public final class Renderer {
   /// to every surface. Colours, cursor, font size and the wheel's multiplier take effect
   /// immediately; padding and scrollback are documented as reaching new surfaces only.
   ///
-  /// The old handle is kept and the new one dropped on failure, so a config that will not build
-  /// leaves the window looking exactly as it did rather than half repainted.
+  /// Returns whether the new config took effect in full. The app can keep its accepted
+  /// link rules while updating the rest of the terminal appearance.
   @discardableResult
-  public func apply(appearance: Appearance) -> Bool {
+  public func apply(appearance: Appearance, keepingLinkRulesOnFailure: Bool = false) -> Bool {
     let lines = ghosttyConfiguration(appearance)
     linkRegistrationProblem = nil
     guard let updated = ghostty_config_new() else { return false }
@@ -390,27 +390,32 @@ public final class Renderer {
     }
     ghostty_config_finalize(updated)
     diagnostics = Renderer.complaints(about: updated)
-    if !appearance.customLinkPatterns.isEmpty,
+    var patterns = appearance.customLinkPatterns
+    if !patterns.isEmpty,
       let message = registerCustomLinkPatterns(
-        appearance.customLinkPatterns, labels: appearance.customLinkLabels, in: updated)
+        patterns, labels: appearance.customLinkLabels, in: updated)
     {
       linkRegistrationProblem = message
       diagnostics.append(message)
-      ghostty_config_free(updated)
-      return false
+      guard keepingLinkRulesOnFailure,
+        registerCustomLinkPatterns(customLinkPatterns, in: updated) == nil
+      else {
+        ghostty_config_free(updated)
+        return false
+      }
+      patterns = customLinkPatterns
     }
 
-    let hasNewRules = !appearance.customLinkPatterns.isEmpty
-    if hasCustomLinkRules || hasNewRules {
+    if !customLinkPatterns.isEmpty || !patterns.isEmpty {
       linkRulesRevision.withLock { $0 &+= 1 }
       Surface.clearCustomLinkHovers()
     }
     ghostty_app_update_config(app, updated)
-    hasCustomLinkRules = hasNewRules
+    customLinkPatterns = patterns
     ghostty_config_free(config)
     config = updated
     padding = surfacePadding(appearance)
-    return true
+    return linkRegistrationProblem == nil
   }
 
   /// The colors a pane is painted with now: what the config file set, or libghostty's own default

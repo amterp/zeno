@@ -563,12 +563,14 @@ extension SurfaceGUITests {
   @Test("shows the accepted custom link preview in the pane")
   func customLinkHoverPreview() async throws {
     let renderer = try sharedRenderer()
-    func apply(_ revision: UInt64, _ rules: [Muster_TerminalLinkRule]) {
+    func apply(_ revision: UInt64, _ rules: [Muster_TerminalLinkRule], background: String? = nil) {
       var candidate = Muster_TerminalLinkRules()
       candidate.revision = revision
       candidate.rules = rules
       Core.applyTerminalAppearance(
-        Core.Appearance(pane: Appearance(), chrome: .none, linkRules: candidate), to: renderer)
+        Core.Appearance(
+          pane: Appearance(background: background), chrome: .none, linkRules: candidate),
+        to: renderer)
     }
     var rule = Muster_TerminalLinkRule()
     rule.pattern = "REF-([0-9]+)"
@@ -609,8 +611,9 @@ extension SurfaceGUITests {
     bad.label = "[[links]] rule 2"
     bad.pattern = "("
     rule.preview = "Unaccepted preview"
-    apply(2, [rule, bad])
+    apply(2, [rule, bad], background: "#123456")
     #expect(renderer.linkRegistrationProblem?.contains("[[links]] rule 2") == true)
+    #expect(renderer.terminalColors()?.background == "#123456")
     surface.mouseMoved(to: blank, modifiers: .command)
     try await answered("the link banner to clear off the link") { chrome.shownLink == nil }
     surface.mouseMoved(to: issue, modifiers: .command)
