@@ -620,7 +620,10 @@ impl Worker {
     }
 
     fn serve(&mut self, receiver: &Receiver<ToWorker>, round: &Round) {
-        let mut sleep = self.maintain();
+        // Waits for nothing at first, and takes the requests there are before any timer: a push
+        // that came while the plugins were starting may be what `last_pushed` read and loaded, and
+        // its answer must not wait for the timers that load left due.
+        let mut sleep = Some(Duration::ZERO);
         while self.phase != Phase::Stopping {
             let now = clock::both();
             let upkeep = self.sweep_at.saturating_duration_since(now.daemon);
