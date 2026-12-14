@@ -1,7 +1,7 @@
 name = "watch"
 version = "1.0.0"
 api = "0.5"
-summary = "Wakes a pane when a command or pane condition matches."
+summary = "Watches for pane, process, file, or command conditions."
 impact = "Active condition watches stop and muster watch is unavailable"
 
 [settings]

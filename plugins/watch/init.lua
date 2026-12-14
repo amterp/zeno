@@ -831,7 +831,7 @@ local add_flags = {
 
 muster.command("watch", {
   target = "caller",
-  summary = "Wake a pane when a command or pane condition matches.",
+  summary = "Watch for pane, process, file, or command conditions.",
   subcommands = {
     add = {
       summary = "Start a watch.", flags = add_flags, run = add,

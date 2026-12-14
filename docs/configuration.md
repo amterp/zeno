@@ -949,13 +949,14 @@ The built-in `watch` plugin reads its settings at the root of `[plugins.watch]`.
 |---|---|---|
 | `max_per_pane` | `8` | Active watches owned by one pane. |
 | `max_total` | `32` | Active watches on one daemon, including detached watches. |
+| `file_poll_interval_ms` | `2000` | Time between file checks. All active file watches on one daemon share a timer. |
 | `stream_min_interval_ms` | `5000` | Minimum time between wakes from one stream. `--throttle` overrides it for that watch. |
 | `stream_buffer_lines` | `200` | Number of matching lines held while a stream waits to send its next wake. |
 | `stream_max_bytes` | `8192` | Bytes held in the same buffer, including line breaks. |
 | `unreachable_fail_after` | `"5m"` | How long a watched linked pane may be unreachable before the watch fails. `"0s"` waits indefinitely. |
 
-Edits apply live. Caps affect admission of new watches. Stream buffers and wake intervals, and the
-deadlines for lost links, take the new settings while watches are running.
+Edits apply live. Caps affect admission of new watches. Active watches use the new file poll
+interval, stream limits and pacing, and lost-link deadline.
 
 The built-in `stalls` plugin reads these durations at the root, under `[plugins.stalls]`. The
 group's home uses them for every member, including members on linked daemons.
