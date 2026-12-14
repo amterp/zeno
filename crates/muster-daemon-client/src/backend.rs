@@ -14,10 +14,10 @@ use muster_core::Key;
 use muster_core::canvas::CanvasRead;
 use muster_core::input::{InputEvent, InputSink, NotSent};
 use muster_core::intent::{
-    ActionCaller, BackendChannel, BackendIntent, CompactionGuards, Directory, ExpectedSession,
-    Grid, InTree, LuaRan, LuaScript, LuaWatch, LuaWatched, MoveDestination, NewPane, NewPaneBody,
-    Outcome, PanePlacement, PluginActionOutcome, PluginActionStep, PluginAnswer, PluginAsks,
-    PluginPrompt, Refusal, Reopened, Restarted, Side,
+    ActionCaller, BackendChannel, BackendIntent, CanvasPosted, CompactionGuards, Directory,
+    ExpectedSession, Grid, InTree, LuaRan, LuaScript, LuaWatch, LuaWatched, MoveDestination,
+    NewPane, NewPaneBody, Outcome, PanePlacement, PluginActionOutcome, PluginActionStep,
+    PluginAnswer, PluginAsks, PluginPrompt, Refusal, Reopened, Restarted, Side,
 };
 use muster_core::mirror::Mirror;
 use muster_core::mirror::backend::{PaneId, TabId};
@@ -916,6 +916,31 @@ impl BackendChannel for DaemonBackend {
             document: proto::canvas::decode(document)
                 .map_err(|detail| Refusal::Declined(detail.into()))?,
         })
+    }
+
+    fn post_from_canvas(
+        &self,
+        pane: &PaneId,
+        body: &str,
+        group: Option<&str>,
+        delivery: Option<&str>,
+    ) -> Result<CanvasPosted, Refusal> {
+        self.speaks_since(proto::version::CANVAS_BRIDGE, "post for a canvas")?;
+        let answer = self.ask(Service::Session(proto::SessionRequest {
+            request: Some(session_request::Request::PostFromCanvas(proto::PostFromCanvas {
+                pane: pane.to_string(),
+                body: body.to_string(),
+                group: group.map(str::to_string),
+                delivery: delivery.map(str::to_string),
+            })),
+        }))?;
+        let Some(answer::Detail::CanvasPosted(posted)) = answer.detail else {
+            return Err(Refusal::Unanswered {
+                detail: "the daemon took the canvas's post without saying where it kept it".into(),
+                made: None,
+            });
+        };
+        Ok(CanvasPosted { group: posted.group, seq: posted.seq })
     }
 
     fn read(&self, pane: &PaneId, scope: Scope) -> Result<PaneText, Refusal> {

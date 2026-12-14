@@ -60,6 +60,7 @@ use attention::{
     requiet_helpers_of, tell_focus, tell_window_each_health,
 };
 mod bridges;
+pub(crate) mod canvas_bridge;
 pub(crate) mod conversation;
 mod intents;
 

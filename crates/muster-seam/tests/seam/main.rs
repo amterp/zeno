@@ -9,6 +9,7 @@ mod attach;
 mod background_tab;
 mod banners;
 mod canvas;
+mod canvas_bridge;
 mod closed_windows;
 mod cold_start;
 mod command;

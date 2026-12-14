@@ -760,6 +760,13 @@ pub struct LuaWatched {
     pub expires_at_ms: Option<u64>,
 }
 
+/// Where a canvas's post was kept: the group, and the post's number in it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CanvasPosted {
+    pub group: String,
+    pub seq: u64,
+}
+
 /// Who runs a plugin's action. Its handler may ask the person only when they ran it themselves,
 /// or when a canvas they are looking at did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -857,6 +864,18 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
     fn read(&self, pane: &PaneId, scope: Scope) -> Result<PaneText, Refusal>;
 
     fn read_canvas(&self, pane: &PaneId) -> Result<CanvasRead, Refusal>;
+
+    /// Posts `body` as the canvas `pane`, to the pane that opened it or to `group`, a group
+    /// that pane is in. `delivery` is `now` or `when_idle`, and the group's own when unset.
+    fn post_from_canvas(
+        &self,
+        _pane: &PaneId,
+        _body: &str,
+        _group: Option<&str>,
+        _delivery: Option<&str>,
+    ) -> Result<CanvasPosted, Refusal> {
+        Err(Refusal::Declined("this backend does not post for a canvas".to_string()))
+    }
 
     /// A pane's screen as its agent detection reads it, as the daemon encoded it
     /// (`muster.daemon.PaneCapture`), with the manifest the daemon has in use for `base` when one

@@ -167,6 +167,14 @@ fn handle(mut request: Request, origin: Origin) -> Response {
     if origin == Origin::Socket && matches!(payload, request::Payload::CanvasPage(_)) {
         return Response::failure("canvas pages are for the shell. Use `muster canvas read`");
     }
+    // Every pane can reach this socket, and a call that says it is a canvas's page would post
+    // and act as that canvas. Only the window, for the web view that drew the page, may say so.
+    if origin == Origin::Socket && matches!(payload, request::Payload::CanvasBridgeCall(_)) {
+        return Response::failure(
+            "a canvas page's calls come from the page itself, through window.muster. Post with \
+             `muster msg post` and run an action with `muster action run`",
+        );
+    }
     // A drop copies a file of this Mac's, and a click opens a browser without the checks a
     // program's `muster open` meets: both are the person's own gestures, and every SSH pane can
     // reach this socket.
@@ -356,6 +364,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::WriteCanvas(write) => write_canvas(window, write, from_pane),
         request::Payload::ReadCanvas(read) => read_canvas(window, &read, from_pane),
         request::Payload::CanvasPage(page) => canvas_page(&page),
+        request::Payload::CanvasBridgeCall(call) => canvas_bridge_call(call),
         request::Payload::RemoveFromTab(remove) => {
             answer(session::remove_from_tab(window, &PaneId::new(&remove.pane_id)))
         }
@@ -611,7 +620,10 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
 fn leaves_the_chord_armed(payload: &request::Payload) -> bool {
     muster_proto::only_reads(payload)
         || match payload {
-            request::Payload::PressNumberedChord(_) | request::Payload::KeyUp(_) => true,
+            // A canvas page's script calling is not the person doing something else.
+            request::Payload::PressNumberedChord(_)
+            | request::Payload::KeyUp(_)
+            | request::Payload::CanvasBridgeCall(_) => true,
             request::Payload::Mouse(mouse) => {
                 mouse.action == "motion" && matches!(mouse.button.as_str(), "none" | "")
             }
@@ -3178,7 +3190,12 @@ fn plugin_action_stepped(
     use proto::plugin_prompt::Asks;
 
     match step {
-        PluginActionStep::Done(outcome) if outcome.exit == 0 => Ok(Response::noted(outcome.stdout)),
+        PluginActionStep::Done(outcome) if outcome.exit == 0 => Ok(Response {
+            payload: Some(response::Payload::Ok(proto::Ok {
+                note: outcome.stdout,
+                result_json: outcome.json,
+            })),
+        }),
         PluginActionStep::Done(outcome) if outcome.stderr.is_empty() => {
             Err(format!("The action exited with status {}.", outcome.exit))
         }
@@ -3941,14 +3958,76 @@ fn read_canvas(window: WindowId, read: &proto::ReadCanvas, from: &str) -> Respon
     placed(read, &target)
 }
 
+/// What a canvas's page asked for through `window.muster`.
+fn canvas_bridge_call(call: proto::CanvasBridgeCall) -> Response {
+    use proto::canvas_bridge_call::Call;
+    use session::canvas_bridge;
+
+    if call.daemon_id.is_empty() || call.pane_id.is_empty() {
+        return Response::failure("a canvas page's call needs its daemon and pane IDs");
+    }
+    let daemon = DaemonId::new(&call.daemon_id);
+    let canvas = PaneId::new(&call.pane_id);
+    match call.call {
+        Some(Call::Post(post)) => {
+            let posted = canvas_bridge::post(
+                &daemon,
+                &canvas,
+                &post.body,
+                post.group.as_deref(),
+                post.delivery.as_deref(),
+            );
+            match posted {
+                Ok(posted) => Response {
+                    payload: Some(response::Payload::CanvasBridgePosted(
+                        proto::CanvasBridgePosted { group: posted.group, seq: posted.seq },
+                    )),
+                },
+                Err(refusal) => refused_to_a_page(refusal),
+            }
+        }
+        Some(Call::Action(run)) => {
+            let ran = canvas_bridge::run_action(
+                &daemon,
+                &canvas,
+                &run.action,
+                &run.args_json,
+                run.pane.as_deref(),
+            );
+            match ran {
+                Ok(step) => plugin_action_stepped(&daemon, step).unwrap_or_else(Response::failure),
+                Err(refusal) => refused_to_a_page(refusal),
+            }
+        }
+        None => Response::failure("a canvas page's call is a post or an action"),
+    }
+}
+
+/// A refusal as a page hears it: the sentence alone, which its script is handed as an error's
+/// message, with none of what is added for somebody reading a refusal in a terminal.
+fn refused_to_a_page(refusal: Refusal) -> Response {
+    match refusal {
+        Refusal::Unanswered { detail, .. } => Response::unanswered(detail),
+        refusal => Response::failure(refusal.detail()),
+    }
+}
+
 fn canvas_page(page: &proto::CanvasPage) -> Response {
     if page.daemon_id.is_empty() || page.pane_id.is_empty() {
         return Response::failure("a canvas page needs its daemon and pane IDs");
     }
-    let read = session::read_canvas(&DaemonId::new(&page.daemon_id), &PaneId::new(&page.pane_id));
+    let daemon = DaemonId::new(&page.daemon_id);
+    let canvas = PaneId::new(&page.pane_id);
+    let read = session::read_canvas(&daemon, &canvas);
     relayed(read.and_then(|read| {
         let page = canvas::render(&read.document, session::canvas_policy())
             .map_err(|_| Refusal::Declined("canvas text must be UTF-8".into()))?;
+        let identity = page
+            .policy
+            .bridge_enabled
+            .then(|| session::canvas_bridge::identity(&daemon, &canvas))
+            .flatten()
+            .unwrap_or_default();
         Ok(Response {
             payload: Some(response::Payload::CanvasRendered(proto::CanvasRendered {
                 revision: read.revision,
@@ -3967,6 +4046,8 @@ fn canvas_page(page: &proto::CanvasPage) -> Response {
                 bridge_enabled: page.policy.bridge_enabled,
                 allow_navigation: page.policy.allow_navigation,
                 persistent_store: page.policy.persistent_store,
+                callsign: identity.callsign,
+                opener: identity.opener,
             })),
         })
     }))

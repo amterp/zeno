@@ -1,0 +1,486 @@
+//! What a canvas's page asks for through `window.muster`, carried to a real daemon: a post kept
+//! as the canvas's, a plugin's action run with the canvas as its caller, and every call a page
+//! is refused. A page is a document a model wrote, so each refusal here is a boundary.
+
+use muster::proto::{
+    AnswerPluginPrompt, CanvasBridgeCall, CanvasDocument, CanvasKind, CanvasPage, CanvasRendered,
+    Made, OpenCanvas, OpenWindow, PluginPrompt, ReloadConfig, Request, Response, RunAction,
+    Startup, canvas_bridge_call, open_canvas, request, response,
+};
+use muster::testing::assert_ok;
+use muster_daemon_proto as daemon_proto;
+use muster_harness::requests::{close_request, create, expect, in_new_tab, make};
+use muster_harness::{Daemon, until};
+use prost::Message;
+use serde_json::{Value, json};
+
+const MANIFEST: &str = "name = \"fixture\"\nversion = \"1.0.0\"\napi = \"0.3\"\n";
+const INIT: &str = r#"
+local function said(ctx)
+  return { json = {
+    caller = ctx.caller,
+    interactive = ctx.interactive,
+    pane = ctx.pane and ctx.pane.pane or muster.null,
+    caller_pane = ctx.caller_pane and ctx.caller_pane.pane or muster.null,
+    args = ctx.args,
+  } }
+end
+muster.action("who", {
+  title = "Who asked", pane = "optional", args = { word = { type = "string" } },
+}, said)
+muster.action("apart", { title = "Takes no pane" }, said)
+muster.action("ask", { title = "Ask", interactive = true }, function()
+  local color = ui.pick{ title = "Which color?", options = { "red", "green" } }
+  local name = ui.input{ title = "Name it", placeholder = "a name" }
+  return { text = (color or "none") .. " " .. (name or "none"), json = { color = color } }
+end)
+"#;
+
+/// A window on a daemon that runs the plugin, with the terminal `p1` and an HTML canvas `p1`
+/// opened beside it.
+struct Bench {
+    daemon: Daemon,
+    config: std::path::PathBuf,
+    base: String,
+    canvas: Made,
+}
+
+fn bench() -> Bench {
+    muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
+    let files: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", INIT)];
+    let daemon = Daemon::start_with_plugins(muster_harness::built_daemon(), &[("fixture", files)]);
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    let config = daemon.muster_config();
+    assert_ok(&dispatch(request::Payload::Startup(Startup {
+        config_path: config.to_string_lossy().into_owned(),
+        ..Startup::default()
+    })));
+    assert_ok(&dispatch(request::Payload::OpenWindow(OpenWindow::default())));
+    let run = || {
+        dispatch(request::Payload::RunAction(RunAction {
+            action: "fixture.apart".into(),
+            pane: "p1".into(),
+            ..RunAction::default()
+        }))
+    };
+    until(
+        "the plugin's actions to reach the window",
+        || matches!(run().payload, Some(response::Payload::Ok(_))),
+        || format!("it answers {:?}", run().payload),
+    );
+    let canvas = open_from("p1", CanvasKind::Html);
+    let base = std::fs::read_to_string(&config).unwrap();
+    Bench { daemon, config, base, canvas }
+}
+
+impl Bench {
+    /// Saves `canvas_policy` as `mode` and has the window read it.
+    fn set_policy(&self, mode: &str) {
+        std::fs::write(&self.config, format!("canvas_policy = \"{mode}\"\n{}", self.base)).unwrap();
+        assert_ok(&dispatch(request::Payload::ReloadConfig(ReloadConfig {})));
+    }
+}
+
+/// Opens a canvas of `kind` beside `p1`, as `opener` when it names a pane and as the person
+/// otherwise, and waits for the window to hold it.
+fn open_from(opener: &str, kind: CanvasKind) -> Made {
+    let mut request = Request::new(request::Payload::OpenCanvas(OpenCanvas {
+        placement: Some(open_canvas::Placement::Beside(open_canvas::Beside {
+            pane_id: "p1".into(),
+            side: "right".into(),
+            ratio: 0.5,
+            ..open_canvas::Beside::default()
+        })),
+        document: Some(CanvasDocument {
+            kind: kind.into(),
+            body: b"<button>Send</button>".to_vec(),
+            title: "Form".into(),
+            ..CanvasDocument::default()
+        }),
+        ..OpenCanvas::default()
+    }));
+    request.from_pane = opener.into();
+    let answered = decoded(&muster::dispatch(&request.encode_to_vec()));
+    let Some(response::Payload::Made(made)) = answered.payload else {
+        panic!("open returned {answered:?}")
+    };
+    until(
+        "the window to hold the canvas",
+        || !reason_of(&acting(&made.pane_id, "fixture.none", None, "")).starts_with("no pane"),
+        || "the canvas never reached the window".into(),
+    );
+    made
+}
+
+fn call(canvas: &str, call: canvas_bridge_call::Call) -> request::Payload {
+    request::Payload::CanvasBridgeCall(CanvasBridgeCall {
+        daemon_id: "local".into(),
+        pane_id: canvas.into(),
+        call: Some(call),
+    })
+}
+
+fn post(canvas: &str, body: &str, group: Option<&str>, delivery: Option<&str>) -> request::Payload {
+    call(
+        canvas,
+        canvas_bridge_call::Call::Post(canvas_bridge_call::Post {
+            body: body.into(),
+            group: group.map(str::to_string),
+            delivery: delivery.map(str::to_string),
+        }),
+    )
+}
+
+fn action(canvas: &str, action: &str, pane: Option<&str>, args_json: &str) -> request::Payload {
+    call(
+        canvas,
+        canvas_bridge_call::Call::Action(canvas_bridge_call::Action {
+            action: action.into(),
+            args_json: args_json.into(),
+            pane: pane.map(str::to_string),
+        }),
+    )
+}
+
+fn acting(canvas: &str, id: &str, pane: Option<&str>, args_json: &str) -> Response {
+    dispatch(action(canvas, id, pane, args_json))
+}
+
+/// What the action's handler returned as data.
+fn result(response: Response) -> Value {
+    match response.payload {
+        Some(response::Payload::Ok(ok)) => {
+            serde_json::from_str(ok.result_json.as_deref().expect("the handler returned data"))
+                .unwrap()
+        }
+        other => panic!("no outcome: {other:?}"),
+    }
+}
+
+fn reason_of(response: &Response) -> String {
+    match &response.payload {
+        Some(response::Payload::Failure(failure)) => failure.reason.clone(),
+        other => panic!("not refused: {other:?}"),
+    }
+}
+
+fn refused(payload: request::Payload) -> String {
+    reason_of(&dispatch(payload))
+}
+
+fn question(response: Response) -> PluginPrompt {
+    match response.payload {
+        Some(response::Payload::PluginPrompt(prompt)) => prompt,
+        other => panic!("no question: {other:?}"),
+    }
+}
+
+fn answer(prompt: &PluginPrompt, answer: &str) -> Response {
+    dispatch(request::Payload::AnswerPluginPrompt(AnswerPluginPrompt {
+        daemon_id: prompt.daemon_id.clone(),
+        id: prompt.id,
+        answer: Some(answer.into()),
+        window_closed: false,
+    }))
+}
+
+fn page(canvas: &str) -> CanvasRendered {
+    let answered = dispatch(request::Payload::CanvasPage(CanvasPage {
+        pane_id: canvas.into(),
+        daemon_id: "local".into(),
+    }));
+    match answered.payload {
+        Some(response::Payload::CanvasRendered(rendered)) => rendered,
+        other => panic!("page returned {other:?}"),
+    }
+}
+
+fn dispatch(payload: request::Payload) -> Response {
+    decoded(&muster::dispatch(&Request::new(payload).encode_to_vec()))
+}
+
+fn from_socket(payload: request::Payload) -> Response {
+    decoded(&muster::dispatch_from_socket(&Request::new(payload).encode_to_vec()))
+}
+
+fn decoded(reply: &[u8]) -> Response {
+    Response::decode(reply).expect("the core answers with a response this build knows")
+}
+
+/// The posts kept in the group `p1` alone is in, where a canvas it opened posts, as (author,
+/// whether a canvas wrote it, body). None when there is no such group yet.
+fn kept(daemon: &Daemon) -> Vec<(String, bool, String)> {
+    use daemon_proto::msg_answer::{Answer, AuthorKind, entry::What};
+    use daemon_proto::msg_request::{Caller, Log, Request as Asked};
+    let log = daemon_proto::request::Service::Msg(daemon_proto::MsgRequest {
+        caller: Some(Caller::default()),
+        request: Some(Asked::Log(Log { group: until_callsign(daemon, "p1"), ..Log::default() })),
+    });
+    let asked = daemon.connect().ask(log);
+    if asked.outcome() != daemon_proto::Outcome::Done {
+        return Vec::new();
+    }
+    let Some(daemon_proto::answer::Detail::Msg(daemon_proto::MsgAnswer {
+        answer: Some(Answer::Entries(entries)),
+        ..
+    })) = asked.answer.detail
+    else {
+        panic!("expected entries: {:?}", asked.answer);
+    };
+    let entries = entries.groups.into_iter().flat_map(|group| group.entries);
+    entries
+        .filter_map(|entry| match entry.what {
+            Some(What::Post(post)) => {
+                Some((post.author.clone(), post.author_kind() == AuthorKind::Canvas, post.body))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A page's post is kept as its canvas's and reaches the pane that opened the canvas, and the
+/// page is told who it is and who opened it.
+#[test]
+fn a_page_posts_as_its_canvas_to_the_pane_that_opened_it() {
+    let _turn = muster::testing::fresh_session();
+    let bench = bench();
+    let canvas = &bench.canvas;
+
+    let told = page(&canvas.pane_id);
+    assert!(told.bridge_enabled);
+    let opener = until_callsign(&bench.daemon, "p1");
+    assert_eq!((told.callsign.as_str(), told.opener.as_str()), (&*canvas.callsign, &*opener));
+
+    let posted = dispatch(post(&canvas.pane_id, "picked: blue", None, None));
+    let Some(response::Payload::CanvasBridgePosted(posted)) = posted.payload else {
+        panic!("the post answered {posted:?}")
+    };
+    assert_eq!((posted.group.as_str(), posted.seq > 0), (opener.as_str(), true));
+    assert_eq!(kept(&bench.daemon), [(canvas.pane_id.clone(), true, "picked: blue".to_string())]);
+}
+
+/// A page's action runs as the canvas, about the pane that opened it unless the page names
+/// another pane open on the same daemon, by id or by callsign, and the page gets back what
+/// the handler returned.
+#[test]
+fn a_page_runs_a_plugin_action_as_its_canvas() {
+    let _turn = muster::testing::fresh_session();
+    let bench = bench();
+    let canvas = bench.canvas.pane_id.as_str();
+    let mut control = bench.daemon.connect();
+    make(&mut control, create("p2", in_new_tab("t2")));
+    let other = until_callsign(&bench.daemon, "p2");
+    until(
+        "the window to hold p2",
+        || {
+            acting(canvas, "fixture.who", Some("p2"), "")
+                .payload
+                .is_some_and(|payload| matches!(payload, response::Payload::Ok(_)))
+        },
+        || format!("{:?}", acting(canvas, "fixture.who", Some("p2"), "").payload),
+    );
+
+    let said = |pane: Option<&str>, about: Value| {
+        assert_eq!(
+            result(acting(canvas, "fixture.who", pane, r#"{"word":"hi"}"#)),
+            json!({
+                "caller": "canvas", "interactive": true, "pane": about, "caller_pane": canvas,
+                "args": { "word": "hi" },
+            }),
+            "naming {pane:?}"
+        );
+    };
+    said(None, json!("p1"));
+    said(Some("p2"), json!("p2"));
+    said(Some(&other), json!("p2"));
+    assert_eq!(result(acting(canvas, "fixture.apart", Some("p2"), ""))["pane"], Value::Null);
+}
+
+fn until_callsign(daemon: &Daemon, pane: &str) -> String {
+    muster_harness::until_some("the pane to have a callsign", || {
+        muster_harness::requests::snapshot(&mut daemon.connect())
+            .panes
+            .iter()
+            .find(|held| held.pane == pane)
+            .and_then(|held| held.callsign.clone())
+            .filter(|callsign| !callsign.is_empty())
+    })
+}
+
+/// What an action asks comes back for the window to ask, and the answer to the last question
+/// carries what the handler returned.
+#[test]
+fn a_pages_action_asks_through_the_window_and_returns_its_data() {
+    let _turn = muster::testing::fresh_session();
+    let bench = bench();
+
+    let pick = question(acting(&bench.canvas.pane_id, "fixture.ask", None, ""));
+    assert_eq!((pick.daemon_id.as_str(), pick.title.as_str()), ("local", "Which color?"));
+    let input = question(answer(&pick, "green"));
+    let done = answer(&input, "otter");
+    let Some(response::Payload::Ok(ok)) = &done.payload else { panic!("no outcome: {done:?}") };
+    assert_eq!(ok.note, "green otter");
+    assert_eq!(result(done), json!({ "color": "green" }));
+}
+
+/// Only the window may say a call is a canvas's page's: every pane can reach the command
+/// socket, and a call from there would post and act as any canvas it named.
+#[test]
+fn a_program_on_the_command_socket_cannot_call_as_a_canvas() {
+    let _turn = muster::testing::fresh_session();
+    let bench = bench();
+    let canvas = bench.canvas.pane_id.as_str();
+
+    for payload in
+        [post(canvas, "as the canvas", None, None), action(canvas, "fixture.who", None, "")]
+    {
+        let refused = reason_of(&from_socket(payload));
+        assert!(
+            refused.starts_with("a canvas page's calls come from the page itself"),
+            "{refused}"
+        );
+    }
+    assert!(kept(&bench.daemon).is_empty(), "nothing was posted");
+}
+
+/// A page is refused Muster's own actions, more than it may send, a pane or an action that is
+/// not there, and a delivery that is not one, each in words that say which.
+#[test]
+fn a_page_is_refused_what_a_canvas_may_not_do() {
+    let _turn = muster::testing::fresh_session();
+    let bench = bench();
+    let canvas = bench.canvas.pane_id.as_str();
+    let args_of = |bytes: usize| format!(r#"{{"word":"{}"}}"#, "x".repeat(bytes - 11));
+
+    for (payload, reason) in [
+        (
+            action(canvas, "core.split_right", None, ""),
+            "core.split_right is one of Muster's own actions, and a canvas runs plugin actions \
+             only",
+        ),
+        (
+            action(canvas, "core.close_pane", Some("p1"), ""),
+            "core.close_pane is one of Muster's own actions, and a canvas runs plugin actions only",
+        ),
+        (
+            action(canvas, "fixture.who", None, &args_of(64 * 1024 + 1)),
+            "the action's arguments are 65537 bytes, over the 65536 a canvas may pass",
+        ),
+        (action(canvas, "fixture.who", Some("nowhere"), ""), "no pane called nowhere"),
+        (
+            action(canvas, "fixture.nothing", None, ""),
+            "no plugin action called fixture.nothing on local",
+        ),
+        (action("nowhere", "fixture.who", None, ""), "no pane called nowhere"),
+        (post("nowhere", "hello", None, None), "no pane called nowhere"),
+        (
+            post(canvas, &"x".repeat(1024 * 1024 + 1), None, None),
+            "the message is 1048577 bytes, over the 1048576 a message may be",
+        ),
+        (post(canvas, "", None, None), "the message is empty"),
+        (post(canvas, "hello", None, Some("soon")), "delivery is \"now\" or \"when_idle\""),
+        (post(canvas, "hello", Some("strangers"), None), "strangers is not a group"),
+    ] {
+        let refused = refused(payload);
+        assert!(refused.starts_with(reason), "{refused:?} is not {reason:?}");
+    }
+    let unlisted = dispatch(request::Payload::CanvasBridgeCall(CanvasBridgeCall {
+        daemon_id: "local".into(),
+        pane_id: canvas.into(),
+        call: None,
+    }));
+    assert_eq!(reason_of(&unlisted), "a canvas page's call is a post or an action");
+
+    // The most a page may send is taken.
+    assert_eq!(
+        result(acting(canvas, "fixture.who", None, &args_of(64 * 1024)))["caller"],
+        json!("canvas")
+    );
+    assert!(matches!(
+        dispatch(post(canvas, &"x".repeat(1024 * 1024), None, None)).payload,
+        Some(response::Payload::CanvasBridgePosted(_))
+    ));
+}
+
+/// The bridge is an HTML canvas's and only under `canvas_policy = "unrestricted"`: a terminal,
+/// a Markdown canvas, and an HTML canvas under `offline` or `no-scripts` are refused whatever
+/// the shell forwarded, and such a page is told nothing of who it is.
+#[test]
+fn only_an_unrestricted_html_canvas_has_the_bridge() {
+    let _turn = muster::testing::fresh_session();
+    let bench = bench();
+    let html = bench.canvas.pane_id.as_str();
+    let markdown = open_from("p1", CanvasKind::Markdown).pane_id;
+    let none = |pane: &str| {
+        let refused = [
+            refused(post(pane, "hello", None, None)),
+            refused(action(pane, "fixture.who", None, "")),
+        ];
+        for refused in refused {
+            assert!(
+                refused.contains(
+                    "has no window.muster: only an HTML canvas has one, and only \
+                                  while canvas_policy is \"unrestricted\""
+                ),
+                "{pane}: {refused}"
+            );
+        }
+    };
+
+    none("p1");
+    none(&markdown);
+    assert_eq!(page(&markdown).callsign, "");
+    for mode in ["offline", "no-scripts"] {
+        bench.set_policy(mode);
+        none(html);
+        none(&markdown);
+        let told = page(html);
+        assert_eq!(
+            (told.bridge_enabled, &*told.callsign, &*told.opener),
+            (false, "", ""),
+            "{mode}"
+        );
+    }
+    assert!(kept(&bench.daemon).is_empty(), "nothing was posted under any of them");
+
+    bench.set_policy("unrestricted");
+    assert_eq!(result(acting(html, "fixture.who", None, ""))["pane"], json!("p1"));
+    none(&markdown);
+}
+
+/// A canvas the person opened has no pane to post to or to act on, and one whose opener has
+/// closed has none either. An action that takes no pane still runs.
+#[test]
+fn a_page_with_no_opening_pane_or_a_closed_one_reaches_nobody() {
+    let _turn = muster::testing::fresh_session();
+    let bench = bench();
+    let own = open_from("", CanvasKind::Html).pane_id;
+    assert_eq!(page(&own).opener, "");
+    assert_eq!(refused(post(&own, "hello", None, None)), "canvas has no opening pane");
+    assert_eq!(refused(action(&own, "fixture.who", None, "")), "canvas has no opening pane");
+    assert_eq!(result(acting(&own, "fixture.apart", None, ""))["caller_pane"], json!(own));
+    assert_eq!(result(acting(&own, "fixture.who", Some("p1"), ""))["pane"], json!("p1"));
+
+    let mut control = bench.daemon.connect();
+    make(&mut control, create("p2", in_new_tab("t2")));
+    until(
+        "the window to hold p2",
+        || {
+            matches!(
+                acting(&own, "fixture.who", Some("p2"), "").payload,
+                Some(response::Payload::Ok(_))
+            )
+        },
+        || "p2 never reached the window".into(),
+    );
+    let orphan = open_from("p2", CanvasKind::Html).pane_id;
+    assert_eq!(result(acting(&orphan, "fixture.who", None, ""))["pane"], json!("p2"));
+    expect(&mut control, close_request("p2"), daemon_proto::Outcome::Done);
+    until(
+        "the window to see p2 closed",
+        || refused(action(&orphan, "fixture.who", None, "")) == "opening pane p2 is closed",
+        || refused(action(&orphan, "fixture.who", None, "")),
+    );
+    assert_eq!(refused(post(&orphan, "hello", None, None)), "opening pane p2 is closed");
+    assert_eq!(page(&orphan).opener, "p2");
+}

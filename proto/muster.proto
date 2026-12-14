@@ -148,6 +148,7 @@ message Request {
     ActionUsed action_used = 187;
     RunLua run_lua = 188;
     SyncTelemetry sync_telemetry = 195;
+    CanvasBridgeCall canvas_bridge_call = 190;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -1727,6 +1728,46 @@ message CanvasPage {
   string daemon_id = 2;
 }
 
+// What a canvas's page asked for through `window.muster`. Only the shell sends it, for the web
+// view that drew the canvas, and it is refused unless the pane is an HTML canvas while
+// `canvas_policy` gives its page the bridge. The canvas is the only thing the request says of
+// who is asking: who a post is by and which pane's conversations it may reach are the canvas's
+// own record's to say.
+message CanvasBridgeCall {
+  string daemon_id = 1;
+  string pane_id = 2;
+  oneof call {
+    Post post = 3;
+    Action action = 4;
+  }
+
+  // Posts as the canvas, to the pane that opened it or to a group that pane is in. Answered
+  // with CanvasBridgePosted.
+  message Post {
+    string body = 1;
+    optional string group = 2;
+    // "now" or "when_idle". Unset takes the group's own.
+    optional string delivery = 3;
+  }
+
+  // Runs a plugin's action with the canvas as its caller, about the pane named or else the
+  // pane that opened the canvas. Answered as RunAction is: Ok, whose `result_json` is what the
+  // handler returned, a PluginPrompt for the window to ask, or a Failure.
+  message Action {
+    string action = 1;
+    // A JSON object of at most 64 KiB, or empty.
+    string args_json = 2;
+    // A pane open on the canvas's daemon, by its id, callsign or name.
+    optional string pane = 3;
+  }
+}
+
+// Where a canvas's post was kept.
+message CanvasBridgePosted {
+  string group = 1;
+  uint64 seq = 2;
+}
+
 message CanvasRendered {
   // The revision actually read, which may already be newer than the last event. The shell
   // drops a reply older than the latest observed revision and fetches that revision again.
@@ -1755,6 +1796,11 @@ message CanvasRendered {
   bool allow_navigation = 10;
   // Whether what the page stores outlives the page.
   bool persistent_store = 11;
+  // For `window.muster.info`, and empty unless bridge_enabled: the canvas's callsign, and the
+  // callsign of the pane that opened it, or that pane's id once it has closed. An empty opener
+  // is a canvas no pane opened.
+  string callsign = 12;
+  string opener = 13;
 }
 
 // Sends text to a pane, whether or not anything is showing it.
@@ -2560,6 +2606,7 @@ message Response {
     LuaRan lua_ran = 97;
     LuaWatched lua_watched = 98;
     TelemetrySynced telemetry_synced = 105;
+    CanvasBridgePosted canvas_bridge_posted = 100;
   }
 
   // What a find and a viewport read answered, which the renderer now answers for itself.
@@ -2974,6 +3021,8 @@ message Ok {
   // What whoever asked should know about a change that was made: a compaction queued for an
   // agent that cannot take it yet says what it waits for. Empty for nearly every change.
   string note = 1;
+  // What a plugin's action returned as data, as JSON text, when it returned any.
+  optional string result_json = 2;
 }
 
 message Failure {

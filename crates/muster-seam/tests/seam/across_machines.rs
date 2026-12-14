@@ -1147,6 +1147,58 @@ fn a_canvas_can_split_below_a_pane_on_another_machine_and_take_focus() {
     assert_eq!(held.opened_by.as_deref(), Some(laptop.as_str()));
 }
 
+/// A canvas's page acts only on panes its own daemon holds. A pane the window shows from
+/// another machine is refused by id and by name, in words that say where it is, where the same
+/// action picked from the omni bar would be carried there.
+#[test]
+fn a_canvas_page_cannot_act_on_a_pane_on_another_machine() {
+    use muster::proto::{
+        CanvasBridgeCall, CanvasDocument, CanvasKind, OpenCanvas, canvas_bridge_call, open_canvas,
+    };
+
+    let _turn = muster::testing::fresh_session();
+    let _machines = a_window_showing_two_machines();
+    let laptop = pane_on("laptop").expect("the fixture waited for it");
+    let devenv = pane_on("devenv").expect("the fixture waited for it");
+    let mut open = Request::new(request::Payload::OpenCanvas(OpenCanvas {
+        placement: Some(open_canvas::Placement::Beside(open_canvas::Beside {
+            pane_id: laptop.clone(),
+            side: "right".into(),
+            ratio: 0.5,
+            ..open_canvas::Beside::default()
+        })),
+        document: Some(CanvasDocument {
+            kind: CanvasKind::Html.into(),
+            body: b"<button>Send</button>".to_vec(),
+            ..CanvasDocument::default()
+        }),
+        ..OpenCanvas::default()
+    }));
+    open.from_pane.clone_from(&laptop);
+    let opened = Response::decode(muster::dispatch(&open.encode_to_vec()).as_slice()).unwrap();
+    let canvas = made(opened);
+
+    let about = |pane: &str| {
+        refusal(request::Payload::CanvasBridgeCall(CanvasBridgeCall {
+            daemon_id: "laptop".into(),
+            pane_id: canvas.clone(),
+            call: Some(canvas_bridge_call::Call::Action(canvas_bridge_call::Action {
+                action: "fixture.who".into(),
+                args_json: String::new(),
+                pane: Some(pane.into()),
+            })),
+        }))
+    };
+    let elsewhere = |pane: &str| format!("pane {pane} is on another machine than this canvas");
+    until(
+        "the window to hold the canvas",
+        || about(&devenv) == elsewhere(&devenv),
+        || about(&devenv),
+    );
+    assert_eq!(about(ON_DEVENV), elsewhere(ON_DEVENV));
+    assert_eq!(about("nowhere"), "no pane called nowhere");
+}
+
 /// A machine on a daemon from before a tab could span machines keeps a tab the old way: a pane
 /// made there joins the tab as that machine's part, beside the others, and a pane cannot be
 /// dropped beside another machine's.

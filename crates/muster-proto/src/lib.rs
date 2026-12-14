@@ -191,6 +191,7 @@ pub fn names(payload: &request::Payload) -> Option<Names<'_>> {
         Payload::WriteCanvas(write) => pane(&write.pane_id),
         Payload::ReadCanvas(read) => pane(&read.pane_id),
         Payload::CanvasPage(page) => pane(&page.pane_id),
+        Payload::CanvasBridgeCall(call) => pane(&call.pane_id),
         Payload::CreateTab(create) => pane(&create.pane_id),
         Payload::ZoomPane(zoom) => pane(&zoom.pane_id),
         Payload::ResizePane(resize) => pane(&resize.pane_id),
@@ -339,7 +340,9 @@ impl Response {
 
     /// A change made, with something its asker should know about it.
     pub fn noted(note: impl Into<String>) -> Response {
-        Response { payload: Some(response::Payload::Ok(Ok { note: note.into() })) }
+        Response {
+            payload: Some(response::Payload::Ok(Ok { note: note.into(), result_json: None })),
+        }
     }
 
     /// A refusal, written for whoever finds it in a log rather than for a caller that

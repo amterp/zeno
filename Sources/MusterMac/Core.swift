@@ -2707,6 +2707,7 @@ public enum Core {
     case .writeCanvas: return "write_canvas"
     case .readCanvas: return "read_canvas"
     case .canvasPage: return "canvas_page"
+    case .canvasBridgeCall: return "canvas_bridge_call"
     case .setTabColor: return "set_tab_color"
     case .setPaneColor: return "set_pane_color"
     case .endNumberedChord: return "end_numbered_chord"

@@ -566,6 +566,7 @@ pub(crate) fn named(payload: &response::Payload) -> &'static str {
         response::Payload::CanvasWritten(_) => "a canvas write",
         response::Payload::CanvasRead(_) => "a canvas document",
         response::Payload::CanvasRendered(_) => "a rendered canvas",
+        response::Payload::CanvasBridgePosted(_) => "where a canvas's post was kept",
         response::Payload::CanvasKeyHandled(_) => "a canvas key's outcome",
         response::Payload::OmniBarResults(_) => "omni bar results",
         response::Payload::ContextMenuActions(_) => "the plugin actions for a context menu",
