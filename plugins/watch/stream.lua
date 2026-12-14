@@ -133,8 +133,11 @@ return function(ops)
       watch.stream_group, watch.stream_entry = nil, nil
       ops.persist(watch)
       local heading = "watch " .. watch.id .. " output #" .. stream.sequence .. " [" .. daemon .. "]"
-      local intent = ops.post(watch, heading .. body, operation)
-      stream.sent = { outcome = intent and intent.outcome or (not intent and "refused") }
+      if watch.notify then ops.notify(watch, heading .. body, operation .. ":banner") end
+      if watch.wake then
+        local intent = ops.post(watch, heading .. body, operation)
+        stream.sent = { outcome = intent and intent.outcome or (not intent and "refused") }
+      end
     end
   end
 
@@ -223,7 +226,7 @@ return function(ops)
     end,
     recover = function(watch, part)
       local stream = new_stream(watch, part)
-      if stream.sequence > 0 then
+      if watch.wake and stream.sequence > 0 then
         local last = muster.intent(watch.id .. ":wake:" .. stream.sequence)
         stream.sent = {
           outcome = last and last.outcome or (not last and "done"),

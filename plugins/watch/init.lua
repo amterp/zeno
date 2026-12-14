@@ -121,27 +121,58 @@ local function post(watch, body, operation)
   }
 end
 
-local function terminal_post(watch, body)
-  if watch.notice_sent then return end
-  if not watch.retain_until_ms then retain_until(watch, after_ms(RETENTION_MS)) end
-  local operation = watch.id .. ":ended"
+local function notify(watch, body, operation)
+  return ui.banner{
+    about = watch.owner or watch.wake, body = body, operation = operation,
+    delivery = "now", no_reply = true, await = false, retry_after = "0s",
+  }
+end
+
+local terminal_deliveries = {
+  { enabled = "wake", sent = "notice_sent", suffix = ":ended", send = post },
+  { enabled = "notify", sent = "banner_sent", suffix = ":banner:ended", send = notify },
+}
+
+local function terminal_delivery(watch, body, delivery)
+  if not watch[delivery.enabled] or watch[delivery.sent] then return end
+  local operation = watch.id .. delivery.suffix
   local previous = muster.intent(operation)
   if previous and previous.outcome == "done" then
-    watch.notice_sent, watch.notice_body = true, nil
+    watch[delivery.sent] = true
     persist(watch)
   elseif not previous or previous.outcome then
-    watch.notice_body = watch.notice_body or body
-    persist(watch)
-    post(watch, watch.notice_body, operation)
+    delivery.send(watch, body, operation)
   end
 end
 
+local function terminal_post(watch, body)
+  if not watch.retain_until_ms then retain_until(watch, after_ms(RETENTION_MS)) end
+  watch.notice_body = watch.notice_body or body
+  persist(watch)
+  for _, delivery in ipairs(terminal_deliveries) do
+    terminal_delivery(watch, watch.notice_body, delivery)
+  end
+end
+
+local function notice_pending(watch)
+  for _, delivery in ipairs(terminal_deliveries) do
+    if watch[delivery.enabled] and not watch[delivery.sent] then return true end
+  end
+  return false
+end
+
 muster.on("intent.ended", function(ev)
-  local id = ev.operation:match("^(w_%d+):ended$")
+  if ev.outcome ~= "done" then return end
+  local id, suffix = ev.operation:match("^(w_%d+)(:.*)$")
   local watch = watches[id]
-  if watch and ev.outcome == "done" then
-    watch.notice_sent, watch.notice_body = true, nil
-    persist(watch)
+  if not watch then return end
+  for _, delivery in ipairs(terminal_deliveries) do
+    if suffix == delivery.suffix then
+      watch[delivery.sent] = true
+      if not notice_pending(watch) then watch.notice_body = nil end
+      persist(watch)
+      return
+    end
   end
 end)
 
@@ -241,12 +272,12 @@ local function lifetime(ctx)
   local caller = ctx.caller_pane or (ctx.pane and ctx.pane.pane)
   local owner = not flags.detached and caller and muster.pane(caller) or nil
   if flags.timeout and flags.forever then return nil, "choose one of --timeout and --forever" end
-  if not owner and (not flags.wake or not (flags.timeout or flags.forever)) then
+  if not owner and (not (flags.wake or flags.notify) or not (flags.timeout or flags.forever)) then
     return nil, "detached watches require --timeout <duration> or --forever and a delivery target (--wake <pane>, --notify, or -- <argv...>)"
   end
-  local wake = flags.wake and lookup_pane(flags.wake) or not flags.wake and owner
-  if not wake then return nil, "no pane matches --wake " .. flags.wake end
-  return { owner = owner, wake = wake, timeout_ms = flags.timeout }
+  local wake = flags.wake and lookup_pane(flags.wake) or not flags.wake and not flags.notify and owner
+  if flags.wake and not wake then return nil, "no pane matches --wake " .. flags.wake end
+  return { owner = owner, wake = wake, notify = flags.notify, timeout_ms = flags.timeout }
 end
 
 local function add(ctx)
@@ -283,9 +314,10 @@ local function add(ctx)
     created_at_ms = muster.now_ms(),
     owner = life.owner and life.owner.pane or nil,
     owner_name = life.owner and pane_name(life.owner) or nil,
-    wake = life.wake.pane,
-    wake_daemon = life.wake.source and life.wake.source.daemon or nil,
-    wake_name = pane_name(life.wake),
+    wake = life.wake and life.wake.pane or nil,
+    wake_daemon = life.wake and life.wake.source and life.wake.source.daemon or nil,
+    wake_name = life.wake and pane_name(life.wake) or nil,
+    notify = life.notify,
     timeout_ms = life.timeout_ms,
     deadline_at_ms = life.timeout_ms and after_ms(life.timeout_ms) or nil,
   }
@@ -683,7 +715,7 @@ end)
 
 conditions.stream = require("stream"){
   command_options = command_options, command_argv = command_argv,
-  readable_output = readable_output, post = post, terminal_post = terminal_post,
+  readable_output = readable_output, post = post, notify = notify, terminal_post = terminal_post,
   finish = finish, matched = matched, persist = persist,
 }
 
@@ -736,7 +768,7 @@ local function boot(how)
       local at_ms = watch.retain_until_ms
         or (watch.notice_sent or watch.notice_body) and watch.ended_at_ms + RETENTION_MS
       if at_ms then retain_until(watch, at_ms) end
-      if watches[watch.id] and not watch.notice_sent then
+      if watches[watch.id] and notice_pending(watch) then
         if watch.condition == "stream" and not watch.notice_body then
           conditions.stream.recover(watch, stream)
           conditions.stream.finish(watch)
@@ -761,6 +793,7 @@ local add_flags = {
   timeout = { type = "duration", help = "End the watch after this duration." },
   forever = { type = "bool", help = "Allow a detached watch to run indefinitely." },
   wake = { type = "pane", help = "Wake this pane when the watch has news." },
+  notify = { type = "bool", help = "Raise a banner in Muster when the watch has news." },
   pane = { type = "pane", repeatable = true, help = "Watch this pane. Repeat to require each pane to match." },
   ["until"] = { type = "string", help = "Comma-separated states accepted for each watched pane." },
   ["fail-on-close"] = { type = "bool", help = "Fail as soon as a watched pane closes." },
