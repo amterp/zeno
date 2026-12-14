@@ -63,6 +63,9 @@ class Ran:
             kept_times.write_text(json.dumps(times or {}))
             record = root / "failed-tests.jsonl"
             slow_waits = root / "slow-waits.jsonl"
+            live_home = root / "live-home"
+            live_home.mkdir()
+            (live_home / "config.toml").write_text("# caller's config\n")
 
             result = subprocess.run(
                 [
@@ -77,6 +80,9 @@ class Ran:
                     "PATH": f"{root}:{os.environ['PATH']}",
                     "PYTHONPATH": str(TOOLS),
                     "PYTHONDONTWRITEBYTECODE": "1",
+                    "MUSTER_HOME": str(live_home),
+                    "MUSTER_CONFIG": str(live_home / "config.toml"),
+                    "MUSTER_DAEMON_SOCKET": str(live_home / "live.sock"),
                 },
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -84,6 +90,7 @@ class Ran:
                 timeout=180,
             )
             self.code = result.returncode
+            self.live_home_touched = (live_home / "written").exists()
             self.output = result.stdout
             self.times = json.loads(kept_times.read_text())
             self.failed = []
@@ -123,6 +130,11 @@ def a_green_run_leaves_no_record():
     ran = Ran({"suite": {"a": ["pass"]}, "healthy": {"b": ["pass"]}})
     expect(ran.code == 0 and ran.failed == [] and ran.report == "", ran)
     expect(ran.ran == {"suite.a": 1, "healthy.b": 1}, ran)
+
+
+def a_job_cannot_reach_the_callers_muster_home():
+    ran = Ran({"suite": {"home": ["probe home"]}}, *SPLIT)
+    expect(ran.code == 0 and not ran.live_home_touched and ran.ran == {"suite.home": 1}, ran)
 
 
 def a_test_that_passes_alone_twice_is_flaky():
@@ -266,6 +278,7 @@ def only_a_module_asked_for_runs_of_its_binary():
 
 CHECKS = [
     a_green_run_leaves_no_record,
+    a_job_cannot_reach_the_callers_muster_home,
     a_test_that_passes_alone_twice_is_flaky,
     a_test_that_fails_again_is_a_failure,
     a_rerun_that_matches_no_test_is_a_failure,

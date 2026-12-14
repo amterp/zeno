@@ -38,6 +38,15 @@ def outcome(test):
     return outcomes[min(times, len(outcomes) - 1)]
 
 
+def probe_home():
+    home = Path(os.environ["MUSTER_HOME"])
+    saw_live_home = (home / "config.toml").exists()
+    (home / "written").touch()
+    if saw_live_home or "MUSTER_CONFIG" in os.environ or "MUSTER_DAEMON_SOCKET" in os.environ:
+        return "fail"
+    return "pass"
+
+
 if name == "cargo":
     if "--no-run" in args:
         for binary in plan:
@@ -61,6 +70,8 @@ else:
     unlisted = 0
     for test in tests:
         ended = outcome(test)
+        if ended == "probe home":
+            ended = probe_home()
         if ended == "slow pass":
             with open(os.environ["MUSTER_SLOW_WAITS"], "a") as waits:
                 waits.write(json.dumps({"binary": name, "test": test, "waited_for": "it",

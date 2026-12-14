@@ -72,6 +72,12 @@ for number, test in enumerate(plan):
         print("thread '<unnamed>' panicked at crates/muster-seam/src/lib.rs:7:5:", file=sys.stderr)
         print({PANIC_REASON!r}, file=sys.stderr)
         print({CORE_PANIC!r}, file=sys.stderr)
+    if ended == "probe home":
+        home = Path(os.environ["MUSTER_HOME"])
+        saw_live_home = (home / "config.toml").exists()
+        (home / "written").touch()
+        if saw_live_home or "MUSTER_CONFIG" in os.environ or "MUSTER_DAEMON_SOCKET" in os.environ:
+            ended = "fail"
     if ended == "fail":
         failed = True
         print(f"{{test}} said why", flush=True)
@@ -100,6 +106,9 @@ class Ran:
     def __init__(self, plan, *, swift, before=None, impatient=False, stacks=""):
         with tempfile.TemporaryDirectory(prefix="muster-run-swift-tests-") as directory:
             root = Path(directory)
+            live_home = root / "live-home"
+            live_home.mkdir()
+            (live_home / "config.toml").write_text("# caller's config\n")
             (root / "plan.json").write_text(json.dumps(plan))
             (root / "stacks.txt").write_text(stacks)
             record = root / "failed.jsonl"
@@ -107,11 +116,14 @@ class Ran:
                 record.write_text(json.dumps(before) + "\n")
             runner = [sys.executable, "-c", IMPATIENT] if impatient else [sys.executable, TOOLS / "run-swift-tests.py"]
             env = {**os.environ, "PATH": f"{swift}:{os.environ['PATH']}", "PYTHONPATH": str(TOOLS),
-                   "PYTHONDONTWRITEBYTECODE": "1"}
+                   "PYTHONDONTWRITEBYTECODE": "1", "MUSTER_HOME": str(live_home),
+                   "MUSTER_CONFIG": str(live_home / "config.toml"),
+                   "MUSTER_DAEMON_SOCKET": str(live_home / "live.sock")}
             env.pop("GITHUB_ACTIONS", None)
             ran = subprocess.run([*runner, "--failed-tests", record], cwd=root, env=env, text=True,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=50)
             self.code, self.output = ran.returncode, ran.stdout
+            self.live_home_touched = (live_home / "written").exists()
             self.failed = [json.loads(line) for line in record.read_text().splitlines()] if record.exists() else []
             self.report = subprocess.run(
                 [sys.executable, TOOLS / "gate-report.py", "--failed-tests", record], env=env, text=True,
@@ -132,6 +144,11 @@ def expect(holds, ran):
 def a_green_run_records_nothing(swift):
     ran = Ran({PLAIN: ["pass"], NESTED: ["known"], LONGER: ["warn"]}, swift=swift)
     expect(ran.code == 0 and ran.failed == [] and ran.runs == [["test"]] and ran.report == "", ran)
+
+
+def a_swift_run_cannot_reach_the_callers_muster_home(swift):
+    ran = Ran({PLAIN: ["probe home"]}, swift=swift)
+    expect(ran.code == 0 and ran.runs == [["test"]] and not ran.live_home_touched, ran)
 
 
 def a_core_panic_fails_an_otherwise_green_run(swift):
@@ -232,6 +249,7 @@ def what_the_rust_run_recorded_is_kept(swift):
 
 CHECKS = [
     a_green_run_records_nothing,
+    a_swift_run_cannot_reach_the_callers_muster_home,
     a_core_panic_fails_an_otherwise_green_run,
     a_core_panic_on_retry_is_a_failure,
     a_test_that_passes_alone_twice_is_flaky,
