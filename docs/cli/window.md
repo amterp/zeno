@@ -270,9 +270,9 @@ One entry per pane every followed daemon holds, on screen or not, whichever wind
 - `crash` - how the pane's agent ended, while `state` is `crashed`; `null` otherwise. It has a
   `number`, a `since_ms`, the `exit_status`, the `signal`'s name (`SIGSEGV`, empty when the agent
   exited by itself), the `harness` that crashed, and `resumes`, which says whether
-  `muster pane restart` can bring its session back. `report_path` is the crash report macOS wrote
-  for it, empty when there is none, and `report_pending` is true while Muster is still looking
-  for one.
+  `muster pane restart` can bring its session back. `report_path` holds the path to the macOS crash
+  report or Linux systemd core dump if Muster found one. `report_pending` is true while Muster
+  is still looking for a file, and `report_path` stays empty until it finds one.
   `orphan.parent_closing` identifies the parent's closing and `orphan.kept` says whether someone
   took over the helper. See the pane contract in `docs/contracts.md` for the episode fields.
 - `in_reach` - whether the agent can receive a message now, including at work while its hook
@@ -529,7 +529,8 @@ until an agent starts in the pane, somebody types into it, or `muster pane resta
 session the agent had reported. It survives a daemon restart, which does not resume that session
 either. On macOS, a death by a signal that leaves a crash report (`SIGSEGV`, `SIGBUS`, `SIGABRT`
 and the like) has Muster look in `~/Library/Logs/DiagnosticReports` for a minute for the report
-naming the agent's process.
+naming the agent's process. On Linux, when the kernel pipes dumps to systemd-coredump, Muster can
+report a matching, readable core dump saved in `/var/lib/systemd/coredump` on the agent's machine.
 
 `unreachable` is a pane on a machine the window cannot reach: a dropped VPN, or a devenv that
 rebooted and took its agents with it. What its daemon last said is a guess about the present, so

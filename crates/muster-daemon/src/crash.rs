@@ -7,9 +7,14 @@
 //! state.
 
 use std::path::{Path, PathBuf};
-use std::time::{Duration, UNIX_EPOCH};
+use std::time::Duration;
+#[cfg(any(target_os = "macos", test))]
+use std::time::UNIX_EPOCH;
 
 use crate::command_status::Exit;
+
+#[cfg(target_os = "linux")]
+mod systemd;
 
 /// What a shell reports for a command the person interrupted: 128 + SIGINT.
 const INTERRUPTED: i32 = 130;
@@ -34,6 +39,7 @@ pub(crate) const TYPING_LOOKED_FOR_EVERY: Duration = Duration::from_secs(1);
 const REPORT_WRITTEN_EARLY_MS: u64 = 5_000;
 
 /// The largest crash report read. The ones measured are under 200 KB.
+#[cfg(any(target_os = "macos", test))]
 const REPORT_BYTES_MAX: u64 = 8 * 1024 * 1024;
 
 /// The exit status of an agent that crashed, given how the last command in its pane ended. An
@@ -76,13 +82,36 @@ pub(crate) fn leaves_report(signal: &str) -> bool {
     matches!(signal, "SIGSEGV" | "SIGBUS" | "SIGABRT" | "SIGILL" | "SIGFPE" | "SIGTRAP" | "SIGSYS")
 }
 
-/// Where this system keeps a person's crash reports, when the daemon knows how to read them.
-pub(crate) fn reports_directory() -> Option<PathBuf> {
-    if !cfg!(target_os = "macos") {
-        return None;
+#[derive(Debug)]
+enum ReportSource {
+    #[cfg(any(target_os = "macos", test))]
+    DiagnosticReports(PathBuf),
+    #[cfg(target_os = "linux")]
+    Systemd(PathBuf),
+}
+
+impl ReportSource {
+    fn available() -> Option<Self> {
+        #[cfg(target_os = "macos")]
+        {
+            let home = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
+            Some(Self::DiagnosticReports(
+                PathBuf::from(home).join("Library/Logs/DiagnosticReports"),
+            ))
+        }
+        #[cfg(target_os = "linux")]
+        {
+            systemd::reports_directory(
+                Path::new("/proc/sys/kernel/core_pattern"),
+                Path::new("/var/lib/systemd/coredump"),
+            )
+            .map(Self::Systemd)
+        }
+        #[cfg(not(any(target_os = "macos", target_os = "linux")))]
+        {
+            None
+        }
     }
-    let home = std::env::var_os("HOME").filter(|home| !home.is_empty())?;
-    Some(PathBuf::from(home).join("Library/Logs/DiagnosticReports"))
 }
 
 /// The crash report in `directory`, or in the `Retired` folder macOS moves submitted ones to,
@@ -91,7 +120,8 @@ pub(crate) fn reports_directory() -> Option<PathBuf> {
 ///
 /// A report is an `.ips` file: one line of JSON about the file, then a JSON document about the
 /// process, whose `pid` is the one that crashed.
-pub(crate) fn find_report(directory: &Path, pid: u32, since_ms: u64) -> Option<PathBuf> {
+#[cfg(any(target_os = "macos", test))]
+fn find_report(directory: &Path, pid: u32, since_ms: u64) -> Option<PathBuf> {
     let earliest =
         UNIX_EPOCH + Duration::from_millis(since_ms.saturating_sub(REPORT_WRITTEN_EARLY_MS));
     [directory.to_path_buf(), directory.join("Retired")]
@@ -111,6 +141,7 @@ pub(crate) fn find_report(directory: &Path, pid: u32, since_ms: u64) -> Option<P
         .map(|(_, path)| path)
 }
 
+#[cfg(any(target_os = "macos", test))]
 fn reported_pid(report: &Path) -> Option<u32> {
     let text = std::fs::read_to_string(report).ok()?;
     let (_, body) = text.split_once('\n')?;
@@ -119,12 +150,11 @@ fn reported_pid(report: &Path) -> Option<u32> {
 }
 
 /// A crash report still being looked for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug)]
 pub(crate) struct ReportSearch {
-    /// The process the report is about.
-    pub(crate) pid: u32,
-    /// When the daemon heard of the crash, which the search is timed from.
-    pub(crate) since_ms: u64,
+    pid: u32,
+    since_ms: u64,
+    source: ReportSource,
 }
 
 /// What one look for a crash report came to.
@@ -137,12 +167,27 @@ pub(crate) enum Looked {
 }
 
 impl ReportSearch {
-    pub(crate) fn look(&self, directory: Option<&Path>, now_ms: u64) -> Looked {
-        let Some(directory) = directory else { return Looked::GivenUp };
-        match find_report(directory, self.pid, self.since_ms) {
-            Some(found) => Looked::Found(found),
-            None if now_ms.saturating_sub(self.since_ms) >= REPORT_SOUGHT_FOR_MS => Looked::GivenUp,
-            None => Looked::NotYet,
+    pub(crate) fn start(pid: u32, since_ms: u64) -> Option<Self> {
+        Some(Self { pid, since_ms, source: ReportSource::available()? })
+    }
+
+    pub(crate) fn look(&self, now_ms: u64) -> Looked {
+        let found: std::io::Result<_> = match &self.source {
+            #[cfg(any(target_os = "macos", test))]
+            ReportSource::DiagnosticReports(directory) => {
+                Ok(find_report(directory, self.pid, self.since_ms))
+            }
+            #[cfg(target_os = "linux")]
+            ReportSource::Systemd(directory) => {
+                systemd::find_dump(directory, self.pid, self.since_ms)
+            }
+        };
+        match found {
+            Ok(Some(path)) => Looked::Found(path),
+            Ok(None) if now_ms.saturating_sub(self.since_ms) < REPORT_SOUGHT_FOR_MS => {
+                Looked::NotYet
+            }
+            Ok(None) | Err(_) => Looked::GivenUp,
         }
     }
 }
@@ -249,13 +294,97 @@ mod tests {
         let marker = dir.join("marker.ips");
         std::fs::write(&marker, "").unwrap();
         let since_ms = written_ms(&marker);
-        let search = ReportSearch { pid: 700, since_ms };
+        let search = ReportSearch {
+            pid: 700,
+            since_ms,
+            source: ReportSource::DiagnosticReports(dir.clone()),
+        };
 
-        assert_eq!(search.look(Some(&dir), since_ms + 1_000), Looked::NotYet, "not written yet");
-        assert_eq!(search.look(Some(&dir), since_ms + REPORT_SOUGHT_FOR_MS), Looked::GivenUp);
-        assert_eq!(search.look(None, since_ms), Looked::GivenUp, "nowhere to look");
+        assert_eq!(search.look(since_ms + 1_000), Looked::NotYet, "not written yet");
+        assert_eq!(search.look(since_ms + REPORT_SOUGHT_FOR_MS), Looked::GivenUp);
         let path = dir.join("claude-2026-11-24-021409.ips");
         report(&path, 700);
-        assert_eq!(search.look(Some(&dir), since_ms + 19_000), Looked::Found(path));
+        assert_eq!(search.look(since_ms + 19_000), Looked::Found(path));
+    }
+
+    #[cfg(target_os = "linux")]
+    fn core_dump(path: &Path, attributes: &[(&std::ffi::CStr, u64)]) {
+        use std::os::fd::AsRawFd;
+
+        let file = std::fs::File::create(path).unwrap();
+        for (name, value) in attributes {
+            let value = value.to_string();
+            let result = unsafe {
+                libc::fsetxattr(
+                    file.as_raw_fd(),
+                    name.as_ptr(),
+                    value.as_ptr().cast(),
+                    value.len(),
+                    0,
+                )
+            };
+            assert_eq!(result, 0, "{}", std::io::Error::last_os_error());
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn systemd_search_needs_the_kernel_handler_and_a_dump_directory() {
+        let dir = scratch("systemd-source");
+        let pattern = dir.join("core_pattern");
+        let dumps = dir.join("coredump");
+        std::fs::create_dir(&dumps).unwrap();
+        assert_eq!(systemd::reports_directory(&pattern, &dumps), None);
+
+        for unsupported in ["core.%p", "|/usr/share/apport/apport %p"] {
+            std::fs::write(&pattern, unsupported).unwrap();
+            assert_eq!(systemd::reports_directory(&pattern, &dumps), None);
+        }
+
+        std::fs::write(&pattern, "|/usr/lib/systemd/systemd-coredump %P %u %s %t\n").unwrap();
+        assert_eq!(systemd::reports_directory(&pattern, &dumps), Some(dumps));
+        assert_eq!(systemd::reports_directory(&pattern, &dir.join("absent")), None);
+        assert_eq!(systemd::reports_directory(&pattern, &pattern), None);
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn systemd_search_finds_the_most_recent_dump_for_the_agent() {
+        let dir = scratch("systemd-dump");
+        let since_ms = 30_000;
+        let pid = 700;
+        let uid = u64::from(unsafe { libc::geteuid() });
+        let dump = |name, pid, uid, timestamp_us| {
+            let path = dir.join(name);
+            core_dump(
+                &path,
+                &[
+                    (c"user.coredump.pid", pid),
+                    (c"user.coredump.uid", uid),
+                    (c"user.coredump.timestamp", timestamp_us),
+                ],
+            );
+            path
+        };
+        dump("too-old", pid, uid, 24_999_999);
+        dump("later-crash", pid, uid, 30_001_000);
+        dump("other-process", pid + 1, uid, 30_000_000);
+        dump("other-user", pid, uid + 1, 30_000_000);
+        core_dump(
+            &dir.join("missing-pid"),
+            &[(c"user.coredump.uid", uid), (c"user.coredump.timestamp", 30_000_000)],
+        );
+        let search = ReportSearch {
+            pid: u32::try_from(pid).unwrap(),
+            since_ms,
+            source: ReportSource::Systemd(dir.clone()),
+        };
+        assert_eq!(search.look(since_ms), Looked::NotYet);
+        dump("older-match", pid, uid, 25_000_000);
+        let latest = dump("latest-match", pid, uid, 29_000_000);
+        assert_eq!(search.look(since_ms + 3_000), Looked::Found(latest));
+
+        let missing = ReportSearch { source: ReportSource::Systemd(dir.join("absent")), ..search };
+        assert_eq!(missing.look(since_ms), Looked::GivenUp);
     }
 }

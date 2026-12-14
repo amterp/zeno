@@ -153,15 +153,15 @@ pub(super) fn sync_episodes(pane: &mut Pane, manifests: Option<&Manifests>, now_
 /// Looks once for the crash report of a pane whose record says one is still to come, and writes
 /// down the search's end: the report's path, or that none was found in time. True while the
 /// search goes on.
-fn seek_crash_report(pane: &mut Pane, reports: Option<&std::path::Path>, now_ms: u64) -> bool {
+fn seek_crash_report(pane: &mut Pane, now_ms: u64) -> bool {
     let (Some(crash), Some(terminal)) = (&mut pane.record.crash, pane.body.terminal_mut()) else {
         return false;
     };
-    let Some(search) = terminal.crash_report else {
+    let Some(search) = terminal.crash_report.as_ref() else {
         crash.report_pending = false;
         return false;
     };
-    let found = match search.look(reports, now_ms) {
+    let found = match search.look(now_ms) {
         crate::crash::Looked::NotYet => return true,
         crate::crash::Looked::Found(path) => path.display().to_string(),
         crate::crash::Looked::GivenUp => String::new(),
@@ -479,7 +479,6 @@ impl Session {
         hooks: &HashMap<String, u64>,
     ) -> std::time::Duration {
         let manifests = self.detecting.manifests();
-        let reports = crate::crash::reports_directory();
         let mut changed = Vec::new();
         let mut delay = std::time::Duration::MAX;
         for pane in &mut self.panes {
@@ -498,7 +497,7 @@ impl Session {
             }
             let before = pane.record.episodes();
             let state_since_ms = pane.record.state_since_ms;
-            if seek_crash_report(pane, reports.as_deref(), now_ms) {
+            if seek_crash_report(pane, now_ms) {
                 delay = delay.min(crate::crash::REPORT_LOOK_EVERY);
             }
             if pane.record.crash.is_some() {

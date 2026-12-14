@@ -981,10 +981,11 @@ The built-in `helpers` plugin waits 10 seconds before it tells a parent about a 
 unreported helper. It tells the parent about a declared wait after 10 minutes. A blocked helper
 gets a notice to the person after 30 minutes if the dialog still holds. An orphaned helper closes
 after 10 seconds at rest. A helper whose agent crashed is told to its parent once, 10 seconds
-after the crash, with the exit status, the signal, the crash report macOS wrote and the command
-that resumes its session; `notify_crash = false` under `[plugins.helpers]`, or in a harness or
-directory block, turns that notice off. Disabling the plugin stops these notices and leaves
-orphaned helpers open. `muster plugin status helpers` reports its state.
+after the crash, with the exit status, the signal, and the command that resumes its session.
+The notice includes the path to a macOS crash report or a systemd core dump when Muster finds one.
+`notify_crash = false` under `[plugins.helpers]`, or in a harness or directory block, turns that notice
+off. Disabling the plugin stops these notices and leaves orphaned helpers open.
+`muster plugin status helpers` reports its state.
 
 `[lua]` sets the budgets every plugin runs under, on every daemon it is pushed to:
 
@@ -1046,7 +1047,8 @@ minutes, never reaches it. `notify_long_wait = false` turns the notice off, for 
 A pane nobody made whose agent crashed is told to the person once, in Muster's banner, with the
 same facts a helper's parent gets (`muster docs window` says what counts as a crash). The notice
 waits `crash_settle`, `"10s"` by default, so that a pane somebody types into or starts an agent in
-straight away raises none, and then for Muster's search for the crash report, at most a minute.
+straight away raises none, and then up to a minute for a crash report or core dump if Muster is
+looking for one.
 Nothing restarts the agent: the notice names Restart Agent and `muster pane restart`.
 `notify_crash = false` turns it off, per pane as `notify_long_wait` is.
 

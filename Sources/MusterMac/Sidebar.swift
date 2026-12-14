@@ -1250,7 +1250,10 @@ public enum SidebarModel {
     if !agent.waiting.isEmpty { lines.append("waiting on \(agent.waiting)") }
     if agent.state == "crashed" {
       lines.append(agent.crash.isEmpty ? "its agent crashed" : "its agent crashed: \(agent.crash)")
-      if !agent.crashReport.isEmpty { lines.append("crash report: \(agent.crashReport)") }
+      if !agent.crashReport.isEmpty {
+        let label = agent.crashReport.hasSuffix(".ips") ? "crash report" : "core dump"
+        lines.append("\(label): \(agent.crashReport)")
+      }
     }
     // A title is a live agent's word, so a pane whose machine cannot be reached leaves it out.
     if !row.title.isEmpty && agent.state != "unreachable" { lines.append(row.title) }

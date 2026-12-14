@@ -186,8 +186,8 @@ fn agent_crashed(
     terminal.crash_report = terminal
         .io
         .agent_pid_last()
-        .filter(|_| crash::leaves_report(&signal) && crash::reports_directory().is_some())
-        .map(|pid| crash::ReportSearch { pid, since_ms: now_ms });
+        .filter(|_| crash::leaves_report(&signal))
+        .and_then(|pid| crash::ReportSearch::start(pid, now_ms));
     terminal.crash_resume = resume.cloned();
     log::warn(
         "daemon.agent.crashed",

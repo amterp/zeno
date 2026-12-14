@@ -45,8 +45,12 @@ local function note(pane, need, now_ms, called)
     local how = crash.signal ~= ""
       and string.format("%s ended it (exit status %d)", crash.signal, crash.exit_status)
       or string.format("it exited with status %d", crash.exit_status)
-    local report = crash.report_path ~= ""
-      and (" macOS wrote a crash report: " .. crash.report_path .. ".") or ""
+    local report = ""
+    if crash.report_path ~= "" then
+      local label = crash.report_path:sub(-4) == ".ips"
+        and " macOS wrote a crash report: " or " Linux saved a core dump: "
+      report = label .. crash.report_path .. "."
+    end
     local next = crash.resumes
       and string.format(
         "`muster pane restart --pane %s` resumes its session; nothing restarts it unasked.", at)
