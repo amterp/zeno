@@ -1,0 +1,28 @@
+id = "workspace-sync-conflict-rule"
+question = "When the app's windows and the workstation daemon's workspace disagree, which wins, and how does the app send a person's changes?"
+tags = ["workspace", "daemon", "shell", "sync"]
+paths = ["crates/muster-seam/src/session/workspace_sync.rs", "crates/muster-seam/src/holding.rs", "docs/architecture.md"]
+
+[[revisions]]
+id = "m9wijcpn"
+date = 2026-12-14
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Four rules.
+
+1. At attach the daemon wins once it holds a window: each open window takes the daemon's tabs, order, shown tab, chrome and frame over its arrangement file. A workspace holding no window is filled from the files.
+2. Quitting waits up to 1 second for the queue of requests to the daemon to empty. Rule 1 is only safe with this wait: without it the last tab switch or frame before a quit may not reach the daemon, and the daemon's older account would undo it at the next launch.
+3. No request that follows a person's action carries base_rev. Each names exactly what it changes (show this tab, move this tab, set this frame), the last writer wins per field, and the daemon refuses a request whose tab or window is gone. The app undoes a refused change by applying the workspace the answer carries.
+4. A window in the daemon's workspace that this install has never shown is adopted: entered in the record of holders as closed, given an arrangement file, and opened if the daemon has it open. Exceptions: a window named pid-<n> is forgotten at the daemon; a Muster whose windows remember nothing leaves the daemon's window as it is; a window the record had and then dropped is forgotten at the daemon.
+'''
+why = '''
+Rule 1: launch cannot wait on a daemon, so the files open the windows, but after that two records of one fact need one winner, and the daemon is the owner local-daemon-workspace-state names. Rule 2 follows from it. A crash or an unreachable daemon at quit can still lose the last change; that was judged better than the files and the daemon each winning some of the time.
+
+Rule 3: frame, focus and display reports raise workspace_rev constantly and the app does not wait for one answer before queuing the next, so a base_rev on a tab move would be refused because of the app's own previous request. Compare-and-set was kept out of seeding too, since one process holds every window of an install.
+
+Rule 4: a plugin or an API client adding a window at the daemon has to produce a window on screen, or the daemon would not own which windows exist. A pid-<n> window belonged to a process that kept no arrangement and is gone, so adopting it would reopen a dead window at every attach. Forgetting a dropped window keeps the cap of twenty closed windows meaning something.
+'''
+review = "Made while building the shell-to-daemon sync, with no owner ruling on any of the four rules. The attach rule and the adoption rule change what a person sees after a crash or when a plugin adds a window."

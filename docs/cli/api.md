@@ -629,8 +629,11 @@ including one that has not yet been given that list, answers a subscription with
 `workspace_changed` then. The topic is never served to another machine's daemon, so a workstation
 does not see an SSH machine's workspace through it.
 
-The app does not write to this store yet, so the snapshot of a running Muster holds no windows
-until a later release connects them.
+A running Muster keeps this store current: each window it opens, closes, moves or changes tabs in
+is in the next snapshot. `Window.open` says whether the window is on screen; a closed window
+stays listed with its tabs, as it can be reopened onto them. A frame is in logical points from the
+primary display's top left corner, and is the frame recorded for the window, which is not where
+it sits while the display it was on is unplugged.
 
 ## Other machines
 

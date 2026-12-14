@@ -1891,7 +1891,7 @@ Two things stand on that. The file has a single writer, where before every windo
 last decided what came back. And a window that closes leaves something to come back to, which is what `muster window
 reopen` reads.
 
-**The workstation's daemon is taking this state over, and so far only keeps a store for it.** The decision is that
+**The workstation's daemon keeps this state too, and the app and the daemon follow each other.** The decision is that
 composition belongs to the daemon on the machine the windows are on, so that a plugin, an API client and another
 shell read and arrange windows through one owner (Fencil: `local-daemon-workspace-state`). That daemon now holds a
 `WorkspaceState`: every window with its tabs in order, the tab it shows, its chrome and its floating panes, the
@@ -1913,8 +1913,48 @@ the screens the shell last reported, which are never written to the file because
 gone at the next start. A file from a newer Muster is left alone and the store refuses requests; one that does not
 parse is moved aside with `corrupt` in its name and the daemon starts with no windows.
 
-Nothing reads this store yet. The app still writes the arrangement files above and restores from them, and the
-store stays empty until the shell is connected to it. Until then those files are the truth.
+The core keeps each window's composition as the copy a person works on, and follows the daemon's workspace in both
+directions (`crates/muster-seam/src/session/workspace_sync.rs`). A chord, a click or a tab switch changes the
+composition at once and waits for no daemon (Fencil: `window-action-order`). Each time the arrangements are saved
+the core compares them with what the daemon was last sent and queues one narrow request per difference: show this
+tab, move this tab, set this frame. A background thread sends them one at a time. A newer request about the same
+window or tab replaces one not yet sent, and a frame waits 200 ms for a drag to end, so a drag is one write of the
+daemon's file. No request carries a revision to check against: each names exactly what it changes, and the daemon
+refuses one whose tab or window is gone.
+
+The daemon's workspace arrives in every event and every answer, and the core applies it to the windows only while
+nothing is queued and no request is unanswered. A daemon sends the event a request caused before it answers the
+request, so that one rule does three things. The echo of a person's own change is never applied over a later
+change of theirs. A change made at the daemon by anything else, a plugin or an API client, reaches the windows as
+soon as the queue is empty. And a request the daemon refused is undone by the workspace its answer carries. A
+change applied this way moves the keyboard only when it names focus itself, the tab a window shows or the pane a
+tab's keyboard is on; a tab that joined, a new order, a frame or the chrome leaves the keyboard where a person has
+it.
+
+While the daemon is away the queue is kept and the windows keep working. The workspace a new connection reports
+replaces what the core held, the queue is sent again, and the windows settle as above. Quitting waits up to a
+second for the queue to empty, because of the rule at attach: once the daemon holds a window, what it holds wins
+over that window's arrangement file, so a last tab switch that never reached the daemon would be undone at the
+next launch. A workspace that holds no window is filled from the files instead, which is how an install that
+predates the store gets one (Fencil: `workspace-sync-conflict-rule`).
+
+A window the daemon holds that this install has never shown is taken into the record of holders below, closed, with
+an arrangement written from the daemon's account, and opened if the daemon has it open. That is how a window added
+at the daemon becomes a window on screen. Two kinds are left out: a window named after a process (`pid-4321`),
+which remembered nothing and whose process is gone, is forgotten at the daemon; and a Muster whose own windows
+remember nothing has nowhere to keep an arrangement, so it leaves the daemon's window as it is.
+
+Frames at the daemon are in logical points from the primary display's top left, which a shell on any platform can
+report; the arrangement file keeps the platform's own rectangle. The shell reports its displays, and the core fits
+a recorded frame onto the ones present before sending it to the shell (`placement`). The fit is never recorded, so
+a window pushed onto the laptop's screen while its monitor is unplugged goes back when the monitor does. For the
+same reason the shell marks a frame report nobody caused, its own applying of a frame or macOS rearranging windows
+within two seconds of a change of displays, and the core leaves the daemon's frame alone for those.
+
+Not everything has moved. Launch still reads the arrangement files and `tabs.toml`, before any daemon is attached,
+and those files are still written. The attached daemons, text sizes and removed panes are written to the daemon
+and read from the files. A window's floating panes in the workspace are not written by the app yet. A daemon from
+before workspaces (protocol minor under 23) is asked nothing, and the files are then the only record, as they were.
 
 **Every tab belongs to exactly one window, and that is written down where every window reads it** (kan
 a_2Mhi0EZlv). `~/.muster/state/<install>/holding/tabs.toml` says which window holds each tab. The app reads it once

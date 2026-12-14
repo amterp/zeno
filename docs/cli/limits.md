@@ -515,6 +515,15 @@ a caption, including when the window holds only one. Pane rows can be dragged wi
 So `muster window new` is not a way to look at the same agents twice: the window you ask for holds
 nothing until it makes a tab of its own.
 
+The daemon on this machine keeps the same account, and once it holds a window its account wins
+over that window's arrangement file when Muster next attaches. Quitting waits up to a second for
+the daemon to take the last changes. A Muster that is killed, or whose daemon was unreachable at
+quit, can therefore come back showing the tab it showed a moment earlier.
+
+A window moved within two seconds of a display being plugged in or unplugged is taken as macOS's
+own rearranging: its position is kept for the next launch and is not recorded at the daemon until
+you move the window again.
+
 Which window holds each tab is written in `~/.muster/state/<install>/holding/tabs.toml`, for the
 next launch. Deleting it while Muster runs costs nothing, because the app writes the whole of it
 back at the next change. Deleting it while Muster is not running costs the closed windows their

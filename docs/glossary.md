@@ -165,5 +165,7 @@ One name per concept; docs and code use these terms. Alphabetical.
 - **window** - the unit that holds an ordered list of Muster tabs and shows one of them, with an arrangement of its
   own under `~/.muster/state/<install>/windows/`. Two windows are two arrangements rather than two views of one, and a window is
   named after its arrangement (`window-2`), so it is the same window after a quit.
-- **workspace** - a daemon's top-level container of tabs. Nothing a person using Muster has to know about: the
-  adapter works out which one a tab belongs in, and no message and no CLI argument names one.
+- **workspace** - what the workstation's daemon keeps about the windows: each window with its tabs in order, the
+  tab it shows, its frame and chrome, and the displays the shell last reported. The app and the daemon follow each
+  other's changes to it (`architecture.md`, durability). Only the daemon on the machine the windows are on keeps
+  one.

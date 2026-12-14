@@ -97,7 +97,10 @@ Muster's principles, adapted to that evidence:
   which is how a devenv's is measured through a forwarded socket, and skips the section beside a build, whose load
   would reach this machine rather than that one; and
   `--flood-surface fast` floods a surface that keeps up, so the flood's time is what the link and the daemon's flow
-  control allow. Agent detection is checked against what herdr did: the first test in
+  control allow. With a daemon of its own it also runs the core in its process and times a tab switch and a pane
+  focus twice, with the daemon answering and with every request that changes its workspace held, and fails a
+  switch that did not show its tab on return or was slower held than answered: navigation waits for no daemon
+  (Fencil: `window-action-order`). Agent detection is checked against what herdr did: the first test in
   `crates/muster-daemon/tests/daemon/detection.rs` reruns the `detection` scenario recorded in
   `corpus/herdr-0.8.0/detection/` with the same fake agent and override manifest, and prints each state's settle
   time beside herdr's. Everything else herdr was recorded doing is kept as a
