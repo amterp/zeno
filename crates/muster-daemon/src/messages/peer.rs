@@ -1326,7 +1326,7 @@ fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Rep
             );
         }
         Called::ReadCanvas(asked) => {
-            return (crate::verbs::canvas::read_for(shared, asked), Callsigns::new());
+            return (crate::verbs::canvas::read_for(shared, &asked), Callsigns::new());
         }
         Called::BannerAnswers(ask) => {
             return (super::banner_answers::page_for(shared, link, &ask), Callsigns::new());

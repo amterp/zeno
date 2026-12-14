@@ -3287,7 +3287,6 @@ fn lua_pane_show_restores_a_helpers_tab_label_unless_renamed_by_a_person() {
         pane(pane_request::Request::Rename(pane_request::Rename {
             pane: "p1".into(),
             name: Some("integrator".into()),
-            ..Default::default()
         })),
         proto::Outcome::Done,
     );
@@ -3346,7 +3345,6 @@ fn lua_pane_show_restores_a_helpers_tab_label_unless_renamed_by_a_person() {
         pane(pane_request::Request::Rename(pane_request::Rename {
             pane: "p1".into(),
             name: Some("director".into()),
-            ..Default::default()
         })),
         proto::Outcome::Done,
     );

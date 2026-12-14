@@ -168,7 +168,7 @@ pub(crate) fn read(shared: &Shared, pane: &str) -> Result<CanvasRead, Reason> {
 /// forwards across links.
 pub(crate) fn read_for(
     shared: &Shared,
-    asked: proto::peer_call::ReadCanvas,
+    asked: &proto::peer_call::ReadCanvas,
 ) -> proto::peer_reply::Reply {
     match read_local(shared, &asked.pane) {
         Ok(read) => proto::peer_reply::Reply::CanvasRead(Box::new(to_proto(read))),
