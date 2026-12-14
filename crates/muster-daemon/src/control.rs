@@ -542,6 +542,7 @@ pub(crate) fn serve(
             }
             // Outside the session's lock: messages have their own (crate::messages).
             Some(Service::Msg(mut message)) => {
+                let conn = Some(outbox.id);
                 let handled = if let Some(token) =
                     message.caller.as_mut().and_then(|caller| caller.token.take())
                 {
@@ -572,7 +573,9 @@ pub(crate) fn serve(
                                 // participant's wake socket.
                                 caller.wake_socket = None;
                             }
-                            messages::handle_delegated(shared, message, &auth, &|| hung_up(&stream))
+                            messages::handle_delegated(shared, message, &auth, conn, &|| {
+                                hung_up(&stream)
+                            })
                         }
                         Err(why) => messages::Handled::Reply(messages::refused_as(
                             "",
@@ -588,12 +591,12 @@ pub(crate) fn serve(
                             messages::Handled::Reply(messages::through_server(&message, server))
                         }
                         Some(attribution::Sender::Server(_)) => {
-                            messages::handle_from_agent(shared, message, &|| hung_up(&stream))
+                            messages::handle_from_agent(shared, message, conn, &|| hung_up(&stream))
                         }
                         Some(attribution::Sender::Agent(nearest)) => {
                             match from_agent(shared, message, nearest) {
                                 Ok(message) => {
-                                    messages::handle_from_agent(shared, message, &|| {
+                                    messages::handle_from_agent(shared, message, conn, &|| {
                                         hung_up(&stream)
                                     })
                                 }
@@ -601,12 +604,14 @@ pub(crate) fn serve(
                             }
                         }
                         None => match &left_by {
-                            Some(wake_socket) => {
-                                messages::handle_left_running(shared, message, wake_socket, &|| {
-                                    hung_up(&stream)
-                                })
-                            }
-                            None => messages::handle(shared, message, &|| hung_up(&stream)),
+                            Some(wake_socket) => messages::handle_left_running(
+                                shared,
+                                message,
+                                wake_socket,
+                                conn,
+                                &|| hung_up(&stream),
+                            ),
+                            None => messages::handle(shared, message, conn, &|| hung_up(&stream)),
                         },
                     }
                 };
@@ -751,6 +756,7 @@ pub(crate) fn serve(
         };
         if reads_accepted && reply.outcome == proto::Outcome::Done {
             messages::read_accepted(shared);
+            shared.doorbell.nudge();
         }
         let session = locked();
         answer(&session, &outbox, reply, Answered::after(request.id, name, received, lock));
@@ -764,6 +770,7 @@ pub(crate) fn serve(
     }
 
     reader_ended.store(true, Ordering::Release);
+    messages::connection_closed(shared, outbox.id);
     shared.plugins.connection_closed(outbox.id);
     shared.lock().unsubscribe(outbox.id);
     let _ = stream.shutdown(Shutdown::Both);
@@ -832,8 +839,15 @@ pub(crate) fn handle(
             )
         })
     );
+    let defers_doorbell = matches!(
+        &service,
+        Service::Pane(proto::PaneRequest {
+            request: Some(pane_request::Request::Report(report)),
+        }) if report.accepted_prompt_id.is_some()
+    );
     let handled = session.handle(service, outbox);
     if wakes_doorbell
+        && !defers_doorbell
         && matches!(&handled, Handled::Reply(reply) if reply.outcome == proto::Outcome::Done)
     {
         shared.doorbell.nudge();

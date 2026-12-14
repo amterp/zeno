@@ -68,6 +68,10 @@ const WAITING_PATIENCE: Duration = Duration::from_secs(10);
 /// print, and for the daemon to count them read, to finish.
 const PRINT_PATIENCE: Duration = Duration::from_secs(2);
 
+/// How long the daemon holds a hook's in-flight held-read lease before treating it as abandoned.
+/// `report` waits at most [`WAITING_PATIENCE`] for a read and acknowledges right after printing.
+pub(crate) const HOOK_READ_LEASE: Duration = WAITING_PATIENCE;
+
 /// Why a report was not confirmed, by what its sender should do next.
 #[derive(Debug)]
 enum Unreported {

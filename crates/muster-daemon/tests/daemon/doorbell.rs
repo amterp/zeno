@@ -4171,3 +4171,198 @@ fn a_persons_answer_with_a_note_is_not_shown_without_it() {
     assert!(!rung[0].contains("Run it now"), "{rung:?}");
     assert!(rung[0].contains("Read: muster msg read"), "{rung:?}");
 }
+
+/// Held hook reads lease their groups to the reading control connection so concurrent hook reads
+/// never receive the same post twice, while non-hook `muster msg read` still shows everything
+/// unread; the lease clears on ack, on socket close, or once 10 seconds pass without an ack.
+#[test]
+fn concurrent_held_hook_reads_lease_a_group_until_ack_close_or_expiry() {
+    let mut agent = Agent::in_a_pane();
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+
+    let read_held = |control: &mut Control| -> Vec<(String, Vec<(u64, String)>)> {
+        let asked = expect(
+            control,
+            from_the_pane(Asked::Read(msg_request::Read {
+                hook: msg_request::read::Hook::AtWork as i32,
+                held: true,
+                ..Default::default()
+            })),
+            proto::Outcome::Done,
+        );
+        let Some(proto::answer::Detail::Msg(proto::MsgAnswer {
+            answer: Some(Answer::Entries(entries)),
+            ..
+        })) = &asked.answer.detail
+        else {
+            panic!("expected entries, got {:?}", asked.answer.detail);
+        };
+        entries
+            .groups
+            .iter()
+            .map(|group| {
+                let bodies = group
+                    .entries
+                    .iter()
+                    .filter_map(|entry| match &entry.what {
+                        Some(msg_answer::entry::What::Post(post)) => {
+                            Some((entry.number, post.body.clone()))
+                        }
+                        _ => None,
+                    })
+                    .collect();
+                (group.group.clone(), bodies)
+            })
+            .collect()
+    };
+    let ack_hook = |control: &mut Control, group: &str, through: u64| {
+        expect(
+            control,
+            from_the_pane(Asked::Ack(msg_request::Ack {
+                group: group.to_string(),
+                through,
+                hook: true,
+            })),
+            proto::Outcome::Done,
+        );
+    };
+
+    // Prime hook liveness so urgent posts are left to hooks instead of typed into the working pane.
+    let mut conn_a = agent.daemon.connect();
+    let mut conn_b = agent.daemon.connect();
+    assert!(read_held(&mut conn_a).is_empty());
+
+    // 1. Ack path: conn_b gets nothing while conn_a holds #1, and nothing after conn_a acks it.
+    let first = agent.post_urgently("p1", "first brief");
+    let got_a = read_held(&mut conn_a);
+    assert_eq!(got_a, [(first.group.clone(), vec![(first.seq, "first brief".to_string())])]);
+    assert!(read_held(&mut conn_b).is_empty(), "concurrent hook read duplicated leased #1");
+    ack_hook(&mut conn_a, &first.group, first.seq);
+    assert!(read_held(&mut conn_b).is_empty(), "post remained unread after hook ack");
+
+    // 2. Unacked close path: dropping conn_a releases the lease so conn_b immediately receives #2.
+    let second = agent.post_urgently("p1", "second brief");
+    let got_a = read_held(&mut conn_a);
+    assert_eq!(got_a, [(second.group.clone(), vec![(second.seq, "second brief".to_string())])]);
+    assert!(read_held(&mut conn_b).is_empty(), "concurrent hook read duplicated leased #2");
+    drop(conn_a);
+    let got_b = until_some("lease to clear after connection close", || {
+        let got = read_held(&mut conn_b);
+        (!got.is_empty()).then_some(got)
+    });
+    assert_eq!(got_b, [(second.group.clone(), vec![(second.seq, "second brief".to_string())])]);
+    ack_hook(&mut conn_b, &second.group, second.seq);
+
+    // 3. Hung open connection path: conn_hung stays open and never acks; after 10 s the lease
+    // expires so conn_b receives #3 cleanly.
+    let third = agent.post_urgently("p1", "third brief");
+    let mut conn_hung = agent.daemon.connect();
+    let got_hung = read_held(&mut conn_hung);
+    assert_eq!(got_hung, [(third.group.clone(), vec![(third.seq, "third brief".to_string())])]);
+    assert!(read_held(&mut conn_b).is_empty(), "concurrent hook read duplicated leased #3");
+    agent.daemon.advance(Duration::from_secs(11));
+    let got_b = read_held(&mut conn_b);
+    assert_eq!(got_b, [(third.group.clone(), vec![(third.seq, "third brief".to_string())])]);
+    ack_hook(&mut conn_b, &third.group, third.seq);
+    drop(conn_hung);
+
+    // 4. Non-hook `muster msg read` typed by the agent still sees everything unread even while a
+    // held hook read lease is active.
+    let fourth = agent.post_urgently("p1", "fourth brief");
+    let mut conn_c = agent.daemon.connect();
+    let got_c = read_held(&mut conn_c);
+    assert_eq!(got_c, [(fourth.group.clone(), vec![(fourth.seq, "fourth brief".to_string())])]);
+    assert!(read_held(&mut conn_b).is_empty(), "concurrent hook read duplicated leased #4");
+    assert_eq!(agent.read_in_its_pane(), ["integrator: fourth brief"]);
+    drop(conn_c);
+}
+
+/// A tool-call hook (`at-work`) running during a carried wake's own turn before acceptance does
+/// not re-deliver the carried message; once another turn is accepted (after another hook blocked
+/// the carried prompt), `at-work` still reads the group.
+#[test]
+fn a_tool_hook_during_a_carried_wakes_turn_does_not_redeliver_the_carried_message() {
+    let mut agent = Agent::with_prompt_hooks();
+    agent.type_in("prompts-blocked", true);
+    assert_eq!(agent.until_prompted(2).len(), 2);
+    agent.post_urgently("p1", "Take the lexer.");
+    agent.daemon.advance(QUIET);
+    let rung = agent.until_rung(1);
+    assert!(rung[0].ends_with("integrator wrote: \"Take the lexer.\""), "{rung:?}");
+    assert_eq!(agent.until_prompted(3).len(), 3);
+
+    // Mid-turn PostToolUse before acceptance must skip the carried group rather than duplicate it.
+    agent.type_in("hook --agent claude --read-messages at-work", true);
+    assert_eq!(agent.until_prompted(5)[4], "hook 0");
+    assert_eq!(
+        agent.unread().len(),
+        1,
+        "at-work tool hook in the carried turn read past the carried wake"
+    );
+
+    // Once another prompt is accepted (the carried prompt was blocked), a new turn's tool hook
+    // can read the group again.
+    agent.type_in("prompts-unblocked", true);
+    assert_eq!(agent.until_prompted(6).len(), 6);
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    assert_eq!(agent.until_prompted(7).len(), 7);
+    agent.type_in("hook --agent claude --read-messages at-work", true);
+    assert_eq!(agent.until_prompted(9)[8], "hook 0");
+    assert!(agent.unread().is_empty(), "new turn's tool hook could not read the group");
+}
+
+/// When a carried wake is accepted in the same `Stop` report that marks the pane `Idle`,
+/// `went_idle` never re-rings the carried message in a second turn.
+#[test]
+fn a_carried_wake_accepted_with_stop_is_not_rerung_when_going_idle() {
+    let mut agent = Agent::with_prompt_hooks();
+    agent.type_in("prompts-blocked", true);
+    assert_eq!(agent.until_prompted(2).len(), 2);
+    agent.post_urgently("p1", "Your wait on build is over: process 42 has exited.");
+    agent.daemon.advance(QUIET);
+    let rung = agent.until_rung(1);
+    assert!(rung[0].contains("Your wait on build is over: process 42 has exited."), "{rung:?}");
+    assert_eq!(agent.until_prompted(3).len(), 3);
+
+    // Turn 1 runs (`Working`), then ends with a single Stop report carrying both
+    // `--accepted-prompt-id prompt-3` and `--state idle` (as Codex's Stop hook does).
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    let log_before = agent.daemon.settle();
+    agent.type_in("hook --agent claude --accepted-prompt-id prompt-3 --state idle", true);
+    until_some("Stop acceptance to mark the carried wake read", || {
+        agent.unread().is_empty().then_some(())
+    });
+    let after = agent.pass(QUIET, 3);
+    assert_eq!(
+        agent.rings(after) - agent.rings(log_before),
+        0,
+        "Stop carrying accepted-prompt-id + idle re-rang the carried wake"
+    );
+    assert_eq!(agent.rung().len(), 1, "agent received a duplicate ring");
+}
+
+/// Replacing the daemon while an agent is working with an unread urgent wake does not type a
+/// second urgent wake mid-turn; once the agent finishes and goes idle, it still rings once.
+#[test]
+fn a_daemon_handoff_does_not_rering_an_urgent_wake_while_its_agent_stays_working() {
+    let mut agent = Agent::in_a_pane();
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    agent.post_urgently("p1", "urgent mid-turn");
+    agent.daemon.advance(QUIET);
+    agent.until_ring_shows();
+    agent.daemon.advance(AT_WORK_SETTLE);
+    agent.until_rung(1);
+    agent.until_painted();
+
+    let answer = agent.daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    agent.daemon.until_agent("p1", proto::AgentState::Working);
+    let working = agent.pass(QUIET, 3);
+    assert_eq!(agent.rings(working), 0, "replacement daemon re-rang an urgent wake mid-turn");
+    assert_eq!(agent.rung().len(), 1, "working agent received a second ring after handoff");
+
+    agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    agent.daemon.advance(QUIET);
+    let rung = agent.until_rung(2);
+    assert!(rung[1].starts_with(&format!("[muster] {0}: 1 new", agent.pair("p1"))), "{rung:?}");
+}

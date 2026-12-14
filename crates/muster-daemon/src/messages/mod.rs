@@ -250,6 +250,9 @@ pub(crate) struct Messages {
     /// The last wake typed in each pane that carried a message's text, by pane, until its
     /// agent's harness says it accepted that wake, which marks the message read.
     carried: HashMap<String, doorbell::Carried>,
+    /// Unacknowledged held hook reads (`read.held == true`) in flight on control connections,
+    /// keeping concurrent hook reads from receiving the same group while one prints and acks.
+    hook_leases: Vec<HookLease>,
     /// Why the doorbell's last look held a wake in each pane where one still waits, which a
     /// stall notice says.
     held: HashMap<String, doorbell::Held>,
@@ -303,6 +306,16 @@ fn restored(files: Files) -> Messaging<Files> {
     service
 }
 
+/// An unacknowledged held hook read in flight on a control connection.
+#[derive(Debug, Clone)]
+struct HookLease {
+    connection: u64,
+    name: String,
+    group: String,
+    through: u64,
+    at: clock::Moment,
+}
+
 /// The participants who took names for themselves, by name, as the session reads them.
 pub(crate) type Joined = Arc<Mutex<BTreeMap<String, Participant>>>;
 
@@ -337,6 +350,7 @@ impl Messages {
             left: HashMap::new(),
             last_rung: HashMap::new(),
             carried: HashMap::new(),
+            hook_leases: Vec::new(),
             held: HashMap::new(),
             ringable: HashMap::new(),
             service,
@@ -574,6 +588,7 @@ impl Messages {
             }
             self.waits.clear();
             self.delegated_waits.clear();
+            self.hook_leases.clear();
         } else {
             // The handover failed. A new daemon that took over and died before this one
             // resumed may have written to the store, so read back what it holds. The plugins'
@@ -606,7 +621,13 @@ impl Messages {
         changed("members", members, &mut self.telling)
     }
 
-    fn answer(&mut self, caller: &Caller, asked: Asked, panes: &Panes) -> Reply {
+    fn answer(
+        &mut self,
+        caller: &Caller,
+        asked: Asked,
+        panes: &Panes,
+        connection: Option<u64>,
+    ) -> Reply {
         let changes = !matches!(asked, Asked::Who(_) | Asked::Log(_) | Asked::Groups(_));
         if changes && self.handing_over {
             return refused_as("", "handing_over", HANDING_OVER);
@@ -632,7 +653,7 @@ impl Messages {
                     Ok((String::new(), Answer::Members(msg_answer::Members { members })))
                 })
             }
-            Asked::Read(read) => self.read(caller, &read, panes),
+            Asked::Read(read) => self.read(caller, &read, panes, connection),
             Asked::Log(asked) => log_page(&self.service, &asked).map(|paged| {
                 let behind = self.service.behind(&asked.group).map(str::to_string);
                 let group = group_entries(asked.group, &paged, behind);
@@ -643,6 +664,13 @@ impl Messages {
             }
             Asked::Ack(ack) if ack.hook => {
                 self.service.ack_for_hook(caller, panes, &ack.group, ack.through).map(|acked| {
+                    if let Some(conn) = connection {
+                        self.hook_leases.retain(|lease| {
+                            !(lease.connection == conn
+                                && lease.name == acked.reader
+                                && lease.group == acked.group)
+                        });
+                    }
                     if acked.moved {
                         self.handed.push((acked.reader, acked.handed_over));
                     }
@@ -687,25 +715,62 @@ impl Messages {
         caller: &Caller,
         read: &proto::msg_request::Read,
         panes: &Panes,
+        connection: Option<u64>,
     ) -> Result<(String, Answer), Refusal> {
         use proto::msg_request::read::Hook;
         let hook = read.hook();
         let reading = match hook {
             Hook::AtWork | Hook::All => {
-                // A turn-start hook can print before the harness accepts the prompt.
-                // A tool hook can deliver the group's messages into an accepted turn.
-                let carried = if hook == Hook::All {
-                    pane_of_caller(caller).and_then(|pane| self.carried.get(pane))
-                } else {
-                    None
-                };
-                self.service.read_for_hook(
+                let now = clock::now();
+                self.hook_leases.retain(|lease| {
+                    now.saturating_duration_since(lease.at) < crate::report::HOOK_READ_LEASE
+                });
+                if let Some(conn) = connection {
+                    self.hook_leases.retain(|lease| lease.connection != conn);
+                }
+                let Messages { service, carried, hook_leases, .. } = self;
+                let carried = pane_of_caller(caller).and_then(|pane| carried.get(pane));
+                let reading = service.read_for_hook(
                     caller,
                     panes,
                     hook == Hook::AtWork,
                     read.held,
-                    |name, notice| carried.is_some_and(|wake| wake.awaits_acceptance(name, notice)),
-                )
+                    |name, notice| {
+                        let awaits_carried = match hook {
+                            Hook::All => {
+                                carried.is_some_and(|wake| wake.awaits_acceptance(name, notice))
+                            }
+                            Hook::AtWork => {
+                                carried.is_some_and(|wake| wake.awaits_at_work(name, notice))
+                            }
+                            Hook::None => false,
+                        };
+                        let leased = hook_leases.iter().any(|lease| {
+                            lease.name == name
+                                && lease.group == notice.group
+                                && notice.first <= lease.through
+                                && Some(lease.connection) != connection
+                        });
+                        awaits_carried || leased
+                    },
+                );
+                if read.held
+                    && let Some(conn) = connection
+                    && let Ok(ref result) = reading
+                {
+                    for (group, entries) in &result.groups {
+                        if let Some(through) = entries.iter().map(|entry| entry.seq).max() {
+                            hook_leases.push(HookLease {
+                                connection: conn,
+                                name: result.name.clone(),
+                                group: group.clone(),
+                                through,
+                                at: now,
+                            });
+                        }
+                    }
+                }
+                reading
             }
             Hook::None => exact_group(&self.service, read.group.as_deref(), read.exact_group)
                 .and_then(|()| self.service.read(caller, read.group.as_deref(), panes)),
@@ -840,21 +905,36 @@ impl Carrying {
 /// there, when a link to it is up, and answered as that machine answers it (MIP-4, section 10).
 /// So is the human's own delete, pause or resume of a group kept on another machine, to that
 /// machine.
+/// Releases any held hook-read leases owned by a control connection that just closed.
+pub(crate) fn connection_closed(shared: &Shared, connection: u64) {
+    let released = {
+        let mut messages = shared.messages();
+        let before = messages.hook_leases.len();
+        messages.hook_leases.retain(|lease| lease.connection != connection);
+        messages.hook_leases.len() < before
+    };
+    if released {
+        shared.doorbell.nudge();
+    }
+}
+
 pub(crate) fn handle(
     shared: &Arc<Shared>,
     request: proto::MsgRequest,
+    connection: Option<u64>,
     hung_up: &dyn Fn() -> bool,
 ) -> Handled {
-    handle_inner(shared, request, By::Anyone, FromApi::default(), hung_up)
+    handle_inner(shared, request, By::Anyone, FromApi::default(), connection, hung_up)
 }
 
 /// [`handle`], for a request from under an agent.
 pub(crate) fn handle_from_agent(
     shared: &Arc<Shared>,
     request: proto::MsgRequest,
+    connection: Option<u64>,
     hung_up: &dyn Fn() -> bool,
 ) -> Handled {
-    handle_inner(shared, request, By::Agent, FromApi::default(), hung_up)
+    handle_inner(shared, request, By::Agent, FromApi::default(), connection, hung_up)
 }
 
 /// [`handle`], for a request from a process an agent's session seems to have left running: the
@@ -863,9 +943,17 @@ pub(crate) fn handle_left_running(
     shared: &Arc<Shared>,
     request: proto::MsgRequest,
     wake_socket: &str,
+    connection: Option<u64>,
     hung_up: &dyn Fn() -> bool,
 ) -> Handled {
-    handle_inner(shared, request, By::LeftRunning(wake_socket), FromApi::default(), hung_up)
+    handle_inner(
+        shared,
+        request,
+        By::LeftRunning(wake_socket),
+        FromApi::default(),
+        connection,
+        hung_up,
+    )
 }
 
 /// Who a request is known to be from, before its caller is looked up.
@@ -897,7 +985,7 @@ pub(crate) fn handle_api(
     api: FromApi<'_>,
     hung_up: &dyn Fn() -> bool,
 ) -> Handled {
-    handle_inner(shared, request, By::Anyone, api, hung_up)
+    handle_inner(shared, request, By::Anyone, api, None, hung_up)
 }
 
 /// [`handle`], authenticated by a delegated attachment token.
@@ -905,9 +993,10 @@ pub(crate) fn handle_delegated(
     shared: &Arc<Shared>,
     request: proto::MsgRequest,
     delegated: &crate::delegation::Authenticated,
+    connection: Option<u64>,
     hung_up: &dyn Fn() -> bool,
 ) -> Handled {
-    handle_inner(shared, request, By::Token(delegated), FromApi::default(), hung_up)
+    handle_inner(shared, request, By::Token(delegated), FromApi::default(), connection, hung_up)
 }
 
 fn handle_inner(
@@ -915,6 +1004,7 @@ fn handle_inner(
     request: proto::MsgRequest,
     by: By<'_>,
     api: FromApi<'_>,
+    connection: Option<u64>,
     hung_up: &dyn Fn() -> bool,
 ) -> Handled {
     let caller = caller_of(request.caller.unwrap_or_default());
@@ -984,7 +1074,7 @@ fn handle_inner(
         By::Token(auth) => Some(auth),
         By::Anyone | By::Agent | By::LeftRunning(_) => None,
     };
-    let reply = respond(shared, &caller, asked, hung_up, &panes, api, delegated);
+    let reply = respond(shared, &caller, asked, hung_up, &panes, api, delegated, connection);
     let handed = std::mem::take(&mut shared.messages().handed);
     for (name, authors) in handed {
         waits::heard(shared, &name, &authors);
@@ -1334,7 +1424,7 @@ pub(crate) fn carried(
         }
         caller.elsewhere = Some(peer.inward(agent));
     }
-    let reply = respond(shared, &caller, asked, hung_up, &panes, FromApi::default(), None);
+    let reply = respond(shared, &caller, asked, hung_up, &panes, FromApi::default(), None, None);
     naming_the_panes(shared, reply, &panes)
 }
 
@@ -1347,6 +1437,7 @@ fn respond(
     panes: &Panes,
     api: FromApi<'_>,
     delegated: Option<&crate::delegation::Authenticated>,
+    connection: Option<u64>,
 ) -> Reply {
     let reply = match asked {
         Asked::Post(post) => posting(shared, caller, &post, panes, api),
@@ -1372,7 +1463,7 @@ fn respond(
             let (reply, told, telling) = {
                 let mut messages = shared.messages();
                 messages.cause = api.cause.cloned();
-                let reply = messages.answer(caller, asked, panes);
+                let reply = messages.answer(caller, asked, panes, connection);
                 messages.appended();
                 messages.cause = None;
                 // A ring still in a prompt is taken back once what it was for is read, before the
@@ -1780,7 +1871,7 @@ fn ring(shared: &Shared, holding: Holding) -> Rang {
     let mut refused_rings: Vec<(String, String)> = Vec::new();
     for ((name, group), came) in names.into_iter().zip(came) {
         match came {
-            doorbell::Came::Rang => {}
+            doorbell::Came::Rang | doorbell::Came::Dropped => {}
             doorbell::Came::Waits(held) => deferred.push(Deferral {
                 name,
                 until: msg_answer::Until::Prompt,
@@ -3831,12 +3922,13 @@ mod tests {
             name: Some("a".to_string()),
             group: Some("g".to_string()),
         });
-        let refused = messages.answer(&session("a"), join, &Panes::default());
+        let refused = messages.answer(&session("a"), join, &Panes::default(), None);
         assert_eq!(refused.outcome, proto::Outcome::Refused);
         let who = messages.answer(
             &session("a"),
             Asked::Who(proto::msg_request::Who::default()),
             &Panes::default(),
+            None,
         );
         assert_eq!(who.outcome, proto::Outcome::Done);
     }

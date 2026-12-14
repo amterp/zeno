@@ -4814,13 +4814,15 @@ impl<S: Store> Messaging<S> {
     }
 
     /// A wake for every group an agent in a pane was woken for and has not read: what a host
-    /// that is starting cannot tell was rung before it stopped, so it rings them again.
+    /// that is starting cannot tell was rung before it stopped, so it rings them again once the
+    /// agent is idle, never mid-turn (the daemon before this one may have typed it already).
     pub fn outstanding(&self) -> Vec<Wake> {
         let mut wakes = Vec::new();
         for participant in self.participants.values() {
             let Some(pane) = &participant.pane else { continue };
             for group in &participant.woken {
-                if let Some(notice) = self.notice(&participant.name, group) {
+                if let Some(mut notice) = self.notice(&participant.name, group) {
+                    notice.now_count = 0;
                     let via = Via::Pane(pane.clone());
                     wakes.push(Wake { name: participant.name.clone(), via, notice });
                 }
@@ -4846,6 +4848,11 @@ impl<S: Store> Messaging<S> {
     /// group does.
     pub fn unread_for(&self, name: &str, group: &str) -> bool {
         self.notice(name, group).is_some()
+    }
+
+    /// Whether `group` is paused.
+    pub fn is_paused(&self, group: &str) -> bool {
+        self.groups.get(group).is_some_and(|kept| kept.policy.paused)
     }
 
     /// Whether `name` was woken for `group` and has not read it since.
@@ -4952,6 +4959,9 @@ impl<S: Store> Messaging<S> {
     pub fn brought_up_to_date(&self, wake: &Wake) -> Option<Wake> {
         let mut notice = self.notice(&wake.name, &wake.notice.group)?;
         notice.again = wake.notice.again;
+        if wake.notice.now_count == 0 {
+            notice.now_count = 0;
+        }
         Some(Wake { notice, ..wake.clone() })
     }
 

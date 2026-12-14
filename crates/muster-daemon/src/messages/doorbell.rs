@@ -440,6 +440,8 @@ pub(crate) enum Came {
     /// Its agent is not at an empty prompt, for the reason its prompt gave when one did; the wake
     /// waits with the others.
     Waits(Option<Held>),
+    /// Its messages were read or its group paused before typing began.
+    Dropped,
     /// The pane would not take what was typed.
     Refused,
 }
@@ -482,6 +484,7 @@ pub(crate) fn ring_all(shared: &Shared, ringing: Vec<(Wake, Seen)>) -> Vec<Came>
                 messages.held.insert(pane, held.clone());
                 came.push(Came::Waits(Some(held)));
             }
+            Tried::Dropped => came.push(Came::Dropped),
             Tried::Refused => came.push(Came::Refused),
         }
     }
@@ -503,6 +506,7 @@ fn holds_a_ring(messages: &Messages, pane: &str) -> bool {
 enum Tried {
     Rang(Rung),
     Waits(Wake, Held),
+    Dropped,
     Refused,
 }
 
@@ -512,11 +516,27 @@ fn ring_one(shared: &Shared, wake: Wake, seen: &Seen) -> Tried {
         AtPrompt::Empty { at_work } => {
             let (line, carried) = ring_line(shared, &wake, seen, at_work);
             let text = prompt::as_typed(&line);
-            // Kept before the wake is typed: its harness can report taking it at once. A wake
-            // typed into a running turn leaves an earlier wake's record alone, since that
-            // turn may be the earlier wake's and not yet have reported it accepted.
-            if !at_work {
-                expect_carried(shared, &wake, carried, &line);
+            // Re-check unread status under the messages lock right before typing so a read,
+            // carried acceptance, or group pause that landed while the lock was free drops the
+            // ring instead of typing a duplicate. Keeping `expect_carried` in the same lock hold
+            // ensures a hook can see it as soon as the line is typed.
+            {
+                let mut messages = shared.messages();
+                if !messages.service.unread_for(&wake.name, &wake.notice.group) {
+                    let why = if messages.service.is_paused(&wake.notice.group) {
+                        "its group was paused before the ring was typed"
+                    } else {
+                        "its messages were read before the ring was typed"
+                    };
+                    drop(messages);
+                    ring_dropped(&wake, pane_of(&wake), why);
+                    return Tried::Dropped;
+                }
+                // A wake typed into a running turn leaves an earlier wake's record alone, since
+                // that turn may be the earlier wake's and not yet have reported it accepted.
+                if !at_work {
+                    record_carried(&mut messages, &wake, carried, &line);
+                }
             }
             let wait = waits::MessageWait::for_notice(
                 shared,
@@ -853,6 +873,9 @@ pub(crate) struct Carried {
     line: String,
     /// The harness's id for the submitted prompt that held the line.
     submitted: Option<String>,
+    /// True once the harness accepts some other prompt than `submitted` (for example, after
+    /// another prompt hook blocked the carried prompt and a new turn started).
+    other_accepted: bool,
 }
 
 impl Carried {
@@ -860,6 +883,10 @@ impl Carried {
         self.name == name
             && self.group == notice.group
             && (notice.first..=notice.last).contains(&self.seq)
+    }
+
+    pub(super) fn awaits_at_work(&self, name: &str, notice: &muster_msg::Notice) -> bool {
+        !self.other_accepted && self.awaits_acceptance(name, notice)
     }
 }
 
@@ -917,14 +944,16 @@ fn ring_line(shared: &Shared, wake: &Wake, seen: &Seen, at_work: bool) -> (Strin
 
 /// Keeps `carried`, the message the line typed for `wake` carries, as the one its pane's harness
 /// may report taking; a line carrying nothing forgets any kept for that pane before.
-fn expect_carried(shared: &Shared, wake: &Wake, carried: Option<u64>, line: &str) {
+fn record_carried(messages: &mut Messages, wake: &Wake, carried: Option<u64>, line: &str) {
     let pane = pane_of(wake).to_string();
-    let mut messages = shared.messages();
     match carried {
         Some(seq) => {
             let (name, group) = (wake.name.clone(), wake.notice.group.clone());
             let line = line.to_string();
-            messages.carried.insert(pane, Carried { name, group, seq, line, submitted: None });
+            messages.carried.insert(
+                pane,
+                Carried { name, group, seq, line, submitted: None, other_accepted: false },
+            );
         }
         None => {
             messages.carried.remove(&pane);
@@ -966,14 +995,15 @@ pub(crate) fn read_accepted(shared: &Shared) {
                     && prompt.contains(carried.line.trim())
                 {
                     carried.submitted = Some(id);
+                    carried.other_accepted = false;
                 }
             }
             PromptReport::Accepted { pane, id } => {
-                let accepted = messages
-                    .carried
-                    .get(&pane)
-                    .is_some_and(|carried| carried.submitted.as_deref() == Some(id.as_str()));
-                if !accepted {
+                let Some(carried) = messages.carried.get_mut(&pane) else {
+                    continue;
+                };
+                if carried.submitted.as_deref() != Some(id.as_str()) {
+                    carried.other_accepted = true;
                     continue;
                 }
                 let Carried { name, group, seq, .. } =
@@ -1195,6 +1225,9 @@ fn look(
     }
     let mut next = None;
     let panes = Panes::of(shared);
+    // Apply any prompt acceptance recorded before or with the pane states `panes` just observed,
+    // so `went_idle` never re-rings a carried message accepted in the same Stop report.
+    read_accepted(shared);
     // First, so that a ring looking at the same pane sees the rename's write and waits it out.
     moving.retain(|pane, _| panes.exists(pane));
     // Before and after: one that has just ended may have kept a line of another kind waiting, which
