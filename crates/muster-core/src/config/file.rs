@@ -168,7 +168,7 @@ impl<'a> Loader<'a> {
         layers: &[Layer],
     ) -> Result<Config, String> {
         let around = self.around;
-        let config = config_from_table(
+        let mut config = config_from_table(
             table,
             |name| {
                 resolve_theme_with(name, theme_source, &around, |path| {
@@ -178,6 +178,16 @@ impl<'a> Loader<'a> {
             },
             packages::read,
         )?;
+        if !config.links.is_empty() {
+            let source = layers
+                .iter()
+                .rev()
+                .find(|layer| layer.table.contains_key("links"))
+                .map_or(root_path, |layer| layer.path.as_path());
+            for link in &mut config.links {
+                link.file = Some(source.to_path_buf());
+            }
+        }
         schedules::check_targets(&config)?;
         if let Some(built_in) = self.around.built_in_plugins.filter(|plugins| plugins.is_dir()) {
             let installed =

@@ -157,10 +157,11 @@ pub fn validate(raw: &str) -> Result<ValidUrl, String> {
     Ok(ValidUrl { url, scheme, host, port })
 }
 
-fn is_unsafe_char(ch: char) -> bool {
-    if ch.is_whitespace() || ch.is_control() {
-        return true;
-    }
+pub(crate) fn is_unsafe_char(ch: char) -> bool {
+    ch.is_whitespace() || ch.is_control() || is_invisible_format(ch)
+}
+
+pub(crate) fn is_invisible_format(ch: char) -> bool {
     matches!(
         ch as u32,
         0x061C

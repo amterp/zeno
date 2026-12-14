@@ -34,9 +34,11 @@ use crate::canvas::CanvasPolicyMode;
 use crate::compaction::is_directory_path;
 use crate::composition::{Daemon, DaemonId, Endpoint};
 use crate::link_latency::SshLatency;
+use crate::link_rules::ConfigLinkRule;
 use crate::telemetry::TelemetrySettings;
 
 mod file;
+mod links;
 mod resume;
 mod schedules;
 mod theme;
@@ -57,6 +59,7 @@ pub struct Config {
     /// In the order the file lists them, which is the order their regions are laid out.
     pub daemons: Vec<Daemon>,
     pub schedules: Vec<ConfigSchedule>,
+    pub links: Vec<ConfigLinkRule>,
     /// Which chord asks for which of Muster's own actions, with the file's answers over the
     /// defaults. A file that names none leaves every default in place.
     pub bindings: Bindings,
@@ -674,11 +677,12 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 36] = [
+const ROOT_KEYS: [&str; 37] = [
     "theme",
     "chrome",
     "daemon",
     "schedule",
+    "links",
     "keymap",
     "text",
     "option_as_alt",
@@ -854,6 +858,7 @@ fn config_from_table(
     Ok(Config {
         daemons,
         schedules: schedules::read(root)?,
+        links: links::read(root)?,
         bindings,
         given_up,
         refused_sections,

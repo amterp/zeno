@@ -78,6 +78,29 @@ mod includes {
     }
 
     #[test]
+    fn included_link_rules_keep_their_file_and_can_be_replaced_as_a_list() {
+        let files = Files::new("links");
+        let first = "[[links]]\npattern = 'first'\nurl = 'https://docs.example/$0'\n";
+        files.write("config.toml", "include = ['links.toml']\n");
+        files.write("links.toml", first);
+        let config = files.read().config.unwrap();
+        assert_eq!(config.links[0].rule.pattern, "first");
+        assert!(config.links[0].label().ends_with("/links.toml"));
+
+        let second = first.replace("first", "second");
+        files.write("config.toml", &format!("include = ['links.toml']\n{second}"));
+        let config = files.read().config.unwrap();
+        assert_eq!(config.links.len(), 1);
+        assert_eq!(config.links[0].rule.pattern, "second");
+        assert!(config.links[0].label().ends_with("/config.toml"));
+
+        files.write("links.toml", &first.replace("docs.example", "$1"));
+        let problem = refusal(files.read());
+        assert!(problem.contains("links.toml") && problem.contains("[[links]] rule 1"));
+        assert!(!problem.contains("https://$1"));
+    }
+
+    #[test]
     fn a_schedule_replaces_the_whole_entry_and_can_target_a_daemon_in_another_file() {
         let files = Files::new("schedules");
         files.write(
