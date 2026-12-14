@@ -955,6 +955,31 @@ struct CanvasWebKitTests {
     #expect(try await canvas.read("document.querySelector('p').textContent") == "written again")
   }
 
+  @Test(
+    "a script failing inside a document.write that implicitly reopens the document is reported",
+    arguments: [true, false])
+  func scriptErrorsAreReportedInsideImplicitDocumentWriteReopen(unrestricted: Bool) async throws {
+    let canvas = try await LoadedCanvas(
+      html: """
+        <!doctype html>
+        <script>
+        window.addEventListener("load", () => {
+          if (window.rewritten) return;
+          window.rewritten = true;
+          document.write(
+            "<p>written directly</p><script>throw new Error('inside implicit reopen');<\\/script>");
+          document.close();
+        });
+        </script>
+        """, row: unrestricted ? .unrestricted : .offline)
+    defer { canvas.close() }
+    try await eventually("the failure inside implicit document.write reopen") {
+      !canvas.failures.all.isEmpty
+    }
+    #expect(canvas.failures.all.map(\.message) == ["Error: inside implicit reopen"])
+    #expect(try await canvas.read("document.querySelector('p').textContent") == "written directly")
+  }
+
   @Test("only a real failure of the page's own main frame is reported")
   func onlyTheMainFramesRealFailuresAreReported() async throws {
     let canvas = try await LoadedCanvas(
