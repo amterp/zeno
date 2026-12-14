@@ -16,14 +16,21 @@ status line, the divider included, two columns in from the left edge.
 
 ## 2. The prompt box's borders start at the left edge, and a draft's later lines do not
 
-Both borders start at column 0 in every screen recorded here. The first line of a draft follows the
+Both borders start at column 0 in the 103-column screens. The first line of a draft follows the
 caret. Later lines are indented by two columns, so a line of `────────` typed into a draft is too.
+
+## 3. At 24 columns a session title can leave just one rule character
+
+In a headless terminal 24 columns wide, a long session title rendered as
+` Example session has … ─` immediately above the caret. The bottom rule still spanned the full
+width. The narrow empty prompt and wrapped draft are in `corpus/conformance/agent-prompt.json`.
 
 ## What this decides for Muster
 
-Claude's manifest takes only rules that start at column 0 for the prompt box's borders. It took rules
-at any indentation before, so the divider was read as the box's lower border and the list of shells as
-its contents. No prompt was found, and messages and queued compactions waited for one.
+Claude's manifest looks for the bottom rule at column 0. A rule in the status line used to count as
+the lower border, leaving messages and queued compactions waiting for the prompt. The row directly
+above the caret can be a rule starting at column 0 or a clipped session title ending in one rule
+character. A line elsewhere in the transcript or in the draft can have the same shape.
 
 Text below the last rule at any indentation is still where a dialog is looked for, because plan mode's
 approval dialog draws its rules indented by two columns (the "claude 2.1.288" plan cases).

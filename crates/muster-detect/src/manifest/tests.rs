@@ -448,14 +448,23 @@ fn migrated_regions_slice_recorded_screens_like_legacy_regions() {
                 continue;
             }
             let drawn = case.given["screen"].as_str().expect("recorded screen");
-            // Claude's box is found by rules at the left edge alone; the legacy regions take one
-            // at any indentation for a border.
+            // The legacy regions accept indented rules but miss a clipped title above the caret.
             let has_indented_rule = drawn
                 .lines()
                 .any(|line| line.starts_with(' ') && line.trim_start().starts_with("───"));
+            let has_clipped_title = drawn.lines().zip(drawn.lines().skip(1)).any(|(row, next)| {
+                next.starts_with('❯')
+                    && !row.starts_with("───")
+                    && row.trim_start_matches('─').strip_prefix(' ').is_some_and(|title| {
+                        !title.starts_with(char::is_whitespace) && title.ends_with(" ─")
+                    })
+            });
             let mut screen = Screen::new(screen(drawn), &manifest.regions);
             for (defined, legacy) in *names {
-                if *agent == "claude" && has_indented_rule && *defined != "after_composer_border" {
+                if *agent == "claude"
+                    && (has_indented_rule || has_clipped_title)
+                    && *defined != "after_composer_border"
+                {
                     continue;
                 }
                 let defined_region = Region::parse(defined, &manifest.regions).unwrap();

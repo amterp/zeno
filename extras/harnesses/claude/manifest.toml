@@ -1,20 +1,26 @@
 id = "claude"
-version = "2026.12.14.1"
+version = "2026.12.14.2"
 min_engine_version = 21
 updated_at = "2026-12-14T00:00:00Z"
 aliases = ["claude-code"]
 
-# The composer sits between the last two horizontal rules that start at the left edge. Its lower
-# border may have a label. A rule further in is not a border: it was typed into a draft, whose later
-# lines are indented, or printed in the status line under the box.
-[[rows]]
-id = "box_top"
-regex = '^(?:─{1,2}\s*$|─{3})'
-nth = 2
-
+# The lower rule starts at the left edge. Draft continuations and status lines are indented.
 [[rows]]
 id = "box_bottom"
 regex = '^(?:─{1,2}\s*$|─{3})'
+
+[[rows]]
+id = "composer_caret"
+regex = '^❯'
+end = { row = "box_bottom" }
+
+# A clipped session title can leave one rule character at the right edge. Only the row
+# directly above the caret can be the top of the box.
+[[rows]]
+id = "box_top"
+regex = '^(?:─{1,2}\s*$|─{3}|─{0,2} \S.* ─$)'
+start = { row = "composer_caret", offset = -1 }
+end = { row = "composer_caret" }
 
 # Some dialogs draw their rules indented, and what they ask is below the last one.
 [[rows]]
