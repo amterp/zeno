@@ -85,9 +85,19 @@ impl Stream {
 #[cfg(test)]
 mod tests {
     use std::io::Write;
+    use std::os::fd::AsRawFd;
     use std::sync::mpsc;
 
     use super::*;
+    use crate::until::until;
+
+    fn unread_bytes(stream: &UnixStream) -> i32 {
+        let mut bytes = 0;
+        // SAFETY: FIONREAD writes one int, which outlives the call.
+        let asked = unsafe { libc::ioctl(stream.as_raw_fd(), libc::FIONREAD as _, &raw mut bytes) };
+        assert_eq!(asked, 0);
+        bytes
+    }
 
     #[test]
     fn a_message_that_arrives_in_two_parts_is_read_whole() {
@@ -99,6 +109,7 @@ mod tests {
         let (begun, rest) = sent.split_at(sent.len() / 2);
         theirs.write_all(begun).unwrap();
 
+        let ours_too = ours.try_clone().unwrap();
         let (said, heard) = mpsc::channel();
         let reading = std::thread::spawn(move || {
             let mut stream = Stream { stream: ours };
@@ -109,6 +120,7 @@ mod tests {
                 }
             }
         });
+        until("the first half to be read", || unread_bytes(&ours_too) == 0, ());
         // Long enough for the wait to run out with half the message read.
         let early = heard.recv_timeout(Duration::from_millis(500));
         theirs.write_all(rest).unwrap();
