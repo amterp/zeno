@@ -24,7 +24,8 @@ use unicode_width::UnicodeWidthStr;
 fn a_canvas_round_trips_text_and_image_bytes_through_the_cli() {
     let _turn = muster::testing::fresh_session();
     let daemon = Daemon::start_built();
-    let environment = canvas_window(&daemon);
+    let environment =
+        canvas_window(&daemon, &daemon.muster_config_with("canvas_policy = \"offline\""));
     let terminal = &environment[1].1;
     let missing = run_reading(&["canvas", "write"], &environment, b"Missing");
     assert_eq!(missing.code, 1, "{}", missing.errors);
@@ -66,15 +67,16 @@ fn a_canvas_round_trips_text_and_image_bytes_through_the_cli() {
     assert!(read.status.success(), "{read:?}");
     assert_eq!(read.stdout, image);
 
-    // A canvas loads nothing from the network, so a page linking a CDN is written with a note.
+    // This window keeps its canvases off the network, so a page linking a CDN is written with a
+    // note that says which setting blocks it.
     let linked = br#"<script src="https://cdn.example/chart.js"></script><canvas></canvas>"#;
     let written = run_reading(&["canvas", "write", "--kind", "html"], &environment, linked);
     assert_eq!(written.code, 0, "{}", written.errors);
     assert_eq!(written.out.trim(), "3");
     assert!(
         written.errors.contains(
-            "muster: this page loads https://cdn.example/chart.js from the network, which a \
-             canvas blocks"
+            "muster: this page loads https://cdn.example/chart.js from the network, which \
+             `canvas_policy = \"offline\"` blocks"
         ),
         "{}",
         written.errors
@@ -112,7 +114,7 @@ fn a_canvas_write_displays_the_daemons_durability_refusal() {
         muster_harness::built_daemon(),
         &[("MUSTER_DAEMON_CANVAS_FAULT", "fail-after-rename")],
     );
-    let environment = canvas_window(&daemon);
+    let environment = canvas_window(&daemon, &daemon.muster_config());
     let opened = run_reading(&["canvas", "open"], &environment, b"Original");
     assert_eq!(opened.code, 0, "{}", opened.errors);
     let refused = run_reading(&["canvas", "write"], &environment, b"Replacement");
@@ -124,10 +126,10 @@ fn a_canvas_write_displays_the_daemons_durability_refusal() {
     assert_eq!(json_from(&run(&["canvas", "read", "--json"], &environment))["revision"], 2,);
 }
 
-fn canvas_window(daemon: &Daemon) -> Vec<(&'static str, String)> {
+fn canvas_window(daemon: &Daemon, config: &Path) -> Vec<(&'static str, String)> {
     let socket = daemon.root().join("command.sock").to_string_lossy().into_owned();
     accepted(&dispatch(request::Payload::Startup(Startup {
-        config_path: daemon.muster_config().to_string_lossy().into_owned(),
+        config_path: config.to_string_lossy().into_owned(),
         command_socket_path: socket.clone(),
         ..Startup::default()
     })));
@@ -145,7 +147,7 @@ fn canvas_window(daemon: &Daemon) -> Vec<(&'static str, String)> {
 fn window_shows_program_status_and_pane_wait_follows_it_with_no_agent() {
     let _turn = muster::testing::fresh_session();
     let daemon = Daemon::start_built();
-    let attached = canvas_window(&daemon);
+    let attached = canvas_window(&daemon, &daemon.muster_config());
     let pane = &attached[1].1;
     daemon.type_into(pane, r"printf '\033]7501;state=done:id=build:msg=QnVpbGQgY29tcGxldGU=\007'");
     let status = |environment: &[(&str, String)]| {
