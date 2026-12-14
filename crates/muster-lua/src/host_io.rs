@@ -161,7 +161,7 @@ pub struct ExecResult {
     pub stdout_truncated: bool,
     pub stderr_truncated: bool,
     pub timed_out: bool,
-    pub matched: bool,
+    pub matched: Option<bool>,
     pub duration_ms: u64,
     pub failure: Option<IoFailure>,
 }

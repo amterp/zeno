@@ -257,7 +257,7 @@ fn execute(job: &mut Job) -> ExecResult {
         Ok(None) => {}
         Err(error) => result.failure = Some(IoFailure::from(error)),
     }
-    result.matched = job.matcher.as_ref().is_some_and(StdoutMatch::matched);
+    result.matched = job.matcher.as_ref().map(StdoutMatch::matched);
     result.duration_ms = u64::try_from(job.accepted.elapsed().as_millis()).unwrap_or(u64::MAX);
     result
 }

@@ -150,7 +150,7 @@ impl Execs {
         if let Some(mut matcher) = matcher {
             matcher.read(&result.stdout);
             matcher.close();
-            result.matched = matcher.matched();
+            result.matched = Some(matcher.matched());
         }
         self.waiting.push((id, now.saturating_add(delay), result));
         Ok(())

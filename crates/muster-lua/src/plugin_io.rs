@@ -240,7 +240,7 @@ fn set_failure(table: &Table, failure: &IoFailure) -> mlua::Result<()> {
 pub(crate) fn exec_table(lua: &Lua, result: &ExecResult) -> mlua::Result<Table> {
     let table = lua.create_table_with_capacity(0, 12)?;
     table.raw_set("ok", result.ok())?;
-    table.raw_set("matched", result.matched)?;
+    table.raw_set("matched", result.matched.unwrap_or(false))?;
     table.raw_set("exit_code", result.exit_code)?;
     table.raw_set("signal", result.signal)?;
     table.raw_set("stdout", lua.create_string(&result.stdout)?)?;
