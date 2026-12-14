@@ -444,6 +444,12 @@ Since 0.6. Returns the document bytes, kind, title, and revision. A canvas read 
 a missing pane as NOT_FOUND and a terminal as INVALID. Check Welcome's features before using
 any of the three canvas requests.
 
+### workspace.get
+
+Since 0.11. Returns the `WorkspaceSnapshot` that `TOPIC_WORKSPACE` carries, described under
+Topics. A daemon that keeps no workspace refuses it as UNAVAILABLE. The API has no request that
+changes a workspace yet.
+
 ## Topics
 
 ### Panes
@@ -604,6 +610,26 @@ A record or event carries a typed `value`. Its `integer` arm holds a signed 64-b
 no history. Reconnect with a new subscription after a handoff to read the restored durable records.
 An older record whose store did not save `set_at_ms` uses the time it was restored.
 
+### Workspace
+
+`TOPIC_WORKSPACE`, since 0.11: what the workstation's windows hold. `Snapshot.workspace` is one
+`WorkspaceSnapshot`: each window with its tabs in order, the tab it shows, its frame and sidebar,
+and its floating panes, then the window the keyboard is in, the daemons the windows were attached
+to, and the screens the shell last reported. A tab is in at most one window. Each change sends a
+`workspace_changed` event carrying the whole snapshot again, and `workspace_rev` rises by one with
+each, through a daemon restart and a handoff, so a client keeps the snapshot with the highest
+`workspace_rev` it has seen.
+
+Only one daemon keeps a workspace: the one on the machine the windows are on, which the app gave
+its list of SSH machines, even an empty list. Every daemon lists the topic. Any other daemon,
+including one that has not yet been given that list, answers a subscription with no
+`Snapshot.workspace` and sends no event. If it is given the list later, it sends
+`workspace_changed` then. The topic is never served to another machine's daemon, so a workstation
+does not see an SSH machine's workspace through it.
+
+The app does not write to this store yet, so the snapshot of a running Muster holds no windows
+until a later release connects them.
+
 ## Other machines
 
 Since 0.8, a daemon whose Welcome lists the field `machines.linked` answers for every machine
@@ -740,7 +766,7 @@ their names and meanings within a major version.
 
 ## What the API does not do yet
 
-The CLI reaches further. Layout, tabs, windows and focus, other machines' groups and what waits
+The CLI reaches further. Layout, tabs and focus, changing what a window holds, other machines' groups and what waits
 on the human there, and other machines with no window open are later requests and topics (MIP-10,
 "How it lands"). A `muster` verb added later that reads or acts on
 agents comes to the API in the same change, or the change says why not.

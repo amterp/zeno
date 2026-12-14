@@ -1861,6 +1861,28 @@ Two things stand on that. The file has a single writer, where before every windo
 last decided what came back. And a window that closes leaves something to come back to, which is what `muster window
 reopen` reads.
 
+**The workstation's daemon is taking this state over, and so far only keeps a store for it.** The decision is that
+composition belongs to the daemon on the machine the windows are on, so that a plugin, an API client and another
+shell read and arrange windows through one owner (Fencil: `local-daemon-workspace-state`). That daemon now holds a
+`WorkspaceState`: every window with its tabs in order, the tab it shows, its chrome and its floating panes, the
+window the keyboard is in, the attached daemons, and each pane's text size. Its rules live in the store, where no
+caller can break them: a tab is in at most one window, a window's shown tab is one it holds, and `workspace_rev`
+rises by one with each change and not at all for a request that changed nothing.
+
+A daemon keeps a workspace when it holds a saved list of SSH machines, which is what the app's `SetMachineLinks`
+leaves in `<install>.links.json`. The app sends that to exactly one daemon, the one on its own machine, and sends it
+with no machines too, so a workstation that uses no SSH still has an owner. A daemon reached over SSH is never sent
+one, so it keeps none: it refuses every workspace request and its snapshot carries no workspace.
+
+The state is written to `<install>.workspace.json` beside the daemon's socket before a change is answered, so a
+killed daemon comes back with the last change it acknowledged. A live handoff carries it in the handoff itself, with
+the screens the shell last reported, which are never written to the file because they describe hardware that may be
+gone at the next start. A file from a newer Muster is left alone and the store refuses requests; one that does not
+parse is moved aside with `corrupt` in its name and the daemon starts with no windows.
+
+Nothing reads this store yet. The app still writes the arrangement files above and restores from them, and the
+store stays empty until the shell is connected to it. Until then those files are the truth.
+
 **Every tab belongs to exactly one window, and that is written down where every window reads it** (kan
 a_2Mhi0EZlv). `~/.muster/state/<install>/holding/tabs.toml` says which window holds each tab. The app reads it once
 at launch and writes it as tabs move, and it is the only writer: two windows of one app change it under one lock in
