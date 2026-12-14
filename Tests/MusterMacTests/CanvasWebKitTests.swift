@@ -427,6 +427,25 @@ struct CanvasWebKitTests {
     }
   }
 
+  @Test("the canvas browser exposes the JavaScript dialog callbacks to WebKit")
+  func exposesDialogCallbacks() {
+    let browser = WKCanvasBrowser(websiteData: nil)
+    let selectors = [
+      #selector(
+        WKUIDelegate.webView(
+          _:runJavaScriptAlertPanelWithMessage:initiatedByFrame:completionHandler:)),
+      #selector(
+        WKUIDelegate.webView(
+          _:runJavaScriptConfirmPanelWithMessage:initiatedByFrame:completionHandler:)),
+      #selector(
+        WKUIDelegate.webView(
+          _:runJavaScriptTextInputPanelWithPrompt:defaultText:initiatedByFrame:completionHandler:)),
+    ]
+    for selector in selectors {
+      #expect(browser.responds(to: selector), "Missing \(NSStringFromSelector(selector))")
+    }
+  }
+
   @Test("only an unrestricted page's dialogs reach the person")
   func dialogsFollowThePolicy() async throws {
     let html = """

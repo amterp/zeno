@@ -1228,51 +1228,55 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     showsWeb ? "\(frame.securityOrigin.host) says:\n\n\(message)" : message
   }
 
+  // WebKit's async requirements avoid changes in how Swift imports the completion handlers.
   func webView(
     _ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
-    initiatedByFrame frame: WKFrameInfo,
-    completionHandler: @escaping @MainActor @Sendable () -> Void
-  ) {
-    guard showsDialogs(webView) else { return completionHandler() }
+    initiatedByFrame frame: WKFrameInfo
+  ) async {
+    guard showsDialogs(webView) else { return }
     let answered = dialogAnswer()
-    dialogs.alert(
-      said(message, by: frame), offersStop: dialogLimit.offersStop(at: now()),
-      in: webView.window
-    ) { stop in
-      answered(stop)
-      completionHandler()
+    await withCheckedContinuation { continuation in
+      dialogs.alert(
+        said(message, by: frame), offersStop: dialogLimit.offersStop(at: now()),
+        in: webView.window
+      ) { stop in
+        answered(stop)
+        continuation.resume()
+      }
     }
   }
 
   func webView(
     _ webView: WKWebView, runJavaScriptConfirmPanelWithMessage message: String,
-    initiatedByFrame frame: WKFrameInfo,
-    completionHandler: @escaping @MainActor @Sendable (Bool) -> Void
-  ) {
-    guard showsDialogs(webView) else { return completionHandler(false) }
+    initiatedByFrame frame: WKFrameInfo
+  ) async -> Bool {
+    guard showsDialogs(webView) else { return false }
     let answered = dialogAnswer()
-    dialogs.confirm(
-      said(message, by: frame), offersStop: dialogLimit.offersStop(at: now()),
-      in: webView.window
-    ) { agreed, stop in
-      answered(stop)
-      completionHandler(agreed)
+    return await withCheckedContinuation { continuation in
+      dialogs.confirm(
+        said(message, by: frame), offersStop: dialogLimit.offersStop(at: now()),
+        in: webView.window
+      ) { agreed, stop in
+        answered(stop)
+        continuation.resume(returning: agreed)
+      }
     }
   }
 
   func webView(
     _ webView: WKWebView, runJavaScriptTextInputPanelWithPrompt prompt: String,
-    defaultText: String?, initiatedByFrame frame: WKFrameInfo,
-    completionHandler: @escaping @MainActor @Sendable (String?) -> Void
-  ) {
-    guard showsDialogs(webView) else { return completionHandler(nil) }
+    defaultText: String?, initiatedByFrame frame: WKFrameInfo
+  ) async -> String? {
+    guard showsDialogs(webView) else { return nil }
     let answered = dialogAnswer()
-    dialogs.prompt(
-      said(prompt, by: frame), defaultText: defaultText,
-      offersStop: dialogLimit.offersStop(at: now()), in: webView.window
-    ) { text, stop in
-      answered(stop)
-      completionHandler(text)
+    return await withCheckedContinuation { continuation in
+      dialogs.prompt(
+        said(prompt, by: frame), defaultText: defaultText,
+        offersStop: dialogLimit.offersStop(at: now()), in: webView.window
+      ) { text, stop in
+        answered(stop)
+        continuation.resume(returning: text)
+      }
     }
   }
 
