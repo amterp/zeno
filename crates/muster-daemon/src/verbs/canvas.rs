@@ -111,6 +111,24 @@ pub(super) fn write(
     pane: &str,
     content: &CanvasDocument,
 ) -> Carried {
+    // Checked here so that a pane with no canvas is told apart from a document the daemon will
+    // not hold, which the write itself refuses.
+    if let Err(failure) = shared.lock().canvas_target(pane) {
+        let reason = match failure.reply.outcome {
+            proto::Outcome::NotThere => Reason::NoPane,
+            _ => Reason::Cannot,
+        };
+        log::info(
+            "verb.refused",
+            fields! {
+                "verb" => "canvas_write",
+                "pane" => pane,
+                "reason" => reason.as_str(),
+                "why" => failure.reply.reason,
+            },
+        );
+        return Carried::Ended(Ending::refused(reason));
+    }
     let write =
         pane_request::WriteCanvas { pane: pane.to_string(), document: Some(document(content)) };
     let (verbs, shared, use_id) = (Arc::clone(verbs), Arc::clone(shared), use_id.clone());

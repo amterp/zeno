@@ -2931,15 +2931,17 @@ muster.action("draw", {
     { await = true, kind = "html", body = "<p>two</p>", title = "Report" })
   local doc = muster.canvas.read(opened.pane)
   local none, why = muster.canvas.read(ctx.pane)
+  local no_canvas = muster.canvas.write(ctx.pane, { await = true, kind = "markdown", body = "x" })
   return table.concat({ opened.pane, opened.callsign, tostring(opened.revision),
     tostring(opened.already), written.outcome, tostring(written.revision), doc.kind, doc.body,
-    tostring(doc.revision), tostring(none), why }, "|")
+    tostring(doc.revision), tostring(none), why, no_canvas.reason }, "|")
 end)
 "#;
 
 /// A plugin opens a canvas and waits for it, writes it and reads it back: each ending carries
 /// the revision, and the read is the document as written. Asking again under the same operation
-/// opens nothing and names the same canvas.
+/// opens nothing and names the same canvas. A pane that holds no canvas can be neither read nor
+/// written.
 #[test]
 fn a_plugin_opens_a_canvas_once_for_an_operation_then_writes_and_reads_it() {
     let files: &[(&str, &str)] = &[("plugin.toml", DRAWER_MANIFEST), ("init.lua", DRAWER_INIT)];
@@ -2968,9 +2970,12 @@ fn a_plugin_opens_a_canvas_once_for_an_operation_then_writes_and_reads_it() {
 
     let first = draw();
     let fields: Vec<&str> = first.split('|').collect();
-    assert_eq!(fields.len(), 11, "{first}");
+    assert_eq!(fields.len(), 12, "{first}");
     let (pane, callsign) = (fields[0].to_string(), fields[1].to_string());
-    assert_eq!(fields[2..], ["1", "nil", "done", "2", "html", "<p>two</p>", "2", "nil", "cannot"]);
+    assert_eq!(
+        fields[2..],
+        ["1", "nil", "done", "2", "html", "<p>two</p>", "2", "nil", "cannot", "cannot"]
+    );
     let held = snapshot(&mut control);
     let canvas = held.panes.iter().find(|held| held.pane == pane).expect("the canvas it named");
     assert_eq!(canvas.callsign.as_deref(), Some(callsign.as_str()));
