@@ -374,8 +374,8 @@ a message from outside the session to the newest recording in `corpus/claude-cod
 that checked nothing has not passed.
 
 `./dev --codex` is the same for the Codex installed here, and reaches OpenAI: a pane with `extras/harnesses/codex`'s
-hooks and one without read working and then idle, the hooked one reporting its context, Esc mid-turn reads idle from
-Codex's own report, a message posted to an idle Codex rings it in its pane and is answered, a draft holds its wake
+hooks and one without read working and then idle, the hooked one reporting its context, Esc mid-turn and the end of a
+typed `/compact` read idle from Codex's own reports, a message posted to an idle Codex rings it in its pane and is answered, a draft holds its wake
 until cleared, a post after `/new` reaches the new conversation without a stale wake on resume, a post reaches it at
 work, and its plugin's hooks hand a sandboxed Codex what it was sent. Each harness with an adapter gets a tier
 of its own (MIP-5), since each reaches a different vendor with a different login.

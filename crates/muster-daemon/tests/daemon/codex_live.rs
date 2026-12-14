@@ -206,24 +206,38 @@ pub(super) fn type_line(input: &mut Input, pane: &str, text: &str) {
 
 const PANES: [&str; 2] = ["hooked", "screen"];
 
-fn codex_turn_settled(seen: &[proto::Pane], reported: Option<bool>) -> bool {
-    let from_source =
-        |record: &proto::Pane| reported.is_none_or(|reported| record.state_reported == reported);
+/// What a wait for Codex to settle is watching, which says where its states must come from.
+#[derive(Clone, Copy)]
+enum Watched {
+    HookedTurn,
+    HooklessTurn,
+    /// A typed `/compact`, which runs no `UserPromptSubmit` or `Stop`. Its idle has to be the one
+    /// `PostCompact` reports: one read off the screen only says an earlier working report lapsed.
+    Compaction,
+}
+
+fn codex_turn_settled(seen: &[proto::Pane], watched: Watched) -> bool {
+    let (working_reported, idle_reported) = match watched {
+        Watched::HookedTurn => (Some(true), true),
+        Watched::HooklessTurn => (Some(false), false),
+        Watched::Compaction => (None, true),
+    };
     seen.last().is_some_and(|record| {
-        record.agent_state() == proto::AgentState::Idle && from_source(record)
-    }) && seen
-        .iter()
-        .any(|record| record.agent_state() == proto::AgentState::Working && from_source(record))
+        record.agent_state() == proto::AgentState::Idle && record.state_reported == idle_reported
+    }) && seen.iter().any(|record| {
+        record.agent_state() == proto::AgentState::Working
+            && working_reported.is_none_or(|reported| record.state_reported == reported)
+    })
 }
 
 fn until_settled<const N: usize>(
     control: &mut Control,
     panes: [&str; N],
-    reported: [Option<bool>; N],
+    watched: [Watched; N],
 ) -> [Vec<proto::Pane>; N] {
     let deadline = Instant::now() + TURN;
     let mut seen = std::array::from_fn(|_| Vec::new());
-    while !seen.iter().enumerate().all(|(index, seen)| codex_turn_settled(seen, reported[index])) {
+    while !seen.iter().enumerate().all(|(index, seen)| codex_turn_settled(seen, watched[index])) {
         let Some(left) = deadline.checked_duration_since(Instant::now()) else {
             for pane in panes {
                 eprintln!("codex: {pane} shows:\n{}", read_text(control, pane, 0, 0).text);
@@ -253,22 +267,25 @@ fn an_earlier_idle_frame_does_not_finish_a_codex_turn_that_is_still_working() {
         record(proto::AgentState::Idle, false),
         record(proto::AgentState::Working, true),
     ];
-    assert!(!codex_turn_settled(&seen, Some(true)));
+    assert!(!codex_turn_settled(&seen, Watched::HookedTurn));
     seen.push(record(proto::AgentState::Idle, false));
-    assert!(!codex_turn_settled(&seen, Some(true)));
+    assert!(!codex_turn_settled(&seen, Watched::HookedTurn));
     seen.push(record(proto::AgentState::Idle, true));
-    assert!(codex_turn_settled(&seen, Some(true)));
+    assert!(codex_turn_settled(&seen, Watched::HookedTurn));
     seen.push(record(proto::AgentState::Working, true));
-    assert!(!codex_turn_settled(&seen, Some(true)));
+    assert!(!codex_turn_settled(&seen, Watched::HookedTurn));
     let mut hookless =
         vec![record(proto::AgentState::Working, false), record(proto::AgentState::Idle, false)];
-    assert!(codex_turn_settled(&hookless, Some(false)));
+    assert!(codex_turn_settled(&hookless, Watched::HooklessTurn));
     hookless.push(record(proto::AgentState::Working, false));
-    assert!(!codex_turn_settled(&hookless, Some(false)));
+    assert!(!codex_turn_settled(&hookless, Watched::HooklessTurn));
     let compacting =
         vec![record(proto::AgentState::Working, false), record(proto::AgentState::Idle, true)];
-    assert!(!codex_turn_settled(&compacting, Some(true)));
-    assert!(codex_turn_settled(&compacting, None));
+    assert!(!codex_turn_settled(&compacting, Watched::HookedTurn));
+    assert!(codex_turn_settled(&compacting, Watched::Compaction));
+    let lapsed =
+        vec![record(proto::AgentState::Working, true), record(proto::AgentState::Idle, false)];
+    assert!(!codex_turn_settled(&lapsed, Watched::Compaction));
 }
 
 #[test]
@@ -301,7 +318,7 @@ fn codex_reads_working_then_idle_through_its_hooks_and_through_its_screen() {
             "Without using any tools, write the numbers from 1 to 80, one per line, and nothing else.",
         );
     }
-    let settled = until_settled(&mut control, PANES, [Some(true), Some(false)]);
+    let settled = until_settled(&mut control, PANES, [Watched::HookedTurn, Watched::HooklessTurn]);
     for (name, seen) in PANES.into_iter().zip(settled) {
         let summary: Vec<_> =
             seen.iter().map(|record| (record.agent_state(), record.state_reported)).collect();
@@ -343,7 +360,7 @@ fn after_context_change(
     input: &mut Input,
     line: &str,
     kind: proto::ContextChangeKind,
-    reported: Option<bool>,
+    watched: Watched,
 ) {
     let mut change = || {
         snapshot(control)
@@ -356,7 +373,7 @@ fn after_context_change(
     // An earlier turn's idle event cannot establish that this command finished.
     events.ask(snapshot_request());
     type_line(input, "hooked", line);
-    until_settled(events, ["hooked"], [reported]);
+    until_settled(events, ["hooked"], [watched]);
     let said = until_turns(TURN, &format!("{kind:?} after {line}"), || {
         change().is_some_and(|now| now.kind() == kind && Some(now) != before)
     });
@@ -384,14 +401,23 @@ fn codexs_hooks_say_when_its_context_was_compacted_and_cleared() {
     let answer = "Reply with only the word ok.";
 
     type_line(&mut input, "hooked", answer);
-    until_settled(&mut events, ["hooked"], [Some(true)]);
+    until_settled(&mut events, ["hooked"], [Watched::HookedTurn]);
+    // What the compaction has to end: after a turn's own idle report there is nothing to.
+    let mut left_working = proto::pane_request::Report {
+        pane: "hooked".to_string(),
+        harness: "codex".to_string(),
+        ..Default::default()
+    };
+    left_working.set_state(proto::AgentState::Working);
+    let left_working = pane(proto::pane_request::Request::Report(left_working));
+    expect(&mut control, left_working, proto::Outcome::Done);
     after_context_change(
         &mut control,
         &mut events,
         &mut input,
         "/compact",
         proto::ContextChangeKind::Compacted,
-        None,
+        Watched::Compaction,
     );
     type_line(&mut input, "hooked", "/clear");
     let cleared = until_turns(TURN, "clear to remove the compacted history", || {
@@ -404,7 +430,7 @@ fn codexs_hooks_say_when_its_context_was_compacted_and_cleared() {
         &mut input,
         answer,
         proto::ContextChangeKind::Cleared,
-        Some(true),
+        Watched::HookedTurn,
     );
     type_line(&mut input, "hooked", "/new");
     let cleared = until_turns(TURN, "new to remove the previous prompt", || {
@@ -417,7 +443,7 @@ fn codexs_hooks_say_when_its_context_was_compacted_and_cleared() {
         &mut input,
         answer,
         proto::ContextChangeKind::Cleared,
-        Some(true),
+        Watched::HookedTurn,
     );
 }
 
