@@ -717,11 +717,13 @@ extension SurfaceGUITests {
     button(pressed: true, at: issue)
     button(pressed: false, at: issue)
     apply(revision + 2, second)
-    button(pressed: true, at: issue)
+    // libghostty ignores a position less than a pixel from the last one.
+    let nudged = NSPoint(x: issue.x + 1, y: issue.y)
+    button(pressed: true, at: nudged)
     try await answered("the press to refresh the hover with the replacement target") {
       chrome.shownLink == second
     }
-    button(pressed: false, at: issue)
+    button(pressed: false, at: nudged)
     surface.mouseMoved(to: blank, modifiers: .command)
     try await answered("the pointer to leave the link") { chrome.shownLink == nil }
     surface.mouseMoved(to: issue, modifiers: .command)
@@ -1792,7 +1794,7 @@ private struct CanvasGUISource: CanvasPageSource {
     CanvasPage(
       revision: revision, kind: .html, title: "Canvas", html: html,
       policy: CanvasPolicy(
-        loadSchemes: ["data", "blob", "about"], scriptsEnabled: scripts,
-        externalLinkSchemes: ["http", "https", "mailto"]))
+        loadSchemes: ["muster-canvas", "data", "blob", "about"], scriptsEnabled: scripts,
+        externalLinkSchemes: ["http", "https", "mailto"], lockdownMode: scripts))
   }
 }
