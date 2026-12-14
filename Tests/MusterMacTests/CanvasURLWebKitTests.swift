@@ -207,11 +207,16 @@ struct CanvasURLWebKitTests {
         """)
     try await LoadedURLCanvas.with(server, "/") { canvas in
       let elsewhere = try #require(URL(string: "\(canvas.origin)/elsewhere"))
+      var holding = false
       canvas.browser.redirect = { url in
         switch url.path {
-        case "/asked": .to(elsewhere)
-        case "/held": .wait
-        default: .go
+        case "/asked":
+          return .to(elsewhere)
+        case "/held":
+          holding = true
+          return .wait
+        default:
+          return .go
         }
       }
       _ = try await canvas.asPage("document.getElementById('asked').submit();")
@@ -225,7 +230,7 @@ struct CanvasURLWebKitTests {
         server.paths().filter { $0 == "/" }.count == 2 && !canvas.webView.isLoading
       }
       _ = try await canvas.asPage("document.getElementById('held').submit();")
-      try await Task.sleep(for: .milliseconds(300))
+      try await eventually("the held navigation") { holding }
       let reached = try #require(URL(string: "\(canvas.origin)/reached"))
       canvas.browser.open(reached, inPlaceOf: try #require(URL(string: "\(canvas.origin)/held")))
       try await canvas.arrives(at: "/reached")

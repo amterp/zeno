@@ -291,9 +291,9 @@ struct CanvasWebKitTests {
     #expect(canvas.seen.refused.isEmpty)
   }
 
-  /// An empty frame's `open` and `write` are not the ones the page-hardening script wrapped, so
-  /// nothing signals Muster's world. Its listeners come back because WebKit runs the document
-  /// script again in the reopened document.
+  /// An empty frame's `open` and `write` are wrapped too, but they signal the frame's window
+  /// and not the page's. The page's listeners come back because WebKit runs the document script
+  /// again in the reopened document.
   @Test("an offline page that reopens its document with a frame's open keeps its link clicks")
   func documentReopenedThroughAFrameKeepsItsListeners() async throws {
     let canvas = try await LoadedCanvas(html: "<p>Before</p>", scripts: true)
@@ -317,13 +317,13 @@ struct CanvasWebKitTests {
     #expect(canvas.seen.refused == ["about:blank"])
   }
 
-  /// An `<iframe>` with no `src` has a document from the start, with no navigation to refuse
-  /// and none of Muster's scripts in it. Each row is something a page does through that
-  /// document that must not cost it, or the frame, Muster's click handling.
+  /// An `<iframe>` with no `src` has a document from the start, and Muster's scripts have run
+  /// in it by the time the page's script goes on. Each row is something a page does through
+  /// that document that must not cost it, or the frame, Muster's click handling.
   @Test(
     "an offline page gains nothing from an empty frame's window",
     arguments: [
-      // The frame's own `submit`, which the page-hardening script never replaced.
+      // The frame's own `submit`, which the page-hardening script replaced there as well.
       """
       const frame = document.body.appendChild(document.createElement("iframe"));
       frame.contentWindow.HTMLFormElement.prototype.submit.call(document.getElementById("form"));
