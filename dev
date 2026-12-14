@@ -316,6 +316,16 @@ fn debug_deps_count(checkout):
     // `ls -f` implies `-a`, which includes `.` and `..`.
     return raw > 2 ? raw - 2 : 0
 
+fn debug_incremental_bytes(checkout):
+    directory = "{checkout}/target/debug/incremental"
+    if not get_path(directory).exists:
+        return 0
+    stdout, stderr, code = quiet $`du -skH {directory}` catch:
+        return null
+    size_kib = parse_int(stdout.split("\t")[0].trim()) catch:
+        return null
+    return size_kib * 1024
+
 // Clears the debug profile when target/debug/deps has grown past DEBUG_DEPS_MAX_FILES.
 // Clearing a large directory on a symlinked external volume can take minutes, so this announces
 // the clear before starting and prints the elapsed time when it finishes.
@@ -342,32 +352,35 @@ fn run_doctor():
     doctor_build_dirs()
     quiet $`python3 tools/prepare-checkout.py report`
 
-// File counts in target/debug/deps for every git worktree of this repo, read-only.
+// Sizes are read here rather than at build startup, since du walks the incremental cache.
 fn doctor_build_dirs():
-    print(bold("\ndebug build folders (target/debug/deps)"))
+    print(bold("\ndebug build folders (target/debug)"))
     stdout, stderr, code = quiet $`git worktree list --porcelain` catch:
         print(dim("  git worktree list failed, so only this checkout can be checked"))
-        count = debug_deps_count(".")
-        row = "{count:>8}  this checkout"
-        print(count >= DEBUG_DEPS_MAX_FILES ? "  {yellow(row)}" : "  {row}")
-        return
+        stdout = ""
     root = get_path(".").full_path
     worktrees = []
     for line in stdout.split_lines():
         if line.starts_with("worktree "):
             worktrees += [line[9:].trim()]
     if len(worktrees) == 0:
-        print(dim("  none found"))
-        return
-    print(dim("     files  checkout"))
+        worktrees = [root]
+    print(dim("    deps files    incremental bytes  checkout"))
+    can_clear_here = false
     for path in worktrees:
         count = debug_deps_count(path)
+        size_bytes = debug_incremental_bytes(path)
+        size = size_bytes == null ? "unavailable" : str(size_bytes)
         label = path == root ? "this checkout" : path
-        row = "{count:>8}  {label}"
+        row = "{count:>14}  {size:>19}  {label}"
+        if path == root and size_bytes != null and size_bytes > 0:
+            can_clear_here = true
         if count >= DEBUG_DEPS_MAX_FILES:
             print("  {yellow("{row}  (past {DEBUG_DEPS_MAX_FILES})")}")
         else:
             print("  {row}")
+    if can_clear_here:
+        print(dim("  After builds finish, clear this checkout's incremental cache with tm target/debug/incremental."))
 
 // Every muster-daemon on this machine, whoever started it, with the socket it serves.
 //
