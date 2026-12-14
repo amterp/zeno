@@ -23,6 +23,7 @@ use muster_lua::{Limits, Runtime};
 use super::host::{DaemonHost, PluginClock};
 use super::pushed::{Code, Push, Rejected};
 use super::store::FilePluginStore;
+use super::usage::Used;
 use super::{Asked, Feed, Started, WorkerSender};
 use crate::clock::{self, Moment};
 use crate::session::{Reply, Shared};
@@ -157,6 +158,8 @@ struct Asker {
     connection: Option<u64>,
     /// Whether a command was run, which answers under its own detail.
     command: bool,
+    /// What to record once the run ends.
+    used: Option<Used>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -976,10 +979,11 @@ impl Worker {
     /// How a run stands, as its answer: the outcome, or the question the connection that asked
     /// is to show, which is remembered as shown to it. None for a run that waits on an intent,
     /// whose asker is kept to answer later.
-    fn ran(&mut self, ran: muster_lua::runtime::Ran, asker: Asker) -> Option<Reply> {
+    fn ran(&mut self, ran: muster_lua::runtime::Ran, mut asker: Asker) -> Option<Reply> {
         use muster_lua::runtime::Ran;
         let detail = match (ran, asker.connection) {
             (Ran::Done(outcome), _) => {
+                self.record(asker.used.take(), outcome.exit);
                 let outcome = super::actions::outcome(outcome);
                 if asker.command {
                     proto::answer::Detail::PluginCommandOutcome(outcome)
@@ -993,6 +997,7 @@ impl Worker {
             }
             (Ran::Asks(prompt), None) => {
                 let _ = self.runtime.abandon_prompt(prompt.id);
+                self.record(asker.used.take(), 1);
                 return Some(Reply::refused("the action asked a caller that cannot be asked"));
             }
             (Ran::Waits(run), _) => {
@@ -1001,6 +1006,14 @@ impl Worker {
             }
         };
         Some(Reply { detail: Some(Box::new(detail)), ..Reply::done() })
+    }
+
+    fn record(&self, used: Option<Used>, exit: i32) {
+        if let Some(used) = used
+            && let Some(shared) = self.shared.upgrade()
+        {
+            shared.telemetry.record(used.ended(exit));
+        }
     }
 
     /// Ends a question that no window shows any more, once handlers may run.
@@ -1050,6 +1063,7 @@ impl Worker {
                 waits_exec,
                 connection: Some(connection),
                 command: false,
+                used: None,
             },
         )
     }
@@ -1068,6 +1082,7 @@ impl Worker {
                     Ok(call) => call,
                     Err(reply) => return Some(reply),
                 };
+                let used = Used::action(&self.runtime, &asked.action, asked.caller);
                 *poison::lock(&self.cause, "daemon.plugin.action_cause") = asked.cause;
                 let ran = match asked.connection {
                     Some(_) => self.runtime.start_action(&asked.action, &call),
@@ -1077,7 +1092,7 @@ impl Worker {
                 let connection = asked.connection;
                 self.ran(
                     ran,
-                    Asker { reply: reply.clone(), waits_exec, connection, command: false },
+                    Asker { reply: reply.clone(), waits_exec, connection, command: false, used },
                 )
             }
             Asked::AnswerPrompt { id, answer, window_closed, connection } => {
@@ -1090,7 +1105,13 @@ impl Worker {
                 *poison::lock(&self.cause, "daemon.plugin.command_cause") = None;
                 self.ran(
                     ran,
-                    Asker { reply: reply.clone(), waits_exec, connection: None, command: true },
+                    Asker {
+                        reply: reply.clone(),
+                        waits_exec,
+                        connection: None,
+                        command: true,
+                        used: None,
+                    },
                 )
             }
             other => Some(self.answer_now(other)),

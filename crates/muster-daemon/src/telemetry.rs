@@ -9,7 +9,7 @@ use std::time::Duration;
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_core::telemetry::event::Setup;
-use muster_core::telemetry::{Files, Recorder, Role, TelemetrySettings};
+use muster_core::telemetry::{Files, Recorder, Role, TelemetryEvent, TelemetrySettings};
 use muster_daemon_proto as proto;
 use muster_daemon_proto::install;
 
@@ -80,6 +80,13 @@ impl Telemetry {
                 ),
             }
         });
+    }
+
+    /// Never waits, so it can be called under any lock.
+    pub(crate) fn record(&self, event: TelemetryEvent) {
+        if let Some(recorder) = self.recorder.get() {
+            recorder.record(event);
+        }
     }
 
     pub(crate) fn configure(&self, settings: TelemetrySettings) {

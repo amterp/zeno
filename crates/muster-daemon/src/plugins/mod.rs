@@ -21,6 +21,7 @@ mod pushed;
 mod settings;
 mod spawn;
 mod store;
+pub(crate) mod usage;
 mod worker;
 mod world;
 

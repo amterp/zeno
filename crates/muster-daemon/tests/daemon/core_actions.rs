@@ -27,25 +27,25 @@ fn run(action: &str, pane: Option<&str>) -> api::request::Request {
 
 /// A program asking on a connection of its own, which waits for the answer on another thread
 /// while the test plays the app.
-fn asking(daemon: &Daemon, action: &str, pane: Option<&str>) -> JoinHandle<ApiAsked> {
+pub(crate) fn asking(daemon: &Daemon, action: &str, pane: Option<&str>) -> JoinHandle<ApiAsked> {
     let mut program = daemon.api();
     let request = run(action, pane);
     thread::spawn(move || program.ask(request))
 }
 
 /// A Muster app subscribed as running core actions, on the daemon's machine or over ssh.
-fn app(daemon: &Daemon, attends: bool) -> Control {
+pub(crate) fn app(daemon: &Daemon, attends: bool) -> Control {
     let mut app = daemon.connect();
     let subscribed = app.ask(running_core_actions_request(attends));
     assert_eq!(subscribed.outcome(), proto::Outcome::Done, "{:?}", subscribed.answer);
     app
 }
 
-fn handed(app: &mut Control) -> proto::RunCoreAction {
+pub(crate) fn handed(app: &mut Control) -> proto::RunCoreAction {
     app.next_core_action(PATIENCE).expect("the daemon handed the app the program's core action")
 }
 
-fn answer(app: &mut Control, asked: u64, ending: Ending, reason: &str, stdout: &str) {
+pub(crate) fn answer(app: &mut Control, asked: u64, ending: Ending, reason: &str, stdout: &str) {
     let taken = app.ask(core_action_ran(asked, ending, reason, stdout));
     assert_eq!(taken.outcome(), proto::Outcome::Done, "{:?}", taken.answer);
 }

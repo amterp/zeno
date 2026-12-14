@@ -6,6 +6,8 @@ use std::time::Duration;
 use muster_api as api;
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
+use muster_core::telemetry::TelemetryEvent;
+use muster_core::telemetry::event::{ActionRef, CoreAction, Outcome};
 use muster_lua::host::{Clock, PluginId, Publication, RecordPane, Refused, World, caps};
 
 use super::hub::Joining;
@@ -485,11 +487,24 @@ pub(super) fn run_action(
     })();
     let answer = match reply {
         Err((refusal, reason)) => super::refused(correlation, refusal, reason),
-        Ok(Run::Core { action, args_json, pane }) => run_in_window(
-            shared,
-            correlation,
-            muster_daemon_proto::RunCoreAction { asked: 0, action, args_json, pane },
-        ),
+        Ok(Run::Core { action, args_json, pane }) => {
+            let ask = muster_daemon_proto::RunCoreAction { asked: 0, action, args_json, pane };
+            let core = muster_core::input::Action::parse_catalog(&ask.action);
+            let answer = run_in_window(shared, correlation, ask);
+            if let (Some(core), Some(source)) = (core, crate::plugins::usage::source(who)) {
+                shared.telemetry.record(TelemetryEvent::Action {
+                    action: ActionRef::Core(CoreAction(core)),
+                    source,
+                    outcome: match answer.outcome() {
+                        api::Outcome::Unknown => None,
+                        api::Outcome::Done => Some(Outcome::Ok),
+                        _ => Some(Outcome::Refused),
+                    },
+                    pane_kind: None,
+                });
+            }
+            answer
+        }
         Ok(Run::Plugin(invocation)) => {
             let reply = shared.plugins.ask(Asked::RunAction(invocation));
             match reply.detail.map(|detail| *detail) {

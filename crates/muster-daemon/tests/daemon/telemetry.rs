@@ -7,8 +7,11 @@ use std::path::{Path, PathBuf};
 
 use crate::persistence::stop;
 use crate::support::*;
-use muster_core::telemetry::event::{ConfigSnapshot, SnapshotTrigger};
+use muster_core::telemetry::event::{
+    ActionRef, ActionSource, ConfigSnapshot, Outcome, SnapshotTrigger,
+};
 use muster_core::telemetry::{Contents, Role, Skipped, TelemetryEvent, read};
+use proto::CoreActionEnding as Ending;
 use proto::session_request::{self, Request as S};
 
 fn directory(daemon: &Daemon) -> PathBuf {
@@ -35,9 +38,9 @@ fn contents(daemon: &Daemon) -> Contents {
 fn snapshots(daemon: &Daemon) -> Vec<ConfigSnapshot> {
     let events = contents(daemon).events.into_iter();
     events
-        .map(|envelope| match envelope.event {
-            TelemetryEvent::ConfigSnapshot(snapshot) => snapshot,
-            other => panic!("a daemon records only snapshots, and recorded {other:?}"),
+        .filter_map(|envelope| match envelope.event {
+            TelemetryEvent::ConfigSnapshot(snapshot) => Some(snapshot),
+            _ => None,
         })
         .collect()
 }
@@ -52,6 +55,52 @@ fn until_snapshots(daemon: &Daemon, wanted: usize) -> Vec<ConfigSnapshot> {
 fn set(enabled: bool) -> proto::request::Service {
     let set = proto::SetTelemetry { enabled, retain_days: 30, max_disk_mb: 16 };
     session(S::SetTelemetry(set))
+}
+
+/// Each action recorded: its name, what ran it, and its outcome.
+fn actions(daemon: &Daemon) -> Vec<(String, ActionSource, Option<Outcome>)> {
+    let events = contents(daemon).events.into_iter();
+    events
+        .filter_map(|envelope| match envelope.event {
+            TelemetryEvent::Action { action, source, outcome, .. } => {
+                let name = match action {
+                    ActionRef::Core(action) => format!("core.{}", action.0.as_str()),
+                    ActionRef::Plugin { plugin, name } => format!("{plugin}.{name}"),
+                };
+                Some((name, source, outcome))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// Waits for as many actions as `wanted` names, then checks they are the ones it names.
+fn expect_actions(daemon: &Daemon, wanted: &[(&str, ActionSource, Option<Outcome>)]) {
+    let wanted: Vec<_> = wanted.iter().map(|(name, s, o)| ((*name).to_string(), *s, *o)).collect();
+    until(
+        "the actions to be recorded",
+        || actions(daemon).len() >= wanted.len(),
+        || format!("{wanted:?} wanted, and these are there: {:?}", actions(daemon)),
+    );
+    assert_eq!(actions(daemon), wanted);
+}
+
+const FIXTURE: &str = "name = \"fixture\"\nversion = \"1.0.0\"\napi = \"0.5\"\n";
+const FIXTURE_INIT: &str = r#"
+muster.action("quick", {}, function() return { text = "done" } end)
+muster.action("broken", {}, function() error("no") end)
+muster.action("waits", {}, function()
+  return { json = muster.exec({"/bin/sh", "-c", "exit 0"}) }
+end)
+"#;
+
+/// A daemon running the fixture plugin, told to record.
+fn recording_with_the_fixture() -> Daemon {
+    let files: &[(&str, &str)] = &[("plugin.toml", FIXTURE), ("init.lua", FIXTURE_INIT)];
+    let binary = env!("CARGO_BIN_EXE_muster-daemon");
+    let daemon = Daemon::start_with_plugins(binary, &[("fixture", files)]);
+    expect(&mut daemon.connect(), set(true), proto::Outcome::Done);
+    daemon
 }
 
 /// A daemon that an app has told to record.
@@ -169,4 +218,56 @@ fn a_daemon_taking_over_goes_on_with_the_same_file() {
     let contents = contents(&daemon);
     assert_eq!(contents.header.unwrap().file_id, before);
     assert_eq!(contents.skipped, Skipped::default());
+}
+
+#[test]
+fn a_plugins_action_is_recorded_once_when_it_ends_unless_a_window_ran_it() {
+    use proto::PluginCaller;
+
+    let daemon = recording_with_the_fixture();
+    let mut control = daemon.connect();
+    let mut run = |action: &str, caller: PluginCaller| {
+        control.ask(session(S::RunPluginAction(proto::RunPluginAction {
+            action: action.to_string(),
+            caller: caller.into(),
+            ..proto::RunPluginAction::default()
+        })))
+    };
+    // The app records these two, since only it knows how the person picked them.
+    run("fixture.quick", PluginCaller::Key);
+    run("fixture.quick", PluginCaller::Omni);
+    run("fixture./Users/someone/notes", PluginCaller::Cli);
+    run("fixture.quick", PluginCaller::Cli);
+    run("fixture.broken", PluginCaller::Plugin);
+    run("fixture.waits", PluginCaller::Api);
+
+    expect_actions(
+        &daemon,
+        &[
+            ("fixture.quick", ActionSource::Api, Some(Outcome::Ok)),
+            ("fixture.broken", ActionSource::Plugin, Some(Outcome::Refused)),
+            ("fixture.waits", ActionSource::Api, Some(Outcome::Ok)),
+        ],
+    );
+}
+
+#[test]
+fn a_programs_core_action_is_recorded_with_what_its_window_said() {
+    let daemon = recording();
+    make(&mut daemon.connect(), create("acted", in_new_tab("t1")));
+    let mut app = crate::core_actions::app(&daemon, true);
+    for ending in [Ending::Ran, Ending::Refused, Ending::Unanswered] {
+        let program = crate::core_actions::asking(&daemon, "core.zoom", Some("acted"));
+        let ask = crate::core_actions::handed(&mut app);
+        crate::core_actions::answer(&mut app, ask.asked, ending, "", "");
+        program.join().unwrap();
+    }
+    expect_actions(
+        &daemon,
+        &[
+            ("core.zoom", ActionSource::Api, Some(Outcome::Ok)),
+            ("core.zoom", ActionSource::Api, Some(Outcome::Refused)),
+            ("core.zoom", ActionSource::Api, None),
+        ],
+    );
 }
