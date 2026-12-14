@@ -9,13 +9,19 @@
     "a_3GoZuxszY",
     "a_3GoaST3F7"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3GtQHr9fu",
       "body": "2026-12-13: T2.2 spells the flag option 'repeatable = true' (repeat is a Lua reserved word). Read 'repeat' in this card as 'repeatable'.",
       "author": "Alexander Terp",
       "created_at_millis": 1797205889631
+    },
+    {
+      "id": "c_3H1UW7MA0",
+      "body": "2026-12-14: landed on main (sixteen commits, tip 6031553a9): the built-in watch plugin with muster watch add, list, show and cancel; --pane --until across local and linked panes, --every --cmd polling, streaming --cmd with pacing, bounded buffers and one unread wake at a time; pane-tied lifetime with no default timeout, detached watches needing a lifetime and a wake pane; failed and timeout wakes; pane and polling watches resume after a handoff and streams tell their recipient they stopped; settings under [plugins.watch]. Reviewed by Claude opus, four defects found and fixed. Changed-files check green on main. Built beyond this card, as prerequisites the plugin needed and a person's plugin can use: pane.forgotten for panes on linked machines and muster.pane.lifecycle; muster.spawn with await = true; muster.exec with match and matched; muster.holding with own = true (the first real run posted two wakes to a pane that never read the first, because holdings ignore posts plugins make). API schema gained Snapshot.reopenable_panes, Snapshot.plugin_holdings, PaneClosed.reopenable, Event.pane_forgotten and Event.plugin_holdings under features pane.lifecycle and msg.peer_plugin_holdings. Measured cost: an idle watch uses no Lua CPU; a busy stream about 6 ms of Lua CPU in 6 s. Not run: the full gate, --ssh, --linux.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797225118476
     }
   ],
   "created_at_millis": 1797194365385,
@@ -23,16 +29,17 @@
   "description": "Ship the core built-in `watch` Lua plugin (`plugins/watch/`, staged by `./dev -d`) implementing `muster watch add|list|show|cancel` for streaming commands, polling checks, and pane state watches (`condition-monitoring-watch-plugin@58its2vj`).\n\n## Scope\n- **Plugin setup:** `plugins/watch/plugin.toml` + `init.lua` (`api = \"0.5\"`), replaceable/disableable like `compaction`/`helpers`/`stalls`. Registers `muster watch` with `target = \"caller\"` and observes panes on all linked machines via `muster.on(\"pane.changed\", { scope = \"all\" })`.\n- **Core condition types:**\n  - `--cmd \u003cshell-cmd\u003e` with `--on-line`, `--match \u003cregex\u003e`, or `--once` (continuous stream via `muster.spawn` with `sh -c` in `ctx.cwd` and daemon login-shell env; `--once` stops after first matching batch).\n  - `--every \u003cdur\u003e --cmd \u003cshell-cmd\u003e` (polling check via `muster.exec` in `ctx.cwd`, triggers once on exit 0 or `--match`).\n  - Repeatable `--pane \u003cref\u003e --until \u003cstates\u003e` (zero-polling event-driven wait; uses `muster pane wait` state words: `idle` (already met by `done`), `done`, `blocked`, `working`, `crashed`, `stuck`, `error`; multiple `--pane` flags = AND across all listed panes).\n- **Wake pacing \u0026 unread coalescing for continuous streams (`[plugins.watch]` settings):**\n  - `stream_min_interval_ms = 5000` (5s floor between wakes from one watch; per-watch `--throttle \u003cdur\u003e` override).\n  - At most one unread wake in flight per watch: check `muster.holding({ pane = target_pane })` before posting; buffer incoming lines in a bounded ring (`stream_buffer_lines = 200`, `stream_max_bytes = 8192`) and include `[+N earlier matching lines dropped]` in the next wake when overflowed.\n  - Per-owner-pane cap `max_per_pane = 8` and total cap `max_total = 32` with refusals naming the watches holding slots.\n- **Least-surprise lifetime \u0026 badges:**\n  - Inside a pane (`$MUSTER_PANE` set, no `--detached`): tied to `$MUSTER_PANE` with **no silent default timeout**; auto-cancels on permanent pane close; shows `Watch` (or `Watch N`) pane decoration via `muster.decorate`; prints exact lifecycle on `add`.\n  - Detached (`--detached` or outside a pane): refuses unless BOTH lifetime (`--timeout \u003cdur\u003e` or `--forever`) AND delivery target (`--wake \u003cpane\u003e`, `--notify`, or `-- \u003cargv...\u003e`) are specified.\n  - Explicit `--timeout \u003cdur\u003e` cancels and wakes the target with timeout reason (never vanishes silently).\n- **Unsatisfiable conditions (`failed` terminal wake - never parks owner forever):**\n  - Watched closed-but-reopenable pane stays armed (matching `muster-schedule`); permanently forgotten pane (or immediate with `--fail-on-close`) transitions to `failed` and wakes owner.\n  - Unreachable linked remote pane stays armed until `[plugins.watch].unreachable_fail_after` (default `5m`; `0` waits forever), then transitions to `failed` and wakes owner.\n  - Spawn failure at `add` fails synchronously (non-zero exit); spawn failure during `--every` or post-handoff transitions to `failed` and wakes owner.\n- **Durability \u0026 management:**\n  - Persist non-streaming watches (`--pane`, `--every`) in `PluginStore` across daemon handoffs; on handoff for active streaming `--cmd` watches, wake owner (`watch w_... stopped because daemon restarted`) and mark ended.\n  - Completed/timed_out/failed watches retained for 1h for `muster watch list [--pane \u003cref\u003e] [--json]` and `muster watch show \u003cid\u003e [--json]`; `muster watch cancel \u003cid\u003e | --pane \u003cref\u003e | --all`.\n\n## Verification \u0026 Docs\n- Comprehensive `muster plugin test` suite for `plugins/watch/` covering streaming, `--every`, repeatable `--pane --until`, unread-wake throttling + dropped count, pane-tied cancel, detached refusals, `--timeout` wake, `failed` wakes (forgotten pane, unreachable link, spawn failure), and handoff notice.\n- Real daemon integration test for `muster watch` across local and linked panes.\n- Add `docs/cli/watch.md` and update `docs/lua-plugins.md` with a 1-sentence disambiguation between `muster watch` (CLI plugin), `muster.watch`/`muster.watch_panes` (reactive Lua helpers), and `muster lua --watch` (ephemeral script runner), plus when to use `muster pane wait` vs `muster watch add --pane`.",
   "id": "a_3GoaTzZMT",
   "parent": "a_3GezHCwgW",
-  "position": "Zt",
+  "position": "ZN",
   "provenance": "approved",
   "related": [
     "a_32xuF9J98"
   ],
   "title": "T2.3: Built-in watch plugin core (streaming --cmd, --every, --pane, pacing, lifetimes)",
   "type": "feature",
-  "updated_at_millis": 1797219102638,
+  "updated_at_millis": 1797225119007,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797194365385},
-    {"field":"column","value":"in-progress","at":1797219102638}
+    {"field":"column","value":"in-progress","at":1797219102638},
+    {"field":"column","value":"review","at":1797225119007}
   ]
 }

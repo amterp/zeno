@@ -8,21 +8,22 @@
   "blocked_by": [
     "a_3GoaTzZMT"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1797194366522,
   "creator": "Alexander Terp",
   "description": "Extend `plugins/watch/` (`T2.3`) with process-exit watches (`--pid`), file watches (`--file`), cross-kind AND composition, banner notifications (`--notify`), and custom trigger actions (`-- \u003cargv...\u003e`) (`condition-monitoring-watch-plugin@58its2vj`).\n\n## Scope\n- **`--pid \u003cpid\u003e`:** Uses `muster.proc.watch_pid(pid, { expected_start_time_ns, on_exit })`. Persists `{ pid, start_time_ns }` in `PluginStore` so daemon handoffs resume cleanly and detect PID exit or PID reuse after reboot immediately rather than hanging on an unrelated process.\n- **`--file \u003cpath\u003e` (repeatable):** Resolves relative paths against `ctx.cwd` (falling back to pane cwd, then daemon `$HOME`) at `add` time and stores canonical absolute paths in `PluginStore`. Absent at `add` -\u003e triggers on appearance (`exists`); present at `add` -\u003e triggers on `modified_at_ms` or `size_bytes` change. Polls via `muster.fs.stat` using **one single shared daemon-wide timer** (`[plugins.watch].file_poll_interval_ms = 2000`, armed only while \u003e= 1 file watch is active and stopped when 0 remain).\n- **Cross-kind AND composition:** Combining any of `--pane`, `--pid`, `--file`, `--every`, `--cmd --once` on one `muster watch add` requires all conditions to hold before firing (tracks per-condition satisfaction state in `muster watch show`).\n- **Additional delivery actions:**\n  - `--notify`: raises a human banner via `ui.banner` (combinable with or replacing `--wake`).\n  - `-- \u003cargv...\u003e` (variadic trailing args from `T2.2`): runs the trigger command via `muster.exec` in `ctx.cwd` with `MUSTER_WATCH_ID` and `MUSTER_WATCH_EVENT` env vars; logs and raises a banner on non-zero exit.\n\n## Verification \u0026 Docs\n- `muster plugin test` cases for `--pid` (including handoff + `pid_reused`), `--file` (relative `ctx.cwd` normalization, create vs modify, single shared timer stops at 0 watches), multi-condition AND (`--pid` + `--file`, `--pane` + `--file`), `--notify`, and `-- \u003cargv...\u003e` (including non-zero exit banner).\n- Real daemon integration tests for `--pid` on a real child process and `--file` creation/modification + `-- \u003cargv...\u003e` execution.\n- Update `docs/cli/watch.md` with examples and flags.",
   "id": "a_3GoaVuR3f",
   "parent": "a_32xuF9J98",
-  "position": "b3w",
+  "position": "Zp",
   "provenance": "approved",
   "related": [
     "a_3GezHCwgW"
   ],
   "title": "T2.4: Extended watch plugin (--pid, --file, cross-kind AND, --notify, -- argv)",
   "type": "feature",
-  "updated_at_millis": 1797194366985,
+  "updated_at_millis": 1797225119286,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797194366522}
+    {"field":"column","value":"backlog-hi","at":1797194366522},
+    {"field":"column","value":"in-progress","at":1797225119286}
   ]
 }
