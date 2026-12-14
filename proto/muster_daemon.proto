@@ -2756,7 +2756,8 @@ message PanePort {
 // What a canvas holds: one self-contained document. Since 1.17.
 //
 // REFUSED, wherever one is sent, when `kind` is unspecified, `body` is longer than 4 MiB,
-// Markdown or HTML is not UTF-8, or an image does not read as the type `image_type` names. The
+// Markdown or HTML is not UTF-8, an image does not read as the type `image_type` names, or a
+// URL canvas's body is not an `http://` or `https://` URL of at most 8192 bytes. The 4 MiB
 // limit is what every route to a daemon carries: a window's command socket frames at 8 MiB, and
 // an image grows by a third when a view embeds it in a page.
 message CanvasDocument {
@@ -2777,6 +2778,9 @@ enum CanvasKind {
   // A whole HTML document, or a fragment of one.
   CANVAS_KIND_HTML = 2;
   CANVAS_KIND_IMAGE = 3;
+  // Since 1.23. A page on the web: `body` is its URL, which a view loads itself. The daemon
+  // keeps the URL and never fetches it.
+  CANVAS_KIND_URL = 4;
 }
 
 // A WriteCanvas's DONE: the revision the write became.

@@ -267,6 +267,11 @@ pub const PULL_TELEMETRY: u32 = 23;
 /// one does not know the request, and reads the caller as a command's.
 pub const CANVAS_BRIDGE: u32 = 23;
 
+/// The first minor whose daemon holds a URL canvas (`CANVAS_KIND_URL`). An older one reads the
+/// kind as unspecified and refuses the document for having none, so a client asks first and can
+/// name the machine that is too old.
+pub const URL_CANVASES: u32 = 23;
+
 /// The refusal for asking `daemon` to do `what` when it greeted with `speaks`, which is older
 /// than `since`, the first minor that does it; nothing when it is not. A greeting that named no
 /// protocol is read as the oldest there is. `done` says what was therefore not done.

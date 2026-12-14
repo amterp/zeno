@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use muster_core::Key;
-use muster_core::canvas::CanvasRead;
+use muster_core::canvas::{CanvasDocumentKind, CanvasRead};
 use muster_core::input::{InputEvent, InputSink, NotSent};
 use muster_core::intent::{
     ActionCaller, BackendChannel, BackendIntent, CanvasPosted, CompactionGuards, Directory,
@@ -348,6 +348,9 @@ impl DaemonBackend {
             }
             NewPaneBody::Canvas { document, opened_by } => {
                 self.speaks_since(proto::version::CANVASES, "open a canvas")?;
+                if document.kind == CanvasDocumentKind::Url {
+                    self.speaks_since(proto::version::URL_CANVASES, "open a URL canvas")?;
+                }
                 pane_request::Request::CreateCanvas(pane_request::CreateCanvas {
                     pane: pane.to_string(),
                     placement,
@@ -495,6 +498,9 @@ impl BackendChannel for DaemonBackend {
             BackendIntent::CreatePane { placement, new } => self.create(placement, new),
             BackendIntent::WriteCanvas { pane, document } => {
                 self.speaks_since(proto::version::CANVASES, "write a canvas")?;
+                if document.kind == CanvasDocumentKind::Url {
+                    self.speaks_since(proto::version::URL_CANVASES, "write a URL canvas")?;
+                }
                 let answer = self.pane_request(pane_request::Request::WriteCanvas(
                     pane_request::WriteCanvas {
                         pane: pane.to_string(),

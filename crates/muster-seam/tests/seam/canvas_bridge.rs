@@ -93,7 +93,11 @@ fn open_from(opener: &str, kind: CanvasKind) -> Made {
         })),
         document: Some(CanvasDocument {
             kind: kind.into(),
-            body: b"<button>Send</button>".to_vec(),
+            body: if kind == CanvasKind::Url {
+                b"https://example.com/form".to_vec()
+            } else {
+                b"<button>Send</button>".to_vec()
+            },
             title: "Form".into(),
             ..CanvasDocument::default()
         }),
@@ -403,14 +407,16 @@ fn a_page_is_refused_what_a_canvas_may_not_do() {
 }
 
 /// The bridge is an HTML canvas's and only under `canvas_policy = "unrestricted"`: a terminal,
-/// a Markdown canvas, and an HTML canvas under `offline` or `no-scripts` are refused whatever
-/// the shell forwarded, and such a page is told nothing of who it is.
+/// a Markdown canvas, a URL canvas, whose page is the web's, and an HTML canvas under `offline`
+/// or `no-scripts` are refused whatever the shell forwarded, and such a page is told nothing
+/// of who it is.
 #[test]
 fn only_an_unrestricted_html_canvas_has_the_bridge() {
     let _turn = muster::testing::fresh_session();
     let bench = bench();
     let html = bench.canvas.pane_id.as_str();
     let markdown = open_from("p1", CanvasKind::Markdown).pane_id;
+    let web = open_from("p1", CanvasKind::Url).pane_id;
     let none = |pane: &str| {
         let refused = [
             refused(post(pane, "hello", None, None)),
@@ -430,6 +436,10 @@ fn only_an_unrestricted_html_canvas_has_the_bridge() {
     none("p1");
     none(&markdown);
     assert_eq!(page(&markdown).callsign, "");
+    none(&web);
+    let loaded = page(&web);
+    assert!(loaded.allow_network, "the URL canvas is one that loads");
+    assert_eq!((loaded.bridge_enabled, &*loaded.callsign, &*loaded.opener), (false, "", ""));
     for mode in ["offline", "no-scripts"] {
         bench.set_policy(mode);
         none(html);

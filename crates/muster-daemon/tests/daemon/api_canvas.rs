@@ -264,10 +264,42 @@ fn the_api_refuses_bad_canvas_placement_and_documents() {
             image_type: "image/png".into(),
             ..document("", "GIF89a")
         }),
+        Some(api::CanvasDocument {
+            kind: api::CanvasKind::Url.into(),
+            ..document("", "ftp://a.example/")
+        }),
+        Some(api::CanvasDocument {
+            kind: api::CanvasKind::Url.into(),
+            image_type: "image/png".into(),
+            ..document("", "https://a.example/")
+        }),
     ] {
         refusal(client.ask(write_canvas(pane_id, invalid)), Refusal::Invalid);
     }
     assert_eq!(read(&mut client, pane_id).revision, 1);
+}
+
+#[test]
+fn the_api_opens_writes_and_reads_a_url_canvas() {
+    let daemon = daemon();
+    let mut client = daemon.api();
+    let url = |address: &str| api::CanvasDocument {
+        kind: api::CanvasKind::Url.into(),
+        ..document("Docs", address)
+    };
+    let first = url("https://example.com/docs");
+    let opened = client
+        .ask(new_canvas(api::NewCanvas { document: Some(first.clone()), ..opening("web-1") }));
+    let pane_id = made(&opened.answer, Outcome::Done).pane.clone();
+    assert_eq!(read(&mut client, &pane_id), api::CanvasRead { revision: 1, document: Some(first) });
+
+    let next = url("http://127.0.0.1:8080/");
+    let written = client.ask(write_canvas(&pane_id, Some(next.clone())));
+    assert_eq!(written.outcome(), Outcome::Done, "{:?}", written.answer);
+    assert_eq!(read(&mut client, &pane_id), api::CanvasRead { revision: 2, document: Some(next) });
+
+    let bad = api::NewCanvas { document: Some(url("javascript:alert(1)")), ..opening("web-2") };
+    refusal(client.ask(new_canvas(bad)), Refusal::Invalid);
 }
 
 #[test]

@@ -150,6 +150,8 @@ message Request {
     SyncTelemetry sync_telemetry = 195;
     CanvasBridgeCall canvas_bridge_call = 190;
     ZoomSelection zoom_selection = 200;
+    CanvasNavigate canvas_navigate = 210;
+    CanvasForward canvas_forward = 211;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -1669,6 +1671,8 @@ enum CanvasKind {
   CANVAS_KIND_MARKDOWN = 1;
   CANVAS_KIND_HTML = 2;
   CANVAS_KIND_IMAGE = 3;
+  // A page on the web, by its URL.
+  CANVAS_KIND_URL = 4;
 }
 
 message CanvasInfo {
@@ -1677,11 +1681,12 @@ message CanvasInfo {
   string title = 3;
 }
 
-// One document. Text is UTF-8. The body is limited to 4 MiB.
+// One document. Text is UTF-8. The body is limited to 4 MiB. A URL canvas's body is its URL:
+// `http://` or `https://`, at most 8192 bytes.
 message CanvasDocument {
   CanvasKind kind = 1;
   bytes body = 2;
-  // For images, the canonical media type. Empty for text.
+  // For images, the canonical media type. Empty for text and for a URL.
   string image_type = 3;
   string title = 4;
 }
@@ -1818,6 +1823,64 @@ message CanvasRendered {
   // is a canvas no pane opened.
   string callsign = 12;
   string opener = 13;
+  // For a URL canvas allowed to load: the page the shell's web view goes to, with `html` empty.
+  // Empty for every other page, and for a URL canvas while `canvas_policy` keeps it from
+  // loading: `html` is then a page saying so, held to what a Markdown page gets.
+  string url = 14;
+}
+
+// Moves a URL canvas's page, or puts the keyboard in its URL field. Answered Ok once the window
+// showing the canvas has been told, with CanvasStepRequested: the page is the shell's. Refused
+// for any other pane, and for a URL canvas `canvas_policy` keeps from loading. An empty pane is
+// the URL canvas the caller opened, as for WriteCanvas.
+message CanvasNavigate {
+  string daemon_id = 1;
+  string pane_id = 2;
+  CanvasStep step = 3;
+}
+
+enum CanvasStep {
+  CANVAS_STEP_UNSPECIFIED = 0;
+  CANVAS_STEP_FOCUS_URL = 1;
+  // Loads the page again, or stops it while it is loading.
+  CANVAS_STEP_RELOAD = 2;
+  CANVAS_STEP_BACK = 3;
+  CANVAS_STEP_FORWARD = 4;
+}
+
+message CanvasStepRequested {
+  string daemon_id = 1;
+  string pane_id = 2;
+  CanvasStep step = 3;
+}
+
+// Where a URL canvas's main frame is about to go. Only the shell sends it. For a canvas on an
+// SSH machine, a URL on that machine's loopback (`http://localhost:3000/`) has its port
+// forwarded to this machine for as long as the canvas is open and shows such a page, and the
+// answer says where to load it from. Any other URL releases the forwards made for the canvas.
+// Answered with CanvasForwarding.
+message CanvasForward {
+  string daemon_id = 1;
+  string pane_id = 2;
+  string url = 3;
+}
+
+message CanvasForwarding {
+  // A forward is being made, and CanvasForwarded follows. Otherwise `url` is where to load.
+  bool forwarding = 1;
+  // The URL as this machine reaches it: unchanged, or rewritten to the forward's end here.
+  string url = 2;
+}
+
+// A forward CanvasForward asked for is up, or could not be made.
+message CanvasForwarded {
+  string daemon_id = 1;
+  string pane_id = 2;
+  // The URL that was asked about.
+  string logical_url = 3;
+  // That URL rewritten to this machine's end of the forward. Empty when `error` is set.
+  string url = 4;
+  string error = 5;
 }
 
 // Sends text to a pane, whether or not anything is showing it.
@@ -2624,6 +2687,7 @@ message Response {
     LuaWatched lua_watched = 98;
     TelemetrySynced telemetry_synced = 105;
     CanvasBridgePosted canvas_bridge_posted = 100;
+    CanvasForwarding canvas_forwarding = 115;
   }
 
   // What a find and a viewport read answered, which the renderer now answers for itself.
@@ -3037,6 +3101,10 @@ message Binding {
   // equivalent, since a menu takes a chord before any view, and this chord has to reach a pane
   // whenever no such view is there.
   bool in_text_field = 4;
+
+  // The action is a URL canvas's. It gets no menu key equivalent either: the core matches its
+  // chord on a key such a canvas hands it, so the chord reaches every other pane.
+  bool in_url_canvas = 5;
 }
 
 message Ok {
@@ -3796,6 +3864,8 @@ message Event {
     PaneLinkOpened pane_link_opened = 106;
     FileDropChanged file_drop_changed = 107;
     ConfigRead config_read = 108;
+    CanvasStepRequested canvas_step_requested = 109;
+    CanvasForwarded canvas_forwarded = 110;
   }
 
   // The window this event is for, by its name, or empty for one about the whole app: what the

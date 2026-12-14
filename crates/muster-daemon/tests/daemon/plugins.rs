@@ -2367,6 +2367,8 @@ fn a_canvas_is_refused_what_only_a_person_or_a_program_may_run() {
     let mut notes = crate::canvas::html("# Notes");
     notes.kind = proto::CanvasKind::Markdown.into();
     crate::canvas::open_for(&mut control, "notes", Some("acted"), notes);
+    let web = crate::canvas::url("https://example.com/");
+    crate::canvas::open_for(&mut control, "web", Some("acted"), web);
 
     let over = args_of(64 * 1024 + 1);
     for (canvas, action, pane, args, outcome, reason) in [
@@ -2419,6 +2421,14 @@ fn a_canvas_is_refused_what_only_a_person_or_a_program_may_run() {
             "",
             proto::Outcome::Refused,
             "pane notes is not an HTML canvas",
+        ),
+        (
+            Some("web"),
+            "fixture.who",
+            None,
+            "",
+            proto::Outcome::Refused,
+            "pane web is not an HTML canvas",
         ),
         (Some("gone"), "fixture.who", None, "", proto::Outcome::NotThere, "no pane called gone"),
         (

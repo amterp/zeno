@@ -1,0 +1,261 @@
+//! A URL canvas: the one canvas whose page is the web's. It loads only under
+//! `canvas_policy = "unrestricted"`, a program may be kept from making one with `open_urls`,
+//! and it gets none of what a page written here gets.
+
+use std::sync::Mutex;
+
+use muster::proto::{
+    CanvasDocument, CanvasForward, CanvasKeyTarget, CanvasKind, CanvasNavigate, CanvasStep,
+    CanvasStepRequested, Event, KeyDown, KeyEvent, OpenCanvas, ReloadConfig, Request, Response,
+    RunAction, WriteCanvas, event, request, response,
+};
+use muster_harness::Daemon;
+use muster_harness::until_some;
+use prost::Message;
+
+use crate::canvas::{answer, document, keyboard, made, open, page, permissions, read, start};
+
+const DOCS: &[u8] = b"https://example.com/docs?token=abc";
+
+fn url(body: &[u8]) -> CanvasDocument {
+    CanvasDocument { kind: CanvasKind::Url.into(), ..document(body) }
+}
+
+fn open_url(beside: &str, body: &[u8], take_focus: bool) -> request::Payload {
+    let request::Payload::OpenCanvas(open) = open(beside, take_focus) else { unreachable!() };
+    request::Payload::OpenCanvas(OpenCanvas { document: Some(url(body)), ..open })
+}
+
+fn write_url(pane: &str, body: &[u8]) -> request::Payload {
+    request::Payload::WriteCanvas(WriteCanvas {
+        pane_id: pane.into(),
+        document: Some(url(body)),
+        ..WriteCanvas::default()
+    })
+}
+
+fn refusal(answered: response::Payload) -> String {
+    match answered {
+        response::Payload::Failure(failure) => failure.reason,
+        other => panic!("expected a refusal: {other:?}"),
+    }
+}
+
+fn from_socket(payload: request::Payload, from: &str) -> response::Payload {
+    let mut request = Request::new(payload);
+    request.from_pane = from.into();
+    let reply = muster::dispatch_from_socket(&request.encode_to_vec());
+    Response::decode(reply.as_slice()).expect("a response").payload.expect("an answer")
+}
+
+fn reload(config: &std::path::Path, file: String) {
+    std::fs::write(config, file).unwrap();
+    let reloaded = answer(request::Payload::ReloadConfig(ReloadConfig {}), "");
+    assert!(matches!(reloaded, response::Payload::Ok(_)), "{reloaded:?}");
+}
+
+/// The page answer for a URL canvas is its URL and no page of Muster's, with the network,
+/// navigation and a store that persists, and never the bridge. Any other `canvas_policy`
+/// refuses a new one and a write, and turns one already open into a refusal page that holds no
+/// URL, until the setting allows it again.
+#[test]
+fn a_url_canvas_loads_only_under_the_unrestricted_policy() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let config = daemon.muster_config();
+    let base = std::fs::read_to_string(&config).unwrap();
+    let opener = start(&config);
+    let web = made(answer(open_url(&opener, DOCS, false), &opener)).pane_id;
+
+    let loaded = page(&web);
+    assert_eq!(loaded.url.as_bytes(), DOCS);
+    assert_eq!(loaded.html, "");
+    assert_eq!(loaded.kind(), CanvasKind::Url);
+    assert_eq!(permissions(&loaded), [true, true, false, false, true, true]);
+    let response::Payload::CanvasRead(original) = answer(read(&web), &opener) else {
+        panic!("the URL canvas was not read")
+    };
+    assert_eq!(original.document.unwrap().body, DOCS, "a read prints the URL as it was given");
+
+    let bad = refusal(answer(write_url(&web, b"file:///etc/hosts"), &opener));
+    assert!(bad.starts_with("a URL canvas takes an http:// or https:// URL: "), "{bad}");
+    let next = b"http://localhost:3000/";
+    assert!(matches!(answer(write_url(&web, next), &opener), response::Payload::CanvasWritten(_)));
+    assert_eq!(page(&web).url.as_bytes(), next);
+
+    for mode in ["offline", "no-scripts"] {
+        reload(&config, format!("canvas_policy = \"{mode}\"\n{base}"));
+        let refused = page(&web);
+        assert_eq!(refused.url, "", "{mode}");
+        assert_eq!(permissions(&refused), [false; 6], "{mode}");
+        assert!(refused.html.contains(&format!("canvas_policy = \"{mode}\"")), "{mode}");
+        assert!(!refused.html.contains("localhost"), "the refusal page holds no URL");
+        let why = format!("canvas_policy = \"{mode}\" in config.toml allows no URL canvas");
+        assert_eq!(refusal(answer(open_url(&opener, DOCS, false), &opener)), why);
+        assert_eq!(refusal(answer(write_url(&web, DOCS), &opener)), why);
+        assert_eq!(refusal(answer(navigate(&web, CanvasStep::Reload), "")), why);
+    }
+    reload(&config, base);
+    assert_eq!(page(&web).url.as_bytes(), next, "the write under offline never landed");
+}
+
+/// `open_urls = "deny"` keeps a program from putting a page from the web on screen, as it keeps
+/// one from `muster open`. It is about programs asking: the window's own requests still pass.
+#[test]
+fn open_urls_deny_refuses_a_url_canvas_asked_for_over_the_command_socket() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let config = daemon.muster_config();
+    let base = std::fs::read_to_string(&config).unwrap();
+    let opener = start(&config);
+    let web = made(from_socket(open_url(&opener, DOCS, false), &opener)).pane_id;
+
+    reload(&config, format!("open_urls = \"deny\"\n{base}"));
+    let denied = "open_urls is set to deny in config.toml";
+    assert_eq!(refusal(from_socket(open_url(&opener, DOCS, false), &opener)), denied);
+    assert_eq!(refusal(from_socket(write_url(&web, b"https://example.org/"), &opener)), denied);
+    assert_eq!(page(&web).url.as_bytes(), DOCS, "the one already open still loads");
+    assert!(
+        matches!(from_socket(open(&opener, false), &opener), response::Payload::Made(_)),
+        "a Markdown canvas is not a URL"
+    );
+    assert!(matches!(
+        answer(write_url(&web, b"https://example.org/"), &opener),
+        response::Payload::CanvasWritten(_)
+    ));
+
+    reload(&config, base);
+    assert!(matches!(
+        from_socket(write_url(&web, DOCS), &opener),
+        response::Payload::CanvasWritten(_)
+    ));
+}
+
+static STEPS: Mutex<Vec<CanvasStepRequested>> = Mutex::new(Vec::new());
+
+extern "C" fn record_steps(bytes: *const u8, len: usize) {
+    // SAFETY: the core guarantees `len` readable bytes for the duration of this callback, per
+    // include/muster.h.
+    let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+    let event = Event::decode(bytes).expect("the core emits events this build can decode");
+    if let Some(event::Payload::CanvasStepRequested(step)) = event.payload {
+        STEPS.lock().expect("step log poisoned").push(step);
+    }
+}
+
+fn navigate(pane: &str, step: CanvasStep) -> request::Payload {
+    request::Payload::CanvasNavigate(CanvasNavigate {
+        daemon_id: "local".into(),
+        pane_id: pane.into(),
+        step: step.into(),
+    })
+}
+
+fn steps() -> Vec<(String, CanvasStep)> {
+    std::mem::take(&mut *STEPS.lock().unwrap())
+        .into_iter()
+        .map(|asked| (asked.pane_id.clone(), asked.step()))
+        .collect()
+}
+
+/// Each of the four actions reaches the shell as one event naming the canvas, whichever door
+/// it came through: the request the strip and the CLI send, the action a menu or the omni bar
+/// runs, and ⌘L pressed in the page. Any other pane is told it is not a URL canvas.
+#[test]
+fn a_step_reaches_the_window_drawing_the_url_canvas_and_no_other_pane() {
+    let _turn = muster::testing::fresh_session();
+    STEPS.lock().unwrap().clear();
+    muster::ffi::muster_set_event_callback(Some(record_steps));
+    let daemon = Daemon::start_built();
+    let opener = start(&daemon.muster_config());
+    let web = made(answer(open_url(&opener, DOCS, true), &opener)).pane_id;
+    // Opened by the person, so that the URL canvas is the one canvas `opener` opened.
+    let notes = made(answer(open(&opener, false), "")).pane_id;
+    until_some("the URL canvas to take the keyboard", || (keyboard() == web).then_some(()));
+
+    for step in [CanvasStep::FocusUrl, CanvasStep::Reload, CanvasStep::Back, CanvasStep::Forward] {
+        assert!(matches!(answer(navigate(&web, step), ""), response::Payload::Ok(_)));
+        assert_eq!(steps(), [(web.clone(), step)]);
+    }
+    // `muster canvas reload` with no pane, from the agent that opened the canvas.
+    assert!(matches!(
+        from_socket(navigate("", CanvasStep::Reload), &opener),
+        response::Payload::Ok(_)
+    ));
+    assert_eq!(steps(), [(web.clone(), CanvasStep::Reload)]);
+    // The keyboard's pane, for a menu item that names none.
+    assert!(matches!(answer(navigate("", CanvasStep::Back), ""), response::Payload::Ok(_)));
+    assert_eq!(steps(), [(web.clone(), CanvasStep::Back)]);
+
+    for (action, step) in [
+        ("core.canvas_focus_url", CanvasStep::FocusUrl),
+        ("core.canvas_reload", CanvasStep::Reload),
+        ("core.canvas_back", CanvasStep::Back),
+        ("core.canvas_forward", CanvasStep::Forward),
+    ] {
+        let run = RunAction { action: action.into(), pane: web.clone(), ..RunAction::default() };
+        let ran = answer(request::Payload::RunAction(run), "");
+        assert!(matches!(ran, response::Payload::Ok(_)), "{action}: {ran:?}");
+        assert_eq!(steps(), [(web.clone(), step)], "{action}");
+    }
+
+    let command_l = |pane: &str| {
+        let down = KeyDown {
+            key: Some(KeyEvent {
+                action: "press".into(),
+                key: "KeyL".into(),
+                modifiers: vec!["super".into()],
+                ..KeyEvent::default()
+            }),
+            canvas_target: Some(CanvasKeyTarget {
+                daemon_id: "local".into(),
+                pane_id: pane.into(),
+            }),
+            ..KeyDown::default()
+        };
+        match answer(request::Payload::KeyDown(down), "") {
+            response::Payload::CanvasKeyHandled(handled) => handled.to_view,
+            other => panic!("a canvas key answered {other:?}"),
+        }
+    };
+    assert!(!command_l(&web), "the core takes the chord, so the page never sees it");
+    assert_eq!(steps(), [(web.clone(), CanvasStep::FocusUrl)]);
+
+    for pane in [&notes, &opener] {
+        let refused = refusal(answer(navigate(pane, CanvasStep::Reload), ""));
+        assert!(refused.ends_with("is not a URL canvas"), "{refused}");
+    }
+    let unnamed = refusal(answer(navigate(&web, CanvasStep::Unspecified), ""));
+    assert_eq!(unnamed, "a canvas step is focus_url, reload, back or forward");
+    assert_eq!(steps(), [], "a refused step reaches no window");
+    muster::ffi::muster_set_event_callback(None);
+}
+
+/// Only the window, for the web view drawing the page, asks where a URL canvas loads from. A
+/// canvas on this machine loads its URL as it is, loopback included, and any other pane has no
+/// page to forward for.
+#[test]
+fn a_canvas_on_this_machine_forwards_nothing() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let opener = start(&daemon.muster_config());
+    let web = made(answer(open_url(&opener, b"http://localhost:3000/app", false), &opener)).pane_id;
+    let forward = |pane: &str, url: &str| {
+        request::Payload::CanvasForward(CanvasForward {
+            daemon_id: "local".into(),
+            pane_id: pane.into(),
+            url: url.into(),
+        })
+    };
+    for url in ["http://localhost:3000/app", "https://example.com/"] {
+        let response::Payload::CanvasForwarding(answered) = answer(forward(&web, url), "") else {
+            panic!("the forward was not answered")
+        };
+        assert!(!answered.forwarding);
+        assert_eq!(answered.url, url);
+    }
+    let not_one = refusal(answer(forward(&opener, "http://localhost:3000/"), ""));
+    assert!(not_one.ends_with("is not a URL canvas"), "{not_one}");
+    let program = refusal(from_socket(forward(&web, "http://localhost:3000/"), &opener));
+    assert!(program.contains("window"), "{program}");
+}

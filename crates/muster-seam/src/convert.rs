@@ -450,6 +450,7 @@ pub(crate) fn canvas_kind(kind: muster_core::canvas::CanvasKind) -> proto::Canva
         CanvasKind::Markdown => proto::CanvasKind::Markdown,
         CanvasKind::Html => proto::CanvasKind::Html,
         CanvasKind::Image => proto::CanvasKind::Image,
+        CanvasKind::Url => proto::CanvasKind::Url,
     }
 }
 

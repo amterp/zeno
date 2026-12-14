@@ -17,6 +17,7 @@ public struct CanvasInfo: Equatable, Sendable {
     case markdown
     case html
     case image
+    case url
   }
 
   public let revision: UInt64
@@ -31,6 +32,8 @@ struct CanvasPage: Sendable {
   let kind: Kind
   var title: String?
   let html: String
+  /// Where the web view goes, for a URL canvas that may load. `html` is empty then.
+  var url: String?
   let policy: CanvasPolicy
   /// What `window.muster.info` says of the canvas, for a page that gets the bridge: its
   /// callsign, and the pane that opened it, which is empty when no pane did.

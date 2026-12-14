@@ -509,6 +509,12 @@ pub(crate) fn validate(document: &proto::CanvasDocument) -> Result<(), String> {
                 return Err(format!("the canvas bytes do not read as {}", document.image_type));
             }
         }
+        proto::CanvasKind::Url => {
+            if !document.image_type.is_empty() {
+                return Err("a URL canvas has no image type".to_string());
+            }
+            muster_core::canvas::validate_url(&document.body)?;
+        }
         proto::CanvasKind::Unspecified => {
             return Err("the canvas document needs a kind".to_string());
         }
@@ -605,6 +611,35 @@ mod tests {
         content.body.pop();
         content.body[0] = 0xff;
         assert!(validate(&content).is_err());
+    }
+
+    #[test]
+    fn a_url_canvas_holds_one_http_or_https_url() {
+        let url = |body: &[u8]| proto::CanvasDocument {
+            kind: proto::CanvasKind::Url.into(),
+            body: body.to_vec(),
+            ..Default::default()
+        };
+        assert!(validate(&url(b"https://example.com/a?b=1")).is_ok());
+        assert!(validate(&url(b"http://localhost:3000")).is_ok());
+        let long = format!("https://example.com/{}", "a".repeat(8192));
+        for body in [
+            &b"ftp://example.com/"[..],
+            b"file:///etc/hosts",
+            b"https://user:word@example.com/",
+            b"https://example.com/\xff",
+            b"",
+            long.as_bytes(),
+        ] {
+            let refusal = validate(&url(body)).unwrap_err();
+            assert!(
+                refusal.starts_with("a URL canvas takes an http:// or https:// URL"),
+                "{refusal}"
+            );
+        }
+        let typed =
+            proto::CanvasDocument { image_type: "image/png".into(), ..url(b"https://a.example/") };
+        assert_eq!(validate(&typed).unwrap_err(), "a URL canvas has no image type");
     }
 
     #[test]

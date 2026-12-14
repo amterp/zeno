@@ -190,6 +190,7 @@ pub(crate) fn read_pane(given: &Value) -> Pane {
                         Some("markdown") => CanvasKind::Markdown,
                         Some("html") => CanvasKind::Html,
                         Some("image") => CanvasKind::Image,
+                        Some("url") => CanvasKind::Url,
                         _ => CanvasKind::Unknown,
                     },
                     title: text(canvas, "title"),

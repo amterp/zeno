@@ -446,6 +446,7 @@ fn canvas_kind(kind: muster_proto::CanvasKind) -> &'static str {
         muster_proto::CanvasKind::Markdown => "markdown",
         muster_proto::CanvasKind::Html => "html",
         muster_proto::CanvasKind::Image => "image",
+        muster_proto::CanvasKind::Url => "url",
         muster_proto::CanvasKind::Unspecified => "unknown",
     }
 }
@@ -567,6 +568,7 @@ pub(crate) fn named(payload: &response::Payload) -> &'static str {
         response::Payload::CanvasRead(_) => "a canvas document",
         response::Payload::CanvasRendered(_) => "a rendered canvas",
         response::Payload::CanvasBridgePosted(_) => "where a canvas's post was kept",
+        response::Payload::CanvasForwarding(_) => "where a URL canvas loads its page from",
         response::Payload::CanvasKeyHandled(_) => "a canvas key's outcome",
         response::Payload::OmniBarResults(_) => "omni bar results",
         response::Payload::ContextMenuActions(_) => "the plugin actions for a context menu",

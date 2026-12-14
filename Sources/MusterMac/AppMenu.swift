@@ -68,11 +68,12 @@ public enum AppMenu {
       // An action of a view of Muster's - a text field, or the conversation - gets no key
       // equivalent: the menu would take its chord before any view, enabled or not, and the
       // chord has to reach a pane whenever no such view holds the keyboard. The view matches it
-      // instead (`BannerReplyField`, `MessageBoxTextView`, `ConversationHost.handles`).
+      // instead (`BannerReplyField`, `MessageBoxTextView`, `ConversationHost.handles`). A URL
+      // canvas's actions are the same case, and the core matches their chords.
       return Item(
         title: described.title, action: described.selector,
-        key: binding.inTextField ? "" : menuKeyEquivalent(forKeyNamed: binding.key) ?? "",
-        modifiers: binding.inTextField ? [] : menuModifiers(binding.modifiers),
+        key: binding.hasNoKeyEquivalent ? "" : menuKeyEquivalent(forKeyNamed: binding.key) ?? "",
+        modifiers: binding.hasNoKeyEquivalent ? [] : menuModifiers(binding.modifiers),
         group: described.group, tag: described.tag, name: binding.action)
     }
   }

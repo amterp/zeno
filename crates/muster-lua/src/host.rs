@@ -1090,7 +1090,7 @@ impl Side {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CanvasRead {
     pub revision: u64,
-    /// `markdown`, `html` or `image`.
+    /// `markdown`, `html`, `image` or `url`.
     pub kind: &'static str,
     pub body: Vec<u8>,
     /// An image's media type. Empty otherwise.

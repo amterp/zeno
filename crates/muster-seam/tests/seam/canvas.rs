@@ -46,7 +46,7 @@ fn canvas_can_be_written_by_its_opener_and_read_as_original_bytes_or_a_page() {
 }
 
 /// scripts, network, lockdown, bridge, navigation, persistent store.
-fn permissions(page: &CanvasRendered) -> [bool; 6] {
+pub(crate) fn permissions(page: &CanvasRendered) -> [bool; 6] {
     [
         page.scripts_enabled,
         page.allow_network,
@@ -271,7 +271,7 @@ fn canvas_write_with_a_lost_answer_is_unanswered_and_lands_once() {
     );
 }
 
-fn open(beside: &str, take_focus: bool) -> request::Payload {
+pub(crate) fn open(beside: &str, take_focus: bool) -> request::Payload {
     request::Payload::OpenCanvas(OpenCanvas {
         placement: Some(open_canvas::Placement::Beside(open_canvas::Beside {
             pane_id: beside.into(),
@@ -291,7 +291,7 @@ fn open_html(beside: &str, body: &[u8]) -> request::Payload {
     request::Payload::OpenCanvas(open)
 }
 
-fn page(canvas: &str) -> CanvasRendered {
+pub(crate) fn page(canvas: &str) -> CanvasRendered {
     let answered = answer(
         request::Payload::CanvasPage(CanvasPage {
             pane_id: canvas.into(),
@@ -305,7 +305,7 @@ fn page(canvas: &str) -> CanvasRendered {
     rendered
 }
 
-fn write(pane: &str, body: &[u8]) -> request::Payload {
+pub(crate) fn write(pane: &str, body: &[u8]) -> request::Payload {
     request::Payload::WriteCanvas(WriteCanvas {
         pane_id: pane.into(),
         document: Some(document(body)),
@@ -313,11 +313,11 @@ fn write(pane: &str, body: &[u8]) -> request::Payload {
     })
 }
 
-fn read(pane: &str) -> request::Payload {
+pub(crate) fn read(pane: &str) -> request::Payload {
     request::Payload::ReadCanvas(ReadCanvas { pane_id: pane.into(), ..ReadCanvas::default() })
 }
 
-fn document(body: &[u8]) -> CanvasDocument {
+pub(crate) fn document(body: &[u8]) -> CanvasDocument {
     CanvasDocument {
         kind: CanvasKind::Markdown.into(),
         body: body.to_vec(),
@@ -326,7 +326,7 @@ fn document(body: &[u8]) -> CanvasDocument {
     }
 }
 
-fn keyboard() -> String {
+pub(crate) fn keyboard() -> String {
     let response::Payload::Window(window) =
         answer(request::Payload::ReadWindow(ReadWindow::default()), "")
     else {
@@ -335,12 +335,12 @@ fn keyboard() -> String {
     window.view.map_or_else(String::new, |view| view.keyboard_pane_id)
 }
 
-fn made(response: response::Payload) -> muster::proto::Made {
+pub(crate) fn made(response: response::Payload) -> muster::proto::Made {
     let response::Payload::Made(made) = response else { panic!("open returned {response:?}") };
     made
 }
 
-fn start(config: &Path) -> String {
+pub(crate) fn start(config: &Path) -> String {
     for request in [
         request::Payload::Startup(Startup {
             config_path: config.to_string_lossy().into_owned(),
@@ -360,7 +360,7 @@ fn start(config: &Path) -> String {
     })
 }
 
-fn answer(payload: request::Payload, from: &str) -> response::Payload {
+pub(crate) fn answer(payload: request::Payload, from: &str) -> response::Payload {
     let mut request = Request::new(payload);
     request.from_pane = from.into();
     let reply = muster::dispatch(&request.encode_to_vec());

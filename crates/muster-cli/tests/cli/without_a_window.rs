@@ -1755,6 +1755,8 @@ fn windowless_canvas_open_refuses_placement_that_needs_a_window() {
         (&["canvas", "open", "--focus"][..], "--focus needs a window"),
         (&["canvas", "open", "--pane", "p1", "--daemon", "devenv"], "--daemon needs a window"),
         (&["canvas", "open", "--tab", "--pane", "pcanvas"], "pcanvas"),
+        // Only a window knows `canvas_policy` and `open_urls`.
+        (&["canvas", "open", "--tab", "https://example.com/"], "a URL canvas needs a window"),
     ] {
         let reason = refused_with(&here.muster(arguments), 1);
         assert!(reason.contains(expected), "{reason}");

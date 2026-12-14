@@ -193,6 +193,7 @@ fn internal_document(document: api::CanvasDocument) -> proto::CanvasDocument {
         api::CanvasKind::Markdown => proto::CanvasKind::Markdown,
         api::CanvasKind::Html => proto::CanvasKind::Html,
         api::CanvasKind::Image => proto::CanvasKind::Image,
+        api::CanvasKind::Url => proto::CanvasKind::Url,
     };
     proto::CanvasDocument {
         kind: kind.into(),
@@ -217,5 +218,6 @@ pub(in crate::api) fn public_kind(kind: proto::CanvasKind) -> api::CanvasKind {
         proto::CanvasKind::Markdown => api::CanvasKind::Markdown,
         proto::CanvasKind::Html => api::CanvasKind::Html,
         proto::CanvasKind::Image => api::CanvasKind::Image,
+        proto::CanvasKind::Url => api::CanvasKind::Url,
     }
 }

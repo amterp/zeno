@@ -241,6 +241,16 @@ pub enum Action {
     IncreaseFontSize,
     DecreaseFontSize,
     ResetFontSize,
+    /// Puts the keyboard in the URL field of the URL canvas that has it.
+    ///
+    /// This and the three after it belong to a URL canvas rather than to the window
+    /// ([`Action::in_url_canvas`]), so a chord bound to one reaches every other pane.
+    CanvasFocusUrl,
+    /// Loads the page a URL canvas shows again, or stops it while it is loading.
+    CanvasReload,
+    /// Moves a URL canvas one page back or forward in what it has shown since it loaded.
+    CanvasBack,
+    CanvasForward,
     ToggleSidebar,
     ReloadConfig,
     /// Opens a new SSH connection to the machine the keyboard's pane is on, or to the only SSH
@@ -255,7 +265,7 @@ impl Action {
     /// Deliberately not alphabetical: a menu is read top to bottom, and the order here is what
     /// somebody scanning it expects - making something, then arranging it, then moving around
     /// it. A shell that sorted these would produce a menu nobody can find anything in.
-    pub const ALL: [Action; 84] = [
+    pub const ALL: [Action; 88] = [
         Action::NewWindow,
         Action::ReopenWindow,
         Action::CloseWindow,
@@ -334,6 +344,10 @@ impl Action {
         Action::IncreaseFontSize,
         Action::DecreaseFontSize,
         Action::ResetFontSize,
+        Action::CanvasFocusUrl,
+        Action::CanvasReload,
+        Action::CanvasBack,
+        Action::CanvasForward,
         Action::ToggleSidebar,
         Action::ReloadConfig,
         Action::ReconnectSsh,
@@ -349,6 +363,20 @@ impl Action {
     /// is there to use it.
     pub fn in_text_field(self) -> bool {
         matches!(self, Action::SendMessage | Action::CloseConversation)
+    }
+
+    /// Whether the action is a URL canvas's: one that does something only to a canvas showing a
+    /// web page. Its chord is matched on a key such a canvas hands the core and is no menu key
+    /// equivalent, for the reason [`Action::in_text_field`] gives: a menu would take the chord
+    /// from every terminal, where ⌘L and ⌘R belong to the program.
+    pub fn in_url_canvas(self) -> bool {
+        matches!(
+            self,
+            Action::CanvasFocusUrl
+                | Action::CanvasReload
+                | Action::CanvasBack
+                | Action::CanvasForward
+        )
     }
 
     /// Whether the omni bar offers it. Not the numbered chords, whose meaning depends on a press
@@ -438,6 +466,10 @@ impl Action {
             Action::IncreaseFontSize => "increase_font_size",
             Action::DecreaseFontSize => "decrease_font_size",
             Action::ResetFontSize => "reset_font_size",
+            Action::CanvasFocusUrl => "canvas_focus_url",
+            Action::CanvasReload => "canvas_reload",
+            Action::CanvasBack => "canvas_back",
+            Action::CanvasForward => "canvas_forward",
             Action::ToggleSidebar => "toggle_sidebar",
             Action::ReloadConfig => "reload_config",
             Action::ReconnectSsh => "reconnect_ssh",
@@ -535,6 +567,10 @@ impl Action {
             Action::IncreaseFontSize => "Increase Font Size",
             Action::DecreaseFontSize => "Decrease Font Size",
             Action::ResetFontSize => "Reset Font Size",
+            Action::CanvasFocusUrl => "Focus Canvas URL",
+            Action::CanvasReload => "Reload Canvas Page",
+            Action::CanvasBack => "Canvas Back",
+            Action::CanvasForward => "Canvas Forward",
             Action::ToggleSidebar => "Toggle Sidebar",
             Action::ReloadConfig => "Reload Configuration",
             Action::ReconnectSsh => "Reconnect SSH",
@@ -576,6 +612,10 @@ impl Action {
                 | Action::ResizeDown
                 | Action::EqualizePanes
                 | Action::ReconnectSsh
+                | Action::CanvasFocusUrl
+                | Action::CanvasReload
+                | Action::CanvasBack
+                | Action::CanvasForward
         )
     }
 
@@ -638,6 +678,10 @@ impl Action {
                 | Action::ToggleSidebar
                 | Action::ReloadConfig
                 | Action::ReconnectSsh
+                | Action::CanvasFocusUrl
+                | Action::CanvasReload
+                | Action::CanvasBack
+                | Action::CanvasForward
         )
     }
 
@@ -726,6 +770,11 @@ impl Action {
             | Action::RemovePaneFromZoom
             | Action::UnzoomTab
             | Action::ResetTerminal => None,
+            // Every browser's chord for its address field, and matched only on a key a URL
+            // canvas hands over, so it is taken from no terminal. Reload, back and forward ship
+            // unbound: ⌘[ and ⌘] already move between panes, and ⌘R is one line in `[keymap]`.
+            Action::CanvasFocusUrl => Some(Chord::new(Key::KeyL, command)),
+            Action::CanvasReload | Action::CanvasBack | Action::CanvasForward => None,
             // Muster's own, since Ghostty has no equivalent. ⌘⇧N is free on this platform for
             // a terminal - a command chord never reaches a pane - and naming panes is what
             // somebody does in a window of fifteen agents, which is the size this was built

@@ -123,6 +123,236 @@
       }
     },
     {
+      "name": "canvas open takes a URL in place of a file",
+      "why": "An argument that starts with http:// or https:// is a page on the web, so nothing is read from disk and the URL itself is the document.",
+      "given": {
+        "argv": [
+          "canvas",
+          "open",
+          "https://example.com/docs?page=2#top",
+          "--title",
+          "Docs"
+        ],
+        "env": {
+          "MUSTER_PANE": "p1"
+        }
+      },
+      "expect": {
+        "request": {
+          "open_canvas": {
+            "placement": {
+              "beside": {
+                "pane_id": "p1",
+                "side": "right",
+                "ratio": 0.5
+              }
+            },
+            "document": {
+              "kind": "CANVAS_KIND_URL",
+              "title": "Docs",
+              "body": "https://example.com/docs?page=2#top"
+            },
+            "take_focus": false
+          }
+        }
+      }
+    },
+    {
+      "name": "canvas open --url says the argument is a URL",
+      "why": "A script that builds the argument can say what it is instead of relying on how it starts.",
+      "given": {
+        "argv": [
+          "canvas",
+          "open",
+          "--url",
+          "http://localhost:3000/"
+        ],
+        "env": {
+          "MUSTER_PANE": "p1"
+        }
+      },
+      "expect": {
+        "request": {
+          "open_canvas": {
+            "placement": {
+              "beside": {
+                "pane_id": "p1",
+                "side": "right",
+                "ratio": 0.5
+              }
+            },
+            "document": {
+              "kind": "CANVAS_KIND_URL",
+              "title": "",
+              "body": "http://localhost:3000/"
+            },
+            "take_focus": false
+          }
+        }
+      }
+    },
+    {
+      "name": "a URL's scheme is recognized in any case",
+      "why": "A scheme is case-insensitive, and a URL pasted from elsewhere may shout it.",
+      "given": {
+        "argv": [
+          "canvas",
+          "open",
+          "HTTPS://Example.com/"
+        ],
+        "env": {
+          "MUSTER_PANE": "p1"
+        }
+      },
+      "expect": {
+        "request": {
+          "open_canvas": {
+            "placement": {
+              "beside": {
+                "pane_id": "p1",
+                "side": "right",
+                "ratio": 0.5
+              }
+            },
+            "document": {
+              "kind": "CANVAS_KIND_URL",
+              "title": "",
+              "body": "HTTPS://Example.com/"
+            },
+            "take_focus": false
+          }
+        }
+      }
+    },
+    {
+      "name": "canvas write replaces a canvas's document with a URL",
+      "why": "Writing a URL is how an agent sends an open canvas to another page.",
+      "given": {
+        "argv": [
+          "canvas",
+          "write",
+          "--pane",
+          "otter",
+          "https://example.com/next"
+        ]
+      },
+      "expect": {
+        "request": {
+          "write_canvas": {
+            "pane_id": "otter",
+            "document": {
+              "kind": "CANVAS_KIND_URL",
+              "title": "",
+              "body": "https://example.com/next"
+            }
+          }
+        }
+      }
+    },
+    {
+      "name": "a URL is not given a kind",
+      "why": "The kind says how to read a file's bytes, and a URL has none to read.",
+      "given": {
+        "argv": [
+          "canvas",
+          "open",
+          "--url",
+          "https://example.com/",
+          "--kind",
+          "html"
+        ]
+      },
+      "expect": {
+        "usage": "ArgumentConflict"
+      }
+    },
+    {
+      "name": "--url refuses what muster open would refuse",
+      "why": "Only http and https load in a canvas, and the refusal comes before anything is asked of the window.",
+      "given": {
+        "argv": [
+          "canvas",
+          "open",
+          "--url",
+          "ftp://example.com/file"
+        ]
+      },
+      "expect": {
+        "refused": "a URL canvas takes an http:// or https:// URL: muster open refuses 'ftp:' URLs; only http:// and https:// URLs are allowed"
+      }
+    },
+    {
+      "name": "canvas reload steps the URL canvas the caller opened",
+      "why": "With no pane named the window finds the canvas the calling pane opened, as it does for a write.",
+      "given": {
+        "argv": [
+          "canvas",
+          "reload"
+        ]
+      },
+      "expect": {
+        "request": {
+          "canvas_navigate": {
+            "step": "CANVAS_STEP_RELOAD"
+          }
+        }
+      }
+    },
+    {
+      "name": "canvas back steps the URL canvas the caller opened",
+      "why": "With no pane named the window finds the canvas the calling pane opened, as it does for a write.",
+      "given": {
+        "argv": [
+          "canvas",
+          "back"
+        ]
+      },
+      "expect": {
+        "request": {
+          "canvas_navigate": {
+            "step": "CANVAS_STEP_BACK"
+          }
+        }
+      }
+    },
+    {
+      "name": "canvas forward steps the URL canvas the caller opened",
+      "why": "With no pane named the window finds the canvas the calling pane opened, as it does for a write.",
+      "given": {
+        "argv": [
+          "canvas",
+          "forward"
+        ]
+      },
+      "expect": {
+        "request": {
+          "canvas_navigate": {
+            "step": "CANVAS_STEP_FORWARD"
+          }
+        }
+      }
+    },
+    {
+      "name": "canvas reload can name the canvas",
+      "why": "A person at another pane, or a script, steps a canvas by its callsign.",
+      "given": {
+        "argv": [
+          "canvas",
+          "reload",
+          "--pane",
+          "otter"
+        ]
+      },
+      "expect": {
+        "request": {
+          "canvas_navigate": {
+            "pane_id": "otter",
+            "step": "CANVAS_STEP_RELOAD"
+          }
+        }
+      }
+    },
+    {
       "name": "canvas read can name one canvas and request metadata",
       "why": "A script that wants the revision can read it without writing the document's bytes to stdout.",
       "given": {

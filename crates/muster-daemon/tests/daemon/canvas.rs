@@ -359,6 +359,57 @@ fn a_mixed_tab_restores_the_latest_canvas_and_reopens_it_in_place() {
     );
 }
 
+/// A URL canvas is a document like the others: its URL is checked when it is made and when it
+/// is written, a refused write keeps the one it had, and it comes back from a restart and a
+/// reopen with the URL it was last given.
+#[test]
+fn a_url_canvas_keeps_its_url_through_a_restart_and_a_reopen() {
+    use crate::persistence::{stop, until_restored, until_saved};
+    use crate::reopen::{close, reopened};
+
+    let mut daemon = daemon();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let beside_p1 = || beside("p1", proto::Side::Right);
+    for bad in ["ftp://example.com/", "https://user:word@example.com/", "example.com"] {
+        let refused =
+            expect(&mut control, pane(opening("web", beside_p1(), url(bad))), Outcome::Refused);
+        assert!(
+            refused.answer.reason.starts_with("a URL canvas takes an http:// or https:// URL: "),
+            "{}",
+            refused.answer.reason
+        );
+        assert!(!refused.answer.reason.contains("word"));
+    }
+    let first = url("https://example.com/first");
+    expect(&mut control, pane(opening("web", beside_p1(), first.clone())), Outcome::Done);
+    assert_eq!(
+        record(&snapshot(&mut control), "web").canvas().map(proto::Canvas::kind),
+        Some(proto::CanvasKind::Url)
+    );
+    expect(&mut control, writing("web", url("file:///etc/hosts")), Outcome::Refused);
+    assert_eq!(read(&mut control, "web"), proto::CanvasRead { revision: 1, document: Some(first) });
+    let latest = url("http://localhost:3000/app?tab=2#top");
+    expect(&mut control, writing("web", latest.clone()), Outcome::Done);
+    let callsign = record(&snapshot(&mut control), "web").callsign.clone().unwrap();
+
+    stop(&mut daemon, &mut control);
+    daemon.restart();
+    let mut control = daemon.connect();
+    let after = until_restored(&mut control, 2);
+    assert_eq!(
+        record(&after, "web").canvas().map(proto::Canvas::kind),
+        Some(proto::CanvasKind::Url)
+    );
+    let kept = proto::CanvasRead { revision: 2, document: Some(latest) };
+    assert_eq!(read(&mut control, "web"), kept);
+
+    close(&mut control, "web");
+    until_saved(&daemon, "closed_panes");
+    assert_eq!(reopened(&mut control, &callsign, "reopened").pane, "web");
+    assert_eq!(read(&mut control, "web"), kept);
+}
+
 #[test]
 fn a_conversation_moves_and_survives_handoff_restart_and_reopen() {
     use crate::persistence::{stop, until_restored};
@@ -872,6 +923,10 @@ pub(crate) fn html(text: &str) -> proto::CanvasDocument {
     proto::CanvasDocument { kind: proto::CanvasKind::Html.into(), ..markdown("Form", text) }
 }
 
+pub(crate) fn url(address: &str) -> proto::CanvasDocument {
+    proto::CanvasDocument { kind: proto::CanvasKind::Url.into(), ..markdown("Docs", address) }
+}
+
 /// Opens the canvas `name` beside nothing, as the pane `opener` asked for it.
 pub(crate) fn open_for(
     control: &mut Control,
@@ -1017,15 +1072,16 @@ fn a_canvas_opened_by_a_canvas_is_told_its_opener_reads_nothing() {
 }
 
 /// Only an HTML canvas posts: a Markdown canvas, a terminal pane and a pane that is not there
-/// are each turned away, and so is a post with no body, an oversized one, and a delivery that
+/// are each turned away, a URL canvas among them since its page is the web's, and so is a post with no body, an oversized one, and a delivery that
 /// is not one.
 #[test]
 fn only_an_html_canvas_posts_and_only_a_message() {
     let daemon = Daemon::start_detecting();
     let mut control = an_agent_with_a_form(&daemon);
     open_for(&mut control, "notes", Some("p1"), markdown("Notes", "plain"));
+    open_for(&mut control, "web", Some("p1"), url("https://example.com/"));
 
-    for pane in ["notes", "p1"] {
+    for pane in ["notes", "web", "p1"] {
         let refused = expect(&mut control, from_canvas(posting(pane, "hi")), Outcome::Refused);
         assert_eq!(refused.answer.reason, format!("pane {pane} is not an HTML canvas"));
     }

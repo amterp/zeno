@@ -269,11 +269,13 @@ fn described_conversation(payload: &request::Payload) -> Option<Value> {
 
 fn described_canvas(payload: &request::Payload) -> Option<Value> {
     use muster_proto::open_canvas::Placement;
+    // A file's bytes are read after the request is built, so only a URL's body is here.
     let document = |document: &muster_proto::CanvasDocument| {
-        json!({
-            "kind": document.kind().as_str_name(),
-            "title": document.title,
-        })
+        fields([
+            ("kind", Some(json!(document.kind().as_str_name()))),
+            ("title", Some(json!(document.title))),
+            ("body", said(&String::from_utf8_lossy(&document.body))),
+        ])
     };
     Some(match payload {
         request::Payload::OpenCanvas(open) => {
@@ -313,6 +315,13 @@ fn described_canvas(payload: &request::Payload) -> Option<Value> {
         }),
         request::Payload::ReadCanvas(read) => json!({
             "read_canvas": fields([("pane_id", said(&read.pane_id))])
+        }),
+        request::Payload::CanvasNavigate(navigate) => json!({
+            "canvas_navigate": fields([
+                ("pane_id", said(&navigate.pane_id)),
+                ("daemon_id", said(&navigate.daemon_id)),
+                ("step", Some(json!(navigate.step().as_str_name()))),
+            ])
         }),
         _ => return None,
     })

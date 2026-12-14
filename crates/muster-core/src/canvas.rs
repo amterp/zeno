@@ -9,6 +9,7 @@ use base64::engine::general_purpose::STANDARD;
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd, html};
 
 use crate::mirror::PaneId;
+use crate::open_url;
 
 pub const MAX_BODY: usize = 4 << 20;
 const MAX_TITLE: usize = 256;
@@ -37,6 +38,7 @@ pub enum CanvasKind {
     Markdown,
     Html,
     Image,
+    Url,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -66,21 +68,33 @@ impl CanvasDocument {
         bytes: Vec<u8>,
         title: String,
         media_type: &str,
-    ) -> Result<Self, &'static str> {
+    ) -> Result<Self, String> {
         let kind = match kind {
             CanvasKind::Markdown if media_type.is_empty() => CanvasDocumentKind::Markdown,
             CanvasKind::Html if media_type.is_empty() => CanvasDocumentKind::Html,
-            CanvasKind::Markdown | CanvasKind::Html => {
-                return Err("a Markdown or HTML canvas has no image type");
+            CanvasKind::Url if media_type.is_empty() => {
+                validate_url(&bytes)?;
+                CanvasDocumentKind::Url
+            }
+            CanvasKind::Markdown | CanvasKind::Html | CanvasKind::Url => {
+                return Err("a Markdown, HTML or URL canvas has no image type".to_string());
             }
             CanvasKind::Image => CanvasDocumentKind::Image(
                 CanvasImageType::from_media_type(media_type)
                     .ok_or("a canvas image needs a supported media type")?,
             ),
-            CanvasKind::Unknown => return Err("a canvas document needs a kind"),
+            CanvasKind::Unknown => return Err("a canvas document needs a kind".to_string()),
         };
         Ok(Self { kind, bytes, title })
     }
+}
+
+/// The URL a URL canvas's body holds, or why the body is not one a canvas loads. The refusal
+/// never repeats the body: a URL can carry a token.
+pub fn validate_url(body: &[u8]) -> Result<open_url::ValidUrl, String> {
+    let refused = |why: &str| format!("a URL canvas takes an http:// or https:// URL: {why}");
+    let text = from_utf8(body).map_err(|_| refused("its body is not UTF-8"))?;
+    open_url::validate(text).map_err(|why| refused(&why))
 }
 
 pub fn opened_by<T>(
@@ -140,6 +154,8 @@ pub enum CanvasDocumentKind {
     Markdown,
     Html,
     Image(CanvasImageType),
+    /// The body is the URL of a page on the web, which the shell loads itself.
+    Url,
 }
 
 impl From<CanvasDocumentKind> for CanvasKind {
@@ -148,6 +164,7 @@ impl From<CanvasDocumentKind> for CanvasKind {
             CanvasDocumentKind::Markdown => Self::Markdown,
             CanvasDocumentKind::Html => Self::Html,
             CanvasDocumentKind::Image(_) => Self::Image,
+            CanvasDocumentKind::Url => Self::Url,
         }
     }
 }
@@ -189,7 +206,10 @@ impl CanvasImageType {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CanvasPage {
+    /// The page to draw. Empty when `url` names the page instead.
     pub html: String,
+    /// For a URL canvas allowed to load: where the shell's web view goes.
+    pub url: Option<String>,
     pub policy: CanvasPolicy,
 }
 
@@ -223,22 +243,27 @@ pub struct CanvasPolicy {
 
 impl CanvasPolicy {
     /// An HTML document gets what `mode` allows. A Markdown or image page is one Muster
-    /// builds, often from a file nobody vetted, and gets nothing under any mode.
+    /// builds, often from a file nobody vetted, and gets nothing under any mode. A URL is a
+    /// page from the web: it loads only under `Unrestricted`, where it navigates and keeps
+    /// what it stores, and under any other mode Muster draws a refusal in its place, which
+    /// gets nothing.
     pub const fn for_document(kind: CanvasDocumentKind, mode: CanvasPolicyMode) -> Self {
         let html = matches!(kind, CanvasDocumentKind::Html);
-        let unrestricted = html && matches!(mode, CanvasPolicyMode::Unrestricted);
+        let unrestricted = matches!(mode, CanvasPolicyMode::Unrestricted);
+        let web = matches!(kind, CanvasDocumentKind::Url) && unrestricted;
         let offline = html && matches!(mode, CanvasPolicyMode::Offline);
         Self {
             // `muster-canvas` is the scheme a shell serves the page itself from.
             load_schemes: &["muster-canvas", "data", "blob", "about"],
-            scripts_enabled: unrestricted || offline,
+            scripts_enabled: (html && unrestricted) || offline || web,
             external_link_schemes: &["http", "https", "mailto"],
-            allow_network: unrestricted,
+            allow_network: (html && unrestricted) || web,
             lockdown_mode: offline,
             // Off under `Offline`: a page that can post to a pane can send out what it holds.
-            bridge_enabled: unrestricted,
-            allow_navigation: false,
-            persistent_store: false,
+            // Never for a page from the web, which nobody here wrote.
+            bridge_enabled: html && unrestricted,
+            allow_navigation: web,
+            persistent_store: web,
         }
     }
 }
@@ -272,6 +297,8 @@ impl CanvasPolicyMode {
 
 /// Render the document as HTML. The daemon validates the image bytes before they get here.
 pub fn render(document: &CanvasDocument, mode: CanvasPolicyMode) -> Result<CanvasPage, Utf8Error> {
+    let policy = CanvasPolicy::for_document(document.kind, mode);
+    let mut url = None;
     let html = match document.kind {
         CanvasDocumentKind::Markdown => {
             let source = from_utf8(&document.bytes)?;
@@ -302,8 +329,33 @@ pub fn render(document: &CanvasDocument, mode: CanvasPolicyMode) -> Result<Canva
             page.push_str(r#""></label>"#);
             finish_page(page)
         }
+        CanvasDocumentKind::Url if policy.allow_navigation => {
+            url = Some(from_utf8(&document.bytes)?.to_owned());
+            String::new()
+        }
+        CanvasDocumentKind::Url => url_refusal_page(&document.title, mode),
     };
-    Ok(CanvasPage { html, policy: CanvasPolicy::for_document(document.kind, mode) })
+    Ok(CanvasPage { html, url, policy })
+}
+
+/// Why `mode` keeps a URL canvas from loading, for whoever asked to open or write one.
+pub fn url_refusal(mode: CanvasPolicyMode) -> Option<String> {
+    (mode != CanvasPolicyMode::Unrestricted)
+        .then(|| format!("canvas_policy = \"{}\" in config.toml allows no URL canvas", mode.name()))
+}
+
+/// What a URL canvas shows while `mode` keeps it off the network. It leaves the URL out: the
+/// page is drawn where anyone at the screen reads it, and `muster canvas read` prints it.
+fn url_refusal_page(title: &str, mode: CanvasPolicyMode) -> String {
+    let mut page = page_start(title, MARKDOWN_STYLE);
+    page.push_str("<p>This canvas holds a web page, which <code>canvas_policy = \"");
+    page.push_str(mode.name());
+    page.push_str(concat!(
+        "\"</code> in <code>config.toml</code> keeps Muster from loading. Set it to ",
+        "<code>\"unrestricted\"</code> to load the page here. ",
+        "<code>muster canvas read</code> prints its URL.</p>",
+    ));
+    finish_page(page)
 }
 
 /// What to tell the author of an HTML document that links scripts or stylesheets from the

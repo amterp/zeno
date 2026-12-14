@@ -232,6 +232,16 @@ public enum MenuActions {
       title: "Smaller Text", selector: #selector(MusterWindow.decreaseFontSize(_:)), group: .view),
     "reset_font_size": Described(
       title: "Actual Size", selector: #selector(MusterWindow.resetFontSize(_:)), group: .view),
+    "canvas_focus_url": Described(
+      title: "Focus Canvas URL", selector: #selector(MusterWindow.canvasFocusURL(_:)),
+      group: .pane),
+    "canvas_reload": Described(
+      title: "Reload Canvas Page", selector: #selector(MusterWindow.canvasReload(_:)),
+      group: .pane),
+    "canvas_back": Described(
+      title: "Canvas Back", selector: #selector(MusterWindow.canvasBack(_:)), group: .pane),
+    "canvas_forward": Described(
+      title: "Canvas Forward", selector: #selector(MusterWindow.canvasForward(_:)), group: .pane),
     "toggle_sidebar": Described(
       title: "Show Agents", selector: #selector(MusterWindow.toggleSidebar(_:)),
       group: .view),

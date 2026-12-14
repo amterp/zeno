@@ -44,13 +44,13 @@ pub fn can_answer(request: &Request) -> bool {
             split.daemon_id.is_empty() && split.new_pane_daemon_id.is_empty()
         }
         Some(request::Payload::OpenCanvas(_)) => canvas_needs_window(request).is_none(),
+        Some(request::Payload::WriteCanvas(write)) => !is_url(write.document.as_ref()),
         payload => matches!(
             payload,
             Some(
                 request::Payload::ReadWindow(_)
                     | request::Payload::ReadPane(_)
                     | request::Payload::CapturePane(_)
-                    | request::Payload::WriteCanvas(_)
                     | request::Payload::ReadCanvas(_)
                     | request::Payload::SendToPane(_)
                     | request::Payload::WatchPanes(_)
@@ -1456,6 +1456,9 @@ fn made_pane(pane_id: String, detail: Option<daemon_proto::answer::Detail>) -> R
 pub(crate) fn canvas_needs_window(request: &Request) -> Option<&'static str> {
     use open_canvas::Placement;
     let Some(request::Payload::OpenCanvas(open)) = &request.payload else { return None };
+    if is_url(open.document.as_ref()) {
+        return Some(URL_CANVAS_NEEDS_WINDOW);
+    }
     if open.take_focus {
         return Some("canvas open --focus needs a window to move the keyboard");
     }
@@ -1467,6 +1470,15 @@ pub(crate) fn canvas_needs_window(request: &Request) -> Option<&'static str> {
         None => return Some("a canvas needs a split or tab placement"),
     };
     names_daemon.then_some("canvas open --daemon needs a window to choose a machine")
+}
+
+/// A daemon asked directly reads neither `canvas_policy` nor `open_urls`, which decide whether
+/// a page from the web may be shown at all, so only a window takes one.
+const URL_CANVAS_NEEDS_WINDOW: &str =
+    "a URL canvas needs a window, which holds the settings that decide whether it may load";
+
+fn is_url(document: Option<&muster_proto::CanvasDocument>) -> bool {
+    document.is_some_and(|document| document.kind() == muster_proto::CanvasKind::Url)
 }
 
 fn caller<'a>(request: &'a Request, environment: &'a BTreeMap<String, String>) -> &'a str {
@@ -1573,10 +1585,11 @@ fn canvas_document(
         muster_proto::CanvasKind::Markdown => CanvasKind::Markdown,
         muster_proto::CanvasKind::Html => CanvasKind::Html,
         muster_proto::CanvasKind::Image => CanvasKind::Image,
+        muster_proto::CanvasKind::Url => CanvasKind::Url,
     };
     CanvasDocument::from_parts(kind, document.body, document.title, &document.image_type)
         .map(daemon_proto::canvas::encode)
-        .map_err(|why| Trouble::Refused(why.into()))
+        .map_err(Trouble::Refused)
 }
 
 fn ask_canvas(
@@ -1617,6 +1630,7 @@ fn roster_canvas_kind(kind: daemon_proto::CanvasKind) -> i32 {
         daemon_proto::CanvasKind::Markdown => muster_proto::CanvasKind::Markdown.into(),
         daemon_proto::CanvasKind::Html => muster_proto::CanvasKind::Html.into(),
         daemon_proto::CanvasKind::Image => muster_proto::CanvasKind::Image.into(),
+        daemon_proto::CanvasKind::Url => muster_proto::CanvasKind::Url.into(),
         daemon_proto::CanvasKind::Unspecified => muster_proto::CanvasKind::Unspecified.into(),
     }
 }

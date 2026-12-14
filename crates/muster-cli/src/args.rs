@@ -2112,6 +2112,24 @@ enum WithCanvas {
         #[arg(long, value_name = "FILE", value_parser = reference)]
         output: Option<String>,
     },
+    /// Load a URL canvas's page again, or stop it while it is loading
+    Reload {
+        /// Choose the canvas by callsign or ID. Defaults to the one this pane opened
+        #[arg(long, value_parser = reference)]
+        pane: Option<String>,
+    },
+    /// Move a URL canvas one page back
+    Back {
+        /// Choose the canvas by callsign or ID. Defaults to the one this pane opened
+        #[arg(long, value_parser = reference)]
+        pane: Option<String>,
+    },
+    /// Move a URL canvas one page forward
+    Forward {
+        /// Choose the canvas by callsign or ID. Defaults to the one this pane opened
+        #[arg(long, value_parser = reference)]
+        pane: Option<String>,
+    },
 }
 
 /// What the pane must still be when a compaction or a clear is taken and when it is typed.
@@ -2158,9 +2176,13 @@ impl Guards {
 
 #[derive(Debug, clap::Args)]
 struct CanvasInput {
-    /// Read this file, or stdin if omitted or set to -
+    /// Read this file, or stdin if omitted or set to -. An http:// or https:// URL is shown
+    /// as a web page instead
     #[arg(value_name = "FILE")]
     file: Option<String>,
+    /// Show the web page at this http:// or https:// URL
+    #[arg(long, value_name = "URL", conflicts_with_all = ["file", "kind"])]
+    url: Option<String>,
     /// Document kind. Defaults to the file extension, then Markdown
     #[arg(long, value_enum)]
     kind: Option<CanvasFormat>,
@@ -2177,8 +2199,36 @@ enum CanvasFormat {
 }
 
 impl CanvasInput {
-    fn read_from(&self, here: Option<&Path>) -> Result<(TextSource, CanvasDocument), Failure> {
+    /// The URL this names, by `--url` or as a FILE that starts as a web address does. A FILE
+    /// given with `--kind` is a file whatever it is called.
+    fn web_page(&self) -> Option<&str> {
+        let starts_as_url = |file: &&str| {
+            ["http://", "https://"].iter().any(|scheme| {
+                file.get(..scheme.len()).is_some_and(|head| head.eq_ignore_ascii_case(scheme))
+            })
+        };
+        self.url
+            .as_deref()
+            .or_else(|| self.file.as_deref().filter(|_| self.kind.is_none()).filter(starts_as_url))
+    }
+
+    /// The document to send, and where its body is still to be read from: nowhere for a URL,
+    /// which is its own body.
+    fn read_from(
+        &self,
+        here: Option<&Path>,
+    ) -> Result<(Option<TextSource>, CanvasDocument), Failure> {
         validate_title(&self.title).map_err(|reason| Failure::Refused(reason.to_string()))?;
+        if let Some(url) = self.web_page() {
+            muster_core::canvas::validate_url(url.as_bytes()).map_err(Failure::Refused)?;
+            let document = CanvasDocument {
+                kind: CanvasKind::Url.into(),
+                body: url.as_bytes().to_vec(),
+                title: self.title.clone(),
+                ..CanvasDocument::default()
+            };
+            return Ok((None, document));
+        }
         let file = self.file.as_deref().filter(|file| *file != "-");
         let from = match file {
             Some(file) => TextSource::File(settled(&local_path(file, here, "FILE")?)),
@@ -2199,7 +2249,7 @@ impl CanvasInput {
             CanvasFormat::Image => CanvasKind::Image,
         };
         Ok((
-            from,
+            Some(from),
             CanvasDocument {
                 kind: kind.into(),
                 title: self.title.clone(),
@@ -2673,8 +2723,24 @@ fn canvas(
             });
             return Ok(Asking::ReadCanvas { request: Box::new(Request::new(payload)), output });
         }
+        WithCanvas::Reload { pane } | WithCanvas::Back { pane } | WithCanvas::Forward { pane } => {
+            let step = match doing {
+                WithCanvas::Reload { .. } => muster_proto::CanvasStep::Reload,
+                WithCanvas::Back { .. } => muster_proto::CanvasStep::Back,
+                _ => muster_proto::CanvasStep::Forward,
+            };
+            return Ok(send(request::Payload::CanvasNavigate(muster_proto::CanvasNavigate {
+                pane_id: pane.clone().unwrap_or_default(),
+                step: step.into(),
+                ..muster_proto::CanvasNavigate::default()
+            })));
+        }
     };
-    Ok(Asking::CanvasFrom { request: Box::new(Request::new(payload)), from })
+    let request = Box::new(Request::new(payload));
+    Ok(match from {
+        Some(from) => Asking::CanvasFrom { request, from },
+        None => Asking::Send(request),
+    })
 }
 
 /// Where `muster focus` puts the keyboard: a step, a place, or a pane, in that order.

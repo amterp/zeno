@@ -664,10 +664,11 @@ pub(crate) fn canvas_opened_by(from: &str, daemon: &str) -> Result<PaneKey, Stri
     canvas::opened_by(from, candidates)
 }
 
-/// Has the shell fetch every open HTML canvas's page again, so that each runs under the
-/// `canvas_policy` setting just read rather than the one its page was rendered with. A Markdown
-/// or image page renders the same either way, so it is left alone.
-pub(crate) fn refetch_html_canvases() {
+/// Has the shell fetch again the page of every open canvas whose page depends on
+/// `canvas_policy`, an HTML or URL canvas, so that each runs under the setting just read rather
+/// than the one its page was rendered with. A Markdown or image page renders the same either
+/// way, so it is left alone.
+pub(crate) fn refetch_policy_canvases() {
     let canvases: Vec<(DaemonId, PaneId, u64)> = {
         let session = poison::lock(&SESSION, "session");
         session
@@ -679,14 +680,14 @@ pub(crate) fn refetch_html_canvases() {
                     .panes()
                     .filter_map(|pane| {
                         let canvas = pane.kind.canvas()?;
-                        (canvas.info.kind == CanvasKind::Html)
+                        matches!(canvas.info.kind, CanvasKind::Html | CanvasKind::Url)
                             .then(|| (daemon.clone(), pane.id.clone(), canvas.info.revision))
                     })
                     .collect::<Vec<_>>()
             })
             .collect()
     };
-    log::info("config.reload.canvases", fields! { "html" => canvases.len().to_string() });
+    log::info("config.reload.canvases", fields! { "refetched" => canvases.len().to_string() });
     for (daemon, pane, revision) in canvases {
         ffi::emit(&Event::new(event::Payload::CanvasChanged(CanvasChanged {
             daemon_id: daemon.to_string(),

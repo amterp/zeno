@@ -2054,6 +2054,21 @@ extension MusterWindow {
     }
   }
 
+  @objc public func canvasFocusURL(_ sender: Any?) { stepCanvas(.focusURL) }
+  @objc public func canvasReload(_ sender: Any?) { stepCanvas(.reload) }
+  @objc public func canvasBack(_ sender: Any?) { stepCanvas(.back) }
+  @objc public func canvasForward(_ sender: Any?) { stepCanvas(.forward) }
+
+  /// Steps the URL canvas the keyboard is on. The core refuses any other pane, which is a beep:
+  /// these are chords somebody may press out of a browser's habit.
+  private func stepCanvas(_ step: Muster_CanvasStep) {
+    speaking {
+      Core.canvasNavigate(step) { [weak self] refused in
+        self?.beepUnless(refused == nil)
+      }
+    }
+  }
+
   @objc public func toggleSidebar(_ sender: Any?) {
     Core.toggleSidebar()
   }

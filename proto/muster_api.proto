@@ -868,12 +868,13 @@ message ReadCanvas {
 }
 
 // A canvas document. The daemon refuses an unspecified or unknown kind, a body over 4 MiB,
-// invalid UTF-8 in text, and a title over 256 UTF-8 bytes or with a control character.
+// invalid UTF-8 in text, a URL canvas's body that is not an `http://` or `https://` URL of at
+// most 8192 bytes, and a title over 256 UTF-8 bytes or with a control character.
 message CanvasDocument {
   CanvasKind kind = 1;
   bytes body = 2;
   // For images, image/png, image/jpeg, image/gif, image/webp, or image/svg+xml. The bytes must
-  // match their declared type. Empty for text.
+  // match their declared type. Empty for text and for a URL.
   string image_type = 3;
   string title = 4;
 }
@@ -883,6 +884,10 @@ enum CanvasKind {
   CANVAS_KIND_MARKDOWN = 1;
   CANVAS_KIND_HTML = 2;
   CANVAS_KIND_IMAGE = 3;
+  // Since 0.11. A page on the web: `body` is its URL, which a window loads in the canvas. The
+  // daemon does not read `open_urls` or `canvas_policy` from config.toml, so a client decides
+  // for itself whether to make one.
+  CANVAS_KIND_URL = 4;
 }
 
 message CanvasWritten {

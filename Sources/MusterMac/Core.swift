@@ -401,6 +401,7 @@ public enum Core {
     else { throw CanvasPageUnavailable() }
     return CanvasPage(
       revision: rendered.revision, kind: kind, title: nil, html: rendered.html,
+      url: rendered.url.isEmpty ? nil : rendered.url,
       policy: CanvasPolicy(
         loadSchemes: rendered.loadSchemes, scriptsEnabled: rendered.scriptsEnabled,
         externalLinkSchemes: rendered.externalLinkSchemes, allowNetwork: rendered.allowNetwork,
@@ -1731,12 +1732,23 @@ public enum Core {
     /// from the message box or a banner's reply, or leaving the conversation. It gets no menu key
     /// equivalent.
     public let inTextField: Bool
+    /// The action is one only a URL canvas answers. It gets no menu key equivalent, so that its
+    /// chord stays a terminal's in every other pane, and the core matches the chord on a key a
+    /// URL canvas hands it.
+    public let inURLCanvas: Bool
 
-    public init(action: String, key: String, modifiers: [String], inTextField: Bool = false) {
+    /// Whether the menu leaves this action's chord to the view that matches it.
+    public var hasNoKeyEquivalent: Bool { inTextField || inURLCanvas }
+
+    public init(
+      action: String, key: String, modifiers: [String], inTextField: Bool = false,
+      inURLCanvas: Bool = false
+    ) {
       self.action = action
       self.key = key
       self.modifiers = modifiers
       self.inTextField = inTextField
+      self.inURLCanvas = inURLCanvas
     }
   }
 
@@ -1757,7 +1769,8 @@ public enum Core {
   static func read(_ answer: Muster_Bindings) -> [Binding] {
     answer.bindings.map {
       Binding(
-        action: $0.action, key: $0.key, modifiers: $0.modifiers, inTextField: $0.inTextField)
+        action: $0.action, key: $0.key, modifiers: $0.modifiers, inTextField: $0.inTextField,
+        inURLCanvas: $0.inURLCanvas)
     }
   }
 
@@ -1925,6 +1938,25 @@ public enum Core {
     var request = Muster_Request()
     request.reconnectSsh = Muster_ReconnectSsh()
     act("Reconnect SSH", request, detached: true) { then(refusal($0)) }
+  }
+
+  /// Steps a URL canvas's page: `pane`, or the canvas the keyboard is on when none is named.
+  /// Nil once the window drawing it has been told, or the core's reason, as when the pane is
+  /// not a URL canvas.
+  @MainActor
+  static func canvasNavigate(
+    _ step: Muster_CanvasStep, pane: PaneKey? = nil,
+    then: @escaping @MainActor @Sendable (String?) -> Void
+  ) {
+    var navigate = Muster_CanvasNavigate()
+    navigate.step = step
+    if let pane {
+      navigate.daemonID = pane.daemon
+      navigate.paneID = pane.pane
+    }
+    var request = Muster_Request()
+    request.canvasNavigate = navigate
+    act("Canvas step", request) { then(refusal($0)) }
   }
 
   /// Upgrades the app, as `muster upgrade` does: nil once the upgrade's tab is open, or the
@@ -2741,6 +2773,8 @@ public enum Core {
     case .readCanvas: return "read_canvas"
     case .canvasPage: return "canvas_page"
     case .canvasBridgeCall: return "canvas_bridge_call"
+    case .canvasNavigate: return "canvas_navigate"
+    case .canvasForward: return "canvas_forward"
     case .setTabColor: return "set_tab_color"
     case .setPaneColor: return "set_pane_color"
     case .endNumberedChord: return "end_numbered_chord"
@@ -3049,6 +3083,8 @@ public enum Core {
         (window as? CanvasWindow)?.apply(
           pane: pane, canvasRevision: changed.revision, reset: changed.reset)
       }
+    case .canvasStepRequested, .canvasForwarded:
+      break
     case .openURLRequested(let asked):
       let isVisible: (ShellWindow) -> Bool = {
         $0.platformWindow.isVisible && !$0.platformWindow.isMiniaturized

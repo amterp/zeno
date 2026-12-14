@@ -16,6 +16,7 @@ fn render_case(given: &Value) -> Outcome {
         Some("html") => CanvasDocumentKind::Html,
         Some("png") => CanvasDocumentKind::Image(CanvasImageType::Png),
         Some("svg") => CanvasDocumentKind::Image(CanvasImageType::Svg),
+        Some("url") => CanvasDocumentKind::Url,
         _ => return Err(CaseError::new("unknown canvas kind")),
     };
     let bytes = match &given["body"] {
@@ -42,13 +43,14 @@ fn render_case(given: &Value) -> Outcome {
         Ok(page) => page,
         Err(error) => return Ok(json!({ "invalid_utf8_at": error.valid_up_to() })),
     };
-    let html = if kind == CanvasDocumentKind::Html {
+    let html = if kind == CanvasDocumentKind::Html || page.url.is_some() {
         page.html
     } else {
         let (before, _, after) = split_stylesheet(&page.html)?;
         format!("{before}<style></style>{after}")
     };
-    Ok(json!({
+    let url = page.url.clone();
+    let mut rendered = json!({
         "html": html,
         "policy": {
             "load_schemes": page.policy.load_schemes,
@@ -60,7 +62,11 @@ fn render_case(given: &Value) -> Outcome {
             "allow_navigation": page.policy.allow_navigation,
             "persistent_store": page.policy.persistent_store
         }
-    }))
+    });
+    if let Some(url) = url {
+        rendered["url"] = url.into();
+    }
+    Ok(rendered)
 }
 
 fn split_stylesheet(html: &str) -> Result<(&str, &str, &str), CaseError> {
@@ -190,7 +196,7 @@ fn remote_page_resources_reads_a_document_of_stray_brackets_in_one_pass() {
     assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
 }
 
-/// Every row of the policy: three kinds of document under each `canvas_policy`. Written out
+/// Every row of the policy: four kinds of document under each `canvas_policy`. Written out
 /// rather than computed, so a change to any cell is a change to this table.
 #[test]
 fn the_policy_gives_only_an_html_document_what_its_mode_allows() {
@@ -202,16 +208,26 @@ fn the_policy_gives_only_an_html_document_what_its_mode_allows() {
         (Offline, [true, false, true, false, false, false]),
         (NoScripts, NOTHING),
     ];
+    // A page from the web never gets the bridge, and under any other mode it is not loaded.
+    let url = [
+        (Unrestricted, [true, true, false, false, true, true]),
+        (Offline, NOTHING),
+        (NoScripts, NOTHING),
+    ];
     let built_by_muster = [
         CanvasDocumentKind::Markdown,
         CanvasDocumentKind::Image(CanvasImageType::Png),
         CanvasDocumentKind::Image(CanvasImageType::Svg),
     ];
-    let rows = html.into_iter().map(|(mode, row)| (CanvasDocumentKind::Html, mode, row)).chain(
-        built_by_muster
-            .into_iter()
-            .flat_map(|kind| CanvasPolicyMode::ALL.map(|mode| (kind, mode, NOTHING))),
-    );
+    let rows = html
+        .into_iter()
+        .map(|(mode, row)| (CanvasDocumentKind::Html, mode, row))
+        .chain(url.into_iter().map(|(mode, row)| (CanvasDocumentKind::Url, mode, row)))
+        .chain(
+            built_by_muster
+                .into_iter()
+                .flat_map(|kind| CanvasPolicyMode::ALL.map(|mode| (kind, mode, NOTHING))),
+        );
     let mut checked = 0;
     for (kind, mode, row) in rows {
         let policy = CanvasPolicy::for_document(kind, mode);
@@ -236,7 +252,7 @@ fn the_policy_gives_only_an_html_document_what_its_mode_allows() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 12);
+    assert_eq!(checked, 15);
 }
 
 fn html(body: &str) -> CanvasDocument {
@@ -286,4 +302,59 @@ fn remote_resources_note_is_only_for_an_html_page_kept_off_the_network() {
         let markdown = CanvasDocument { kind: CanvasDocumentKind::Markdown, ..html(linked) };
         assert_eq!(canvas::remote_resources_note(&markdown, mode), None);
     }
+}
+
+#[test]
+fn a_url_canvas_takes_only_a_url_muster_open_would_take() {
+    use muster_core::canvas::CanvasKind;
+    let url = |body: &[u8], media_type: &str| {
+        CanvasDocument::from_parts(CanvasKind::Url, body.to_vec(), String::new(), media_type)
+    };
+    let document = url(b"https://example.com/a?b=1#c", "").unwrap();
+    assert_eq!(document.kind, CanvasDocumentKind::Url);
+    assert_eq!(document.bytes, b"https://example.com/a?b=1#c");
+    assert!(url(b"http://localhost:3000/", "").is_ok());
+
+    let long = format!("https://example.com/{}", "a".repeat(8192));
+    for body in [
+        &b"ftp://example.com/"[..],
+        b"file:///etc/passwd",
+        b"javascript:alert(1)",
+        b"https://user:secret@example.com/",
+        b"example.com",
+        b"",
+        b"https://example.com/\xff",
+        long.as_bytes(),
+    ] {
+        let refusal = url(body, "").unwrap_err();
+        assert!(
+            refusal.starts_with("a URL canvas takes an http:// or https:// URL: "),
+            "{refusal}"
+        );
+        assert!(!refusal.contains("secret") && !refusal.contains("passwd"), "{refusal}");
+    }
+    assert_eq!(
+        url(b"https://example.com/", "image/png").unwrap_err(),
+        "a Markdown, HTML or URL canvas has no image type"
+    );
+}
+
+#[test]
+fn a_refused_url_canvas_draws_no_url_and_names_the_setting() {
+    let document = CanvasDocument {
+        kind: CanvasDocumentKind::Url,
+        bytes: b"https://example.com/private?token=abc".to_vec(),
+        title: "Docs".into(),
+    };
+    for mode in [CanvasPolicyMode::Offline, CanvasPolicyMode::NoScripts] {
+        let page = canvas::render(&document, mode).unwrap();
+        assert_eq!(page.url, None);
+        assert!(!page.html.contains("example.com") && !page.html.contains("token"));
+        assert!(page.html.contains(&format!("canvas_policy = \"{}\"", mode.name())));
+        assert_eq!(
+            canvas::url_refusal(mode).unwrap(),
+            format!("canvas_policy = \"{}\" in config.toml allows no URL canvas", mode.name())
+        );
+    }
+    assert_eq!(canvas::url_refusal(CanvasPolicyMode::Unrestricted), None);
 }

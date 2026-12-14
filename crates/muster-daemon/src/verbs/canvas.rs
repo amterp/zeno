@@ -170,6 +170,7 @@ pub(crate) fn read(shared: &Shared, pane: &str) -> Result<CanvasRead, Reason> {
                     kind: match document.kind() {
                         proto::CanvasKind::Html => "html",
                         proto::CanvasKind::Image => "image",
+                        proto::CanvasKind::Url => "url",
                         proto::CanvasKind::Markdown | proto::CanvasKind::Unspecified => "markdown",
                     },
                     body: document.body,

@@ -408,8 +408,8 @@ struct AppMenuTests {
         menuKeyEquivalent(forKeyNamed: binding.key) != nil,
         "\(binding.action)'s \(chord) has no key equivalent AppKit can express")
       // A text field's action is matched by the field, and has to leave its chord to a pane
-      // whenever no such field holds the keyboard.
-      if binding.inTextField {
+      // whenever no such field holds the keyboard. A URL canvas's is matched by the core.
+      if binding.hasNoKeyEquivalent {
         #expect(item?.keyEquivalent == "", "\(binding.action) would take \(chord) from a pane")
         continue
       }

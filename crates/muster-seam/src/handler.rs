@@ -175,6 +175,27 @@ fn handle(mut request: Request, origin: Origin) -> Response {
              `muster msg post` and run an action with `muster action run`",
         );
     }
+    // `open_urls` is about programs asking, as it is for `muster open`: it refuses a URL canvas
+    // asked for over the command socket and nothing the window sends itself.
+    if origin == Origin::Socket && !session::open_urls_allowed() && asks_for_url_canvas(&payload) {
+        let reason = "open_urls is set to deny in config.toml";
+        log::warn(
+            "canvas_url.refused",
+            fields! {
+                "pane" => request.from_pane.as_str(),
+                "reason" => reason,
+                "impact" => "no URL canvas was opened or written",
+            },
+        );
+        return Response::failure(reason);
+    }
+    // The page a URL canvas goes to is its web view's to say, and a forward opens a port here.
+    if origin == Origin::Socket && matches!(payload, request::Payload::CanvasForward(_)) {
+        return Response::failure(
+            "a URL canvas's forwards are asked for by the window that draws it. Forward a port \
+             with `muster forward`",
+        );
+    }
     // A drop copies a file of this Mac's, and a click opens a browser without the checks a
     // program's `muster open` meets: both are the person's own gestures, and every SSH pane can
     // reach this socket.
@@ -383,6 +404,8 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::SplitPane(split) => split_pane(window, &split),
         request::Payload::SetFloatingPane(set) => set_floating_pane(window, &set),
         request::Payload::OpenCanvas(open) => open_canvas(window, open, from_pane),
+        request::Payload::CanvasNavigate(navigate) => canvas_navigate(window, &navigate, from_pane),
+        request::Payload::CanvasForward(forward) => canvas_forward(forward),
         request::Payload::OpenUrl(open) => {
             open_url(window, &open.url, from_pane, UrlMachine::Caller)
         }
@@ -1579,18 +1602,33 @@ fn canvas_key(
     target: &proto::CanvasKeyTarget,
     key: Option<&proto::KeyEvent>,
 ) -> Response {
-    match key.map(convert::key) {
-        Some(Ok(_)) => {}
+    let key = match key.map(convert::key) {
+        Some(Ok(key)) => key,
         Some(Err(why)) => return Response::failure(why),
         None => return Response::failure("the canvas key was missing"),
-    }
+    };
+    let daemon = DaemonId::new(&target.daemon_id);
+    let pane = PaneId::new(&target.pane_id);
     // Every key, `[text]` chords included: those are bytes for a terminal, and a canvas has none.
     // A field in the page wants ⌘⌫ and ⌥← to edit its text, as every other macOS field does.
-    let to_view = session::canvas_has_keyboard(
-        window,
-        &DaemonId::new(&target.daemon_id),
-        &PaneId::new(&target.pane_id),
-    );
+    let mut to_view = session::canvas_has_keyboard(window, &daemon, &pane);
+    // Except a URL canvas's own chords, which are no menu's and so arrive here.
+    if to_view
+        && let Some(action) = session::canvas_navigation::action_for_key(&key)
+        && session::canvas_navigation::require_url_canvas(&daemon, &pane).is_ok()
+    {
+        let asked = proto::RunAction {
+            action: action.catalog_id(),
+            daemon_id: target.daemon_id.clone(),
+            pane: target.pane_id.clone(),
+            ..proto::RunAction::default()
+        };
+        let ran = run_core_action(window, &asked);
+        if !matches!(ran.payload, Some(response::Payload::Ok(_))) {
+            return ran;
+        }
+        to_view = false;
+    }
     Response {
         payload: Some(response::Payload::CanvasKeyHandled(proto::CanvasKeyHandled { to_view })),
     }
@@ -3170,6 +3208,22 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
         }),
         Action::ToggleSidebar => request::Payload::ToggleSidebar(proto::ToggleSidebar {}),
         Action::ReloadConfig => request::Payload::ReloadConfig(proto::ReloadConfig {}),
+        Action::CanvasFocusUrl
+        | Action::CanvasReload
+        | Action::CanvasBack
+        | Action::CanvasForward => {
+            let step = match action {
+                Action::CanvasFocusUrl => proto::CanvasStep::FocusUrl,
+                Action::CanvasReload => proto::CanvasStep::Reload,
+                Action::CanvasBack => proto::CanvasStep::Back,
+                _ => proto::CanvasStep::Forward,
+            };
+            request::Payload::CanvasNavigate(proto::CanvasNavigate {
+                daemon_id,
+                pane_id,
+                step: step.into(),
+            })
+        }
         Action::ReconnectSsh => {
             let of_pane = session::locate(&PaneId::new(&pane_id)).map(|(daemon, _)| daemon);
             request::Payload::ReconnectSsh(proto::ReconnectSsh {
@@ -3456,21 +3510,17 @@ fn bindings_message() -> proto::Bindings {
     proto::Bindings {
         bindings: bindings
             .all()
-            .map(|(action, chord)| binding_message(action.as_str(), chord, action.in_text_field()))
-            .chain(
-                bindings
-                    .plugins()
-                    .map(|(action, chord)| binding_message(action, Some(chord), false)),
-            )
+            .map(|(action, chord)| proto::Binding {
+                in_text_field: action.in_text_field(),
+                in_url_canvas: action.in_url_canvas(),
+                ..binding_message(action.as_str(), chord)
+            })
+            .chain(bindings.plugins().map(|(action, chord)| binding_message(action, Some(chord))))
             .collect(),
     }
 }
 
-fn binding_message(
-    name: &str,
-    chord: Option<muster_core::input::Chord>,
-    in_text_field: bool,
-) -> proto::Binding {
+fn binding_message(name: &str, chord: Option<muster_core::input::Chord>) -> proto::Binding {
     proto::Binding {
         action: name.to_string(),
         key: chord.map(|chord| chord.key.as_str().to_string()).unwrap_or_default(),
@@ -3483,7 +3533,7 @@ fn binding_message(
             })
             .map(|(name, _)| name.to_string())
             .collect(),
-        in_text_field,
+        ..proto::Binding::default()
     }
 }
 
@@ -3840,6 +3890,9 @@ fn open_canvas(window: WindowId, mut open: proto::OpenCanvas, from: &str) -> Res
         Ok(document) => document,
         Err(detail) => return Response::failure(detail),
     };
+    if let Err(refusal) = url_canvas_allowed(&document, from) {
+        return Response::failure(refusal);
+    }
     let note = canvas_note(&document);
     let mut answer = place_canvas(window, &open, document, from);
     if let Some(response::Payload::Made(made)) = answer.payload.as_mut() {
@@ -3975,14 +4028,55 @@ fn canvas_note(document: &CanvasDocument) -> String {
     canvas::remote_resources_note(document, session::canvas_policy()).unwrap_or_default()
 }
 
-fn canvas_document(
-    document: Option<proto::CanvasDocument>,
-) -> Result<CanvasDocument, &'static str> {
+/// Whether `payload` opens a URL canvas or writes a URL to one.
+fn asks_for_url_canvas(payload: &request::Payload) -> bool {
+    let document = match payload {
+        request::Payload::OpenCanvas(open) => open.document.as_ref(),
+        request::Payload::WriteCanvas(write) => write.document.as_ref(),
+        _ => None,
+    };
+    document.is_some_and(|document| document.kind() == proto::CanvasKind::Url)
+}
+
+/// Whether a URL document may be opened or written now, for a document that is one: a page
+/// from the web loads only under `canvas_policy = "unrestricted"`, whoever asks. The log line
+/// names the page's origin and never its URL, whose path or query may carry a token.
+fn url_canvas_allowed(document: &CanvasDocument, from: &str) -> Result<(), String> {
+    if document.kind != CanvasDocumentKind::Url {
+        return Ok(());
+    }
+    if let Some(reason) = canvas::url_refusal(session::canvas_policy()) {
+        log::warn(
+            "canvas_url.refused",
+            fields! {
+                "pane" => from,
+                "reason" => reason.as_str(),
+                "impact" => "no URL canvas was opened or written",
+            },
+        );
+        return Err(reason);
+    }
+    if let Ok(valid) = canvas::validate_url(&document.bytes) {
+        log::info(
+            "canvas_url.requested",
+            fields! {
+                "pane" => from,
+                "scheme" => valid.scheme.as_str(),
+                "host" => valid.host.as_str(),
+                "origin" => valid.origin(),
+            },
+        );
+    }
+    Ok(())
+}
+
+fn canvas_document(document: Option<proto::CanvasDocument>) -> Result<CanvasDocument, String> {
     let document = document.ok_or("a canvas needs a document")?;
     let kind = match document.kind() {
         proto::CanvasKind::Markdown => CanvasKind::Markdown,
         proto::CanvasKind::Html => CanvasKind::Html,
         proto::CanvasKind::Image => CanvasKind::Image,
+        proto::CanvasKind::Url => CanvasKind::Url,
         proto::CanvasKind::Unspecified => CanvasKind::Unknown,
     };
     CanvasDocument::from_parts(kind, document.body, document.title, &document.image_type)
@@ -4024,6 +4118,9 @@ fn write_canvas(window: WindowId, write: proto::WriteCanvas, from: &str) -> Resp
         Ok(document) => document,
         Err(detail) => return Response::failure(detail),
     };
+    if let Err(refusal) = url_canvas_allowed(&document, from) {
+        return Response::failure(refusal);
+    }
     let target = match canvas_target(window, &write.daemon_id, &write.pane_id, from) {
         Ok(target) => target,
         Err(refusal) => return *refusal,
@@ -4034,6 +4131,88 @@ fn write_canvas(window: WindowId, write: proto::WriteCanvas, from: &str) -> Resp
         payload: Some(response::Payload::CanvasWritten(proto::CanvasWritten { revision, note })),
     });
     placed(written, &target)
+}
+
+/// Tells the window showing a URL canvas to move its page, which the web view holds. With no
+/// pane named, a caller in a pane means the URL canvas it opened, and the window itself means
+/// the pane with its keyboard.
+fn canvas_navigate(window: WindowId, navigate: &proto::CanvasNavigate, from: &str) -> Response {
+    if navigate.step() == proto::CanvasStep::Unspecified {
+        return Response::failure("a canvas step is focus_url, reload, back or forward");
+    }
+    let found = if navigate.pane_id.is_empty() && from.is_empty() {
+        let Some(pane) = session::focused_pane(window) else {
+            return Response::failure("no pane has this window's keyboard");
+        };
+        target(window, &navigate.daemon_id, pane.as_str())
+    } else {
+        canvas_target(window, &navigate.daemon_id, &navigate.pane_id, from)
+    };
+    let found = match found {
+        Ok(found) => found,
+        Err(refusal) => return *refusal,
+    };
+    let pane = found.pane.as_ref().expect("a canvas target always resolves a pane");
+    if let Err(refusal) = session::canvas_navigation::require_url_canvas(&found.daemon, pane) {
+        return Response::failure(refusal);
+    }
+    // For no window by name: the shell hands it to whichever window draws the canvas, which is
+    // not the asking pane's window when the canvas was moved to another.
+    crate::ffi::emit(&proto::Event::new(event::Payload::CanvasStepRequested(
+        proto::CanvasStepRequested {
+            daemon_id: found.daemon.to_string(),
+            pane_id: pane.to_string(),
+            step: navigate.step,
+        },
+    )));
+    Response::ok()
+}
+
+/// Says where a URL canvas loads `url` from. A page on the loopback of the SSH machine the
+/// canvas is on has its port forwarded to this machine first, off this thread, since a forward
+/// takes SSH round trips the shell's main thread must not wait on: CanvasForwarded carries the
+/// outcome. Any other URL loads as it is, and lets go of what was forwarded for the canvas.
+/// Not subject to `open_urls`, which is about programs asking: this is the page the person is
+/// looking at going somewhere.
+fn canvas_forward(forward: proto::CanvasForward) -> Response {
+    let daemon = DaemonId::new(&forward.daemon_id);
+    let pane = PaneId::new(&forward.pane_id);
+    if let Err(refusal) = session::canvas_navigation::require_url_canvas(&daemon, &pane) {
+        return Response::failure(refusal);
+    }
+    let answer = |forwarding: bool, url: String| Response {
+        payload: Some(response::Payload::CanvasForwarding(proto::CanvasForwarding {
+            forwarding,
+            url,
+        })),
+    };
+    let link =
+        muster_core::open_url::loopback_link(&forward.url).filter(|_| session::is_remote(&daemon));
+    let Some(link) = link else {
+        session::canvas_navigation::release_forwards(&daemon, &pane);
+        return answer(false, forward.url);
+    };
+    let forwarded = move |url: String, error: String| {
+        crate::ffi::emit(&proto::Event::new(event::Payload::CanvasForwarded(
+            proto::CanvasForwarded {
+                daemon_id: forward.daemon_id.clone(),
+                pane_id: forward.pane_id.clone(),
+                logical_url: forward.url.clone(),
+                url,
+                error,
+            },
+        )));
+    };
+    let forwarding = move || match forward_link(&daemon, &pane, &link) {
+        Ok(url) => forwarded(url, String::new()),
+        Err(why) => forwarded(String::new(), why),
+    };
+    if let Err(error) =
+        std::thread::Builder::new().name("canvas link forward".into()).spawn(forwarding)
+    {
+        return Response::failure(format!("could not start forwarding the page: {error}"));
+    }
+    answer(true, String::new())
 }
 
 fn read_canvas(window: WindowId, read: &proto::ReadCanvas, from: &str) -> Response {
@@ -4126,6 +4305,7 @@ fn canvas_page(page: &proto::CanvasPage) -> Response {
                 revision: read.revision,
                 kind: convert::canvas_kind(read.document.kind.into()).into(),
                 html: page.html,
+                url: page.url.unwrap_or_default(),
                 load_schemes: page.policy.load_schemes.iter().map(ToString::to_string).collect(),
                 external_link_schemes: page
                     .policy
@@ -4804,7 +4984,7 @@ fn reload_config() -> Response {
     session::ssh_latency::set(config.ssh_latency);
     session::set_open_urls(config.open_urls);
     if session::set_canvas_policy(config.canvas_policy) {
-        session::refetch_html_canvases();
+        session::refetch_policy_canvases();
     }
     // Recorded even though it is not acted on, so the next reload compares against this file
     // rather than reporting the same unapplied change forever.

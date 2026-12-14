@@ -43,6 +43,7 @@ extension CanvasInfo.Kind {
     case .markdown: self = .markdown
     case .html: self = .html
     case .image: self = .image
+    case .url: self = .url
     default: return nil
     }
   }
