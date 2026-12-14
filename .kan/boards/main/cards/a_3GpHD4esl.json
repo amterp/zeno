@@ -9,18 +9,19 @@
   "blocked_by": [
     "a_3GpHBk0pz"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1797196007741,
   "creator": "Alexander Terp",
   "description": "Wire macOS shell multi-select, additive zoom chrome, and Lua workspace zoom surface on top of `Z1` (`multi-pane-zoom@r1` / `vktghiu7`).\n\n## Scope\n- **macOS Shell (`Sources/MusterMac/{PaneTree,PaneChrome,PaneHeader,Sidebar,SidebarRow,WindowController}.swift`):**\n  - Consume core's already-induced `tree`, `zoomed_count`, `tab_tile_count`, `zoomed_pane_ids`, and per-row zoom-selection highlight from `ViewChanged` / roster.\n  - **Modifier-first click handling (must run BEFORE requesting focus so `⌘`-clicks never trigger Option C swaps):**\n    - `Sidebar` (`Sidebar.swift:1803-1810`) and `PaneHeader` (`PaneHeader.swift:471-474`):\n      - When tab is **unzoomed**: `⌘`-click sends `ZoomSelection(Toggle, pane)`; `⇧`-click on sidebar row sends `ZoomSelection(Range, pane)` within the same tab; plain click clears selection and focuses normally.\n      - When tab is **zoomed**: `⌘`-clicking a sibling in the active tab's sidebar immediately sends `ZoomPane(ADD)` or `ZoomPane(REMOVE)` to toggle it in/out of the zoom set.\n    - Never intercept `⌘`-click inside terminal or canvas bodies (preserves link clicks).\n  - **Visual feedback:**\n    - Draw custom selection highlight on `SidebarRow` and `PaneHeader` driven by core's selection flag (do NOT use `NSTableView.allowsMultipleSelection`, which means keyboard focus); verify legibility alongside numbered-chord badges when holding `⌘`.\n    - Window title / tab chrome displays ` · zoomed` (1 pane) or ` · zoomed (N of M)` (2+ panes); subtly dim hidden siblings in the sidebar while their tab is zoomed.\n  - **Menus \u0026 omni bar:** Expose \"Add to Zoom\", \"Remove from Zoom\", and \"Unzoom Tab\" in pane header / sidebar right-click menus and `⌘P` omni bar.\n- **Lua workspace surface (`crates/muster-lua`):**\n  - Expose `tab.zoomed` (array of pane IDs) and `muster.tab.zoom(tab, pane_ids)` / `muster.tab.unzoom(tab)` on top of Track #1 M2.2/M2.3 (if M2 has landed; otherwise expose on the daemon workspace API surface as it exists).\n\n## Verification\n- Swift tests in `Tests/MusterMacTests` for induced tree drawing + divider drag, modifier-first `⌘`-click / `⇧`-click on sidebar and pane header (asserting keyboard focus does not move), custom selection highlight, additive `⌘`-click while zoomed, and ` · zoomed (N of M)` chrome.\n- Update `docs/cli/` and `docs/lua-plugins.md` if Lua API is added in this card.",
   "id": "a_3GpHD4esl",
   "parent": "a_3GfAvJaG0",
-  "position": "b44",
+  "position": "Zm",
   "provenance": "approved",
   "title": "Z2: macOS multi-pane zoom selection, additive chrome, and Lua zoom API",
   "type": "feature",
-  "updated_at_millis": 1797196007741,
+  "updated_at_millis": 1797229598897,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797196007741}
+    {"field":"column","value":"backlog-hi","at":1797196007741},
+    {"field":"column","value":"in-progress","at":1797229598897}
   ]
 }
