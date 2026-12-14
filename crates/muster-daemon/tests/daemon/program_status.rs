@@ -30,6 +30,32 @@ fn records(control: &mut Control, expected: &[(&str, State)]) -> Vec<proto::Prog
     })
 }
 
+/// Waits for the pane's one record to be a running command named `title`. A process that ran before
+/// it, as the pane's own `stty` did, can still be on the record when the test looks.
+fn running(control: &mut Control, title: &str) -> proto::ProgramStatus {
+    let control = std::cell::RefCell::new(control);
+    let read = || {
+        let panes = snapshot(&mut control.borrow_mut()).panes;
+        panes.into_iter().find(|pane| pane.pane == "p1").map(|pane| pane.program_status)
+    };
+    let mut found = None;
+    until(
+        &format!("{title:?} to read as the running command"),
+        || {
+            found = read().and_then(|records| match <[_; 1]>::try_from(records) {
+                Ok([record]) => Some(record),
+                Err(_) => None,
+            });
+            found.as_ref().is_some_and(|record| {
+                (record.id.as_str(), record.state(), record.title.as_str())
+                    == (COMMAND, State::Working, title)
+            })
+        },
+        || format!("the pane's records are {:?}", read()),
+    );
+    found.expect("the wait found it")
+}
+
 #[test]
 fn program_status_api_shows_changes_and_handoff_keeps_records_live() {
     let mut daemon = daemon_with(&[("MUSTER_DAEMON_HANDOFF_FAULT", "pause-before-ready")]);
@@ -355,6 +381,20 @@ fn a_shell_without_integration_has_its_command_read_from_the_foreground() {
     assert!(finished_unseen(&mut control));
     daemon.type_into("p1", "true");
     records(&mut control, &[]);
+}
+
+/// A shell forks a copy of itself and the copy becomes the command, so a look at the foreground
+/// between the two finds the shell's own name.
+#[test]
+fn a_command_read_before_its_program_started_takes_the_programs_name() {
+    let daemon = daemon();
+    let mut control = terminal(&daemon, "ENV=/dev/null PS1='ready> ' exec /bin/dash -i");
+    until_text(&mut control, "p1", "ready>");
+    daemon.type_into("p1", "(read go; exec sleep 30)");
+    let forked = running(&mut control, "dash");
+    daemon.type_into("p1", "go");
+    let started = running(&mut control, "sleep");
+    assert_eq!(started.since_ms, forked.since_ms, "the same command all along");
 }
 
 /// A pane's own command runs before its shell is interactive, without job control, so it shares
