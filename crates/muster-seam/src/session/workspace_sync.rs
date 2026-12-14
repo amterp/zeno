@@ -837,9 +837,16 @@ fn account(session: &mut Session) -> Vec<WorkspaceWindow> {
     for (name, record) in &sync.records {
         let said = confirmed.and_then(|confirmed| confirmed.window(name));
         if open.contains(name) && said.is_some() && !sync.adopted.contains(name) {
-            // Opened since the last settle: what the daemon holds for it is applied first.
+            // Opened since the last settle: what the daemon holds for it is applied first, all
+            // but whether it is open. The daemon may still have it closed, and applying that
+            // would shut the window that just opened.
             waiting = true;
-            to.extend(sync.mirrored.iter().find(|mirrored| &mirrored.name == name).cloned());
+            to.extend(
+                sync.mirrored
+                    .iter()
+                    .find(|mirrored| &mirrored.name == name)
+                    .map(|mirrored| WorkspaceWindow { open: true, ..mirrored.clone() }),
+            );
         } else {
             if open.contains(name) && said.is_none() {
                 // A window the daemon first hears of from here has nothing there to take.

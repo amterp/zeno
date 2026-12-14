@@ -1278,6 +1278,30 @@ fn an_inbound_close_and_raise_wait_for_the_shell_without_an_echo() {
     assert_eq!(window_events("window-2", raise), 1);
 }
 
+/// The daemon still says the window is closed as it opens again here.
+#[test]
+fn a_window_reopened_here_stays_open() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let (_first, second) = two_windows(&daemon, &daemon.muster_config());
+    let mut control = daemon.connect();
+    quiet(&mut control);
+    assert_ok(&answer(&in_window("window-2", request::Payload::CloseWindow(CloseWindow {}))));
+    let closed = quiet(&mut control);
+    assert!(!window(&closed, "window-2").open);
+
+    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
+        state_path: arrangement(&daemon, "window-2").to_string_lossy().into_owned(),
+        ..OpenWindow::default()
+    }))));
+    let reopened = quiet(&mut control);
+
+    let shut = window_events("window-2", |event| matches!(event, event::Payload::ShutWindow(_)));
+    assert_eq!(shut, 0, "the window was shut again as soon as it reopened");
+    assert!(window(&reopened, "window-2").open, "the daemon was not told the window reopened");
+    assert_eq!(tabs_of(&reopened, "window-2"), [second]);
+}
+
 fn window_events(window: &str, is: impl Fn(&event::Payload) -> bool) -> usize {
     EVENTS
         .lock()
