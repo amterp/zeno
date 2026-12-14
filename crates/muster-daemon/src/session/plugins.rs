@@ -322,7 +322,7 @@ impl Session {
                 .iter()
                 .map(|pane| {
                     let record = &pane.record;
-                    let hidden = self.tab_of(&record.pane).is_some_and(|tab| self.tabs[tab].hidden);
+                    let hidden = self.hidden(&record.pane);
                     let mut observed = crate::plugins::plugin_pane(record, source, machine, hidden);
                     observed.record.last_input_at_ms = observed.record.last_input_at_ms.max(
                         pane.body.terminal().and_then(|terminal| terminal.io.last_input_at_ms()),

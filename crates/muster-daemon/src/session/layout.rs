@@ -232,6 +232,16 @@ impl Session {
         matches!(&self.tabs[index].layout.root, Some(Node::Pane(pane)) if self.is_quick_terminal(pane))
     }
 
+    /// Why the tab at `index` takes no second pane, when it is one that holds a single pane by
+    /// its nature.
+    fn holds_one_pane_only(&self, index: usize) -> Option<Reply> {
+        if self.quick_terminal_tab(index) {
+            return Some(Reply::refused("the quick terminal cannot hold another pane"));
+        }
+        self.window_float_tab(index)
+            .then(|| Reply::refused("a pane floating over a window holds no other pane beside it"))
+    }
+
     pub(super) fn is_quick_terminal(&self, pane: &str) -> bool {
         self.pane_index(pane).is_some_and(|index| self.panes[index].record.quick_terminal)
     }
@@ -252,8 +262,8 @@ impl Session {
                 let index = self.tab_of(&beside.pane).ok_or_else(|| {
                     Reply::not_there(format!("no pane {} on this daemon", beside.pane))
                 })?;
-                if self.quick_terminal_tab(index) {
-                    return Err(Reply::refused("the quick terminal cannot hold another pane"));
+                if let Some(refused) = self.holds_one_pane_only(index) {
+                    return Err(refused);
                 }
                 if beside.pane == moving {
                     return Err(Reply::refused("a pane cannot be placed beside itself"));
@@ -370,8 +380,8 @@ impl Session {
             )));
         }
         if let Some(index) = self.tab_index(tab) {
-            if self.quick_terminal_tab(index) {
-                return Err(Reply::refused("the quick terminal cannot hold another pane"));
+            if let Some(refused) = self.holds_one_pane_only(index) {
+                return Err(refused);
             }
             let held = &self.tabs[index];
             if !complete && !held.layout.floating.is_empty() {
@@ -798,7 +808,13 @@ impl Session {
         self.spans_machines(index)
     }
 
+    /// Moves a pane where a request says. One floating over a window stops floating there.
     pub(super) fn move_pane(&mut self, moved: pane_request::Move) -> Reply {
+        self.leave_window_float(&moved.pane);
+        self.relocate(moved)
+    }
+
+    pub(super) fn relocate(&mut self, moved: pane_request::Move) -> Reply {
         let Some(source) = self.tab_of(&moved.pane) else {
             return Reply::not_there(format!("no pane {} on this daemon", moved.pane));
         };
@@ -901,6 +917,11 @@ impl Session {
         let Some(tab) = self.tab_of(pane) else {
             return Reply::not_there(format!("no pane {pane} on this daemon"));
         };
+        if self.is_window_float(pane) {
+            // Already alone in a hidden tab: it stays, as a hidden pane.
+            self.leave_window_float(pane);
+            return Reply::done();
+        }
         if self.tabs[tab].hidden {
             return Reply::already();
         }
@@ -937,6 +958,18 @@ impl Session {
         };
         if !set.hidden && self.quick_terminal_tab(index) {
             return Reply::refused("show the quick terminal with core.toggle_quick_terminal");
+        }
+        if !set.hidden {
+            let floating: Vec<String> = self.tabs[index]
+                .layout
+                .local_members()
+                .into_iter()
+                .filter(|pane| self.is_window_float(pane))
+                .map(str::to_string)
+                .collect();
+            for pane in floating {
+                self.leave_window_float(&pane);
+            }
         }
         if self.tabs[index].hidden && !set.hidden {
             if let Some(reply) = self.show_where_hidden_from(index) {

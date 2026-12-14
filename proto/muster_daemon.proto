@@ -263,6 +263,9 @@ message SessionRequest {
     // Since 1.23. What this workstation's windows hold. Refused by a daemon that keeps none.
     WorkspaceRequest workspace = 135;
     EnsureQuickTerminal ensure_quick_terminal = 195;
+    // Since 1.23. Has a pane float over a workstation's window, or stop. Refused by a daemon
+    // that does not run the pane.
+    WindowFloatRequest window_float = 215;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -3736,6 +3739,61 @@ message Pane {
   // agent starts in the pane or somebody types into it.
   PaneCrash crash = 58;
   bool quick_terminal = 59;
+  // Since 1.23. The window the pane floats over, while it floats over one. Such a pane is alone
+  // in a hidden tab here, and is not a hidden pane: a client draws it over whichever tab that
+  // window shows, where the workstation's `WorkspaceSnapshot.Window.floating` says.
+  WindowFloat window_float = 60;
+  // Since 1.23. The latest decision about whether the pane floats over a window, as
+  // `WindowFloat.rev` counts them. Kept while it floats over none, so that a request made
+  // against an older decision is refused. Zero for a pane that never has.
+  uint64 window_float_rev = 61;
+}
+
+// Since 1.23. A pane floating over a window, as the daemon that runs the pane keeps it. Where in
+// the window it sits is the workstation's to keep.
+message WindowFloat {
+  // The identity of the daemon that keeps the window (`WorkspaceSnapshot.daemon_identity`).
+  string workstation_daemon = 1;
+  string window_id = 2;
+  // One number for each pane. The workstation raises it as it gives the pane a place in a
+  // window, and the pane's daemon raises it as the pane stops floating, so the higher of two is
+  // the later decision. Moving or resizing the float leaves it alone.
+  uint64 rev = 3;
+}
+
+// Since 1.23.
+message WindowFloatRequest {
+  oneof ask {
+    Float float = 1;
+    Release release = 2;
+  }
+
+  // Has a pane float over a window. It moves into a hidden tab of its own, remembering where it
+  // was. ALREADY_SO when it floats over that window at that rev. REFUSED when `rev` is not above
+  // the pane's own, for the quick terminal, and for a pane in a tab that spans machines.
+  message Float {
+    string pane = 1;
+    string workstation_daemon = 2;
+    string window_id = 3;
+    // The rev of the workstation's entry for the pane.
+    uint64 rev = 4;
+  }
+
+  // Has a pane stop floating over a window. ALREADY_SO when it floats over none. REFUSED when
+  // `rev` is below the pane's own: the pane has been placed since the asker read it.
+  message Release {
+    string pane = 1;
+    // The pane's rev as the asker read it.
+    uint64 rev = 2;
+    Then then = 3;
+  }
+
+  enum Then {
+    // Stays in its hidden tab, as a hidden pane.
+    THEN_HIDE = 0;
+    // Goes back where it was before it floated, as showing a hidden pane does.
+    THEN_SHOW_BACK = 1;
+  }
 }
 
 // Since 1.22. An agent that ended abnormally, as its shell reported it.
@@ -4504,12 +4562,17 @@ message WorkspaceRequest {
     SetFrame set_frame = 13;
     SetPresentation set_presentation = 14;
     SetOpen set_open = 15;
+    PutFloat put_float = 16;
+    SetFloat set_float = 17;
+    DropFloat drop_float = 18;
   }
 
   message Get {}
 
-  // Adds a window, or replaces the one of its name, whole. Every tab it lists leaves whichever
-  // other window held it, and a window whose showing tab left shows the tab that took its place.
+  // Adds a window, or replaces the one of its name, whole but for its floating panes: a window
+  // already here keeps the ones it has, which only PutFloat, SetFloat and DropFloat change.
+  // Every tab it lists leaves whichever other window held it, and a window whose showing tab
+  // left shows the tab that took its place.
   message PutWindow {
     WorkspaceSnapshot.Window window = 1;
   }
@@ -4587,10 +4650,49 @@ message WorkspaceRequest {
     WorkspaceSnapshot.Presentation presentation = 2;
   }
 
-  // Says whether a window is open. A closed one keeps its tabs.
+  // Says whether a window is open. A closed one keeps its tabs, and lets go of its floating
+  // panes.
   message SetOpen {
     string window_id = 1;
     bool open = 2;
+  }
+
+  // Gives a pane a place floating over a window, in front of the window's other floats, and
+  // answers with the workspace, where the entry's `rev` is the one to give the pane's daemon
+  // (`WindowFloatRequest.Float`). A pane this daemon runs itself is told here and now. A pane
+  // already floating over that window keeps its rev and its place in the stack and takes the
+  // bounds; one floating over another window leaves it. REFUSED for a closed window and for
+  // bounds outside the window.
+  message PutFloat {
+    string window_id = 1;
+    // The machine the pane runs on, as the windows call it.
+    string daemon = 2;
+    string pane_id = 3;
+    FloatingBounds bounds = 4;
+    bool minimized = 5;
+    // The pane's `window_float_rev` as the asker read it. The entry's rev is above it.
+    uint64 above_rev = 6;
+  }
+
+  // Moves, resizes, minimizes or restacks a floating pane. NOT_THERE when the pane floats over
+  // no window.
+  message SetFloat {
+    string daemon = 1;
+    string pane_id = 2;
+    oneof change {
+      FloatingBounds bounds = 3;
+      bool minimized = 4;
+      StackPosition stack_position = 5;
+    }
+  }
+
+  // Takes a pane's place in its window away. The pane's own daemon decides what becomes of
+  // the pane. REFUSED when the entry's rev is above `rev`: the pane was floated again after
+  // the asker read it.
+  message DropFloat {
+    string daemon = 1;
+    string pane_id = 2;
+    uint64 rev = 3;
   }
 }
 
@@ -4620,6 +4722,9 @@ message WorkspaceSnapshot {
   repeated DepartedPart departed_parts = 7;
   // The screens the attached shell last reported. Never kept across a restart.
   repeated Display displays = 8;
+  // This daemon's identity, which a pane floating over one of these windows names as its
+  // workstation (`WindowFloat.workstation_daemon`).
+  string daemon_identity = 9;
 
   message Daemon {
     string id = 1;
@@ -4699,9 +4804,10 @@ message WorkspaceSnapshot {
     // Fractions of the window's content area, with a top-left origin.
     FloatingBounds bounds = 3;
     bool minimized = 4;
-    // Higher is nearer the front.
+    // Its place in the window's stack, counted from the back.
     uint32 z_order = 5;
-    // Rises with each edit of this entry.
+    // The pane's rev when it was given this place (`WindowFloat.rev`). Moving, resizing,
+    // minimizing and restacking leave it alone.
     uint64 rev = 6;
   }
 

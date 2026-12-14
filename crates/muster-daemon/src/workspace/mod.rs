@@ -19,6 +19,7 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto as proto;
 
+pub(crate) use muster_core::composition::Endpoint;
 pub(crate) use state::{Refused, WorkspaceState};
 use store::Loaded;
 pub(crate) use wire::snapshot;
@@ -272,7 +273,62 @@ impl Workspace {
             Ask::SetOpen(set) => {
                 self.change(|state| state.set_open(&window(set.window_id), set.open))
             }
+            Ask::PutFloat(put) => self.put_float(put),
+            Ask::SetFloat(set) => self.set_float(set),
+            Ask::DropFloat(dropped) => {
+                let daemon = muster_core::composition::DaemonId::new(dropped.daemon);
+                let pane = muster_core::mirror::backend::PaneId::new(dropped.pane_id);
+                self.change(|state| state.drop_float(&daemon, &pane, dropped.rev))
+            }
         }
+    }
+
+    fn put_float(
+        &self,
+        put: proto::workspace_request::PutFloat,
+    ) -> Result<Option<WorkspaceState>, NotChanged> {
+        let bounds = put
+            .bounds
+            .map(wire::read_bounds)
+            .ok_or_else(|| NotChanged::Malformed("the float has no bounds".to_string()))?;
+        let entry = state::WindowFloatingEntry {
+            pane_id: muster_core::mirror::backend::PaneId::new(put.pane_id),
+            daemon: muster_core::composition::DaemonId::new(put.daemon),
+            bounds,
+            minimized: put.minimized,
+            z_order: 0,
+            rev: 0,
+        };
+        let window = muster_core::composition::WindowName::new(put.window_id);
+        self.change(|state| state.put_float(&window, entry, put.above_rev))
+    }
+
+    fn set_float(
+        &self,
+        set: proto::workspace_request::SetFloat,
+    ) -> Result<Option<WorkspaceState>, NotChanged> {
+        use muster_core::floating::StackPosition;
+        use proto::workspace_request::set_float::Change;
+        let malformed = |why: &str| NotChanged::Malformed(why.to_string());
+        let change = match set.change {
+            Some(Change::Bounds(bounds)) => state::FloatChange::Bounds(wire::read_bounds(bounds)),
+            Some(Change::Minimized(minimized)) => state::FloatChange::Minimized(minimized),
+            Some(Change::StackPosition(position)) => {
+                match proto::StackPosition::try_from(position) {
+                    Ok(proto::StackPosition::Front) => {
+                        state::FloatChange::Stack(StackPosition::Front)
+                    }
+                    Ok(proto::StackPosition::Back) => {
+                        state::FloatChange::Stack(StackPosition::Back)
+                    }
+                    _ => return Err(malformed("choose the front or back of the stack")),
+                }
+            }
+            None => return Err(malformed("the request carries no floating change")),
+        };
+        let daemon = muster_core::composition::DaemonId::new(set.daemon);
+        let pane = muster_core::mirror::backend::PaneId::new(set.pane_id);
+        self.change(|state| state.set_float(&daemon, &pane, change))
     }
 
     /// Whether there is anything to keep: a state something changed, or a file from before. A

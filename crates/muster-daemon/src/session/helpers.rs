@@ -306,7 +306,7 @@ impl Session {
     /// this daemon cannot see, and whose tree only a window writes.
     fn holds_helpers_of(&self, index: usize, parent: &str) -> bool {
         let tab = &self.tabs[index];
-        if tab.layout.has_foreign() {
+        if tab.layout.has_foreign() || self.window_float_tab(index) {
             return false;
         }
         tab.helpers_of.as_deref() == Some(parent)

@@ -13,6 +13,7 @@ use std::fmt;
 use muster_core::composition::{
     Daemon, DaemonId, FontSizes, Frame, Presentation, SavedTab, WindowName,
 };
+use muster_core::floating::StackPosition;
 use muster_core::mirror::backend::{PaneId, TabId};
 
 /// Where a window-scoped floating pane sits, as fractions of its window's content area with a
@@ -34,10 +35,27 @@ pub(crate) struct WindowFloatingEntry {
     pub(crate) daemon: DaemonId,
     pub(crate) bounds: FloatingBounds,
     pub(crate) minimized: bool,
-    /// Higher is nearer the front.
+    /// Its place in the window's list, which is kept back to front.
     pub(crate) z_order: u32,
-    /// Rises with each edit of this entry. Across a link the higher one wins.
+    /// The pane's rev when it was given a place here (`muster_core::window_float`). Moving or
+    /// resizing it leaves the number alone.
     pub(crate) rev: u64,
+}
+
+/// One change to a float that is already placed.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum FloatChange {
+    Bounds(FloatingBounds),
+    Minimized(bool),
+    Stack(StackPosition),
+}
+
+impl FloatingBounds {
+    fn inside_the_window(self) -> bool {
+        let FloatingBounds { x_fraction, y_fraction, width_fraction, height_fraction } = self;
+        muster_core::floating::Bounds { x_fraction, y_fraction, width_fraction, height_fraction }
+            .is_inside_tab()
+    }
 }
 
 /// One window, open or not.
@@ -175,6 +193,14 @@ pub(crate) enum Refused {
     TwoKeyboardRegions(TabId),
     FloatListedTwice(PaneId),
     BoundsNotNumbers(PaneId),
+    BoundsOutsideWindow(PaneId),
+    NoSuchFloat(PaneId),
+    WindowClosed(WindowName),
+    /// The entry was written after the one the request was made against.
+    FloatIsNewer {
+        pane: PaneId,
+        rev: u64,
+    },
     /// Names what holds a number that is infinite or not a number at all.
     NumberNotFinite(String),
     BeforeNotInWindow {
@@ -215,6 +241,16 @@ impl fmt::Display for Refused {
             }
             Refused::BoundsNotNumbers(pane) => {
                 write!(f, "the bounds of floating pane {pane} are not numbers")
+            }
+            Refused::BoundsOutsideWindow(pane) => {
+                write!(f, "the bounds of floating pane {pane} must fit inside the window")
+            }
+            Refused::NoSuchFloat(pane) => write!(f, "pane {pane} floats over no window"),
+            Refused::WindowClosed(window) => {
+                write!(f, "window {window} is closed, so no pane floats over it")
+            }
+            Refused::FloatIsNewer { pane, rev } => {
+                write!(f, "pane {pane} was given its place at revision {rev}, after this request")
             }
             Refused::NumberNotFinite(what) => {
                 write!(f, "{what} holds a number that is not finite")
@@ -301,11 +337,17 @@ impl WorkspaceState {
         let parts = &self.parts;
         let mut windows = BTreeSet::new();
         let mut tabs = BTreeSet::new();
+        let mut floats = BTreeSet::new();
         for record in &parts.windows {
             if !windows.insert(&record.window_id) {
                 return Err(Refused::WindowListedTwice(record.window_id.clone()));
             }
             record.check()?;
+            for entry in &record.floating {
+                if !floats.insert((&entry.daemon, &entry.pane_id)) {
+                    return Err(Refused::FloatListedTwice(entry.pane_id.clone()));
+                }
+            }
             for tab in &record.tabs {
                 if !tabs.insert(&tab.id) {
                     return Err(Refused::TabInTwoWindows(tab.id.clone()));
@@ -331,6 +373,11 @@ impl WorkspaceState {
             self.parts = before;
             return Err(refused);
         }
+        for record in &mut self.parts.windows {
+            for (place, entry) in (0..).zip(&mut record.floating) {
+                entry.z_order = place;
+            }
+        }
         let changed = self.parts != before;
         if changed {
             self.parts.workspace_rev += 1;
@@ -338,11 +385,21 @@ impl WorkspaceState {
         Ok(changed)
     }
 
-    /// Adds a window, or replaces the one of its name, whole. Every tab it lists leaves
-    /// whichever other window held it.
-    pub(crate) fn put_window(&mut self, record: WindowRecord) -> Result<bool, Refused> {
+    /// Adds a window, or replaces the one of its name. Every tab it lists leaves whichever
+    /// other window held it. A window already here keeps its floating panes, whatever the
+    /// record lists: only the float changes below move those, so that a client which does not
+    /// carry them cannot drop them.
+    pub(crate) fn put_window(&mut self, mut record: WindowRecord) -> Result<bool, Refused> {
         self.change(|parts| {
             record.check()?;
+            record.floating.sort_by_key(|entry| entry.z_order);
+            if let Some(held) = parts.windows.iter().find(|held| held.window_id == record.window_id)
+            {
+                record.floating.clone_from(&held.floating);
+            }
+            if !record.open {
+                record.floating.clear();
+            }
             for other in &mut parts.windows {
                 if other.window_id != record.window_id {
                     for tab in &record.tabs {
@@ -777,15 +834,145 @@ impl WorkspaceState {
         })
     }
 
-    /// Says whether a window is open.
+    /// Says whether a window is open. A window that closes lets go of its floating panes,
+    /// which their daemons then hide.
     pub(crate) fn set_open(&mut self, window: &WindowName, open: bool) -> Result<bool, Refused> {
         self.change(|parts| {
-            Self::window_mut(parts, window)?.open = open;
-            if !open && parts.focused_window.as_ref() == Some(window) {
-                parts.focused_window = None;
+            let record = Self::window_mut(parts, window)?;
+            record.open = open;
+            if !open {
+                record.floating.clear();
+                if parts.focused_window.as_ref() == Some(window) {
+                    parts.focused_window = None;
+                }
             }
             Ok(())
         })
+    }
+
+    /// The entry for a pane, and the window it is in.
+    pub(crate) fn float(
+        &self,
+        daemon: Option<&DaemonId>,
+        pane: &PaneId,
+    ) -> Option<(&WindowRecord, &WindowFloatingEntry)> {
+        self.parts.windows.iter().find_map(|record| {
+            let entry = record.floating.iter().find(|entry| {
+                &entry.pane_id == pane && daemon.is_none_or(|daemon| &entry.daemon == daemon)
+            })?;
+            Some((record, entry))
+        })
+    }
+
+    /// Every entry, with the window it is in.
+    pub(crate) fn floats(&self) -> impl Iterator<Item = (&WindowRecord, &WindowFloatingEntry)> {
+        self.parts
+            .windows
+            .iter()
+            .flat_map(|record| record.floating.iter().map(move |entry| (record, entry)))
+    }
+
+    /// Gives a pane a place floating over a window, in front of the window's other floats.
+    /// One already floating over that window keeps its rev and its place in the stack, and
+    /// takes the bounds. One floating over another window leaves it. Otherwise the entry's rev
+    /// is one above `above_rev`, the pane's own rev as the asker read it, and above any this
+    /// state held for the pane.
+    pub(crate) fn put_float(
+        &mut self,
+        window: &WindowName,
+        mut entry: WindowFloatingEntry,
+        above_rev: u64,
+    ) -> Result<bool, Refused> {
+        self.change(|parts| {
+            if !entry.bounds.inside_the_window() {
+                return Err(Refused::BoundsOutsideWindow(entry.pane_id.clone()));
+            }
+            if !Self::window_mut(parts, window)?.open {
+                return Err(Refused::WindowClosed(window.clone()));
+            }
+            let mut held_rev = 0;
+            for record in &mut parts.windows {
+                let Some(index) = record
+                    .floating
+                    .iter()
+                    .position(|held| held.daemon == entry.daemon && held.pane_id == entry.pane_id)
+                else {
+                    continue;
+                };
+                if &record.window_id == window {
+                    let held = &mut record.floating[index];
+                    held.bounds = entry.bounds;
+                    held.minimized = entry.minimized;
+                    return Ok(());
+                }
+                held_rev = record.floating.remove(index).rev;
+            }
+            entry.rev = above_rev.max(held_rev) + 1;
+            Self::window_mut(parts, window)?.floating.push(entry);
+            Ok(())
+        })
+    }
+
+    /// Moves, resizes, minimizes or restacks a float.
+    pub(crate) fn set_float(
+        &mut self,
+        daemon: &DaemonId,
+        pane: &PaneId,
+        change: FloatChange,
+    ) -> Result<bool, Refused> {
+        self.change(|parts| {
+            let (floating, index) = Self::float_mut(parts, daemon, pane)?;
+            match change {
+                FloatChange::Bounds(bounds) => {
+                    if !bounds.inside_the_window() {
+                        return Err(Refused::BoundsOutsideWindow(pane.clone()));
+                    }
+                    floating[index].bounds = bounds;
+                }
+                FloatChange::Minimized(minimized) => floating[index].minimized = minimized,
+                FloatChange::Stack(position) => {
+                    let entry = floating.remove(index);
+                    floating.insert(position.index(floating.len() + 1), entry);
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Takes a pane's place away. Refused for an entry written after `rev`, the one the asker
+    /// read: the pane was floated again since.
+    pub(crate) fn drop_float(
+        &mut self,
+        daemon: &DaemonId,
+        pane: &PaneId,
+        rev: u64,
+    ) -> Result<bool, Refused> {
+        self.change(|parts| {
+            let (floating, index) = Self::float_mut(parts, daemon, pane)?;
+            if floating[index].rev > rev {
+                return Err(Refused::FloatIsNewer { pane: pane.clone(), rev: floating[index].rev });
+            }
+            floating.remove(index);
+            Ok(())
+        })
+    }
+
+    fn float_mut<'a>(
+        parts: &'a mut Parts,
+        daemon: &DaemonId,
+        pane: &PaneId,
+    ) -> Result<(&'a mut Vec<WindowFloatingEntry>, usize), Refused> {
+        parts
+            .windows
+            .iter_mut()
+            .find_map(|record| {
+                let index = record
+                    .floating
+                    .iter()
+                    .position(|entry| &entry.daemon == daemon && &entry.pane_id == pane)?;
+                Some((&mut record.floating, index))
+            })
+            .ok_or_else(|| Refused::NoSuchFloat(pane.clone()))
     }
 
     /// Replaces what the windows share: the attached daemons, each pane's text size, and the
@@ -924,6 +1111,63 @@ mod tests {
             z_order: 0,
             rev: 1,
         }
+    }
+
+    fn floats_of(state: &WorkspaceState, name: &str) -> Vec<(String, u32, u64)> {
+        let window = state.window(&WindowName::new(name)).expect("the window");
+        window
+            .floating
+            .iter()
+            .map(|entry| (entry.pane_id.to_string(), entry.z_order, entry.rev))
+            .collect()
+    }
+
+    #[test]
+    fn a_float_is_in_one_window_and_each_new_place_is_a_later_decision() {
+        let mut state = two_windows();
+        let (one, two) = (WindowName::new("window-1"), WindowName::new("window-2"));
+
+        assert_eq!(state.put_float(&one, floating("p1"), 4), Ok(true));
+        assert_eq!(state.put_float(&one, floating("p2"), 0), Ok(true));
+        assert_eq!(floats_of(&state, "window-1"), [("p1".into(), 0, 5), ("p2".into(), 1, 1)]);
+        // In the same window it only takes the bounds, which here are the ones it has.
+        assert_eq!(state.put_float(&one, floating("p1"), 9), Ok(false));
+
+        assert_eq!(state.put_float(&two, floating("p1"), 0), Ok(true));
+        assert_eq!(floats_of(&state, "window-1"), [("p2".into(), 0, 1)]);
+        assert_eq!(floats_of(&state, "window-2"), [("p1".into(), 0, 6)]);
+    }
+
+    #[test]
+    fn a_window_put_again_keeps_its_floats_and_a_closed_one_lets_them_go() {
+        let mut state = two_windows();
+        let one = WindowName::new("window-1");
+        state.put_float(&one, floating("p1"), 0).expect("float");
+
+        state.put_window(window("window-1", &["a"])).expect("put");
+        assert_eq!(floats_of(&state, "window-1"), [("p1".into(), 0, 1)]);
+
+        assert_eq!(state.set_open(&one, false), Ok(true));
+        assert!(floats_of(&state, "window-1").is_empty());
+        assert_eq!(
+            state.put_float(&one, floating("p1"), 0),
+            Err(Refused::WindowClosed(one.clone()))
+        );
+    }
+
+    #[test]
+    fn a_place_is_dropped_only_by_a_request_as_new_as_it() {
+        let mut state = two_windows();
+        let one = WindowName::new("window-1");
+        let (local, pane) = (DaemonId::new("local"), PaneId::new("p1"));
+        state.put_float(&one, floating("p1"), 2).expect("float");
+
+        assert_eq!(
+            state.drop_float(&local, &pane, 2),
+            Err(Refused::FloatIsNewer { pane: pane.clone(), rev: 3 })
+        );
+        assert_eq!(state.drop_float(&local, &pane, 3), Ok(true));
+        assert_eq!(state.drop_float(&local, &pane, 3), Err(Refused::NoSuchFloat(pane)));
     }
 
     #[test]

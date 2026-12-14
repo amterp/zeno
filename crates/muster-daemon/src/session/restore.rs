@@ -341,6 +341,11 @@ pub(super) fn saved_pane(pane: &Pane, keep_post_history: bool) -> persist::Pane 
         plugin_settings: persist::plugin_settings(&pane.record.plugin_settings),
         kept_after_parent_closed: pane.kept_after_parent_closed,
         hidden_from: pane.hidden_from.clone(),
+        window_float: pane.record.window_float.as_ref().map(|float| persist::WindowFloat {
+            workstation_daemon: float.workstation_daemon.clone(),
+            window_id: float.window_id.clone(),
+        }),
+        window_float_rev: pane.record.window_float_rev,
         context_generation: pane.record.context_generation,
         episodes,
     }
@@ -526,6 +531,8 @@ fn finish_restore(shared: &Shared, lost: Lost, failed: Option<&str>) {
         saving_stopped: !saving,
     }));
     session.api.source_changed(muster_api::SourceState::Current);
+    // Only now is a pane that is not here one that did not come back.
+    session.settle_window_floats_and_save();
     if saving {
         persister.arm();
     } else {
@@ -828,6 +835,12 @@ impl Session {
         let record = proto::Pane {
             pane: name.clone(),
             quick_terminal: saved.quick_terminal,
+            window_float: saved.window_float.map(|float| proto::WindowFloat {
+                workstation_daemon: float.workstation_daemon,
+                window_id: float.window_id,
+                rev: saved.window_float_rev,
+            }),
+            window_float_rev: saved.window_float_rev,
             name: saved.label,
             color: saved.color,
             name_from_session: saved.label_from_session,

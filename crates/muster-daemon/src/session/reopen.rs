@@ -536,12 +536,19 @@ impl Session {
         if saved.resume.is_some() {
             saved.program_resume = None;
         }
+        // A pane that floated over a window comes back where it was before it did, or in a tab
+        // of its own: its place in the window went as it closed.
+        let mut place = place_in(tab, pane);
+        if saved.window_float.take().is_some() {
+            place =
+                saved.hidden_from.take().unwrap_or(persist::ClosedTab { hidden: false, ..place });
+        }
         let closed = persist::ClosedPane {
             pane: saved,
             agent: held.record.harness.clone(),
             closed_at_ms,
             until_ms: closed_at_ms.saturating_add(u64::from(minutes) * 60_000),
-            tab: place_in(tab, pane),
+            tab: place,
             groups: held.body.terminal().map_or_else(Vec::new, TerminalPane::groups),
             reopening: false,
             with_parent,

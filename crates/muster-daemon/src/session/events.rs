@@ -376,9 +376,9 @@ impl Session {
             // A pane opens before it is placed, and whether it is hidden is its tab's to say, so
             // a client hears of it from the tab event that places it.
             Payload::PaneChanged(proto::PaneChanged { pane: Some(record) })
-                if let Some(tab) = self.tab_of(&record.pane) =>
+                if self.tab_of(&record.pane).is_some() =>
             {
-                let hidden = self.tabs[tab].hidden;
+                let hidden = self.hidden(&record.pane);
                 api_pane(
                     &mut self.api_panes,
                     &mut self.plugins,

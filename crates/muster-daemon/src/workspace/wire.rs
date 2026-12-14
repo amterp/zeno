@@ -15,6 +15,8 @@ use super::state::{
 pub(crate) fn snapshot(state: &WorkspaceState) -> proto::WorkspaceSnapshot {
     let parts = state.parts();
     proto::WorkspaceSnapshot {
+        // The state does not know whose it is: the session says, as it sends one.
+        daemon_identity: String::new(),
         workspace_rev: parts.workspace_rev,
         daemons: parts.daemons.iter().map(daemon).collect(),
         windows: parts.windows.iter().map(window).collect(),
@@ -212,12 +214,7 @@ pub(crate) fn read_window(window: wire::Window) -> Result<WindowRecord, String> 
             Ok(WindowFloatingEntry {
                 pane_id: PaneId::new(entry.pane_id),
                 daemon: DaemonId::new(entry.daemon),
-                bounds: FloatingBounds {
-                    x_fraction: bounds.x_fraction,
-                    y_fraction: bounds.y_fraction,
-                    width_fraction: bounds.width_fraction,
-                    height_fraction: bounds.height_fraction,
-                },
+                bounds: read_bounds(bounds),
                 minimized: entry.minimized,
                 z_order: entry.z_order,
                 rev: entry.rev,
@@ -235,6 +232,15 @@ pub(crate) fn read_window(window: wire::Window) -> Result<WindowRecord, String> 
         floating,
         open: window.open,
     })
+}
+
+pub(crate) fn read_bounds(bounds: proto::FloatingBounds) -> FloatingBounds {
+    FloatingBounds {
+        x_fraction: bounds.x_fraction,
+        y_fraction: bounds.y_fraction,
+        width_fraction: bounds.width_fraction,
+        height_fraction: bounds.height_fraction,
+    }
 }
 
 pub(crate) fn read_presentation(presentation: wire::Presentation) -> Presentation {

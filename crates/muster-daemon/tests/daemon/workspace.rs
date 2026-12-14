@@ -8,7 +8,7 @@ use proto::workspace_snapshot as wire;
 use crate::support::*;
 
 /// A daemon an app has given its SSH configuration to, naming no machine: a workstation's.
-fn workstation() -> Daemon {
+pub(crate) fn workstation() -> Daemon {
     workstation_with(&[])
 }
 
@@ -23,7 +23,7 @@ fn configure(control: &mut Control) {
     expect(control, session(links), proto::Outcome::Done);
 }
 
-fn asking(ask: Ask) -> proto::request::Service {
+pub(crate) fn asking(ask: Ask) -> proto::request::Service {
     asking_against(None, ask)
 }
 
@@ -31,14 +31,14 @@ fn asking_against(base_rev: Option<u64>, ask: Ask) -> proto::request::Service {
     session(S::Workspace(proto::WorkspaceRequest { base_rev, ask: Some(ask) }))
 }
 
-fn carried(asked: &Asked) -> proto::WorkspaceSnapshot {
+pub(crate) fn carried(asked: &Asked) -> proto::WorkspaceSnapshot {
     match &asked.answer.detail {
         Some(proto::answer::Detail::Workspace(workspace)) => workspace.clone(),
         other => panic!("the answer carries no workspace: {other:?}"),
     }
 }
 
-fn get(control: &mut Control) -> proto::WorkspaceSnapshot {
+pub(crate) fn get(control: &mut Control) -> proto::WorkspaceSnapshot {
     carried(&expect(control, asking(Ask::Get(workspace_request::Get {})), proto::Outcome::Done))
 }
 
@@ -78,7 +78,7 @@ fn window(name: &str, tabs: &[&str]) -> wire::Window {
     }
 }
 
-fn put(control: &mut Control, name: &str, tabs: &[&str]) -> proto::WorkspaceSnapshot {
+pub(crate) fn put(control: &mut Control, name: &str, tabs: &[&str]) -> proto::WorkspaceSnapshot {
     let put = Ask::PutWindow(workspace_request::PutWindow { window: Some(window(name, tabs)) });
     carried(&expect(control, asking(put), proto::Outcome::Done))
 }
@@ -344,8 +344,14 @@ fn a_workstation_with_no_ssh_machines_keeps_a_workspace() {
         !workspace_events(events).is_empty()
     });
     assert_eq!(workspace_events(&heard), [0]);
-    assert_eq!(get(&mut control), proto::WorkspaceSnapshot::default());
-    assert_eq!(snapshot(&mut control).workspace, Some(proto::WorkspaceSnapshot::default()));
+    let held = get(&mut control);
+    assert!(!held.daemon_identity.is_empty(), "a workspace says whose it is");
+    let empty = proto::WorkspaceSnapshot {
+        daemon_identity: held.daemon_identity.clone(),
+        ..Default::default()
+    };
+    assert_eq!(held, empty);
+    assert_eq!(snapshot(&mut control).workspace, Some(empty));
 }
 
 #[test]

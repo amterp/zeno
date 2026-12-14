@@ -1,0 +1,52 @@
+{
+  "version": 9,
+  "daemon": "0.33.1",
+  "settings": {},
+  "tabs": [
+    {
+      "tab": "t1",
+      "label": {},
+      "root": {
+        "pane": "p1"
+      }
+    },
+    {
+      "tab": "t2",
+      "label": {},
+      "root": {
+        "pane": "p2"
+      },
+      "hidden": true
+    }
+  ],
+  "panes": [
+    {
+      "pane": "p1",
+      "word": "otter",
+      "cwd": "/tmp",
+      "grid": {
+        "cols": 80,
+        "rows": 24,
+        "width_px": 800,
+        "height_px": 480
+      },
+      "window_float_rev": 2
+    },
+    {
+      "pane": "p2",
+      "word": "heron",
+      "cwd": "/tmp",
+      "grid": {
+        "cols": 80,
+        "rows": 24,
+        "width_px": 800,
+        "height_px": 480
+      },
+      "window_float": {
+        "workstation_daemon": "d1w3r07bsd",
+        "window_id": "window-1"
+      },
+      "window_float_rev": 3
+    }
+  ]
+}

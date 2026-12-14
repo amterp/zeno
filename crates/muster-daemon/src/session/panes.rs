@@ -1039,6 +1039,10 @@ impl Session {
         let Some(index) = self.pane_index(pane) else { return };
         let mut removed = self.panes.remove(index);
         self.plugin_placements.remove(pane);
+        // A pane closed by a daemon that stops or hands over comes back, to the place it had.
+        if !self.stopping && self.replacing == Replacing::No {
+            self.window_float_closed(&removed.record);
+        }
         // A pane closed by a daemon that stops or hands over comes back, so what it has queued
         // is not ended `no_pane`: the record of each stays as it is, for the next daemon to end
         // as a restart does. If a pane exits while a handoff is still under way, hold its closed

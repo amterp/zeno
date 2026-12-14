@@ -202,6 +202,7 @@ pub fn service_name(service: &request::Service) -> &'static str {
             Some(session_request::Request::EnsureQuickTerminal(_)) => {
                 "session.ensure_quick_terminal"
             }
+            Some(session_request::Request::WindowFloat(_)) => "session.window_float",
             Some(session_request::Request::SetReopenClosed(_)) => "session.set_reopen_closed",
             Some(session_request::Request::SetPersistScrollback(_)) => {
                 "session.set_persist_scrollback"
@@ -313,6 +314,9 @@ fn workspace_service_name(ask: Option<&workspace_request::Ask>) -> &'static str 
         Some(workspace_request::Ask::SetFrame(_)) => "session.workspace.set_frame",
         Some(workspace_request::Ask::SetPresentation(_)) => "session.workspace.set_presentation",
         Some(workspace_request::Ask::SetOpen(_)) => "session.workspace.set_open",
+        Some(workspace_request::Ask::PutFloat(_)) => "session.workspace.put_float",
+        Some(workspace_request::Ask::SetFloat(_)) => "session.workspace.set_float",
+        Some(workspace_request::Ask::DropFloat(_)) => "session.workspace.drop_float",
         None => "session.workspace",
     }
 }

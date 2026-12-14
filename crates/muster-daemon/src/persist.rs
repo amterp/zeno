@@ -69,7 +69,8 @@ pub(crate) const FLOATING_VERSION: u32 = 5;
 const WORK_HISTORY_VERSION: u32 = 6;
 const MULTI_PANE_ZOOM_VERSION: u32 = 7;
 const QUICK_TERMINAL_VERSION: u32 = 8;
-pub(crate) const VERSION: u32 = QUICK_TERMINAL_VERSION;
+const WINDOW_FLOAT_VERSION: u32 = 9;
+pub(crate) const VERSION: u32 = WINDOW_FLOAT_VERSION;
 
 /// How long after a change the state is written. Later changes do not push it back, so a pane
 /// retitling itself every second cannot put the write off forever.
@@ -126,7 +127,9 @@ pub(crate) struct State {
 
 impl State {
     pub(crate) fn version_for_contents(&self) -> u32 {
-        if self.panes.iter().any(|pane| pane.quick_terminal) {
+        if self.panes.iter().any(|pane| pane.window_float.is_some()) {
+            WINDOW_FLOAT_VERSION
+        } else if self.panes.iter().any(|pane| pane.quick_terminal) {
             QUICK_TERMINAL_VERSION
         } else if self.tabs.iter().any(|tab| !tab.zoomed_panes.is_empty()) {
             MULTI_PANE_ZOOM_VERSION
@@ -445,12 +448,26 @@ pub(crate) struct Pane {
     /// is not hidden, or was hidden as it was made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) hidden_from: Option<ClosedTab>,
+    /// The window it floats over (`proto::Pane::window_float`). It is then alone in a hidden tab.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) window_float: Option<WindowFloat>,
+    /// `proto::Pane::window_float_rev`, kept while the pane floats over no window so that a
+    /// request made against an older decision is still refused after a restart.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub(crate) window_float_rev: u64,
     /// Its context generation (`proto::Pane::context_generation`), which the pane continues from, raised
     /// once, when it comes back.
     #[serde(default, rename = "context", skip_serializing_if = "is_zero")]
     pub(crate) context_generation: u64,
     #[serde(default, skip_serializing_if = "crate::episodes::Saved::is_empty")]
     pub(crate) episodes: crate::episodes::Saved,
+}
+
+/// The window a pane floats over. Its rev is the pane's `window_float_rev`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct WindowFloat {
+    pub(crate) workstation_daemon: String,
+    pub(crate) window_id: String,
 }
 
 /// A pane record's own plugin settings as the state file keeps them: each plugin's keys as a
@@ -647,6 +664,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Loaded {
 /// tab this daemon's requests could not.
 fn validate(state: &State) -> Result<(), String> {
     validate_quick_terminal(state)?;
+    validate_window_floats(state)?;
     if state.version < WORK_HISTORY_VERSION && state.has_work_history() {
         return Err(format!("work history requires state format {WORK_HISTORY_VERSION}"));
     }
@@ -754,6 +772,33 @@ fn validate_quick_terminal(state: &State) -> Result<(), String> {
         })
     {
         return Err("the quick terminal must be alone in a hidden terminal tab".to_string());
+    }
+    Ok(())
+}
+
+fn validate_window_floats(state: &State) -> Result<(), String> {
+    if state.closed_panes.iter().any(|closed| closed.pane.window_float.is_some()) {
+        return Err("a closed pane floats over no window".to_string());
+    }
+    for pane in state.panes.iter().filter(|pane| pane.window_float.is_some()) {
+        if state.version < WINDOW_FLOAT_VERSION {
+            return Err(format!(
+                "a pane floating over a window requires state format {WINDOW_FLOAT_VERSION}"
+            ));
+        }
+        let alone = state.tabs.iter().any(|tab| {
+            tab.hidden
+                && tab.helpers_of.is_none()
+                && tab.layout.floating.is_empty()
+                && matches!(&tab.layout.root, Some(Node::Pane(id)) if id == &pane.name)
+        });
+        if pane.quick_terminal || !alone || pane.window_float_rev == 0 {
+            return Err(format!(
+                "{} floats over a window, so it must be alone in a hidden tab, with a rev, and \
+                 not the quick terminal",
+                pane.name
+            ));
+        }
     }
     Ok(())
 }
@@ -1561,6 +1606,8 @@ mod tests {
             plugin_settings: BTreeMap::new(),
             kept_after_parent_closed: false,
             hidden_from: None,
+            window_float: None,
+            window_float_rev: 0,
             context_generation: 3,
             episodes: crate::episodes::Saved::default(),
         }
@@ -1771,7 +1818,7 @@ mod tests {
 
     /// Every fixture, and the settings it holds at something other than their defaults. Each
     /// setting is held by exactly one, the first written after it was added.
-    const FIXTURES: [(&str, &[&str]); 22] = [
+    const FIXTURES: [(&str, &[&str]); 23] = [
         ("state-v1.json", &["shell", "scrollback_bytes", "palette", "clipboard_write", "cursor"]),
         ("state-v1-scroll-multiplier.json", &["scroll_multiplier"]),
         ("state-v1-name-sessions.json", &["name_sessions"]),
@@ -1806,6 +1853,7 @@ mod tests {
         ("state-v6-telemetry.json", &["telemetry"]),
         ("state-v7-multi-pane-zoom.json", &[]),
         ("state-v8-quick-terminal.json", &[]),
+        ("state-v9-window-float.json", &[]),
     ];
 
     #[test]
@@ -1856,6 +1904,35 @@ mod tests {
         assert_eq!(state.version_for_contents(), 1);
         let encoded = serde_json::to_value(&state.panes[0]).unwrap();
         assert!(encoded.get("quick_terminal").is_none());
+    }
+
+    #[test]
+    fn a_window_float_uses_version_nine_only_while_a_pane_floats_over_a_window() {
+        let loaded = load(&fixture("state-v9-window-float.json"));
+        let Loaded::State(mut state) = loaded else {
+            panic!("version 9 fixture does not load: {loaded:?}");
+        };
+        assert_eq!(state.panes[1].window_float.as_ref().unwrap().window_id, "window-1");
+        assert_eq!((state.panes[0].window_float_rev, state.panes[1].window_float_rev), (2, 3));
+        assert_eq!(state.version_for_contents(), 9);
+
+        state.version = 8;
+        assert!(validate(&state).is_err());
+        state.version = 9;
+        state.tabs[1].hidden = false;
+        assert!(validate(&state).is_err(), "a float in a shown tab was accepted");
+        state.tabs[1].hidden = true;
+        state.panes[1].window_float_rev = 0;
+        assert!(validate(&state).is_err(), "a float with no rev was accepted");
+        state.panes[1].window_float_rev = 3;
+        assert!(validate(&state).is_ok());
+
+        // The rev alone needs no newer format: a daemon that does not know it drops it.
+        state.panes[1].window_float = None;
+        assert_eq!(state.version_for_contents(), 1);
+        let encoded = serde_json::to_value(&state.panes[1]).unwrap();
+        assert!(encoded.get("window_float").is_none());
+        assert_eq!(encoded["window_float_rev"], 3);
     }
 
     #[test]

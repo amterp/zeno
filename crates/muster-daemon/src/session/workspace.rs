@@ -7,14 +7,18 @@
 
 use std::sync::Arc;
 
+use muster_core::composition::DaemonId;
+use muster_core::diagnostics::log;
+use muster_core::fields;
+use muster_core::mirror::backend::PaneId;
+use muster_core::window_float::{Claim, Entry, Owner, OwnerAsk, Verdict, reconcile};
 use muster_daemon_proto as proto;
 use proto::answer::Detail;
 use proto::workspace_request::Ask;
 
 use super::{HANDING_OVER, Payload, Reply, Session, Shared, valid_name};
-use crate::api::Api;
 use crate::clock;
-use crate::workspace::{self, NotChanged, Refused};
+use crate::workspace::{self, Endpoint, NotChanged, Refused, WorkspaceState};
 
 pub(crate) const KEEPS_NONE: &str = "this daemon keeps no workspace: no app has given it its SSH \
                           configuration, which is what makes a daemon the workstation's";
@@ -55,10 +59,12 @@ impl Session {
 
     /// Takes the workspace as it is now, and tells both protocols' subscribers when that is
     /// news.
-    fn workspace_is(&mut self, workspace: proto::WorkspaceSnapshot, api: &Api) {
+    fn workspace_is(&mut self, state: &WorkspaceState) {
+        let workspace = self.snapshot_of(state);
         if self.workspace.as_ref() == Some(&workspace) {
             return;
         }
+        let api = Arc::clone(&self.api);
         if let (Some(feed), Some(before)) = (api.plugin_feed(), self.workspace.as_ref()) {
             crate::plugins::workspace::changed(feed, before, &workspace, |pane| {
                 self.api_panes.get(pane).is_some_and(|pane| !pane.hidden)
@@ -71,6 +77,196 @@ impl Session {
             workspace: Some(workspace),
         }));
     }
+
+    fn snapshot_of(&self, state: &WorkspaceState) -> proto::WorkspaceSnapshot {
+        proto::WorkspaceSnapshot {
+            daemon_identity: self.identity.clone(),
+            ..workspace::snapshot(state)
+        }
+    }
+
+    /// Settles the panes floating over this workstation's windows that this daemon runs
+    /// itself, where it holds both halves (`muster_core::window_float`), and writes the
+    /// workspace's file if that changed it. For a change made outside a workspace request,
+    /// which writes the file itself.
+    pub(super) fn settle_window_floats_and_save(&mut self) {
+        if self.settle_window_floats() {
+            self.save_workspace_later();
+        }
+    }
+
+    /// Writes the workspace's file off this thread: the session's lock is held, and nothing
+    /// waits on a disk under it.
+    fn save_workspace_later(&self) {
+        let store = Arc::clone(&self.workspace_store);
+        let spawned = std::thread::Builder::new().name("muster-workspace-save".to_string()).spawn(
+            move || {
+                store.save();
+            },
+        );
+        if let Err(error) = spawned {
+            log::warn(
+                "workspace.save_not_started",
+                fields! {
+                    "error" => error,
+                    "impact" => "a floating pane's place was dropped in memory and the file still \
+                                 holds it until the next change to the workspace",
+                    "check" => "whether this machine is out of threads or memory",
+                },
+            );
+        }
+    }
+
+    /// Drops the place of a pane of this daemon's that closed while floating over one of its
+    /// own windows.
+    pub(super) fn window_float_closed(&mut self, closed: &proto::Pane) {
+        let ours = closed
+            .window_float
+            .as_ref()
+            .is_some_and(|float| float.workstation_daemon == self.identity);
+        if !ours || self.workspace.is_none() {
+            return;
+        }
+        let Ok(state) = self.workspace_store.now() else { return };
+        let pane = PaneId::new(closed.pane.clone());
+        let Some((daemon, rev)) =
+            state.float(None, &pane).map(|(_, entry)| (entry.daemon.clone(), entry.rev))
+        else {
+            return;
+        };
+        let dropped = self.workspace_store.change(|state| state.drop_float(&daemon, &pane, rev));
+        if let Ok(Some(state)) = dropped {
+            self.workspace_is(&state);
+            self.save_workspace_later();
+        }
+    }
+
+    /// True when the workspace changed. A pane on another machine is settled by whoever hears
+    /// both daemons.
+    fn settle_window_floats(&mut self) -> bool {
+        if self.workspace.is_none()
+            || self.settling_window_floats
+            || self.stopping
+            || self.replacing != super::Replacing::No
+        {
+            return false;
+        }
+        self.settling_window_floats = true;
+        let mut changed = false;
+        // A verdict can make the next one: an entry dropped leaves a pane to hide.
+        for _ in 0..3 {
+            let Ok(state) = self.workspace_store.now() else { break };
+            let verdicts = self.window_float_verdicts(&state);
+            if verdicts.is_empty() {
+                break;
+            }
+            for settled in verdicts {
+                changed |= self.carry_out(settled);
+            }
+        }
+        self.settling_window_floats = false;
+        if changed && let Ok(state) = self.workspace_store.now() {
+            self.workspace_is(&state);
+        }
+        changed
+    }
+
+    fn window_float_verdicts(&self, state: &WorkspaceState) -> Vec<Settled> {
+        let socket = self.reachable.socket.to_string_lossy();
+        // Whether the windows call this daemon `daemon`: yes, no, or not told.
+        let mine = |daemon: &DaemonId| {
+            state.parts().daemons.iter().find(|listed| &listed.id == daemon).and_then(|listed| {
+                match &listed.endpoint {
+                    Endpoint::Local { socket_path: Some(path) } => Some(*path == socket),
+                    Endpoint::Local { socket_path: None } => None,
+                    Endpoint::Ssh { .. } => Some(false),
+                }
+            })
+        };
+        let owner = |pane: &str| {
+            self.pane_index(pane).map(|index| {
+                let record = &self.panes[index].record;
+                Owner::Held {
+                    floats_over: record.window_float.as_ref().map(|float| Claim {
+                        workstation: &float.workstation_daemon,
+                        window: &float.window_id,
+                    }),
+                    rev: record.window_float_rev,
+                }
+            })
+        };
+        let mut settled = Vec::new();
+        let mut entered = std::collections::HashSet::new();
+        for (window, entry) in state.floats() {
+            let mine = mine(&entry.daemon);
+            if mine == Some(false) {
+                continue;
+            }
+            // A pane that is not here is gone only if it was certainly this daemon's, and
+            // every pane a restart brings back is back.
+            let gone = (mine == Some(true) && !self.restoring).then_some(Owner::Gone);
+            let Some(owner) = owner(entry.pane_id.as_str()).or(gone) else { continue };
+            entered.insert(entry.pane_id.as_str());
+            let said = Entry {
+                window: window.window_id.as_str(),
+                rev: entry.rev,
+                window_open: window.open,
+            };
+            let verdict = reconcile(&self.identity, owner, Some(said));
+            if verdict != Verdict::default() {
+                settled.push(Settled {
+                    pane: entry.pane_id.to_string(),
+                    entry: Some((entry.daemon.clone(), entry.rev)),
+                    verdict,
+                });
+            }
+        }
+        for pane in &self.panes {
+            let name = pane.record.pane.as_str();
+            if entered.contains(name) {
+                continue;
+            }
+            let verdict = owner(name).map(|owner| reconcile(&self.identity, owner, None));
+            if let Some(verdict) = verdict.filter(|verdict| *verdict != Verdict::default()) {
+                settled.push(Settled { pane: name.to_string(), entry: None, verdict });
+            }
+        }
+        settled
+    }
+
+    /// True when the workspace changed.
+    fn carry_out(&mut self, settled: Settled) -> bool {
+        let Settled { pane, entry, verdict } = settled;
+        let mut drop_entry = verdict.drop_entry;
+        match verdict.owner {
+            Some(OwnerAsk::Hide { .. }) => self.leave_window_float(&pane),
+            Some(OwnerAsk::Float { window, rev }) => {
+                let floated = self.float_over_window(proto::window_float_request::Float {
+                    pane: pane.clone(),
+                    workstation_daemon: self.identity.clone(),
+                    window_id: window,
+                    rev,
+                });
+                // A pane that cannot float keeps no place to float in.
+                drop_entry |= floated.outcome == proto::Outcome::Refused;
+            }
+            None => {}
+        }
+        let Some((daemon, rev)) = entry.filter(|_| drop_entry) else { return false };
+        let pane_id = PaneId::new(pane);
+        matches!(
+            self.workspace_store.change(|state| state.drop_float(&daemon, &pane_id, rev)),
+            Ok(Some(_))
+        )
+    }
+}
+
+/// One pane's verdict, and the entry it was reached for: the machine the windows say the pane
+/// runs on, and the entry's rev.
+struct Settled {
+    pane: String,
+    entry: Option<(DaemonId, u64)>,
+    verdict: Verdict,
 }
 
 pub(super) fn tab_metadata(tab: &proto::Tab) -> proto::TabPartMetadata {
@@ -100,7 +296,8 @@ pub(crate) fn publish(shared: &Arc<Shared>) {
     }
     let mut session = shared.lock();
     if let Ok(state) = shared.workspace.now() {
-        session.workspace_is(workspace::snapshot(&state), &shared.api);
+        session.workspace_is(&state);
+        session.settle_window_floats_and_save();
     }
 }
 
@@ -125,7 +322,7 @@ pub(crate) fn change(
     }
     let state = shared.workspace.change(|state| update(&session, state))?;
     if let Some(state) = state {
-        session.workspace_is(workspace::snapshot(&state), &shared.api);
+        session.workspace_is(&state);
         drop(session);
         shared.workspace.save();
         Ok(true)
@@ -213,8 +410,12 @@ fn answer(shared: &Arc<Shared>, base_rev: Option<u64>, ask: Ask) -> (Reply, bool
     if session.workspace.is_none() {
         return (Reply::refused(KEEPS_NONE), false);
     }
-    let carrying = |reply: Reply, state: &workspace::WorkspaceState| Reply {
-        detail: Some(Box::new(Detail::Workspace(workspace::snapshot(state)))),
+    let identity = session.identity.clone();
+    let carrying = |reply: Reply, state: &WorkspaceState| Reply {
+        detail: Some(Box::new(Detail::Workspace(proto::WorkspaceSnapshot {
+            daemon_identity: identity.clone(),
+            ..workspace::snapshot(state)
+        }))),
         ..reply
     };
     if let Some(base_rev) = base_rev
@@ -229,19 +430,30 @@ fn answer(shared: &Arc<Shared>, base_rev: Option<u64>, ask: Ask) -> (Reply, bool
     if matches!(ask, Ask::Get(_)) {
         return (carrying(Reply::done(), &now), false);
     }
+    if let Ask::PutFloat(put) = &ask
+        && session.is_quick_terminal(&put.pane_id)
+    {
+        return (Reply::refused("the quick terminal has its own panel"), false);
+    }
     let at_ms = i64::try_from(clock::now_ms()).unwrap_or(i64::MAX);
     match shared.workspace.apply(ask, at_ms) {
         Ok(Some(state)) => {
-            session.workspace_is(workspace::snapshot(&state), &shared.api);
+            session.workspace_is(&state);
+            // A pane this daemon runs itself is told of its new place, or its lost one, now.
+            let state = if session.settle_window_floats() {
+                shared.workspace.now().unwrap_or(state)
+            } else {
+                state
+            };
             (carrying(Reply::done(), &state), true)
         }
         Ok(None) => (carrying(Reply::already(), &now), false),
         Err(NotChanged::Off(off)) => (Reply::refused(off), false),
         Err(NotChanged::HandingOver) => (Reply::refused(HANDING_OVER), false),
         Err(NotChanged::Malformed(why)) => (Reply::refused(why), false),
-        Err(NotChanged::Refused(refused @ (Refused::NoSuchWindow(_) | Refused::NoSuchTab(_)))) => {
-            (carrying(Reply::not_there(refused.to_string()), &now), false)
-        }
+        Err(NotChanged::Refused(
+            refused @ (Refused::NoSuchWindow(_) | Refused::NoSuchTab(_) | Refused::NoSuchFloat(_)),
+        )) => (carrying(Reply::not_there(refused.to_string()), &now), false),
         Err(NotChanged::Refused(refused)) => {
             (carrying(Reply::refused(refused.to_string()), &now), false)
         }

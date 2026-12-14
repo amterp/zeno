@@ -35,6 +35,7 @@ mod resume;
 mod schedules;
 mod settings;
 mod verbs;
+mod window_float;
 pub(crate) mod workspace;
 
 use events::{live_record, pending_work, replaced, sync_episodes, sync_last_input};
@@ -178,7 +179,7 @@ pub(crate) struct Shared {
     /// The commands this daemon runs at set times, under a lock of their own.
     pub(crate) schedules: crate::schedules::Schedules,
     /// What this workstation's windows hold, under a lock of its own. Taken after the session's.
-    pub(crate) workspace: crate::workspace::Workspace,
+    pub(crate) workspace: Arc<crate::workspace::Workspace>,
     pub(crate) telemetry: Arc<Telemetry>,
 }
 
@@ -199,7 +200,8 @@ impl Shared {
         let plugins = crate::plugins::Plugins::new(&socket.path, data.plugins());
         let scrollback = Arc::new(Saver::start(Arc::new(scrollback::Store::beside(&socket.path))));
         let schedules = crate::schedules::Schedules::new(&socket.path);
-        let workspace = crate::workspace::Workspace::new(&socket.path);
+        let workspace = Arc::new(crate::workspace::Workspace::new(&socket.path));
+        let identity = crate::api::identity::of(&socket.path);
         let built = Arc::new_cyclic(|shared: &Weak<Shared>| {
             let (reports, received) = Reports::channel();
             let publishing = shared.clone();
@@ -299,6 +301,9 @@ impl Shared {
                     host: effects::host_name(),
                     reserved: HashSet::new(),
                     starting_quick_terminal: false,
+                    workspace_store: Arc::clone(&workspace),
+                    identity,
+                    settling_window_floats: false,
                     naming: HashMap::new(),
                     released: VecDeque::new(),
                     callsigns_elsewhere: Vec::new(),
@@ -567,6 +572,14 @@ pub(crate) struct Session {
     /// cannot claim them too.
     reserved: HashSet<String>,
     starting_quick_terminal: bool,
+    /// Where this workstation's windows are kept, for settling the panes floating over them
+    /// (`workspace::Session::settle_window_floats`). Its lock is taken after the session's.
+    workspace_store: Arc<crate::workspace::Workspace>,
+    /// This daemon's identity, which a pane floating over one of its windows names.
+    identity: String,
+    /// Set while the floats are being settled, so that a change made in settling them does not
+    /// begin again.
+    settling_window_floats: bool,
     /// Pane names a create or a restore has claimed while its process starts, and the pane each
     /// is for, so that no other pane can be called the same meanwhile.
     naming: HashMap<String, String>,
@@ -847,6 +860,7 @@ impl Session {
                 },
                 S::Shown(shown) => self.shown(shown),
                 S::EnsureQuickTerminal(ensure) => return self.ensure_quick_terminal(ensure),
+                S::WindowFloat(float) => self.window_float(float),
                 S::SetShell(set) => self.set_shell(set),
                 S::SetScrollback(set) => self.set_scrollback(set),
                 S::SetPalette(set) => self.set_palette(set),
@@ -1191,8 +1205,11 @@ impl Session {
         hidden
     }
 
+    /// Whether `pane` is a hidden pane. One floating over a window is in a hidden tab and is
+    /// not.
     fn hidden(&self, pane: &str) -> bool {
         self.tab_of(pane).is_some_and(|index| self.tabs[index].hidden)
+            && !self.is_window_float(pane)
     }
 
     /// Whether this daemon runs `pane`.
