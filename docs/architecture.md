@@ -88,8 +88,9 @@ replaces and inherits that one's app, and once an update has deleted that app ma
 panes by its own path, and may refuse it without asking (`observations/macos-27.2.1.md`). So a daemon taking over first looks whether the app it inherited is
 gone, and if so replaces itself in place, as its own app, before it takes a pane (`own_app.rs`; Fencil:
 `daemon-takes-its-own-app`). The pid, the parent and the handoff's socket stay, so the daemon handing over sees nothing
-of it, and one that fails there leaves the old daemon serving. Panes already running cannot be changed from outside:
-the person is told once which ones they are. A daemon of the app's own version is asked to hand over for this too,
+of it. If macOS will not start it as its own app, it takes the panes anyway, still charged to the app that is gone, and
+logs `daemon.own_app.refused`. Panes already running cannot be changed from outside: the person is told once which ones
+they are. A daemon of the app's own version is asked to hand over for this too,
 once for as long as the app runs.
 
 The bundle also carries `Contents/Library/MusterSessions.app`, the helper's name before 0.32.0, as a link to

@@ -157,7 +157,9 @@ is later deleted, or moved where macOS cannot follow it, programs in the pane ma
 
 An update that replaces Muster where it was does not cause this. Where it has happened, Muster starts
 its daemon's successor as an app of its own, so panes made afterwards are not affected, and tells you
-once which open panes still are. Nothing can change a running pane from outside. Either of these helps:
+once which open panes still are. If macOS refuses that, the successor runs without it and new panes
+are affected too; its log then says `daemon.own_app.refused` and what to do. Nothing can change a
+running pane from outside. Either of these helps:
 
 - Put the app back where it was, if you moved it. This ends nothing.
 - `muster pane close --pane otter`, then `muster pane reopen --pane otter`, which ends what the pane
