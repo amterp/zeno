@@ -161,7 +161,7 @@ pub(crate) fn ask(
             Some(Err(Trouble::Refused(format!("this daemon does not offer {name}"))))
         };
     }
-    Some((|| {
+    let result = (|| {
         resolve(&mut stream, &mut verb, window)?;
         let closing = match &verb {
             Verb::WindowClose(close) => Some(close.window.clone()),
@@ -191,7 +191,13 @@ pub(crate) fn ask(
             api::Outcome::Unknown => Err(Trouble::Unanswered(reply.reason)),
             _ => Err(Trouble::Refused(reply.reason)),
         }
-    })())
+    })();
+    if fallback
+        && matches!(&result, Err(Trouble::Refused(why)) if why.contains("keeps no workspace"))
+    {
+        return None;
+    }
+    Some(result)
 }
 
 pub(crate) fn new_pane(

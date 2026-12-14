@@ -528,7 +528,13 @@ fn run_command<W: Write>(
 
     if (no_window || named.is_none())
         && let Some((name, verb)) = workspace::verb(&request, no_window)
-        && let Some(answer) = workspace::ask(environment, name, verb, &request.window, !no_window)
+        && let Some(answer) = workspace::ask(
+            environment,
+            name,
+            verb,
+            &request.window,
+            !no_window || windowless::can_answer(&request),
+        )
     {
         return finish(
             answer.and_then(|response| answer_here(&response, json, environment)),
@@ -794,7 +800,13 @@ fn after_window_missed(
                 "a window accepted the connection for {name} and did not answer. The request may have taken effect"
             )));
         }
-        if let Some(answer) = workspace::ask(environment, name, verb, &request.window, false) {
+        if let Some(answer) = workspace::ask(
+            environment,
+            name,
+            verb,
+            &request.window,
+            windowless::can_answer(request),
+        ) {
             return answer.map(|response| windowless::Answered::Response(Box::new(response)));
         }
     }
