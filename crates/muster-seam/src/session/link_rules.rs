@@ -58,7 +58,7 @@ pub(crate) fn candidate(bootstrap: bool) -> Option<proto::TerminalLinkRules> {
     }
     let rules = if refusal.is_empty() {
         match link_rules::ordered(&session.link_rules, &plugins) {
-            Ok(rules) => rules.into_iter().map(write_rule).collect(),
+            Ok(rules) => rules.iter().map(write_rule).collect(),
             Err(problem) => {
                 refusal = problem;
                 Vec::new()
@@ -76,7 +76,7 @@ pub(crate) fn candidate(bootstrap: bool) -> Option<proto::TerminalLinkRules> {
     })
 }
 
-fn write_rule(rule: OrderedRule<'_>) -> proto::TerminalLinkRule {
+fn write_rule(rule: &OrderedRule<'_>) -> proto::TerminalLinkRule {
     let (label, plugin, rule) = match rule {
         OrderedRule::Config(config) => (config.label(), String::new(), &config.rule),
         OrderedRule::Plugin(plugin) => (plugin.label(), plugin.plugin.clone(), &plugin.rule),
@@ -118,11 +118,11 @@ pub(crate) fn expand(request: proto::ExpandLinkPreview) -> proto::TerminalLinkPr
     proto::TerminalLinkPreview { text }
 }
 
-pub(crate) fn report(request: proto::ReportLinkRules) {
+pub(crate) fn report(problem: &str) {
     const KEY: &str = "config-link-rules";
-    if request.problem.is_empty() {
+    if problem.is_empty() {
         problems::clear_problem(KEY, "accepted");
     } else {
-        problems::raise_problem(KEY, Severity::Warning, &request.problem);
+        problems::raise_problem(KEY, Severity::Warning, problem);
     }
 }

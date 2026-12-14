@@ -450,7 +450,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
             ))),
         },
         request::Payload::ReportLinkRules(report) => {
-            session::link_rules::report(report);
+            session::link_rules::report(&report.problem);
             Response::ok()
         }
         request::Payload::ReadWindowFrame(read) => read_window_frame(window, &read.screens),
