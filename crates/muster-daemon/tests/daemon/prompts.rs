@@ -230,3 +230,70 @@ fn a_first_prompt_without_a_command_or_with_nothing_in_it_makes_no_pane() {
     assert!(refused.answer.reason.contains("empty"), "{}", refused.answer.reason);
     assert!(snapshot(&mut control).panes.is_empty());
 }
+
+#[test]
+fn a_first_prompt_is_dropped_when_its_run_command_exits_before_an_agent_starts() {
+    for command in ["false", "true"] {
+        let daemon = Daemon::start_detecting();
+        let mut control = daemon.connect();
+        let create = proto::pane_request::Create {
+            command: Some(command.to_string()),
+            prompt: Some("initial task".to_string()),
+            ..create("p1", in_new_tab("t1"))
+        };
+        make(&mut control, create);
+        let dropped = until_some("the first prompt to be dropped when --run ends", || {
+            logged(&daemon, "pane.prompt.dropped").into_iter().next()
+        });
+        assert_eq!(dropped["pane"], "p1");
+        assert_eq!(dropped["asker"], "first_prompt");
+
+        // Starting an agent manually in the shell afterwards must not receive the dropped prompt.
+        daemon.run_agent("p1");
+        daemon.type_into("p1", "sentinel");
+        until_heard(&daemon, "sentinel");
+        assert_eq!(
+            heard(&daemon, "initial task"),
+            0,
+            "dropped first prompt from `--run {command}` was typed into a later agent"
+        );
+    }
+}
+
+#[test]
+fn a_first_prompt_is_kept_when_restarting_the_agent_ends_its_run_command() {
+    let daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    let create = proto::pane_request::Create {
+        command: Some(format!("{} dialog --model opus", daemon.agent_path().display())),
+        prompt: Some("initial task".to_string()),
+        ..create("p1", in_new_tab("t1"))
+    };
+    make(&mut control, create);
+    daemon.until_agent_started("p1", proto::AgentState::Blocked);
+    assert_eq!(heard(&daemon, "initial task"), 0, "typed while blocked");
+
+    // Report a session so the agent can be restarted while the first prompt is still held.
+    let report = proto::pane_request::Report {
+        pane: "p1".to_string(),
+        harness: "claude".to_string(),
+        session: Some("s-first-prompt".to_string()),
+        ..Default::default()
+    };
+    expect(&mut control, pane(proto::pane_request::Request::Report(report)), proto::Outcome::Done);
+    crate::persistence::until_saved(&daemon, "s-first-prompt");
+
+    // Restarting ends the `--run` command (emitting RunEnded) and resumes the agent in its
+    // session without `dialog`, so it starts idle and should receive the held first prompt.
+    let restart = proto::pane_request::Restart { pane: "p1".to_string(), env: Default::default() };
+    expect(
+        &mut control,
+        pane(proto::pane_request::Request::Restart(restart)),
+        proto::Outcome::Done,
+    );
+
+    daemon.until_agent("p1", proto::AgentState::Idle);
+    until_heard(&daemon, "initial task");
+    assert_eq!(heard(&daemon, "initial task"), 1);
+    assert!(logged(&daemon, "pane.prompt.dropped").is_empty());
+}

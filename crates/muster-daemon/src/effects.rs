@@ -290,7 +290,7 @@ pub(crate) fn publish(receiver: &Receiver<Report>, shared: &Weak<Shared>) {
         let Some(shared) = shared.upgrade() else { return false };
         let agent = matches!(report.what, Reported::Agent { .. } | Reported::UnreadInput(_));
         if let Reported::RunEnded(status) = report.what {
-            let failed = shared.lock().helper_run_ended(report.serial);
+            let failed = shared.lock().run_ended(report.serial);
             if let Some((pane, callsign, parent)) = failed {
                 crate::messages::helper_launch_failed(&shared, &pane, &callsign, &parent, status);
             }

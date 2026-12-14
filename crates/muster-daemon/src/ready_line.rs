@@ -128,6 +128,12 @@ impl Ready {
         }
     }
 
+    pub(crate) fn drop_first_prompt(&mut self) {
+        if self.holds_first_prompt() {
+            self.end(Ending::refused(Reason::NoAgent));
+        }
+    }
+
     /// Queues `asked`, unless the pane holds a line already.
     pub(crate) fn ask(&mut self, asked: Asked) -> bool {
         if self.waiting.is_some() {
@@ -245,7 +251,10 @@ impl Ready {
         self.end_serial(serial, Ending::gave_up(Reason::NotReady));
     }
 
-    pub(crate) fn agent_left(&mut self) {
+    pub(crate) fn agent_left(&mut self, restarting: bool) {
+        if restarting && self.holds_first_prompt() {
+            return;
+        }
         self.end(Ending::refused(Reason::NoAgent));
     }
 

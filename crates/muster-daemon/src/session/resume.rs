@@ -266,8 +266,8 @@ fn agent_left(
         terminal.restart_env = persist::Environment::default();
     }
     forget_compaction(&mut terminal.compaction, name, left, restarting);
-    terminal.ready.agent_left();
-    record.pending.clear();
+    terminal.ready.agent_left(restarting);
+    record.pending = super::pending_work(terminal);
     resumed
 }
 
@@ -462,9 +462,16 @@ impl Session {
         if terminal.session_id.as_deref() == Some(session) {
             terminal.session_id = None;
         }
+        let dropped_first = terminal.ready.holds_first_prompt();
+        if dropped_first {
+            terminal.ready.drop_first_prompt();
+        }
         if terminal.describe_session(&mut pane.record) {
             let record = pane.record.clone();
             self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
+        }
+        if dropped_first {
+            self.pending_changed(index);
         }
         // The persister learns when the wait ends as it copies the session.
         self.persister.changed();

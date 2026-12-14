@@ -1006,8 +1006,20 @@ impl Session {
         }
     }
 
-    pub(crate) fn helper_run_ended(&mut self, serial: u64) -> Option<(String, String, String)> {
-        let pane = self.panes.iter_mut().find(|pane| pane.serial == serial)?;
+    pub(crate) fn run_ended(&mut self, serial: u64) -> Option<(String, String, String)> {
+        let index = self.panes.iter().position(|pane| pane.serial == serial)?;
+        let drop_first = self.panes[index].body.terminal().is_some_and(|terminal| {
+            let restarting = terminal.io.discards().is_restarting()
+                || terminal.resume_left.as_ref().is_some_and(|left| left.restarted);
+            terminal.ready.holds_first_prompt() && !restarting
+        });
+        if drop_first {
+            if let Some(terminal) = self.panes[index].body.terminal_mut() {
+                terminal.ready.drop_first_prompt();
+            }
+            self.pending_changed(index);
+        }
+        let pane = &mut self.panes[index];
         let parent = pane.record.parent.clone()?;
         let terminal = pane.body.terminal_mut()?;
         if terminal.helper_launch != crate::pane::HelperLaunch::Starting {
