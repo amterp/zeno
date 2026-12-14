@@ -507,16 +507,6 @@ impl Session {
             && compacting_fact == Some(false)
             && !repeated_finish
             && std::mem::take(&mut self.panes[index].record.compacting_itself);
-        let own_state = own_state.or_else(|| {
-            let pane = &self.panes[index];
-            (finishes_compaction
-                && ended_compaction
-                && pane.record.harness.as_deref() == Some(agent.as_str())
-                && pane.body.terminal().is_some_and(|terminal| {
-                    terminal.compaction_start_generation == Some(pane.record.context_generation)
-                }))
-            .then_some(muster_detect::State::Idle)
-        });
         let session_before = self.session_held(index);
         let cleared = report.clear;
         let new_session =
@@ -531,6 +521,16 @@ impl Session {
         };
         let window_reported = report.context_window_tokens.is_some();
         let prompt_reported = self.prompt_reported(index, &agent, &mut report);
+        let own_state = own_state.or_else(|| {
+            let pane = &self.panes[index];
+            (finishes_compaction
+                && ended_compaction
+                && pane.record.harness.as_deref() == Some(agent.as_str())
+                && pane.body.terminal().is_some_and(|terminal| {
+                    terminal.compaction_start_generation == Some(pane.record.context_generation)
+                }))
+            .then_some(muster_detect::State::Idle)
+        });
         let from_adapter = own_state.is_some()
             || prompt_reported
             || session_id.is_some()
@@ -640,6 +640,9 @@ impl Session {
             return false;
         }
         let Some(terminal) = pane.body.terminal_mut() else { return false };
+        if submitted.is_some() {
+            terminal.compaction_start_generation = None;
+        }
         if accepted.is_some() {
             terminal.confirms_prompts = true;
         }

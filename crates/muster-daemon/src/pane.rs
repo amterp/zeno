@@ -1323,8 +1323,8 @@ pub(crate) struct TerminalPane {
     /// against `compact_at`. Not handed over: a daemon that took the pane over hears the
     /// context again from its next report.
     pub(crate) compaction: Compaction,
-    /// The context generation a compaction reported its start in. A later state report takes
-    /// precedence over that compaction's eventual idle.
+    /// The context generation a compaction reported its start in. A later prompt or state
+    /// report takes precedence over that compaction's eventual idle.
     pub(crate) compaction_start_generation: Option<u64>,
     /// A line a plugin asked to have typed at the agent's prompt. Not handed over either.
     pub(crate) ready: crate::ready_line::Ready,
