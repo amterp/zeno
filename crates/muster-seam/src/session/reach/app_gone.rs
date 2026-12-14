@@ -15,17 +15,12 @@ use muster_core::problems::Severity;
 use muster_daemon_client::handover::{self, Age};
 use muster_daemon_client::launch::{self, Route};
 use muster_daemon_client::responsibility;
+use muster_daemon_proto::ConnectionKind;
 
+use super::Here;
 use crate::session::problems::{clear_problem, raise_problem};
 
 const KEY: &str = "daemon.app-gone";
-
-/// This machine's daemon as it was found, to be looked at again after a handoff.
-#[derive(Debug, Clone)]
-pub(in crate::session) struct Serving {
-    pub(super) pid: u32,
-    pub(super) version: String,
-}
 
 /// The app `pid` is charged to, if that is gone and `carried`, the daemon this build would put in
 /// its place, is in an app of its own to be charged to instead.
@@ -44,29 +39,40 @@ pub(super) static ASKED: LazyLock<Asked> = LazyLock::new(Asked::default);
 pub(super) struct Asked(Mutex<BTreeSet<DaemonId>>);
 
 impl Asked {
-    /// Whether this is the first time `daemon` is to be asked.
+    pub(super) fn already(&self, daemon: &DaemonId) -> bool {
+        poison::lock(&self.0, "daemons asked for a gone app").contains(daemon)
+    }
+
+    /// Whether this is the first time `daemon` is to be asked, which it then has been.
     pub(super) fn first(&self, daemon: &DaemonId) -> bool {
         poison::lock(&self.0, "daemons asked for a gone app").insert(daemon.clone())
     }
 }
 
-/// Held from asking macOS until the problem agrees with the answer. An attach, a handoff and a
-/// daemon started again each look on a thread of their own, and the slowest could otherwise clear
-/// what a later look had raised.
+/// Held from asking the daemon until the problem agrees with the answer. Attaches, handoffs and
+/// reconnects each look on a thread of their own, and the slowest could otherwise clear what a
+/// later look had raised.
 static LOOKING: Mutex<()> = Mutex::new(());
 
-/// Raises the problem while `serving` is charged to an app that is gone, and clears it otherwise.
-pub(in crate::session) fn look(serving: &Serving, carried: &Path) {
+/// Raises the problem while the daemon serving at `here` is charged to an app that is gone, and
+/// clears it otherwise. One that does not answer changes nothing: the window says that itself, and
+/// looks again when it has reconnected.
+pub(super) fn look(here: &Here) {
     let _looking = poison::lock(&LOOKING, "looking at the daemon's app");
-    let Some(app) = gone(serving.pid, carried) else {
-        clear_problem(KEY, "this machine's daemon is charged to an app that is there");
+    let Ok((_, serving)) =
+        muster_daemon_client::dial(&here.socket, ConnectionKind::Control, "muster daemon's app")
+    else {
+        return;
+    };
+    let Some(app) = gone(serving.pid, &here.carried) else {
+        clear_problem(KEY, "nothing says that the app of the daemon now serving is gone");
         return;
     };
     log::warn(
         "daemon.app_gone",
         fields! {
             "daemon_pid" => serving.pid,
-            "version" => &serving.version,
+            "version" => &serving.daemon_version,
             "app" => app.display(),
             "impact" => "macOS may refuse this daemon's panes external drives and protected \
                          folders, with no prompt",
@@ -74,7 +80,27 @@ pub(in crate::session) fn look(serving: &Serving, carried: &Path) {
                         handed to this Muster's daemon",
         },
     );
-    raise_problem(KEY, Severity::Warning, &sentence(&app, handover::age(&serving.version)));
+    raise_problem(KEY, Severity::Warning, &sentence(&app, handover::age(&serving.daemon_version)));
+}
+
+/// [`look`], on a thread of its own, since the daemon may take seconds to answer.
+pub(in crate::session) fn look_later(here: Here) {
+    if matches!(launch::route(&here.carried), Route::Spawn) {
+        return;
+    }
+    let spawned =
+        std::thread::Builder::new().name("muster-app-gone".to_string()).spawn(move || look(&here));
+    if let Err(error) = spawned {
+        log::warn(
+            "daemon.app_gone.unasked",
+            fields! {
+                "error" => error.to_string(),
+                "impact" => "the window does not say whether macOS may refuse files to this \
+                             machine's panes, or goes on saying so after it is over",
+                "check" => "whether this process has run out of threads",
+            },
+        );
+    }
 }
 
 fn sentence(app: &Path, age: Age) -> String {

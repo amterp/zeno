@@ -41,36 +41,16 @@ pub(super) struct Reached {
     pub(super) handover: Option<Handover>,
     /// Where this window answers on that daemon's machine, for a daemon on another one.
     pub(super) far_window: Option<String>,
-    /// How to start it again once it has gone, for a daemon Muster manages; `None` for a
-    /// socket somebody named, which is theirs.
-    pub(super) start_again: bool,
-    /// This machine's daemon, for one Muster manages.
+    /// This machine's daemon, for one Muster manages; `None` for a socket somebody named, which
+    /// is theirs.
     pub(super) here: Option<Here>,
 }
 
-/// This machine's daemon, and the one this build carries.
+/// Where this machine's daemon listens, and the one this build carries.
 #[derive(Debug, Clone)]
 pub(super) struct Here {
-    serving: app_gone::Serving,
-    carried: PathBuf,
-}
-
-impl Here {
-    /// Says whether macOS still has an app to charge it to.
-    pub(super) fn look_at_its_app(&self) {
-        app_gone::look(&self.serving, &self.carried);
-    }
-
-    /// The same, of whichever daemon serves once `asked` is answered.
-    fn look_after(&self, asked: &Result<handover::Handed, handover::NotHanded>) {
-        let serving = match asked {
-            Ok(handover::Handed::Over(now) | handover::Handed::ByAnother(now)) => {
-                app_gone::Serving { pid: now.pid, version: now.daemon_version.clone() }
-            }
-            Err(_) => self.serving.clone(),
-        };
-        app_gone::look(&serving, &self.carried);
-    }
+    pub(super) socket: PathBuf,
+    pub(super) carried: PathBuf,
 }
 
 /// Why a daemon found running is asked to hand over.
@@ -99,6 +79,15 @@ pub(super) struct Handover {
     local: Option<LocalHandoff>,
 }
 
+impl Handover {
+    /// Whether to send it, which for a gone app uses up the one time this run of the app asks
+    /// `daemon`. Asked only once nothing is left to wait for, so that an attach which fails
+    /// before then leaves the asking to the next.
+    fn may_be_sent(&self, daemon: &DaemonId) -> bool {
+        self.reason != Reason::AppGone || app_gone::ASKED.first(daemon)
+    }
+}
+
 /// This build's daemon, to be installed on the machine an older one runs on before that one is
 /// asked to run it.
 #[derive(Debug)]
@@ -122,7 +111,7 @@ struct RemoteInstall {
 /// Muster's decision.
 ///
 /// One of this build's own version is asked only when `app_gone`, and once for as long as the
-/// app runs (`app_gone::ASKED`).
+/// app runs ([`Handover::may_be_sent`]).
 fn handover_for(
     daemon: &DaemonId,
     welcome: &muster_daemon_proto::Welcome,
@@ -145,7 +134,7 @@ fn handover_for(
     match handover::age(&running) {
         handover::Age::Older => Some(asking(Reason::Older, running)),
         handover::Age::Same => {
-            (app_gone && app_gone::ASKED.first(daemon)).then(|| asking(Reason::AppGone, running))
+            (app_gone && !app_gone::ASKED.already(daemon)).then(|| asking(Reason::AppGone, running))
         }
         handover::Age::Newer => {
             log::info(
@@ -259,15 +248,16 @@ pub(super) fn hand_over_later(
         std::thread::Builder::new().name(format!("muster-handover-{daemon}")).spawn(move || {
             if handover.install.as_deref().is_some_and(|install| !installed_there(&daemon, install))
                 || !finished_restoring(&daemon)
+                || !handover.may_be_sent(&daemon)
             {
                 if let Some(here) = here {
-                    here.look_at_its_app();
+                    app_gone::look(&here);
                 }
                 return;
             }
             let asked = ask_to_hand_over(&daemon, &socket, &handover);
             if let Some(here) = here {
-                here.look_after(&asked);
+                app_gone::look(&here);
             }
             said_how_it_went(&daemon, &handover, asked);
         });
@@ -287,7 +277,6 @@ pub(super) fn hand_over_before_following(
     daemon: &DaemonId,
     socket: &str,
     handover: &Handover,
-    here: Option<&Here>,
 ) -> Result<(), Unattached> {
     if handover.install.as_deref().is_some_and(|install| !installed_there(daemon, install)) {
         return Err(Unattached::Failed("Muster could not install the newer daemon".into()));
@@ -306,9 +295,6 @@ pub(super) fn hand_over_before_following(
         }
     };
     if asked.is_ok() {
-        if let Some(here) = here {
-            here.look_after(&asked);
-        }
         said_how_it_went(daemon, handover, asked);
     }
     attachment
@@ -598,16 +584,18 @@ pub(super) fn reach(daemon: &DaemonId, endpoint: &Endpoint) -> Result<Reached, U
             started: false,
             handover: None,
             far_window: None,
-            start_again: false,
             here: None,
         }),
         Endpoint::Local { socket_path: None } => {
             let here = start_here("this window has no session behind it")?;
             other_installs::look_beside(here.socket_path.clone());
-            let found = here.here();
+            let found = Here {
+                socket: PathBuf::from(&here.socket_path),
+                carried: PathBuf::from(&here.binary),
+            };
             let handover = (here.reached == launch::Reached::Adopted)
                 .then(|| {
-                    let app_gone = app_gone::gone(found.serving.pid, &found.carried).is_some();
+                    let app_gone = app_gone::gone(here.welcome.pid, &found.carried).is_some();
                     handover_for(
                         daemon,
                         &here.welcome,
@@ -625,7 +613,6 @@ pub(super) fn reach(daemon: &DaemonId, endpoint: &Endpoint) -> Result<Reached, U
                 started: here.reached == launch::Reached::Started,
                 handover,
                 far_window: None,
-                start_again: true,
                 here: Some(found),
             })
         }
@@ -667,7 +654,6 @@ pub(super) fn reach(daemon: &DaemonId, endpoint: &Endpoint) -> Result<Reached, U
                 started: info.started,
                 handover,
                 far_window,
-                start_again: false,
                 here: None,
             })
         }
@@ -681,18 +667,6 @@ pub(super) struct StartedHere {
     socket_path: String,
     pub(super) binary: String,
     pub(super) data: Option<String>,
-}
-
-impl StartedHere {
-    pub(super) fn here(&self) -> Here {
-        Here {
-            serving: app_gone::Serving {
-                pid: self.welcome.pid,
-                version: self.welcome.daemon_version.clone(),
-            },
-            carried: PathBuf::from(&self.binary),
-        }
-    }
 }
 
 /// Finds Muster's own daemon on this machine answering, or starts it: what attaching it does,
@@ -743,18 +717,24 @@ mod tests {
     /// and again, and a newer daemon is never replaced by this build's.
     #[test]
     fn a_daemon_of_this_version_is_asked_only_for_a_gone_app_and_once() {
-        let asked = |daemon: &str, version: &str, app_gone: bool| {
+        let handover = |daemon: &str, version: &str, app_gone: bool| {
             let welcome = muster_daemon_proto::Welcome {
                 daemon_version: version.to_string(),
                 ..Default::default()
             };
             let program = PathBuf::from("/Applications/Muster.app/daemon");
             handover_for(&DaemonId::new(daemon), &welcome, program, None, app_gone)
-                .map(|handover| handover.reason)
+        };
+        let asked = |daemon: &str, version: &str, app_gone: bool| {
+            handover(daemon, version, app_gone).map(|handover| handover.reason)
         };
         let ours = handover::OURS;
         assert_eq!(asked("same", ours, false), None, "nothing is wrong with it");
-        assert_eq!(asked("same", ours, true), Some(Reason::AppGone));
+        let same = DaemonId::new("same");
+        let unsent = handover("same", ours, true).expect("its app is gone");
+        let next = handover("same", ours, true).expect("the attach before never sent its own");
+        assert!(next.may_be_sent(&same));
+        assert!(!unsent.may_be_sent(&same), "another attach sent one first");
         assert_eq!(asked("same", ours, true), None, "asked once already");
         assert_eq!(asked("another", ours, true), Some(Reason::AppGone));
         assert_eq!(asked("newer", "999.0.0", true), None);

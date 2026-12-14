@@ -2603,8 +2603,9 @@ fn daemons_text(daemons: &muster_proto::Daemons, local: &Local) -> String {
         if let Some(app) = local.gone_apps.get(&daemon.socket) {
             lines.push(format!(
                 "  {}macOS may refuse its panes external drives and protected folders, with no \
-                 prompt: {}, which started it, is gone. Quit Muster and open it again to replace \
-                 this daemon, which ends nothing.{}",
+                 prompt: {}, which started it, is gone. Quitting its Muster and opening it again asks \
+                 this daemon to hand its panes to a new one, which ends nothing. A daemon newer \
+                 than that Muster is not asked.{}",
                 QUIET.render(),
                 app.display(),
                 QUIET.render_reset()

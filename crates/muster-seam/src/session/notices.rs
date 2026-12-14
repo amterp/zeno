@@ -21,12 +21,12 @@ use crate::{ffi, watchdog};
 
 use super::{
     Keyboard, SESSION, Window, announce_asking, announce_attention, announce_groups,
-    announce_state, ask_for_bridges_again, attended, cancel_all_images, cancel_closed_images,
-    catch_up_tab_color, catch_up_tab_colors, catch_up_tab_names, catch_up_tab_trees, clear_problem,
-    clipboard_writes_allowed, conversation, health, human_noticed, now_ms, partners, publish,
-    raise_problem, reconcile, release_closed_forwards, report_again, requiet_every_helper,
-    requiet_helpers_of, restore_late, settle_what_every_window_shows, ssh_latency, submit,
-    unconfirmed_panes, workspace_sync,
+    announce_state, app_gone, ask_for_bridges_again, attended, cancel_all_images,
+    cancel_closed_images, catch_up_tab_color, catch_up_tab_colors, catch_up_tab_names,
+    catch_up_tab_trees, clear_problem, clipboard_writes_allowed, conversation, health,
+    human_noticed, now_ms, partners, publish, raise_problem, reconcile, release_closed_forwards,
+    report_again, requiet_every_helper, requiet_helpers_of, restore_late,
+    settle_what_every_window_shows, ssh_latency, submit, unconfirmed_panes, workspace_sync,
 };
 
 /// Notes which window showed a pane its daemon has just said it remembers closing. Asked before
@@ -191,9 +191,21 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
             health(daemon, Health::Connected, "");
             report_again(daemon);
             ask_for_bridges_again(daemon);
+            look_at_its_app_again(daemon);
         }
     }
     announce_asking();
+}
+
+/// The daemon that answers now may have taken over from the one last looked at.
+fn look_at_its_app_again(daemon: &DaemonId) {
+    let here = {
+        let session = poison::lock(&SESSION, "session");
+        session.backends.get(daemon).and_then(|backend| backend.here.clone())
+    };
+    if let Some(here) = here {
+        app_gone::look_later(here);
+    }
 }
 
 fn announce_stale(daemon: &DaemonId, detail: String) {

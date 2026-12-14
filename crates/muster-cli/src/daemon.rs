@@ -133,6 +133,10 @@ pub fn connect_welcomed(
 /// The app macOS charges each answering daemon's panes to, by the daemon's socket, where that app
 /// is gone.
 pub(crate) fn gone_apps(daemons: &muster_proto::Daemons) -> BTreeMap<String, PathBuf> {
+    // Each is dialed again for its pid, and nowhere else is there an app to ask about.
+    if !cfg!(target_os = "macos") {
+        return BTreeMap::new();
+    }
     let gone = |socket: &str| {
         let (_, welcome) = connect_welcomed(Path::new(socket), ConnectionKind::Control).ok()?;
         let app = responsibility::app_gone(welcome.pid)?;

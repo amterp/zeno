@@ -79,7 +79,7 @@ pub(super) fn gone(daemon: &DaemonId) {
             return;
         }
         let Some(backend) = session.backends.get(daemon) else { return };
-        if !backend.start_again {
+        if backend.here.is_none() {
             return;
         }
         Arc::clone(&backend.mirror)
@@ -111,7 +111,6 @@ fn start_again(daemon: &DaemonId, mirror: &Arc<Mutex<Mirror>>) {
     while still_gone(daemon, mirror) {
         match start_here("this machine's panes stay unreachable until its daemon answers") {
             Ok(here) => {
-                here.here().look_at_its_app();
                 answered(daemon, mirror, here.reached);
                 return;
             }

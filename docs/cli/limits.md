@@ -164,8 +164,10 @@ once which open panes still are. Nothing can change a running pane from outside.
   is running. `muster pane restart` is not enough: it keeps the pane's shell, and the shell keeps the
   app.
 
-`muster daemons` says when a daemon's own app is gone. Quitting Muster and opening it again replaces
-that daemon without ending a pane.
+`muster daemons` says when a daemon's own app is gone. Quitting the Muster that daemon belongs to and
+opening it again asks the daemon to hand its panes to a new one, which ends none of them. A daemon can
+refuse, and then keeps its panes. Muster does not ask a daemon newer than itself, which needs a newer
+Muster, or one whose `socket` you named in the config.
 
 ## A pane restored after a daemon restart has to ask which window holds it
 

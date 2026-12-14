@@ -147,7 +147,8 @@ use spanning_tabs::{
 };
 
 use reach::{
-    Reached, hand_over_before_following, hand_over_later, pane_environment, reach, start_here,
+    Here, Reached, app_gone, hand_over_before_following, hand_over_later, pane_environment, reach,
+    start_here,
 };
 
 use attaching::{
@@ -303,8 +304,9 @@ struct Backend {
     images: Arc<ImageInput>,
     /// Held because dropping it hangs up and stops following.
     follower: Follower,
-    /// Whether to start this machine's daemon again if it stops answering.
-    start_again: bool,
+    /// This machine's daemon, for one Muster manages, which it starts again if it stops
+    /// answering.
+    here: Option<Here>,
     /// How long it has been taking to answer, for one on an SSH machine.
     latency: LinkLatency,
 }
@@ -648,7 +650,7 @@ impl Session {
                 input,
                 images,
                 follower,
-                start_again: reached.start_again,
+                here: reached.here,
                 latency: LinkLatency::default(),
             },
         );

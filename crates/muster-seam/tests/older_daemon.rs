@@ -96,7 +96,7 @@ fn a_refusal_is_said_once_and_the_older_daemon_goes_on() {
     assert_eq!(daemon.connect().welcome().instance, before, "a refused handoff changed daemons");
 }
 
-/// macOS refuses panes whose daemon's app is gone, and a daemon taking over serves as its own app,
+/// macOS may refuse panes whose daemon's app is gone, and a daemon taking over serves as its own app,
 /// so even one of this version is worth replacing. Once: the app of the one that took over is
 /// gone here too, and replacing it at every attach would never end.
 #[cfg(target_os = "macos")]
@@ -130,20 +130,56 @@ fn a_daemon_of_this_version_whose_app_is_gone_is_handed_over_once() {
     assert_ne!(after.instance, before);
     daemon.served_by(after.pid.cast_signed());
     until("the window to follow the successor's pane", || window_panes() == ["p1"], ());
-    assert_eq!(logged("daemon.app_gone", ""), None);
+    assert_eq!(logged("daemon.app_gone", "Second.app"), None);
     drop(turn);
     std::fs::remove_dir_all(&second).unwrap();
 
     let _turn = muster::testing::fresh_session();
+    // Another test may have had the turn since, and left its own daemon there.
+    left_running(home, daemon.socket_path());
     open_a_window_with(&daemon_in_app(built_daemon(), &third), None, &log);
 
     until("the window to follow the daemon again", || window_panes() == ["p1"], ());
-    let said = until_some("the window to say the daemon's app is gone", || {
-        logged("problem.raised", "daemon.app-gone")
+    until_some("the window to say the daemon's app is gone", || {
+        logged("problem.raised", "Second.app")
     });
-    assert!(said.contains("Second.app"), "{said}");
     assert_eq!(daemon.connect().welcome().instance, after.instance, "it was asked again");
 }
+
+/// The warning is about the daemon serving, so it goes when another takes over, whoever asked for
+/// that. Muster never asks a newer daemon, so here somebody else does.
+#[cfg(target_os = "macos")]
+#[test]
+fn the_warning_about_a_gone_app_goes_once_another_daemon_takes_over() {
+    let home = scratch_home();
+    let [first, carried, next] =
+        ["Newer", "Carried", "Next"].map(|name| home.join(format!("{name}.app")));
+    let mut daemon = Daemon::start_as_own_app(
+        daemon_in_app(built_daemon(), &first),
+        &[("MUSTER_DAEMON_VERSION_SAID", "999.0.0")],
+    );
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    std::fs::remove_dir_all(&first).unwrap();
+    let warned = || problems().iter().any(|(key, said)| key == GONE && said.contains("Newer.app"));
+
+    let _turn = muster::testing::fresh_session();
+    muster::ffi::muster_set_event_callback(Some(note));
+    left_running(home, daemon.socket_path());
+    open_a_window_with(&daemon_in_app(built_daemon(), &carried), None, Path::new(""));
+    until("the window to say the daemon's app is gone", warned, || format!("{:?}", problems()));
+
+    let answer = daemon.replace(Some(&daemon_in_app(built_daemon(), &next)));
+    assert_eq!(answer.outcome(), muster_daemon_proto::Outcome::Done, "{}", answer.reason);
+
+    until(
+        "the warning to go",
+        || !problems().iter().any(|(key, _)| key == GONE),
+        || format!("{:?}", problems()),
+    );
+}
+
+#[cfg(target_os = "macos")]
+const GONE: &str = "daemon.app-gone";
 
 /// A home these tests own, so nothing here can resolve to a real one, pointed at once for the
 /// whole binary.

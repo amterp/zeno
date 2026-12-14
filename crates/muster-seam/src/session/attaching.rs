@@ -13,7 +13,7 @@ use muster_daemon_client::follow::SnapshotFailure;
 
 use super::{
     BTreeMap, BTreeSet, Config, Daemon, DaemonId, Endpoint, Event, Health, LOCAL, Mutex, Path,
-    SESSION, Saved, Session, Severity, TabId, WindowId, announce_asking, clear_problem,
+    SESSION, Saved, Session, Severity, TabId, WindowId, announce_asking, app_gone, clear_problem,
     daemon_binary, event, ffi, fields, following_anything, hand_over_before_following,
     hand_over_later, health, is_following, log, machine_links, patience, poison, publish,
     raise_problem, reach, reconnect, requiet_every_helper, settle_what_every_window_shows,
@@ -534,13 +534,13 @@ pub(super) fn attach_daemon(daemon: &Daemon) -> Result<(), String> {
 pub(super) fn attach_daemon_in(daemon: &Daemon, ticket: Ticket) -> Result<(), Unattached> {
     let mut reached = reach(&daemon.id, &daemon.endpoint)?;
     let mut handover = reached.handover.take();
-    let here = reached.here.take();
+    let here = reached.here.clone();
     let socket = reached.socket_path.clone();
     if let Some(older) = handover.take_if(|handover| handover.before_following) {
         if !attach_current(&daemon.id, ticket) {
             return Err(Unattached::Abandoned);
         }
-        hand_over_before_following(&daemon.id, &socket, &older, here.as_ref())?;
+        hand_over_before_following(&daemon.id, &socket, &older)?;
     }
     log::info(
         "daemon.attached",
@@ -590,7 +590,7 @@ pub(super) fn attach_daemon_in(daemon: &Daemon, ticket: Ticket) -> Result<(), Un
     }
     match (handover, here) {
         (Some(handover), here) => hand_over_later(&daemon.id, socket, handover, here),
-        (None, Some(here)) => here.look_at_its_app(),
+        (None, Some(here)) => app_gone::look_later(here),
         (None, None) => {}
     }
     Ok(())
