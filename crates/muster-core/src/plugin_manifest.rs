@@ -306,6 +306,15 @@ mod tests {
     }
 
     #[test]
+    fn core_is_reserved_for_built_in_actions() {
+        let manifest_with_name =
+            |name: &str| COMPACTION.replace("name = \"compaction\"", &format!("name = \"{name}\""));
+        assert!(refusal(&manifest_with_name("core")).contains("reserved for built-in actions"));
+        let accepted = Manifest::parse(&manifest_with_name("core_tools")).unwrap();
+        assert_eq!(accepted.name.as_str(), "core_tools");
+    }
+
+    #[test]
     fn each_wrong_manifest_is_refused_in_words_that_name_the_fault() {
         assert!(refusal("name = ").contains("not TOML"));
         assert!(refusal("api = \"0.2\"").contains("no `name`"));
