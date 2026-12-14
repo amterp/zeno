@@ -488,6 +488,8 @@ fn a_guarded_creation_checks_the_pane_it_starts_from() {
         ("pane", "tab = 'work',", "idle"),
         ("pane", "tab = 'pane-of-work',", "idle"),
         ("pane", "tab = 'b', floating = true, scope = 'window',", "working"),
+        ("pane", "split = 'right',", "idle"),
+        ("pane", "tab = 'b', split = 'right',", "idle"),
     ];
     for (call, options, state) in creations {
         let other = if state == "idle" { "working" } else { "idle" };

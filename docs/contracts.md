@@ -968,7 +968,8 @@ These verbs accept the operation options of 4.3 and 4.4. A pane guard checks the
 names, or the selected pane of the tab it names. A request that names neither, a creation included,
 is checked against the pane with the keyboard in the addressed window, or in the focused window when
 it addresses none. That is the window's floating pane when the keyboard is on one. A guard that needs
-a pane is refused when there is none.
+a pane is refused when there is none. For `pane.new` with `split`, the guard checks the pane it
+splits, which is the selected pane of the tab even when a floating pane has the keyboard.
 
 `tab.new` takes its machine and directory from the pane its guard would check. With a `machine` and
 no `pane`, it takes the directory only from a pane on that machine: the one with the keyboard, else

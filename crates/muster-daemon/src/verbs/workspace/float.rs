@@ -1194,6 +1194,24 @@ fn target_tab_for_new(
     tab.ok_or_else(|| refused(Reason::NoTab, format!("window {window} shows no tab")))
 }
 
+/// The pane a new pane placed with `split` goes beside. A float is never split, so it is in the tab
+/// even when a float has the keyboard or is the pane named.
+pub(super) fn pane_to_split(
+    shared: &Shared,
+    state: &WorkspaceState,
+    placement: &NewPlacement,
+) -> Result<PaneId, Ending> {
+    selected_to_split(state, &target_tab_for_new(shared, state, placement)?)
+}
+
+fn selected_to_split(state: &WorkspaceState, tab: &TabId) -> Result<PaneId, Ending> {
+    state
+        .tab(tab)
+        .and_then(selected_pane)
+        .cloned()
+        .ok_or_else(|| refused(Reason::NoPane, format!("tab {tab} has no selected pane to split")))
+}
+
 fn new_tab_float(
     shared: &Shared,
     state: &WorkspaceState,
@@ -1233,9 +1251,7 @@ fn new_tiled_pane(
     let (parts_vec, _) = parts(&copies);
     let at = match work.placement.split.as_deref().and_then(Side::parse) {
         Some(side) => {
-            let anchor = state.tab(&target).and_then(selected_pane).cloned().ok_or_else(|| {
-                refused(Reason::NoPane, format!("tab {target} has no selected pane to split"))
-            })?;
+            let anchor = selected_to_split(state, &target)?;
             if !spanning::held(&parts_vec, &anchor) {
                 return Err(refused(
                     Reason::NoPane,

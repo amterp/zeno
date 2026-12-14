@@ -108,7 +108,7 @@ impl Job {
             Work::New(work) => {
                 let state = shared.workspace.now().map_err(|why| refused(Reason::Cannot, why))?;
                 if !self.guards.expect.is_empty() || !self.guards.unless.is_empty() {
-                    let id = new_pane_guard(&state, work).ok_or_else(|| {
+                    let id = new_pane_guard(shared, &state, work)?.ok_or_else(|| {
                         refused(
                             Reason::Invalid,
                             "the requested workspace target has no pane to guard",
@@ -381,20 +381,28 @@ fn guard_pane(
     selected_pane(state.tab(&tab)?).map(ToString::to_string)
 }
 
-/// The pane a guard on a placed `pane.new` is about.
-fn new_pane_guard(state: &WorkspaceState, work: &NewPaneWork) -> Option<String> {
+/// The pane a guard on a placed `pane.new` is about: for a split, the pane it splits.
+fn new_pane_guard(
+    shared: &Shared,
+    state: &WorkspaceState,
+    work: &NewPaneWork,
+) -> Result<Option<String>, Ending> {
     if let Some(parent) = &work.helper_of {
-        return Some(parent.clone());
+        return Ok(Some(parent.clone()));
     }
     let placement = &work.placement;
+    if placement.split.is_some() {
+        return float::pane_to_split(shared, state, placement).map(|pane| Some(pane.to_string()));
+    }
     if let Some(named) = &placement.tab {
-        return match state.tab(&TabId::new(named)) {
+        return Ok(match state.tab(&TabId::new(named)) {
             Some(tab) => selected_pane(tab).map(ToString::to_string),
             None => Some(named.clone()),
-        };
+        });
     }
-    let window = window_named(state, placement.window.as_deref())?;
-    keyboard_pane(state, &window)?.1.map(|pane| pane.to_string())
+    Ok(window_named(state, placement.window.as_deref())
+        .and_then(|window| keyboard_pane(state, &window)?.1)
+        .map(|pane| pane.to_string()))
 }
 
 fn window_named(state: &WorkspaceState, named: Option<&str>) -> Option<WindowName> {
