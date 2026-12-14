@@ -29,6 +29,7 @@ use crate::compaction::Compaction;
 use crate::detect::{self, Detecting, Detection};
 use crate::effects::{self, Happened, Reported, Reports};
 use crate::hold::{Hold, Leaving};
+use crate::kill::kill_groups;
 use crate::messages::Block;
 use crate::persist::Persister;
 use crate::process;
@@ -59,6 +60,10 @@ const CWD_CADENCE: Duration = Duration::from_millis(100);
 /// order, and a group lives while any of its processes do.
 pub(crate) const KILL_GRACE: Duration = Duration::from_secs(3);
 
+/// How long a closed pane's processes are killed for. With [`KILL_GRACE`] it stays under what a
+/// stopping daemon ([`wait_for_kills`]) and a reopened pane wait, which is a second past the grace.
+const KILL_WITHIN: Duration = Duration::from_millis(750);
+
 /// How many hung-up panes may still have processes to kill, for a stopping daemon to wait on:
 /// once it exits, nothing would kill them.
 struct Killing {
@@ -79,7 +84,7 @@ pub(crate) fn wait_for_kills(within: Duration) {
 
 /// Kills whatever of `groups` is still running [`KILL_GRACE`] after its hang-up: a program that
 /// ignores SIGHUP would otherwise outlive its pane for as long as the machine runs.
-fn kill_after_grace(mut groups: Vec<i32>, pane: &str) {
+fn kill_after_grace(groups: Vec<i32>, pane: &str) {
     if groups.is_empty() {
         return;
     }
@@ -91,28 +96,7 @@ fn kill_after_grace(mut groups: Vec<i32>, pane: &str) {
     let name = format!("kill {pane}");
     let killing = pane.to_string();
     let spawned = std::thread::Builder::new().name(name).spawn(move || {
-        let pane = killing;
-        let deadline = clock::machine_now() + KILL_GRACE;
-        loop {
-            groups.retain(|&group| pty::group_exists(group));
-            if groups.is_empty() || clock::machine_now() >= deadline {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(50));
-        }
-        for group in groups {
-            pty::kill_group(group);
-            log::warn(
-                "daemon.pane.killed",
-                fields! {
-                    "pane" => pane,
-                    "group" => group,
-                    "impact" => "processes of a closed pane that were still running after its \
-                                 hang-up were killed",
-                    "check" => "whether the pane's program traps or ignores SIGHUP",
-                },
-            );
-        }
+        kill_what_outlasts(KILL_GRACE, groups, &killing);
         finished();
     });
     if let Err(error) = spawned {
@@ -124,6 +108,33 @@ fn kill_after_grace(mut groups: Vec<i32>, pane: &str) {
                 "error" => error,
                 "impact" => "a program in the closed pane that ignores its hang-up keeps running",
                 "check" => "whether the daemon is out of threads",
+            },
+        );
+    }
+}
+
+fn kill_what_outlasts(grace: Duration, mut groups: Vec<i32>, pane: &str) {
+    let deadline = clock::machine_now() + grace;
+    loop {
+        groups.retain(|&group| pty::group_exists(group));
+        if groups.is_empty() {
+            return;
+        }
+        if clock::machine_now() >= deadline {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let left = kill_groups(&groups, KILL_WITHIN, &format!("the closed pane {pane}"));
+    for group in groups.iter().filter(|group| !left.contains(group)) {
+        log::warn(
+            "daemon.pane.killed",
+            fields! {
+                "pane" => pane,
+                "group" => group,
+                "impact" => "processes of a closed pane that were still running after its \
+                             hang-up were killed",
+                "check" => "whether the pane's program traps or ignores SIGHUP",
             },
         );
     }
@@ -2594,6 +2605,18 @@ impl PaneIo {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kill::testing;
+
+    #[test]
+    fn closing_a_pane_ends_a_child_its_first_kill_missed() {
+        testing::first_kill_reaches_the_leader_alone();
+        let (mut leader, child) = testing::stubborn();
+        let group = leader.id().cast_signed();
+        pty::hang_up(group);
+        kill_what_outlasts(Duration::ZERO, vec![group], "p1");
+        testing::assert_gone(child);
+        leader.wait().expect("the leader is reaped");
+    }
 
     #[test]
     fn a_wait_shorter_than_a_millisecond_is_not_a_poll_that_returns_at_once() {

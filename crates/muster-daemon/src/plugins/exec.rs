@@ -16,10 +16,12 @@ use muster_lua::host::{EXEC_WORKERS, Exec, ExecId, ExecResult, IoFailure, Plugin
 use muster_lua::spawn_output::StdoutMatch;
 
 use super::{ToWorker, WorkerSender};
-use crate::clock;
+use crate::kill::kill_groups;
+use crate::{clock, pty};
 
 pub(super) const POLL_INTERVAL: Duration = Duration::from_millis(25);
 const TERM_GRACE: Duration = Duration::from_secs(2);
+const KILL_WITHIN: Duration = Duration::from_secs(1);
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(2);
 const LOGIN_CAPTURE_BYTES: usize = 1024 * 1024;
 const LOGIN_MARKER: &[u8] = b"\0muster-login-environment\0";
@@ -207,7 +209,7 @@ pub(super) fn login_environment() -> Environment {
 }
 
 fn resolve_login(inherited: &[(OsString, OsString)]) -> Option<Environment> {
-    let shell = crate::pty::default_shell(inherited);
+    let shell = pty::default_shell(inherited);
     let mut capture = Job {
         id: 0,
         request: Exec {
@@ -318,7 +320,7 @@ fn run(job: &mut Job, result: &mut ExecResult) -> io::Result<Option<ExitStatus>>
             break;
         }
         if clock::machine_now() >= deadline {
-            group.signal(libc::SIGKILL);
+            group.kill();
             result.timed_out = true;
             break;
         }
@@ -448,16 +450,19 @@ impl Group {
         Self { child, reaped: false }
     }
 
-    fn signal(&self, signal: libc::c_int) {
-        let group = libc::pid_t::try_from(self.child.id()).expect("the OS supplied the PID");
-        // SAFETY: process_group(0) made this group. Its leader is held until the last signal.
-        unsafe { libc::killpg(group, signal) };
+    fn id(&self) -> i32 {
+        i32::try_from(self.child.id()).expect("the OS supplied the PID")
+    }
+
+    /// Kills the group, whose leader is not reaped until this has sent its last signal.
+    fn kill(&self) {
+        kill_groups(&[self.id()], KILL_WITHIN, "a plugin's command");
     }
 
     pub(super) fn terminate(&self) {
-        self.signal(libc::SIGTERM);
+        pty::terminate_group(self.id());
         thread::sleep(TERM_GRACE);
-        self.signal(libc::SIGKILL);
+        self.kill();
     }
 
     pub(super) fn wait(&mut self) -> io::Result<ExitStatus> {
@@ -476,7 +481,7 @@ impl Group {
 impl Drop for Group {
     fn drop(&mut self) {
         if !self.reaped {
-            self.signal(libc::SIGKILL);
+            self.kill();
             let _ = self.wait();
         }
     }
@@ -485,7 +490,52 @@ impl Drop for Group {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::kill::testing;
     use muster_lua::host::PluginId;
+
+    #[test]
+    fn a_command_that_runs_out_of_time_takes_a_child_its_first_kill_missed_with_it() {
+        testing::first_kill_reaches_the_leader_alone();
+        let mut job = Job {
+            id: 0,
+            request: Exec {
+                argv: ["/bin/sh", "-c", testing::STUBBORN].map(str::to_owned).to_vec(),
+                cwd: None,
+                env: BTreeMap::new(),
+                stdin: Vec::new(),
+                pattern: None,
+                timeout: Duration::from_secs(1),
+                max_output_bytes: 64,
+                concurrency: 1,
+            },
+            matcher: None,
+            environment: Arc::new(std::env::vars_os().collect()),
+            accepted: clock::machine_now(),
+            cancelled: Arc::default(),
+        };
+        let result = execute(&mut job);
+        assert!(result.timed_out);
+        let child = String::from_utf8(result.stdout).expect("a pid").trim().parse();
+        testing::assert_gone(child.expect("the command said its child's pid in time"));
+    }
+
+    #[test]
+    fn a_canceled_command_takes_a_child_its_first_kill_missed_with_it() {
+        testing::first_kill_reaches_the_leader_alone();
+        let (leader, child) = testing::stubborn();
+        let mut group = Group::new(leader);
+        group.terminate();
+        testing::assert_gone(child);
+        group.wait().expect("the leader is reaped");
+    }
+
+    #[test]
+    fn a_command_given_up_on_takes_a_child_its_first_kill_missed_with_it() {
+        testing::first_kill_reaches_the_leader_alone();
+        let (leader, child) = testing::stubborn();
+        drop(Group::new(leader));
+        testing::assert_gone(child);
+    }
 
     #[test]
     fn exec_cancellation_releases_plugin_capacity_before_the_worker() {

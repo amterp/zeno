@@ -17,6 +17,7 @@ use muster_core::fields;
 use muster_core::telemetry::event::PaneEvent;
 
 use crate::clock;
+use crate::kill::kill_groups;
 use crate::pane::PaneIo;
 use crate::pty;
 use muster_daemon_proto as proto;
@@ -313,7 +314,7 @@ impl Target for Live {
 
     fn kill(&self) {
         if let Some(group) = self.group {
-            pty::kill_group(group);
+            kill_groups(&[group], KILLED_WITHIN, &format!("the restarted agent of {}", self.pane));
         }
     }
 
@@ -576,6 +577,22 @@ mod tests {
     use std::cell::{Cell, RefCell};
 
     use super::*;
+    use crate::kill::testing;
+
+    #[test]
+    fn killing_an_agent_ends_a_child_the_first_kill_missed() {
+        testing::first_kill_reaches_the_leader_alone();
+        let (mut leader, child) = testing::stubborn();
+        let live = Live {
+            pane: "p1".to_string(),
+            io: PaneIo::idle(0),
+            group: Some(leader.id().cast_signed()),
+            shell: 0,
+        };
+        live.kill();
+        testing::assert_gone(child);
+        leader.wait().expect("the leader is reaped");
+    }
 
     /// What the Restart sheet and the CLI print is one line with single spaces: a string that
     /// loses a line continuation keeps the next line's indent mid-sentence.

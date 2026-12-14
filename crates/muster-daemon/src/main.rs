@@ -34,6 +34,7 @@ mod handoff;
 mod hold;
 mod images;
 mod input;
+mod kill;
 mod machine_links;
 mod messages;
 mod operations;

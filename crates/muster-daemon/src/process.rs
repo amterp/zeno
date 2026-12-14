@@ -64,3 +64,42 @@ pub(crate) fn uid_and_parent(pid: i32) -> Option<(u32, i32)> {
     let parent = status.lines().find_map(|line| line.strip_prefix("PPid:"))?;
     Some((uid.split_whitespace().nth(1)?.parse().ok()?, parent.trim().parse().ok()?))
 }
+
+/// The processes of a group that have not ended. One that has ended and waits to be reaped is not
+/// among them, though the group exists until then.
+#[cfg(target_os = "macos")]
+pub(crate) fn living_members(group: i32) -> Vec<i32> {
+    /// `PROC_PGRP_ONLY` from `<sys/proc_info.h>`, which the libc crate does not carry.
+    const PROC_PGRP_ONLY: u32 = 2;
+    let mut pids = vec![0 as libc::pid_t; 1024];
+    let size = i32::try_from(size_of_val(pids.as_slice())).expect("a small buffer");
+    // SAFETY: the destination holds exactly the buffer this query is allowed to write.
+    let written = unsafe {
+        libc::proc_listpids(PROC_PGRP_ONLY, group.cast_unsigned(), pids.as_mut_ptr().cast(), size)
+    };
+    pids.truncate(usize::try_from(written).unwrap_or(0) / size_of::<libc::pid_t>());
+    let ended = |pid| match bsd_info(pid) {
+        Ok(info) => info.pbi_status == libc::SZOMB,
+        Err(error) => error.raw_os_error() == Some(libc::ESRCH),
+    };
+    pids.retain(|&pid| pid > 0 && !ended(pid));
+    pids
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn living_members(group: i32) -> Vec<i32> {
+    let Ok(processes) = std::fs::read_dir("/proc") else { return Vec::new() };
+    processes
+        .flatten()
+        .filter_map(|entry| entry.file_name().to_str()?.parse().ok())
+        .filter(|pid| {
+            let Ok(stat) = std::fs::read_to_string(format!("/proc/{pid}/stat")) else {
+                return false;
+            };
+            // Past the command, in parentheses that can hold anything: state, parent, group.
+            let mut fields = stat.rsplit(')').next().unwrap_or_default().split_whitespace();
+            let living = fields.next().is_some_and(|state| !matches!(state, "Z" | "X"));
+            living && fields.nth(1).and_then(|id| id.parse().ok()) == Some(group)
+        })
+        .collect()
+}

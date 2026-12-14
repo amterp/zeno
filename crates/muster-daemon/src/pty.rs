@@ -8,7 +8,9 @@ use std::os::fd::{AsFd, AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::os::unix::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::time::Duration;
 
+use crate::kill::kill_groups;
 use crate::program_resume::{Pending, TOKEN_ENV, Token};
 use muster_descriptors::Sealing;
 
@@ -410,22 +412,18 @@ pub(crate) fn terminate_group(group: i32) {
     }
 }
 
-/// Kills what is left of a process group.
-pub(crate) fn kill_group(group: i32) {
-    // SAFETY: killpg with a positive group id signals that group and nothing else.
-    unsafe {
-        libc::killpg(group, libc::SIGKILL);
-    }
-}
+/// How long [`abandon`] keeps killing. Short because its callers hold the session's lock, and
+/// enough because a process that has only just started has had little time to start others.
+const ABANDON_WITHIN: Duration = Duration::from_millis(100);
 
 /// Ends a process started for a pane that will never exist, and reaps it: SIGKILL to its
 /// process group, since nothing it started has had a chance to matter yet.
 pub(crate) fn abandon(pid: i32) {
-    // SAFETY: killpg and kill with a positive id signal that group or process only; the child
-    // leads its own group because it started its own session. waitpid reaps this daemon's own
+    // The child leads its own group because it started its own session.
+    kill_groups(&[pid], ABANDON_WITHIN, "a pane that could not be made");
+    // SAFETY: kill with a positive id signals that process only. waitpid reaps this daemon's own
     // child and writes one int.
     unsafe {
-        libc::killpg(pid, libc::SIGKILL);
         libc::kill(pid, libc::SIGKILL);
         let mut status = 0;
         while libc::waitpid(pid, &raw mut status, 0) == -1
@@ -481,6 +479,15 @@ mod tests {
     use std::os::fd::AsFd;
 
     use super::*;
+    use crate::kill::testing;
+
+    #[test]
+    fn abandoning_a_process_ends_a_child_its_first_kill_missed() {
+        testing::first_kill_reaches_the_leader_alone();
+        let (leader, child) = testing::stubborn();
+        abandon(leader.id().cast_signed());
+        testing::assert_gone(child);
+    }
 
     #[test]
     fn a_flush_leaves_nothing_for_the_program_to_read() {
@@ -489,9 +496,9 @@ mod tests {
             .write_all(b"typed\n")
             .expect("written");
         let waiting = || queued(master.as_fd()).expect("readable").bytes;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
         while waiting() == 0 && std::time::Instant::now() < deadline {
-            std::thread::sleep(std::time::Duration::from_millis(10));
+            std::thread::sleep(Duration::from_millis(10));
         }
         assert_eq!(waiting(), 6);
         flush_input(master.as_fd()).expect("flushed");
