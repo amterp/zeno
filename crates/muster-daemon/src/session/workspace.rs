@@ -314,7 +314,7 @@ pub(crate) fn ask(shared: &Arc<Shared>, asked: proto::WorkspaceRequest) -> Reply
 
 pub(crate) fn change(
     shared: &Shared,
-    update: impl FnOnce(&Session, &mut workspace::WorkspaceState) -> Result<bool, Refused>,
+    update: impl FnOnce(&Session, &mut WorkspaceState) -> Result<bool, Refused>,
 ) -> Result<bool, NotChanged> {
     let mut session = shared.lock();
     if session.workspace.is_none() {
