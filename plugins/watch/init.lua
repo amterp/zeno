@@ -224,14 +224,14 @@ local function add(ctx)
   local life, err = lifetime(ctx)
   if not life then return refuse(err) end
   local condition, details
-  for _, kind in ipairs({ "pid", "pane", "every", "stream" }) do
+  for _, kind in ipairs({ "file", "pid", "pane", "every", "stream" }) do
     if conditions[kind] then
       local requested, invalid = conditions[kind].parse(ctx)
       if invalid then return refuse(invalid) end
       if requested then condition, details = kind, requested break end
     end
   end
-  if not condition then return refuse("choose a condition with --pane, --pid, or --cmd") end
+  if not condition then return refuse("choose a condition with --pane, --pid, --file, or --cmd") end
   local full = capacity(life.owner)
   if full then return refuse(full) end
 
@@ -522,6 +522,10 @@ conditions.pid = {
   end,
 }
 
+conditions.file = require("file"){
+  expire = expire, finish = finish, persist = persist, after_ms = after_ms,
+}
+
 local function poll_condition(ctx)
   local flags = ctx.flags
   if not flags.every then return end
@@ -687,6 +691,7 @@ local add_flags = {
   ["until"] = { type = "string", help = "Comma-separated states accepted for each watched pane." },
   ["fail-on-close"] = { type = "bool", help = "Fail as soon as a watched pane closes." },
   pid = { type = "int", help = "Watch this process ID until it exits." },
+  file = { type = "string", repeatable = true, help = "Watch for a path to appear or change." },
   cmd = { type = "string", help = "Shell command to monitor." },
   every = { type = "duration", help = "Repeat a command check after this duration." },
   match = { type = "string", help = "Match a stdout line with a Rust regex." },

@@ -110,6 +110,13 @@ impl Files {
 
     pub(super) fn stat(&self, path: &str, home: &str) -> Result<Option<FileStat>, IoFailure> {
         let path = path_in_home(path, home)?;
+        if path
+            .ancestors()
+            .skip(1)
+            .any(|parent| self.entries.get(parent).is_some_and(|entry| entry.content.is_some()))
+        {
+            return Err(IoFailure::new("io_error"));
+        }
         Ok(match self.entries.get(&path) {
             Some(Entry { content, modified_at_ms }) => Some(FileStat {
                 kind: if content.is_some() { "file" } else { "directory" },
@@ -121,6 +128,15 @@ impl Files {
             }
             None => None,
         })
+    }
+
+    pub(super) fn remove(&mut self, path: &str, home: &str) -> Result<(), IoFailure> {
+        let path = path_in_home(path, home)?;
+        if self.entries.get(&path).is_some_and(|entry| entry.content.is_none()) {
+            return Err(IoFailure::new("not_regular"));
+        }
+        self.entries.remove(&path);
+        Ok(())
     }
 }
 

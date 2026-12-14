@@ -677,6 +677,19 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     t.set(
+        "file_fixture",
+        lua.create_function(move |lua, (path, content): (String, Option<mlua::LuaString>)| {
+            let content = content.as_ref().map(mlua::LuaString::as_bytes);
+            with(lua, &this, |harness| {
+                harness
+                    .fixture_file(&path, content.as_deref())
+                    .map_err(|reason| format!("t.file_fixture: {reason}"))
+            })
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
         "advance",
         lua.create_function(move |lua, length: Value| {
             let length = match &length {

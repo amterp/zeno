@@ -334,6 +334,19 @@ impl RecordingHost {
         poison::lock(&self.execs, "plugin.test.exec").answers.push_back((delay, result));
     }
 
+    pub(super) fn fixture_file(&self, path: &str, content: Option<&[u8]>) -> Result<(), IoFailure> {
+        if let Some(content) = content {
+            self.write_file(
+                path,
+                content,
+                WriteFile { create_parents: true, ..WriteFile::default() },
+            )
+        } else {
+            let home = self.recorded().world.machine.home.clone();
+            poison::lock(&self.files, "plugin.test.fs").remove(path, &home)
+        }
+    }
+
     pub fn exec_requests(&self) -> Vec<(ExecId, Exec)> {
         poison::lock(&self.execs, "plugin.test.exec").requests.clone()
     }

@@ -153,6 +153,7 @@ const TEST_FUNCTIONS: &[Item] = items![
     V05 "t.resumed" "()" "How the handler that has waited longest on an intent went on after `t.finish` ended it: what `t.run_action` returns, or nil while every waiting handler still waits.";
     V05 "t.spawn_fixture" "(events)" "Give the next spawn scripted output and exit on the fake clock. Each event has an optional duration `at` from launch and one of `stdout`, `stderr`, or `exit_code`.";
     V05 "t.pid_fixture" "(pid, start_time_ns, [exit_after])" "Make a process available to `muster.proc.watch_pid` with the given start time and an optional duration until it exits.";
+    V05 "t.file_fixture" "(path, [content])" "Write bytes to the fake filesystem, creating parents. Omit content to remove the file.";
     V01 "t.run_command" "(argv, [{ pane, cwd }])" "Run a command as typed after `muster`: a string, or a list of words. Returns `{ waits = true }` when the handler waits on an intent.";
     V01 "t.fail_saves" "(failing)" "Make saving the store fail, as a full disk does.";
     V01 "t.now_ms" "()" "The fake clock's time.";

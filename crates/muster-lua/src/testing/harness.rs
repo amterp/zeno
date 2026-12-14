@@ -340,6 +340,10 @@ impl Harness {
         self.host.fixture_pid(pid, start_time_ns, exit_after);
     }
 
+    pub(super) fn fixture_file(&self, path: &str, content: Option<&[u8]>) -> Result<(), String> {
+        self.host.fixture_file(path, content).map_err(|failure| failure.reason.to_owned())
+    }
+
     /// How the handler that has waited longest went on, once it has.
     pub fn resumed(&mut self) -> Option<Ran> {
         self.resumed.pop_front()
