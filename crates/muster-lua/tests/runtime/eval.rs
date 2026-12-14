@@ -78,6 +78,19 @@ fn a_script_that_fails_says_where_and_keeps_what_it_printed() {
 }
 
 #[test]
+fn workspace_reads_are_empty_without_a_workstation() {
+    let mut bench = Bench::new();
+    bench.pane("otter");
+    let outcome = done(bench.runtime.start_eval(&eval(
+        "assert(#muster.windows() == 0 and #muster.displays() == 0)\n\
+         assert(#muster.tabs() == 0 and #muster.tabs('unknown') == 0)\n\
+         assert(muster.window.focused() == nil and muster.pane.focused() == nil)\n\
+         assert(muster.tab.active() == nil and muster.tab.active('unknown') == nil)",
+    )));
+    assert_eq!(outcome.exit, 0, "{outcome:?}");
+}
+
+#[test]
 fn a_script_waits_on_a_verb_it_awaits_and_goes_on_from_its_ending() {
     let mut bench = Bench::new();
     bench.pane("otter");

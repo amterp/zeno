@@ -335,7 +335,9 @@ impl Session {
             .filter(|closed| closed.reopening || closed.until_ms > now_ms)
             .map(|closed| closed.pane.name.clone())
             .collect();
-        muster_lua::host::World { panes, closed, ..muster_lua::host::World::default() }
+        let workspace =
+            self.workspace().map_or_else(Default::default, crate::plugins::workspace::project);
+        muster_lua::host::World { panes, closed, workspace, ..muster_lua::host::World::default() }
     }
 
     /// Sets or removes the settings a plugin has for one pane alone, each checked against the

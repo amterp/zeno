@@ -24,6 +24,7 @@ mod spawn;
 mod store;
 pub(crate) mod usage;
 mod worker;
+pub(crate) mod workspace;
 mod world;
 
 use std::collections::VecDeque;

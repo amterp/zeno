@@ -211,6 +211,7 @@ end
 
 local pane_verbs = setmetatable_({
   lifecycle = raw.pane_lifecycle,
+  focused = function() return pane_from(raw.focused_pane()) end,
   rename = function(reference, name, opts)
     return on_pane("rename", reference, opts, function(given) given.name = name end)
   end,
@@ -365,6 +366,15 @@ muster = setmetatable_({
   group_defaults = raw.group_defaults,
   panes = panes,
   pane = pane_verbs,
+  windows = function() return readonly(raw.windows(), "workspace windows") end,
+  window = {
+    focused = function() return readonly(raw.focused_window(), "a window") end,
+  },
+  tabs = function(window) return readonly(raw.tabs(window), "workspace tabs") end,
+  tab = {
+    active = function(window) return readonly(raw.active_tab(window), "a tab") end,
+  },
+  displays = function() return readonly(raw.displays(), "workspace displays") end,
   canvas = canvas,
   groups = function() return readonly(raw.groups(), "a group") end,
   group = function(name)

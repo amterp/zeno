@@ -29,6 +29,7 @@ pub mod spawn_output;
 pub mod store;
 pub mod testing;
 mod watch;
+pub mod workspace;
 
 pub use plugin::{Captured, Interrupts, Limits, Logged};
 pub use runtime::Runtime;

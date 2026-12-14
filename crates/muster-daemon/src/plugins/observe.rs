@@ -394,6 +394,7 @@ fn every_public_event_kind_has_a_producer() {
     let sources = [
         include_str!("observe.rs"),
         include_str!("worker.rs"),
+        include_str!("workspace.rs"),
         include_str!("../api/linked.rs"),
         include_str!("../messages/helper_facts.rs"),
         include_str!("../messages/holding.rs"),

@@ -1,0 +1,132 @@
+use std::sync::Arc;
+
+use mlua::{Lua, Table, Value};
+use serde::Serialize;
+
+use crate::convert::json_to_lua;
+use crate::plugin::{Shared, located};
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Workspace {
+    pub windows: Vec<Window>,
+    pub focused_window: Option<String>,
+    pub focused_pane: Option<String>,
+    pub displays: Vec<Display>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Window {
+    pub id: String,
+    pub title: Option<String>,
+    pub open: bool,
+    pub active_tab: Option<String>,
+    pub frame: Option<Frame>,
+    pub display: Option<String>,
+    pub full_screen: bool,
+    #[serde(skip)]
+    pub tabs: Vec<Tab>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Tab {
+    pub id: String,
+    pub window: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Frame {
+    #[serde(rename = "x")]
+    pub x_points: f64,
+    #[serde(rename = "y")]
+    pub y_points: f64,
+    #[serde(rename = "w")]
+    pub width_points: f64,
+    #[serde(rename = "h")]
+    pub height_points: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Display {
+    pub id: String,
+    pub name: String,
+    pub frame: Option<Frame>,
+    pub visible_frame: Option<Frame>,
+    pub scale: f64,
+    pub primary: bool,
+}
+
+impl Workspace {
+    fn window(&self, id: Option<&str>) -> Option<&Window> {
+        match id {
+            Some(id) => self.windows.iter().find(|window| window.id == id),
+            None => self.focused_window(),
+        }
+    }
+
+    fn focused_window(&self) -> Option<&Window> {
+        let id = self.focused_window.as_deref()?;
+        self.windows.iter().find(|window| window.id == id && window.open)
+    }
+}
+
+impl Window {
+    fn active_tab(&self) -> Option<&Tab> {
+        let id = self.active_tab.as_deref()?;
+        self.tabs.iter().find(|tab| tab.id == id)
+    }
+}
+
+fn to_lua(lua: &Lua, record: impl Serialize) -> mlua::Result<Value> {
+    let json = serde_json::to_value(record).map_err(mlua::Error::external)?;
+    json_to_lua(lua, &json)
+}
+
+pub(crate) fn register(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlua::Result<()> {
+    let this = Arc::clone(shared);
+    raw.set("windows", located(lua, move |lua, ()| to_lua(lua, &this.world().workspace.windows))?)?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "focused_window",
+        located(lua, move |lua, ()| to_lua(lua, this.world().workspace.focused_window()))?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "tabs",
+        located(lua, move |lua, window: Option<String>| {
+            let world = this.world();
+            let tabs = world.workspace.window(window.as_deref()).map_or(&[][..], |w| &w.tabs);
+            to_lua(lua, tabs)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "active_tab",
+        located(lua, move |lua, window: Option<String>| {
+            let world = this.world();
+            let tab = world.workspace.window(window.as_deref()).and_then(Window::active_tab);
+            to_lua(lua, tab)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "focused_pane",
+        located(lua, move |lua, ()| {
+            let world = this.world();
+            let pane = world.workspace.focused_pane.as_deref().and_then(|id| {
+                world.panes.iter().find(|pane| pane.record.pane == id && !pane.record.hidden)
+            });
+            to_lua(lua, pane)
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "displays",
+        located(lua, move |lua, ()| to_lua(lua, &this.world().workspace.displays))?,
+    )?;
+    Ok(())
+}

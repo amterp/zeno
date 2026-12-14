@@ -55,6 +55,12 @@ const FUNCTIONS: &[Item] = items![
     V02 "muster.group_defaults" "({ default, named })" "Declare a default policy and policies for named groups, applied when a group is made.";
     V02 "muster.panes" "([filter])" "Read local and linked panes. Filters are owned, harness, state, kind, directory, parent and helper.";
     V01 "muster.pane" "(ref)" "Read one pane by ID, callsign or name. Returns nil when absent.";
+    V05 "muster.pane.focused" "()" "Read the pane with the workstation keyboard, or nil.";
+    V05 "muster.windows" "()" "Read the workstation's saved windows, including closed ones. Each has an id, open flag, optional title, active_tab, frame and display, and a full_screen flag.";
+    V05 "muster.window.focused" "()" "Read the focused workstation window, or nil.";
+    V05 "muster.tabs" "([window_id])" "Read a window's tabs in order. Each has an id and its window's id. Omit window_id to use the focused window.";
+    V05 "muster.tab.active" "([window_id])" "Read the tab a window shows, or nil. Omit window_id to use the focused window.";
+    V05 "muster.displays" "()" "Read the last displays the workstation saw. Each has id, name, frame, visible_frame, scale and primary. Rectangles use x, y, w and h in logical points from the primary display's top left. A daemon without a workspace returns empty lists and nil single records.";
     V05 "muster.pane.lifecycle" "(id)" "Read a local or linked pane by ID. Returns `open`, `closed` while it can be reopened, or `unknown`. Linked panes reflect the last known state while the link is down.";
     V05 "muster.pane.rename" "(pane, name, [opts])" "Name a pane, or take its name away with nil. `pane` is a pane, its ID or its callsign. Returns an intent, as every function under `muster.pane` does.";
     V05 "muster.pane.color" "(pane, color, [opts])" "Color a pane with a terminal hue or #rrggbb, or take its color away with nil.";
@@ -292,7 +298,19 @@ const SCHEMA_SINCE: &[(&str, &str)] = &[
 ];
 
 /// Events newer than the first Lua API release.
-const EVENT_SINCE: &[(&str, &str)] = &[("pane.parent", V03)];
+const EVENT_SINCE: &[(&str, &str)] = &[
+    ("pane.parent", V03),
+    ("window.opened", V05),
+    ("window.closed", V05),
+    ("window.focused", V05),
+    ("window.frame_changed", V05),
+    ("displays.changed", V05),
+    ("tab.opened", V05),
+    ("tab.closed", V05),
+    ("tab.focused", V05),
+    ("tab.reordered", V05),
+    ("pane.focused", V05),
+];
 
 struct Record {
     name: &'static str,
@@ -645,9 +663,11 @@ mod tests {
         let proc: Table = lua.named_registry_value("reference.proc").unwrap();
         exported.extend(names(&proc, "muster.proc."));
         exported.extend(names(&muster.get("pane").unwrap(), "muster.pane."));
-        // `muster.canvas` only holds its functions, so it has no row of its own.
-        assert!(exported.remove("muster.canvas"));
-        exported.extend(names(&muster.get("canvas").unwrap(), "muster.canvas."));
+        for namespace in ["canvas", "window", "tab"] {
+            let name = format!("muster.{namespace}");
+            assert!(exported.remove(&name));
+            exported.extend(names(&muster.get(namespace).unwrap(), &format!("{name}.")));
+        }
         exported.extend(names(&muster.get("store").unwrap(), "store:"));
         exported.extend(names(&lua.globals().get("reference_timer").unwrap(), "timer."));
         exported.extend(names(&lua.globals().get("reference_watch").unwrap(), "watch:"));

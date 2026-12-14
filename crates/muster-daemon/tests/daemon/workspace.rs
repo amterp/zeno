@@ -119,6 +119,200 @@ fn workspace_events(events: &[proto::Event]) -> Vec<u64> {
         .collect()
 }
 
+fn eval(control: &mut Control, source: &str) -> serde_json::Value {
+    let asked = session(S::RunLua(proto::session_request::RunLua {
+        source: source.to_string(),
+        ..Default::default()
+    }));
+    let answer = control.ask(asked).answer;
+    let Some(proto::answer::Detail::LuaRan(went)) = answer.detail else {
+        panic!("Lua returned {answer:?}");
+    };
+    assert_eq!(went.exit, 0, "{went:?}");
+    serde_json::from_str(went.json.as_deref().expect("a value returned by Lua")).unwrap()
+}
+
+#[test]
+fn lua_reads_windows_tabs_displays_and_the_keyboard_from_the_workspace() {
+    let local = workstation();
+    let mut control = local.connect();
+    make(&mut control, create("pane-of-t1", in_new_tab("t1")));
+    let remote = daemon();
+    let mut remote_control = remote.connect();
+    make(&mut remote_control, create("pane-of-t2", in_new_tab("t2")));
+    let mut events = local.api();
+    events.subscribe(&[api::Topic::Panes]);
+    let mut logging = following(&local);
+    let _link = crate::linked::link(&local, &remote, &mut logging, 1);
+    events.event_matching("the workspace's linked pane", |event| {
+        matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "pane-of-t2"))
+    });
+    let mut first = window("window-1", &["t1", "t2"]);
+    first.tabs[1].regions[0].daemon = "far".into();
+    expect(
+        &mut control,
+        asking(Ask::PutWindow(workspace_request::PutWindow { window: Some(first) })),
+        proto::Outcome::Done,
+    );
+    let mut closed = window("window-2", &["t3"]);
+    closed.open = false;
+    expect(
+        &mut control,
+        asking(Ask::PutWindow(workspace_request::PutWindow { window: Some(closed) })),
+        proto::Outcome::Done,
+    );
+    report_displays(&mut control);
+    expect(
+        &mut control,
+        asking(Ask::FocusWindow(workspace_request::FocusWindow { window_id: "window-1".into() })),
+        proto::Outcome::Done,
+    );
+
+    assert_eq!(
+        eval(
+            &mut control,
+            r#"
+local focused = muster.window.focused()
+local tabs = muster.tabs()
+local closed = muster.windows()[2]
+local display = muster.displays()[1]
+return {
+  window = focused.id, frame = focused.frame, tab = muster.tab.active().id,
+  pane = muster.pane.focused().pane, tabs = {tabs[1].id, tabs[2].id},
+  closed = {closed.id, closed.open, muster.tabs(closed.id)[1].window},
+  display = {display.id, display.scale, display.primary, display.visible_frame.y}
+}
+"#,
+        ),
+        serde_json::json!({
+            "window": "window-1", "frame": {"x": 40.0, "y": 60.0, "w": 1400.0, "h": 900.0},
+            "tab": "t1", "pane": "pane-of-t1", "tabs": ["t1", "t2"],
+            "closed": ["window-2", false, "window-2"], "display": ["display-1", 2.0, true, 38.0],
+        }),
+    );
+    expect(
+        &mut control,
+        asking(Ask::ShowTab(workspace_request::ShowTab {
+            window_id: "window-1".into(),
+            tab: "t2".into(),
+        })),
+        proto::Outcome::Done,
+    );
+    assert_eq!(
+        eval(&mut control, "return muster.pane.focused().pane"),
+        serde_json::json!("pane-of-t2")
+    );
+    assert_eq!(
+        eval(
+            &mut remote_control,
+            "return {#muster.windows(), #muster.tabs(), #muster.displays(), muster.pane.focused() == nil}",
+        ),
+        serde_json::json!([0, 0, 0, true])
+    );
+}
+
+const WATCH_WORKSPACE: &str = r#"
+muster.on({
+  "window.opened", "window.closed", "window.focused", "window.frame_changed",
+  "tab.opened", "tab.closed", "tab.focused", "tab.reordered",
+  "pane.focused", "displays.changed"
+}, function(ev)
+  muster.log.info("workspace_observed", {
+    kind = ev.kind, window = ev.window or "", tab = ev.tab or "", pane = ev.pane or "",
+    tabs = ev.tabs and table.concat(ev.tabs, ",") or "",
+  })
+end)
+"#;
+
+fn observed(control: &mut Control) -> Vec<serde_json::Value> {
+    let asked = session(S::ReadPluginLog(proto::session_request::ReadPluginLog {
+        name: "workspace_fixture".into(),
+        last: 100,
+        ..Default::default()
+    }));
+    let answer = expect(control, asked, proto::Outcome::Done).answer;
+    let Some(proto::answer::Detail::PluginLog(log)) = answer.detail else {
+        panic!("the fixture's log returned {:?}", answer.detail);
+    };
+    let records: Vec<_> = log
+        .lines
+        .iter()
+        .map(|line| serde_json::from_str::<serde_json::Value>(line).unwrap())
+        .filter(|line| line["event"] == "plugin.workspace_fixture.workspace_observed")
+        .collect();
+    assert!(!records.is_empty(), "the fixture logged {:?}", log.lines);
+    records
+}
+
+#[test]
+fn lua_observes_workspace_changes_once_even_when_the_shell_echoes_focus() {
+    let files = [
+        ("plugin.toml", "name = 'workspace_fixture'\nversion = '1.0.0'\napi = '0.5'"),
+        ("init.lua", WATCH_WORKSPACE),
+    ];
+    let daemon = Daemon::start_with_plugins(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("workspace_fixture", &files)],
+    );
+    let mut control = daemon.connect();
+    plugins_settled(&mut control, "workspace_fixture");
+    configure(&mut control);
+    make(&mut control, create("pane-of-t1", in_new_tab("t1")));
+    make(&mut control, create("pane-of-t2", in_new_tab("t2")));
+    put(&mut control, "window-1", &["t1", "t2"]);
+    put(&mut control, "window-2", &["t3"]);
+
+    let focus =
+        asking(Ask::FocusWindow(workspace_request::FocusWindow { window_id: "window-1".into() }));
+    expect(&mut control, focus.clone(), proto::Outcome::Done);
+    let echoed = control.ask(focus).answer;
+    assert!(matches!(echoed.outcome(), proto::Outcome::Done | proto::Outcome::AlreadySo));
+    let shown = asking(Ask::ShowTab(workspace_request::ShowTab {
+        window_id: "window-1".into(),
+        tab: "t2".into(),
+    }));
+    expect(&mut control, shown.clone(), proto::Outcome::Done);
+    expect(&mut control, shown, proto::Outcome::AlreadySo);
+
+    for ask in [
+        Ask::MoveTab(workspace_request::MoveTab {
+            tab: "t2".into(),
+            window_id: "window-1".into(),
+            before: Some("t1".into()),
+        }),
+        Ask::MoveTab(workspace_request::MoveTab {
+            tab: "t1".into(),
+            window_id: "window-2".into(),
+            before: Some("t3".into()),
+        }),
+        Ask::DropTabs(workspace_request::DropTabs { tabs: vec!["t1".into()] }),
+        Ask::SetOpen(workspace_request::SetOpen { window_id: "window-2".into(), open: false }),
+    ] {
+        expect(&mut control, asking(ask), proto::Outcome::Done);
+    }
+    report_displays(&mut control);
+    plugins_settled(&mut control, "workspace_fixture");
+    let records = observed(&mut control);
+    let fields = |kind: &str, field: &str| -> Vec<String> {
+        records
+            .iter()
+            .filter(|record| record["kind"] == kind)
+            .map(|record| record[field].as_str().unwrap().to_string())
+            .collect()
+    };
+    assert_eq!(fields("window.opened", "window"), ["window-1", "window-2"]);
+    assert_eq!(fields("displays.changed", "kind"), ["displays.changed"]);
+    assert_eq!(fields("window.frame_changed", "window"), ["window-1", "window-2"]);
+    assert_eq!(fields("window.closed", "window"), ["window-2"]);
+    assert_eq!(fields("tab.opened", "tab"), ["t1", "t2", "t3"]);
+    assert_eq!(fields("tab.closed", "tab"), ["t1"]);
+    assert_eq!(fields("tab.reordered", "tabs"), ["t2,t1", "t1,t3"]);
+    assert_eq!(fields("tab.focused", "tab"), ["t1", "t3", "t2"]);
+    assert_eq!(fields("window.focused", "window"), ["window-1"]);
+    assert_eq!(fields("pane.focused", "pane"), ["pane-of-t1", "pane-of-t2"]);
+}
+
 #[test]
 fn a_daemon_no_app_configured_keeps_no_workspace() {
     let daemon = daemon();

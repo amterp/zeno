@@ -31,6 +31,12 @@ impl Session {
         if self.workspace.as_ref() == Some(&workspace) {
             return;
         }
+        if let (Some(feed), Some(before)) = (api.plugin_feed(), self.workspace.as_ref()) {
+            crate::plugins::workspace::changed(feed, before, &workspace, |pane| {
+                self.api_panes.get(pane).is_some_and(|pane| !pane.hidden)
+                    || api.linked.pane(pane).is_some_and(|(pane, _)| !pane.hidden)
+            });
+        }
         api.workspace_changed(&workspace);
         self.workspace = Some(workspace.clone());
         self.emit_volatile(Payload::WorkspaceChanged(proto::WorkspaceEvent {

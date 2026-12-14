@@ -288,6 +288,7 @@ pub use crate::records::{Group, Pane};
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct World {
     pub panes: Vec<Pane>,
+    pub workspace: crate::workspace::Workspace,
     /// Panes that are closed and can still be reopened, by id.
     pub closed: Vec<String>,
     pub groups: Vec<Group>,
@@ -697,6 +698,16 @@ kinds!(
     Resync => "resync" ["dropped"] "Events were dropped or a plugin was enabled.",
     ConfigChanged => "config.changed" [] "This plugin's settings changed.",
     DaemonStarted => "daemon.started" ["how"] "The daemon loaded its plugins after a start, restore or handoff.",
+    WindowOpened => "window.opened" ["window"] "The workspace now records a window as open.",
+    WindowClosed => "window.closed" ["window"] "The workspace now records a window as closed.",
+    WindowFocused => "window.focused" ["window"] "The workspace records a different window in front.",
+    WindowFrameChanged => "window.frame_changed" ["window", "frame", "display"] "A window's recorded frame or display changed.",
+    DisplaysChanged => "displays.changed" ["displays"] "The displays the workstation reported changed.",
+    TabOpened => "tab.opened" ["window", "tab"] "A tab joined the workspace.",
+    TabClosed => "tab.closed" ["window", "tab"] "A tab left the workspace.",
+    TabFocused => "tab.focused" ["window", "tab"] "An open window has a different active tab.",
+    TabReordered => "tab.reordered" ["window", "tabs"] "A window's existing tabs changed order or a tab moved into the window. Tabs lists the resulting order.",
+    PaneFocused => "pane.focused" ["window", "tab", "daemon"] "The workstation keyboard moved to this pane.",
 );
 
 /// Which observation kinds any loaded listener wants, so that a daemon builds no others.
