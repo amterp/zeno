@@ -18,8 +18,9 @@ use muster_harness::requests::{create, in_new_tab, make, snapshot};
 use muster_harness::{Control, Daemon, until};
 
 use crate::workspace::{
-    answer, change, focus_tab, get, in_window, keyboard_in, last_view, listed, one_window, quiet,
-    quiet_session, read_window, showing_in, start, two_windows, until_workspace, window,
+    answer, bare, change, configured, focus_tab, get, in_window, keyboard_in, last_view, listed,
+    one_window, quiet, quiet_session, read_window, showing_in, start, two_windows, until_workspace,
+    window,
 };
 
 fn bounds(x_fraction: f32) -> FloatingBounds {
@@ -157,6 +158,63 @@ fn a_pane_floated_over_its_window_stays_drawn_across_a_tab_switch() {
     assert_ne!(keyboard_in("window-1"), Some(pane.clone()), "the tab gone to took no keys");
     assert!(!tiled("window-1").contains(&pane), "the pane is in no tab's tree");
     assert_eq!(listed("window-1").len(), 2);
+}
+
+/// What the daemon keeps of the floats over a window: each pane, and the machine it names.
+fn kept_on(workspace: &daemon_proto::WorkspaceSnapshot, name: &str) -> Vec<(String, String)> {
+    let floats = &window(workspace, name).floating;
+    floats.iter().map(|float| (float.daemon.clone(), float.pane_id.clone())).collect()
+}
+
+/// The daemon places a pane under its own name for itself until the windows say what they call
+/// it, which a fresh window does only after the daemon has the window.
+#[test]
+fn a_pane_floated_before_the_windows_name_their_daemon_stays_floating() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let mut control = configured(&daemon);
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, create("p2", in_new_tab("t2")));
+    change(&mut control, Ask::PutWindow(ask::PutWindow { window: Some(bare("window-1", true)) }));
+    change(
+        &mut control,
+        Ask::PutFloat(ask::PutFloat {
+            window_id: "window-1".to_string(),
+            daemon: "local".to_string(),
+            pane_id: "p2".to_string(),
+            bounds: Some(daemon_bounds(0.1)),
+            ..ask::PutFloat::default()
+        }),
+    );
+    assert_eq!(floats_over(&mut control, "p2"), Some("window-1".to_string()));
+
+    one_window(&daemon, &daemon.muster_config_naming("laptop", &[]));
+
+    until("the pane to be drawn floating", || floats("window-1") == ["p2"], String::new);
+    let settled = quiet(&mut control);
+    assert_eq!(kept_on(&settled, "window-1"), [("laptop".to_string(), "p2".to_string())]);
+    assert_eq!(floats_over(&mut control, "p2"), Some("window-1".to_string()));
+    assert_eq!(floats("window-1"), ["p2"]);
+}
+
+#[test]
+fn a_floating_pane_stays_when_the_config_renames_its_machine() {
+    let turn = quiet_session();
+    let daemon = Daemon::start_built();
+    one_window(&daemon, &daemon.muster_config_naming("laptop", &[]));
+    let mut control = daemon.connect();
+    let pane = a_floating_pane("window-1");
+    let settled = quiet(&mut control);
+    assert_eq!(kept_on(&settled, "window-1"), [("laptop".to_string(), pane.clone())]);
+
+    turn.relaunch();
+    muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
+    one_window(&daemon, &daemon.muster_config_naming("home", &[]));
+
+    until("the pane to be drawn floating", || floats("window-1") == [pane.clone()], String::new);
+    let settled = quiet(&mut control);
+    assert_eq!(kept_on(&settled, "window-1"), [("home".to_string(), pane.clone())]);
+    assert_eq!(floats_over(&mut control, &pane), Some("window-1".to_string()));
 }
 
 /// Whether `window` takes a click on a custom link in `pane`, and what it opens.

@@ -2000,6 +2000,12 @@ over that window's arrangement file, so a last tab switch that never reached the
 next launch. A workspace that holds no window is filled from the files instead, which is how an install that
 predates the store gets one (Fencil: `workspace-sync-conflict-rule`).
 
+The windows call each daemon by its `id` in the config file, and every place recorded in the workspace names its
+daemon that way. The workstation's daemon records its own panes under `local` until the windows first tell it their
+name for it. When that name is new or changes, the daemon moves what it recorded to the new one. The core hides a
+pane that claims to float over a window with no place recorded there, but not while the workspace has yet to list
+that pane's daemon, since its place may still be under the old name.
+
 The daemon still holds a window as closed when somebody reopens it here, so it is told the window is open before
 its account of that window is applied. A window a launch brings back is not one of these: if it was closed at the
 daemon while Muster was not running, it is shut.

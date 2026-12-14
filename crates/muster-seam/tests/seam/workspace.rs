@@ -1129,7 +1129,7 @@ fn keyboard_pane(workspace: &WorkspaceSnapshot, tab: &str) -> Option<String> {
 }
 
 /// A connection to a daemon told to keep a workspace, before any window has attached to it.
-fn configured(daemon: &Daemon) -> Control {
+pub(crate) fn configured(daemon: &Daemon) -> Control {
     let mut control = daemon.connect();
     let links = session_request::Request::SetMachineLinks(daemon_proto::SetMachineLinks::default());
     assert_eq!(control.ask(session(links)).outcome(), daemon_proto::Outcome::Done);
@@ -1141,7 +1141,7 @@ fn frame_of(workspace: &WorkspaceSnapshot, name: &str) -> Option<wire::Frame> {
 }
 
 /// A window with no tabs, as something other than this app would add one.
-fn bare(name: &str, open: bool) -> wire::Window {
+pub(crate) fn bare(name: &str, open: bool) -> wire::Window {
     wire::Window {
         window_id: name.to_string(),
         title: None,

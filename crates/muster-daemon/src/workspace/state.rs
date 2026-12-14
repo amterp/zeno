@@ -7,14 +7,17 @@
 //!
 //! Pure: no clock, no socket, no file. The time is the caller's to give.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 
 use muster_core::composition::{
-    Daemon, DaemonId, FontSizes, Frame, Presentation, SavedTab, WindowName,
+    Daemon, DaemonId, Endpoint, FontSizes, Frame, Presentation, SavedTab, WindowName,
 };
 use muster_core::floating::StackPosition;
 use muster_core::mirror::backend::{PaneId, TabId};
+
+/// What a daemon calls itself until the windows say what they call it.
+const UNNAMED: &str = "local";
 
 /// Where a window-scoped floating pane sits, as fractions of its window's content area with a
 /// top-left origin.
@@ -291,6 +294,58 @@ pub(crate) struct Parts {
     pub(crate) removed: Vec<(TabId, PaneId)>,
     pub(crate) departed_parts: Vec<(TabId, DaemonId)>,
     pub(crate) displays: Vec<DisplayInfo>,
+}
+
+impl Parts {
+    /// Moves what is recorded for the daemon called `was` to `now`, keeping one record of a pane
+    /// or tab both have: of two floats the newer, and of two regions the one under `now`, on
+    /// the pane whichever of them has the keyboard is on.
+    fn rename_daemon(&mut self, was: &DaemonId, now: &DaemonId) {
+        for tab in self.windows.iter_mut().flat_map(|record| &mut record.tabs) {
+            let Some(old) = tab.regions.iter().position(|region| &region.daemon == was) else {
+                continue;
+            };
+            if tab.regions.iter().any(|region| &region.daemon == now) {
+                let old = tab.regions.remove(old);
+                let kept = tab.regions.iter_mut().find(|region| &region.daemon == now);
+                if let Some(kept) = kept.filter(|_| old.keyboard) {
+                    kept.keyboard = true;
+                    kept.pane = old.pane.or(kept.pane.take());
+                }
+            } else {
+                tab.regions[old].daemon = now.clone();
+            }
+        }
+
+        let revs = |daemon: &DaemonId| -> BTreeMap<PaneId, u64> {
+            let entries = self.windows.iter().flat_map(|record| &record.floating);
+            entries
+                .filter(|entry| &entry.daemon == daemon)
+                .map(|entry| (entry.pane_id.clone(), entry.rev))
+                .collect()
+        };
+        let (under_was, under_now) = (revs(was), revs(now));
+        for record in &mut self.windows {
+            record.floating.retain(|entry| {
+                let pane = &entry.pane_id;
+                if &entry.daemon == was {
+                    under_now.get(pane).is_none_or(|rev| entry.rev > *rev)
+                } else {
+                    &entry.daemon != now || under_was.get(pane).is_none_or(|rev| entry.rev >= *rev)
+                }
+            });
+            for entry in record.floating.iter_mut().filter(|entry| &entry.daemon == was) {
+                entry.daemon = now.clone();
+            }
+            let floating = &record.floating;
+            let takes_keys = |pane: &PaneId| {
+                floating.iter().any(|entry| &entry.pane_id == pane && !entry.minimized)
+            };
+            if !record.focused_float.as_ref().is_none_or(takes_keys) {
+                record.focused_float = None;
+            }
+        }
+    }
 }
 
 /// What every window of one install holds.
@@ -1111,16 +1166,45 @@ impl WorkspaceState {
             .ok_or_else(|| Refused::NoSuchFloat(pane.clone()))
     }
 
+    /// What the windows call the daemon serving `socket`, or [`UNNAMED`] until they have said.
+    pub(crate) fn own_name(&self, socket: &str) -> DaemonId {
+        listed_at(&self.parts.daemons, socket).cloned().unwrap_or_else(|| DaemonId::new(UNNAMED))
+    }
+
+    /// Moves what the daemon serving `socket` recorded as [`UNNAMED`] to the name the windows
+    /// have given it: for a change that read its name before they did.
+    pub(crate) fn correct_own_name(&mut self, socket: &str) -> Result<bool, Refused> {
+        let unnamed = DaemonId::new(UNNAMED);
+        let now = self.own_name(socket);
+        if now == unnamed || self.parts.daemons.iter().any(|daemon| daemon.id == unnamed) {
+            return Ok(false);
+        }
+        self.change(|parts| {
+            parts.rename_daemon(&unnamed, &now);
+            Ok(())
+        })
+    }
+
     /// Replaces what the windows share: the attached daemons, each pane's text size, and the
     /// panes and tab parts waiting on a machine that was unreachable.
+    ///
+    /// The windows look a pane up by its daemon's name, so when they call the daemon serving
+    /// `socket` something new, what it recorded under its old name moves to the new one.
     pub(crate) fn put_shared(
         &mut self,
+        socket: &str,
         daemons: Vec<Daemon>,
         font_sizes: FontSizes,
         removed: Vec<(TabId, PaneId)>,
         departed_parts: Vec<(TabId, DaemonId)>,
     ) -> Result<bool, Refused> {
+        let was = self.own_name(socket);
         self.change(|parts| {
+            if let Some(now) = listed_at(&daemons, socket)
+                && daemons.iter().all(|daemon| daemon.id != was)
+            {
+                parts.rename_daemon(&was, now);
+            }
             parts.daemons = daemons;
             parts.font_sizes = font_sizes;
             parts.removed = removed;
@@ -1168,6 +1252,22 @@ impl WorkspaceState {
     }
 }
 
+/// The entry of `daemons` that is the one serving `socket`: the one at that socket, else one
+/// whose socket was left to Muster, else any on this machine.
+fn listed_at<'a>(daemons: &'a [Daemon], socket: &str) -> Option<&'a DaemonId> {
+    let local = || {
+        daemons.iter().filter_map(|daemon| match &daemon.endpoint {
+            Endpoint::Local { socket_path } => Some((&daemon.id, socket_path.as_deref())),
+            Endpoint::Ssh { .. } => None,
+        })
+    };
+    local()
+        .find(|(_, path)| *path == Some(socket))
+        .or_else(|| local().find(|(_, path)| path.is_none()))
+        .or_else(|| local().next())
+        .map(|(id, _)| id)
+}
+
 fn check_daemons(daemons: &[Daemon]) -> Result<(), Refused> {
     let mut seen = BTreeSet::new();
     match daemons.iter().find(|daemon| !seen.insert(&daemon.id)) {
@@ -1192,9 +1292,34 @@ fn check_displays(displays: &[DisplayInfo]) -> Result<(), Refused> {
 
 #[cfg(test)]
 mod tests {
-    use muster_core::composition::{Endpoint, PaneKey, SavedRegion};
+    use muster_core::composition::{PaneKey, SavedRegion};
 
     use super::*;
+
+    const SOCKET: &str = "/run/muster.sock";
+
+    fn daemon_at(id: &str, socket_path: Option<&str>) -> Daemon {
+        Daemon {
+            id: DaemonId::new(id),
+            endpoint: Endpoint::Local { socket_path: socket_path.map(str::to_string) },
+        }
+    }
+
+    fn name_daemons(state: &mut WorkspaceState, daemons: Vec<Daemon>) {
+        state.put_shared(SOCKET, daemons, FontSizes::default(), vec![], vec![]).expect("put");
+    }
+
+    fn machines_of(state: &WorkspaceState, name: &str) -> (Vec<String>, Vec<String>) {
+        let window = state.window(&WindowName::new(name)).expect("the window");
+        (
+            window
+                .tabs
+                .iter()
+                .flat_map(|tab| tab.regions.iter().map(|region| region.daemon.to_string()))
+                .collect(),
+            window.floating.iter().map(|entry| entry.daemon.to_string()).collect(),
+        )
+    }
 
     fn tab(id: &str) -> SavedTab {
         SavedTab {
@@ -1676,7 +1801,7 @@ mod tests {
         let departed = vec![(TabId::new("b"), DaemonId::new("devenv"))];
 
         let changed = state
-            .put_shared(vec![local.clone()], font_sizes, removed.clone(), departed.clone())
+            .put_shared(SOCKET, vec![local.clone()], font_sizes, removed.clone(), departed.clone())
             .expect("put");
 
         assert!(changed);
@@ -1686,10 +1811,95 @@ mod tests {
         assert_eq!(state.parts().departed_parts, departed);
 
         assert_eq!(
-            state.put_shared(vec![local.clone(), local], FontSizes::default(), vec![], vec![]),
+            state.put_shared(
+                SOCKET,
+                vec![local.clone(), local],
+                FontSizes::default(),
+                vec![],
+                vec![]
+            ),
             Err(Refused::DaemonListedTwice(DaemonId::new("local")))
         );
         assert_eq!(state.parts().removed, removed);
+    }
+
+    #[test]
+    fn what_a_daemon_recorded_follows_the_name_the_windows_give_it() {
+        let mut state = WorkspaceState::default();
+        state.put_window(window("window-1", &["a"])).expect("window-1");
+        state.put_float(&WindowName::new("window-1"), floating("p1"), 0).expect("float");
+        let pane = PaneId::new("p1");
+        state.set_focused_float(&WindowName::new("window-1"), Some(&pane)).expect("focus");
+
+        name_daemons(&mut state, vec![daemon_at("laptop", Some(SOCKET))]);
+        assert_eq!(
+            machines_of(&state, "window-1"),
+            (vec!["laptop".to_string()], vec!["laptop".to_string()])
+        );
+        let held = state.window(&WindowName::new("window-1")).expect("the window");
+        assert_eq!(held.focused_float, Some(pane));
+
+        name_daemons(&mut state, vec![daemon_at("other", Some("/x")), daemon_at("home", None)]);
+        assert_eq!(
+            machines_of(&state, "window-1"),
+            (vec!["home".to_string()], vec!["home".to_string()])
+        );
+    }
+
+    #[test]
+    fn a_daemon_the_windows_still_list_or_do_not_name_keeps_its_records() {
+        let mut state = WorkspaceState::default();
+        state.put_window(window("window-1", &["a"])).expect("window-1");
+        state.put_float(&WindowName::new("window-1"), floating("p1"), 0).expect("float");
+        let before = machines_of(&state, "window-1");
+
+        name_daemons(&mut state, vec![]);
+        assert_eq!(machines_of(&state, "window-1"), before);
+
+        name_daemons(
+            &mut state,
+            vec![daemon_at("local", Some("/x")), daemon_at("laptop", Some(SOCKET))],
+        );
+        assert_eq!(machines_of(&state, "window-1"), before);
+    }
+
+    #[test]
+    fn a_pane_and_tab_recorded_under_both_names_are_kept_once() {
+        let region = |daemon: &str, pane: &str, keyboard| SavedRegion {
+            daemon: DaemonId::new(daemon),
+            weight: None,
+            pane: Some(PaneId::new(pane)),
+            keyboard,
+        };
+        let (one, two) = (WindowName::new("window-1"), WindowName::new("window-2"));
+        let mut state = WorkspaceState::default();
+        let mut spanning = window("window-1", &["a"]);
+        spanning.tabs[0].regions = vec![
+            region("laptop", "p8", false),
+            region("devenv", "p9", false),
+            region("local", "p7", true),
+        ];
+        state.put_window(spanning).expect("window-1");
+        state.put_window(window("window-2", &["b"])).expect("window-2");
+        let on_laptop =
+            |pane| WindowFloatingEntry { daemon: DaemonId::new("laptop"), ..floating(pane) };
+        state.put_float(&one, on_laptop("p1"), 0).expect("the older place of p1");
+        state.set_focused_float(&one, Some(&PaneId::new("p1"))).expect("focus");
+        state.put_float(&two, floating("p1"), 4).expect("the newer place of p1");
+        state.put_float(&two, floating("p2"), 0).expect("the older place of p2");
+        state.put_float(&one, on_laptop("p2"), 4).expect("the newer place of p2");
+
+        name_daemons(&mut state, vec![daemon_at("laptop", Some(SOCKET))]);
+
+        let held = state.window(&one).expect("window-1");
+        assert_eq!(
+            held.tabs[0].regions,
+            [region("laptop", "p7", true), region("devenv", "p9", false)]
+        );
+        assert_eq!(held.focused_float, None, "the keyboard is on a float that left");
+        assert_eq!(floats_of(&state, "window-1"), [("p2".to_string(), 0, 5)]);
+        assert_eq!(floats_of(&state, "window-2"), [("p1".to_string(), 0, 5)]);
+        assert_eq!(machines_of(&state, "window-2"), (vec!["laptop".into()], vec!["laptop".into()]));
     }
 
     #[test]

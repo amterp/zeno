@@ -326,7 +326,11 @@ pub(crate) fn change(
     if session.workspace.is_none() {
         return Err(NotChanged::Off(KEEPS_NONE.to_string()));
     }
-    let state = shared.workspace.change(|state| update(&session, state))?;
+    let socket = session.socket_path().to_string_lossy().into_owned();
+    let state = shared.workspace.change(|state| {
+        let changed = update(&session, state)?;
+        Ok(state.correct_own_name(&socket)? || changed)
+    })?;
     if let Some(state) = state {
         let closed_with_floats = session.workspace.as_ref().is_some_and(|before| {
             before.windows.iter().any(|window| {
@@ -485,7 +489,8 @@ fn answer(shared: &Arc<Shared>, base_rev: Option<u64>, ask: Ask) -> (Reply, bool
         return (Reply::refused("the quick terminal has its own panel"), false);
     }
     let at_ms = i64::try_from(clock::now_ms()).unwrap_or(i64::MAX);
-    match shared.workspace.apply(ask, at_ms) {
+    let socket = session.socket_path().to_string_lossy().into_owned();
+    match shared.workspace.apply(ask, at_ms, &socket) {
         Ok(Some(state)) => {
             session.workspace_is(&state);
             // A pane this daemon runs itself is told of its new place, or its lost one, now.
@@ -506,5 +511,60 @@ fn answer(shared: &Arc<Shared>, base_rev: Option<u64>, ask: Ask) -> (Reply, bool
         Err(NotChanged::Refused(refused)) => {
             (carrying(Reply::refused(refused.to_string()), &now), false)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use muster_core::composition::{Daemon, FontSizes};
+
+    use super::super::tests::{scratch, session};
+    use super::*;
+    use crate::workspace::{FloatingBounds, WindowFloatingEntry, WindowRecord};
+
+    /// A verb reads what the windows call this daemon, starts a pane, and only then records
+    /// the pane's place. The windows can name the daemon in between.
+    #[test]
+    fn a_place_recorded_under_a_name_the_windows_have_replaced_is_kept_under_the_new_one() {
+        let dir = scratch("own-name");
+        let (shared, _events) = session(&dir.join("state.json"));
+        shared.lock().restoring = false;
+        let links = crate::machine_links::MachineLinks::configure(
+            &shared,
+            proto::SetMachineLinks::default(),
+        );
+        assert_eq!(links.outcome, proto::Outcome::Done, "{}", links.reason);
+        let socket = shared.lock().socket_path().to_string_lossy().into_owned();
+        let window = WindowName::new("window-1");
+        let pane = PaneId::new("p1");
+
+        let read_before = shared.workspace.now().expect("a workspace").own_name(&socket);
+        let laptop = Daemon {
+            id: DaemonId::new("laptop"),
+            endpoint: Endpoint::Local { socket_path: Some(socket.clone()) },
+        };
+        change(&shared, |_, state| {
+            state.put_window(WindowRecord::new(window.clone()))?;
+            state.put_shared(&socket, vec![laptop], FontSizes::default(), vec![], vec![])
+        })
+        .expect("the windows name this daemon");
+        let entry = WindowFloatingEntry {
+            pane_id: pane.clone(),
+            daemon: read_before,
+            bounds: FloatingBounds {
+                x_fraction: 0.1,
+                y_fraction: 0.1,
+                width_fraction: 0.5,
+                height_fraction: 0.5,
+            },
+            minimized: false,
+            z_order: 0,
+            rev: 0,
+        };
+        change(&shared, |_, state| state.put_float(&window, entry, 0)).expect("the pane's place");
+
+        let state = shared.workspace.now().expect("a workspace");
+        let held = state.float(None, &pane).map(|(_, entry)| entry.daemon.to_string());
+        assert_eq!(held.as_deref(), Some("laptop"));
     }
 }

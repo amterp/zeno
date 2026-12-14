@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::{Arc, OnceLock, Weak, mpsc};
 use std::time::{Duration, Instant};
 
-use muster_core::composition::{DaemonId, Endpoint, SavedTab, WindowName};
+use muster_core::composition::{DaemonId, SavedTab, WindowName};
 use muster_core::mirror::backend::{PaneId, TabId};
 use muster_daemon_proto::{self as proto, TabPartReply, TabPartRequest, tab_part_request::Request};
 use muster_lua::host::{Guards, Intent, NewPlacement};
@@ -461,22 +461,7 @@ struct Owner {
 impl Owner {
     fn local(shared: &Shared, state: &WorkspaceState) -> Self {
         let socket = shared.lock().socket_path().to_string_lossy().into_owned();
-        let daemons = &state.parts().daemons;
-        let id = daemons
-            .iter()
-            .find(|daemon| {
-                matches!(&daemon.endpoint, Endpoint::Local { socket_path: Some(path) } if *path == socket)
-            })
-            .or_else(|| {
-                daemons
-                    .iter()
-                    .find(|daemon| matches!(daemon.endpoint, Endpoint::Local { socket_path: None }))
-            })
-            .or_else(|| {
-                daemons.iter().find(|daemon| matches!(daemon.endpoint, Endpoint::Local { .. }))
-            })
-            .map_or_else(|| DaemonId::new("local"), |daemon| daemon.id.clone());
-        Self { id, link: None }
+        Self { id: state.own_name(&socket), link: None }
     }
 
     fn remote(shared: &Shared, id: DaemonId) -> Result<Self, Ending> {

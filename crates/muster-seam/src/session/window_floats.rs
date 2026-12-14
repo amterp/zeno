@@ -203,7 +203,8 @@ pub(super) fn focus(pane: &PaneKey) -> Option<WindowId> {
 /// What each daemon is owed for the two accounts of every floating pane to agree, with whom
 /// to ask. Nothing while a request to the workstation's daemon is unanswered, since its account
 /// is then about to change, and nothing about a pane whose daemon has not been heard since it
-/// connected.
+/// connected, or on a machine the workspace does not list yet: its place may be recorded under
+/// another name for that machine, which the daemon changes once it is told this one.
 fn verdicts(session: &Session) -> Vec<(PaneKey, Verdict)> {
     let connected = |daemon: &DaemonId| {
         session.backends.get(daemon).is_some_and(|backend| {
@@ -240,7 +241,8 @@ fn verdicts(session: &Session) -> Vec<(PaneKey, Verdict)> {
         }
     }
     for (daemon, backend) in &session.backends {
-        if !connected(daemon) {
+        let listed = workspace.shared.daemons.iter().any(|listed| &listed.id == daemon);
+        if !listed || !connected(daemon) {
             continue;
         }
         let mirror = poison::lock(&backend.mirror, "mirror");

@@ -20,6 +20,8 @@ use muster_core::fields;
 use muster_daemon_proto as proto;
 
 pub(crate) use muster_core::composition::Endpoint;
+#[cfg(test)]
+pub(crate) use state::WindowRecord;
 pub(crate) use state::{FloatChange, FloatingBounds, Refused, WindowFloatingEntry, WorkspaceState};
 use store::Loaded;
 pub(crate) use wire::snapshot;
@@ -186,11 +188,13 @@ impl Workspace {
         Ok(changed.then(|| held.state.clone()))
     }
 
-    /// Makes the change a request asks for. `at_ms` is now, in milliseconds since the epoch.
+    /// Makes the change a request asks for. `at_ms` is now, in milliseconds since the epoch, and
+    /// `socket` is where this daemon serves.
     pub(crate) fn apply(
         &self,
         ask: proto::workspace_request::Ask,
         at_ms: i64,
+        socket: &str,
     ) -> Result<Option<WorkspaceState>, NotChanged> {
         use proto::workspace_request::Ask;
         let window = |name: String| muster_core::composition::WindowName::new(name);
@@ -227,7 +231,9 @@ impl Workspace {
                 let font_sizes = wire::read_font_sizes(shared.font_sizes);
                 let removed = wire::read_removed(shared.removed);
                 let departed = wire::read_departed(shared.departed_parts);
-                self.change(|state| state.put_shared(daemons, font_sizes, removed, departed))
+                self.change(|state| {
+                    state.put_shared(socket, daemons, font_sizes, removed, departed)
+                })
             }
             Ask::ClaimUnheld(claim) => {
                 let tabs = claim.tabs.into_iter().map(wire::read_tab).collect();

@@ -818,6 +818,11 @@ fn owe_differences(session: &mut Session, settling: bool) {
     }
     sync.mirrored = to;
 
+    // With no window open there is nothing to say what the windows share, and an empty answer
+    // would have the daemon forget what they call it.
+    if sync.parts.is_empty() {
+        return;
+    }
     let shared = shared(sync, &session.font_sizes);
     if sync.shared_sent.as_ref() != Some(&shared) {
         sync.queue.owe(Owed::Shared(shared.clone()));
