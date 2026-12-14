@@ -1001,6 +1001,29 @@ fn a_post_between_callsigns_reaches_the_two_panes() {
     assert_eq!(posts.iter().map(|post| post.3.as_str()).collect::<Vec<_>>(), ["first", "second"]);
 }
 
+#[test]
+fn a_post_between_callsigns_reaches_the_qualified_pane_on_the_link() {
+    use proto::msg_request::{Caller, Post, Request};
+
+    let near = Daemon::start_detecting();
+    let far = Daemon::start_detecting();
+    let mut sending = near.connect();
+    let mut receiving = far.connect();
+    make(&mut sending, create("p1", in_new_tab("t1")));
+    make(&mut receiving, create("p2", in_new_tab("t2")));
+    near.run_agent("p1");
+    far.run_agent("p2");
+    let _hold = crate::linked::link(&near, &far, &mut following(&near), 1);
+    let between =
+        vec![callsign(&mut sending, "p1"), format!("{}@far", callsign(&mut receiving, "p2"))];
+    let in_pane = |pane: &str| Caller { pane: Some(pane.into()), ..Caller::default() };
+    let said =
+        Request::Post(Post { between, body: "across the link".into(), ..Default::default() });
+    expect(&mut sending, msg(&in_pane("p1"), said), Outcome::Done);
+    let posts = unread(&mut receiving, &in_pane("p2"));
+    assert_eq!(posts.iter().map(|post| post.3.as_str()).collect::<Vec<_>>(), ["across the link"]);
+}
+
 pub(crate) fn html(text: &str) -> proto::CanvasDocument {
     proto::CanvasDocument { kind: proto::CanvasKind::Html.into(), ..markdown("Form", text) }
 }

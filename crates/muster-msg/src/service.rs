@@ -1707,7 +1707,7 @@ impl<S: Store> Messaging<S> {
             }
             None => None,
         };
-        let author = self.party(post.canvas, post.callsign, presence);
+        let author = post.canvas.to_string();
         self.in_one_append(|service| {
             let (group, to, delivery) = if let Some(group) = named {
                 let policy = &service.groups[&group].policy;
@@ -1738,6 +1738,9 @@ impl<S: Store> Messaging<S> {
                 author_kind: Some(AuthorKind::Canvas),
             };
             let seq = service.append(&group, message, now_ms)?;
+            if let Some(callsign) = post.callsign.filter(|_| split_machine(&author).is_none()) {
+                service.called_elsewhere.insert(author.clone(), callsign.to_string());
+            }
             let urgent = delivery.is_immediate();
             let rings = Rings::Whom(to);
             Ok(service.posted(&author, &group, seq, rings, urgent, None, presence, now_ms))
@@ -1923,13 +1926,22 @@ impl<S: Store> Messaging<S> {
 
     /// The participant `name` means, as a post `between` takes it.
     pub fn party_named(&mut self, name: &str, presence: &dyn Presence) -> String {
-        self.party(name, None, presence)
+        let explicit_name = self
+            .participants
+            .get(name)
+            .is_some_and(|known| known.pane.as_deref() != Some(name) || alive(known, presence));
+        let pane = if explicit_name || name == HUMAN || presence.has_pane(name) {
+            None
+        } else {
+            presence.pane_named(name).filter(|pane| presence.name_of(pane).as_deref() == Some(name))
+        };
+        self.party(pane.as_deref().unwrap_or(name), None, presence)
     }
 
     fn parties(&mut self, between: &[String], presence: &dyn Presence) -> Vec<String> {
         let mut parties: Vec<String> = Vec::new();
         for name in between {
-            let party = self.party(name, None, presence);
+            let party = self.party_named(name, presence);
             if !parties.contains(&party) {
                 parties.push(party);
             }
@@ -2489,6 +2501,7 @@ impl<S: Store> Messaging<S> {
         };
         Ok(names
             .into_iter()
+            .filter(|name| self.reads_messages(name, presence).is_ok())
             .map(|name| {
                 let participant = self.participants.get(&name);
                 // Its own daemon says, when the host asks it (MIP-4, section 7).
@@ -3283,10 +3296,9 @@ impl<S: Store> Messaging<S> {
             .into_iter()
             .filter(|name| split_machine(name).is_none() && *name != HUMAN)
             .filter_map(|name| {
-                let called = presence.name_of(name).or_else(|| {
-                    let known = self.participants.get(name)?;
-                    known.called.clone().filter(|_| known.pane.as_deref() == Some(name))
-                })?;
+                let called = presence
+                    .name_of(name)
+                    .or_else(|| self.callsign_of(name).map(str::to_string))?;
                 (called != name).then(|| (name.to_string(), called))
             })
             .collect()

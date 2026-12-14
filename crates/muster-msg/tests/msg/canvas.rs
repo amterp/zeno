@@ -117,7 +117,8 @@ fn a_canvas_posts_to_its_opener_alone_as_itself() {
     assert_eq!(*author_kind, Some(AuthorKind::Canvas));
     assert_eq!((via, via_pane), (&None, &None), "nobody posted it for anybody");
     assert!(delivery.is_immediate());
-    assert_eq!(messaging.participant("p7").unwrap().called.as_deref(), Some("sage"));
+    assert_eq!(messaging.callsign_of("p7"), Some("sage"));
+    assert!(messaging.participant("p7").is_none());
     assert_eq!(groups_of_the_canvas(&messaging), Vec::<String>::new());
     assert_eq!(members(&messaging, "crew"), ["maple", "otter"], "and maple hears nothing");
 

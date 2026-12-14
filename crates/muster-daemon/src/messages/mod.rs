@@ -2165,6 +2165,11 @@ fn posting(
             Err(refusal) => return refused("", &refusal),
         }
     }
+    let resolved = match between_on_linked_machines(shared, post) {
+        Ok(resolved) => resolved,
+        Err(reason) => return refused("", &reason),
+    };
+    let post = resolved.as_ref().unwrap_or(post);
     let routed = finding(shared, panes, &post.to, |found| {
         let mut messages = shared.messages();
         if messages.handing_over {
@@ -2391,8 +2396,11 @@ fn finding<T>(
         if !asked.insert(name.clone()) {
             return Err(refusal);
         }
-        let Whom { found: there, renamed } = whom(shared, name)?;
+        let Whom { found: there, renamed, canvas } = whom(shared, name)?;
         if there.is_empty() {
+            if let Some(canvas) = canvas {
+                return Err(canvas);
+            }
             return Err(with_renamed(refusal, renamed));
         }
         found.extend(there.into_iter().map(|there| Found { name: name.clone(), there }));
@@ -2407,6 +2415,7 @@ pub(crate) struct Whom {
     /// The panes that went by it before a rename, on machines where nobody does now
     /// ([`muster_msg::renamed_on`]).
     pub(crate) renamed: Vec<String>,
+    canvas: Option<Refusal>,
 }
 
 /// A refusal of a name nobody here goes by, with the panes linked machines said went by it
@@ -2444,6 +2453,11 @@ pub(crate) fn whom(shared: &Shared, name: &str) -> Result<Whom, Refusal> {
             Ok(Settled::Named(Some(there))) => whom.found.push(there),
             Err(Refusal::WhichParticipant { candidates, .. }) => whom.found.extend(candidates),
             Err(shadowed @ Refusal::Shadowed { .. }) => return Err(shadowed),
+            Err(Refusal::AddressedCanvas { name }) => {
+                whom.canvas.get_or_insert_with(|| Refusal::AddressedCanvas {
+                    name: format!("{name}@{machine}"),
+                });
+            }
             Err(Refusal::Renamed { panes, .. }) => {
                 whom.renamed.extend(muster_msg::renamed_on(panes, &machine));
             }
@@ -2451,6 +2465,37 @@ pub(crate) fn whom(shared: &Shared, name: &str) -> Result<Whom, Refusal> {
         }
     }
     Ok(whom)
+}
+
+fn between_on_linked_machines(
+    shared: &Shared,
+    post: &proto::msg_request::Post,
+) -> Result<Option<proto::msg_request::Post>, Refusal> {
+    let mut resolved = None;
+    for (index, name) in post.between.iter().enumerate() {
+        let Some((_, machine)) = muster_msg::split_machine(name) else { continue };
+        if shared.peers.to(machine).is_none() {
+            continue;
+        }
+        let Whom { found, canvas, .. } = whom(shared, name)?;
+        match found.as_slice() {
+            [participant] => {
+                if participant != name {
+                    resolved.get_or_insert_with(|| post.clone()).between[index] =
+                        participant.clone();
+                }
+            }
+            [] => {
+                if let Some(canvas) = canvas {
+                    return Err(canvas);
+                }
+            }
+            _ => {
+                return Err(Refusal::WhichParticipant { name: name.clone(), candidates: found });
+            }
+        }
+    }
+    Ok(resolved)
 }
 
 pub(crate) fn resolve_wait_sender(
