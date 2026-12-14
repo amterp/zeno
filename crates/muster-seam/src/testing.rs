@@ -21,7 +21,7 @@
 //! crate, which is every caller there will ever be, and the shipped dylib exports what
 //! `include/muster.h` declares rather than everything this crate happens to make public.
 
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Mutex, MutexGuard, Once};
 use std::time::Duration;
 
 use muster_core::composition::DaemonId;
@@ -34,6 +34,25 @@ use crate::{session, watchdog};
 /// Which test is using the seam. Held for the length of one, so the tests in a binary run one
 /// at a time rather than racing each other through one session.
 static TURN: Mutex<()> = Mutex::new(());
+
+/// Set once per process, before the first test's session reads anything.
+static SCRATCH_HOME: Once = Once::new();
+
+/// Points `MUSTER_HOME` at a directory of this process's own unless the test binary chose one.
+///
+/// Without it a test's window reads and writes the home of whoever runs the suite: a config with
+/// a `[[schedule]]` block left its source id in `~/.muster/state`, and from then on a launch with
+/// no config file sent schedules where the next test expected none.
+fn use_a_scratch_home() {
+    if std::env::var_os("MUSTER_HOME").is_some() {
+        return;
+    }
+    let home = std::env::temp_dir().join(format!("muster-test/seam-home-{}", std::process::id()));
+    std::fs::create_dir_all(&home).expect("a scratch Muster home can be made");
+    // SAFETY: the caller holds `TURN`, and this runs before the first session of the process
+    // exists, so no thread of the seam's is reading the environment.
+    unsafe { std::env::set_var("MUSTER_HOME", &home) };
+}
 
 /// How long the window gives a daemon or the shell to answer in a test, where a person gets ten
 /// seconds or so. They are waiting; a test is not, and on a busy machine an answer late by the
@@ -69,12 +88,14 @@ pub fn use_product_patience() {
 /// the last one's ghost.
 ///
 /// The environment is not reset, and cannot be: it belongs to the process, which every test in
-/// a binary shares. The settings it is read for once per process - the typeable and painting
+/// a binary shares. `MUSTER_HOME` is the exception: it is given a scratch directory once, unless
+/// the binary set its own before its first session. The settings it is read for once per process - the typeable and painting
 /// deadlines - are set here instead, and go back to the environment's on every reset. A file a test writes is its own business; every helper here
 /// already puts one under the daemon's scratch root.
 #[must_use]
 pub fn fresh_session() -> Turn {
     let turn = TURN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    SCRATCH_HOME.call_once(use_a_scratch_home);
     session::reset();
     session::patience::set(Some(PATIENCE));
     crate::handler::reset_open_url_rate_limit();
