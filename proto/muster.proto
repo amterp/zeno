@@ -1807,8 +1807,8 @@ message SplitPane {
   // is answered for at once, without waiting for it. Refused without `run`.
   string prompt = 44;
 
-  // The CLI's original relative --cwd when it named a pane. It resolved cwd on its own
-  // machine, so the window must check which machine will start the split.
+  // The CLI's original relative --cwd. It resolved cwd on its own machine, so the window
+  // must check which machine will start the split.
   string relative_cwd = 45;
 }
 

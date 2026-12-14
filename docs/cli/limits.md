@@ -396,8 +396,8 @@ which is a directory on this machine. So `--cwd ../other` beside `--daemon deven
 rather than resolved: the pane is going somewhere this command cannot see the filesystem of, and
 often somewhere running another operating system. Give that machine's own absolute path.
 
-When `--pane` names a pane on another machine, the window also requires that machine's absolute
-path. When the named pane is on the caller's machine, a relative `--cwd` means a path from the
+When `pane new` will run on another machine, the window also requires that machine's absolute
+path. When the pane will run on the caller's machine, a relative `--cwd` means a path from the
 directory where the command ran.
 
 A path is tidied lexically, so `..` steps are worked out without asking the filesystem. That

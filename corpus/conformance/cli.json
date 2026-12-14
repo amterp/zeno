@@ -2766,7 +2766,8 @@
         "request": {
           "split_pane": {
             "side": "right",
-            "cwd": "/src/muster-1"
+            "cwd": "/src/muster-1",
+            "relative_cwd": "../muster-1"
           }
         }
       }

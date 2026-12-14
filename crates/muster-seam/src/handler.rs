@@ -2215,26 +2215,7 @@ fn make_tab(
     new: NewPane,
     hidden: bool,
 ) -> Response {
-    // A window showing nothing, answered before anything else because every rule below starts
-    // from a machine and here nobody has named one - not the request, and not the keyboard.
-    // ⌘T is the one request that can refill such a window, so Muster picks the machine: the
-    // first local daemon, and any daemon at all when none of them is local. Launch makes the
-    // same choice and stops at local, because filling an empty window is Muster's own idea and
-    // making things on somebody else's machine uninvited is a bigger claim.
-    if pane_id.is_empty() && daemon_id.is_empty() && session::focused_daemon(window).is_none() {
-        let chosen =
-            session::first_local_daemon(window).or_else(|| session::first_attached_daemon(window));
-        let Some(daemon) = chosen else {
-            return Response::failure(
-                "this window has no daemon to make a tab on, so nothing was opened. A window \
-                 with nothing attached looks like this, and so does the renderer check - the \
-                 daemon.unavailable records above say which, if a daemon was meant to be there.",
-            );
-        };
-        return open_a_tab(window, &daemon, None, keyboard, new, hidden);
-    }
-
-    let target = match target(window, daemon_id, pane_id) {
+    let target = match tab_target(window, daemon_id, pane_id) {
         Ok(target) => target,
         Err(refusal) => return *refusal,
     };
@@ -2245,6 +2226,29 @@ fn make_tab(
         ));
     }
     open_a_tab(window, &target.daemon, target.pane.as_ref(), keyboard, new, hidden)
+}
+
+fn tab_target(window: WindowId, daemon_id: &str, pane_id: &str) -> Result<Target, Box<Response>> {
+    // A window showing nothing, answered before anything else because every rule below starts
+    // from a machine and here nobody has named one - not the request, and not the keyboard.
+    // ⌘T is the one request that can refill such a window, so Muster picks the machine: the
+    // first local daemon, and any daemon at all when none of them is local. Launch makes the
+    // same choice and stops at local, because filling an empty window is Muster's own idea and
+    // making things on somebody else's machine uninvited is a bigger claim.
+    if pane_id.is_empty() && daemon_id.is_empty() && session::focused_daemon(window).is_none() {
+        let chosen =
+            session::first_local_daemon(window).or_else(|| session::first_attached_daemon(window));
+        let Some(daemon) = chosen else {
+            return Err(Box::new(Response::failure(
+                "this window has no daemon to make a tab on, so nothing was opened. A window \
+                 with nothing attached looks like this, and so does the renderer check - the \
+                 daemon.unavailable records above say which, if a daemon was meant to be there.",
+            )));
+        };
+        return Ok(Target { daemon, pane: None, held: true });
+    }
+
+    target(window, daemon_id, pane_id)
 }
 
 fn new_terminal(cwd: &str, run: &str, name: &str, quiet: bool, parent: Option<Parent>) -> NewPane {
@@ -3727,10 +3731,12 @@ fn check_split_directory(
     split: &proto::SplitPane,
     from_pane: &str,
 ) -> Result<(), Box<Response>> {
-    let destination = if split.new_pane_daemon_id.is_empty() {
-        target(window, &split.daemon_id, &split.pane_id)?.daemon
-    } else {
+    let destination = if !split.new_pane_daemon_id.is_empty() {
         DaemonId::new(&split.new_pane_daemon_id)
+    } else if split.new_tab {
+        tab_target(window, &split.daemon_id, &split.pane_id)?.daemon
+    } else {
+        target(window, &split.daemon_id, &split.pane_id)?.daemon
     };
     let caller = if from_pane.is_empty() {
         None

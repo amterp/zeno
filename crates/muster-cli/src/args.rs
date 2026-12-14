@@ -2931,7 +2931,7 @@ fn pane(
                 cwd: directory(cwd.as_ref(), placement.daemon.as_ref(), here)?,
                 relative_cwd: cwd
                     .as_ref()
-                    .filter(|cwd| placement.pane.is_some() && !Path::new(cwd).is_absolute())
+                    .filter(|cwd| !Path::new(cwd).is_absolute())
                     .cloned()
                     .unwrap_or_default(),
                 run: run.clone().unwrap_or_default(),
