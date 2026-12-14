@@ -326,6 +326,14 @@ pub(crate) fn relay_socket(
     }
 }
 
+pub(crate) fn same_machine(caller: Option<&DaemonId>, destination: &DaemonId) -> bool {
+    let session = poison::lock(&SESSION, "session");
+    let host =
+        |id: &DaemonId| session.backends.get(id).map(|backend| backend.remote_host.as_deref());
+    let caller = caller.map_or(Some(None), host);
+    caller.is_some() && caller == host(destination)
+}
+
 /// Everything this process holds open, and the windows it holds it for.
 #[derive(Debug, Default)]
 pub(crate) struct Session {

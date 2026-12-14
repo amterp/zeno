@@ -438,7 +438,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::PerformOnPane(perform) => perform_on_pane(window, &perform),
         request::Payload::Wheel(wheel) => wheel_over(&wheel),
         request::Payload::Mouse(mouse) => mouse_over(&mouse),
-        request::Payload::SplitPane(split) => split_pane(window, &split),
+        request::Payload::SplitPane(split) => split_pane(window, &split, from_pane),
         request::Payload::SetFloatingPane(set) => set_floating_pane(window, &set),
         request::Payload::OpenCanvas(open) => open_canvas(window, open, from_pane),
         request::Payload::CanvasNavigate(navigate) => canvas_navigate(window, &navigate, from_pane),
@@ -3664,9 +3664,14 @@ pub(crate) fn announce_appearance() {
 }
 
 /// Splits a pane, putting the new one on the named side of it.
-fn split_pane(window: WindowId, split: &proto::SplitPane) -> Response {
+fn split_pane(window: WindowId, split: &proto::SplitPane, from_pane: &str) -> Response {
     if split.hidden && split.take_focus {
         return Response::failure(muster_core::making::HIDDEN_AND_FOCUSED);
+    }
+    if !split.relative_cwd.is_empty()
+        && let Err(refusal) = check_split_directory(window, split, from_pane)
+    {
+        return *refusal;
     }
     let keyboard = if split.take_focus { Keyboard::Follows } else { Keyboard::StaysPut };
     // Empty is the daemon's own rule rather than this process's directory, and for a split
@@ -3715,6 +3720,37 @@ fn split_pane(window: WindowId, split: &proto::SplitPane) -> Response {
         new,
         split.hidden,
     )
+}
+
+fn check_split_directory(
+    window: WindowId,
+    split: &proto::SplitPane,
+    from_pane: &str,
+) -> Result<(), Box<Response>> {
+    let destination = if split.new_pane_daemon_id.is_empty() {
+        target(window, &split.daemon_id, &split.pane_id)?.daemon
+    } else {
+        DaemonId::new(&split.new_pane_daemon_id)
+    };
+    let caller = if from_pane.is_empty() {
+        None
+    } else {
+        Some(session::daemon_holding(&PaneId::new(from_pane)).ok_or_else(|| {
+            Box::new(Response::failure(format!(
+                "Muster cannot tell which machine holds the calling pane, so it cannot use \
+                 relative --cwd {:?}. Give an absolute path on the destination machine.",
+                split.relative_cwd
+            )))
+        })?)
+    };
+    if !session::same_machine(caller.as_ref(), &destination) {
+        return Err(Box::new(Response::failure(format!(
+            "The destination daemon {destination} is on another machine, and --cwd {:?} is \
+             relative to the caller's directory. Give an absolute path on the destination machine.",
+            split.relative_cwd
+        ))));
+    }
+    Ok(())
 }
 
 fn set_floating_pane(window: WindowId, set: &proto::SetFloatingPane) -> Response {

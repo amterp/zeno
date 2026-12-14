@@ -37,6 +37,7 @@ fn relative_cwd_for_a_named_pane_is_only_accepted_on_the_callers_machine() {
         muster_harness::built_daemon(),
         &[("PATH", &path), ("MUSTER_TEST_SSH_LOG", ssh_log.to_str().unwrap())],
     );
+    make(&mut near.connect(), create("on_laptop", in_new_tab("near_tab")));
     make(&mut far.connect(), create("on_ssh", in_new_tab("far_tab")));
     let config = near.root().join("config.toml");
     std::fs::write(
@@ -49,7 +50,8 @@ fn relative_cwd_for_a_named_pane_is_only_accepted_on_the_callers_machine() {
         ),
     )
     .unwrap();
-    let here = canvas_window(&near, &config);
+    let mut here = canvas_window(&near, &config);
+    here[1].1 = "on_laptop".to_string();
     let local_pane = &here[1].1;
     let mut there = here.clone();
     there[1].1 = "on_ssh".to_string();
@@ -60,7 +62,7 @@ fn relative_cwd_for_a_named_pane_is_only_accepted_on_the_callers_machine() {
 
     for (environment, pane) in [(&here, "on_ssh"), (&there, local_pane.as_str())] {
         let refused = run(&["pane", "new", "--pane", pane, "--cwd", "."], environment);
-        assert_eq!(refused.code, 1, "{}", refused.out);
+        assert_eq!(refused.code, 1, "target {pane}: {}{}", refused.out, refused.errors);
         assert!(refused.errors.contains("absolute path"), "{}", refused.errors);
     }
     assert_eq!(snapshot(&mut near.connect()).panes.len(), 1);

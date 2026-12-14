@@ -1806,6 +1806,10 @@ message SplitPane {
   // after any startup dialog has been answered - and gives it up after 10 minutes. The new pane
   // is answered for at once, without waiting for it. Refused without `run`.
   string prompt = 44;
+
+  // The CLI's original relative --cwd when it named a pane. It resolved cwd on its own
+  // machine, so the window must check which machine will start the split.
+  string relative_cwd = 45;
 }
 
 enum CanvasKind {

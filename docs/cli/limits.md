@@ -396,11 +396,9 @@ which is a directory on this machine. So `--cwd ../other` beside `--daemon deven
 rather than resolved: the pane is going somewhere this command cannot see the filesystem of, and
 often somewhere running another operating system. Give that machine's own absolute path.
 
-The gap this leaves is `--pane`, which addresses a pane by its id or name and does not say which
-machine holds it - working that out would cost a round trip before the request. So a relative
-`--cwd` beside a `--pane` that lives on a devenv is resolved against a local directory the far
-machine has never had, and the daemon refuses to start a pane in a directory it cannot use, so the
-pane is not made. Name the directory absolutely whenever the pane is not on this machine.
+When `--pane` names a pane on another machine, the window also requires that machine's absolute
+path. When the named pane is on the caller's machine, a relative `--cwd` means a path from the
+directory where the command ran.
 
 A path is tidied lexically, so `..` steps are worked out without asking the filesystem. That
 matches what a shell's own `cd ..` does, and differs from `realpath` where a symlink is in the
