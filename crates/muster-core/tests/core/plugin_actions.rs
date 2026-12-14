@@ -1,7 +1,9 @@
 use muster_core::AgentState;
 use muster_core::composition::DaemonId;
 use muster_core::mirror::backend::{PaneDecoration, PluginAction, PluginPaneUse};
-use muster_core::plugin_action::{ActionMenu, ActionMenuContext, ActionPaneKind, ActionWhen};
+use muster_core::plugin_action::{
+    ActionMenu, ActionMenuContext, ActionPaneKind, ActionRunOn, ActionWhen,
+};
 use serde_json::json;
 
 use crate::support::backend::{read_pane, read_tab};
@@ -73,7 +75,7 @@ fn tab_items_use_tab_facts_without_a_pane() {
         pane: PluginPaneUse::Optional,
         interactive: false,
         menus: vec![ActionMenu::Tab],
-        run_on: Default::default(),
+        run_on: ActionRunOn::Pane,
         when: Some(ActionWhen {
             hidden: Some(false),
             daemon: Some("local".into()),

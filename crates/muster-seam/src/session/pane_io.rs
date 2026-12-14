@@ -315,11 +315,11 @@ pub(crate) fn context_menu_actions(
                             action: action.id.clone(),
                             daemon_id: daemon.to_string(),
                             pane: context.pane.map(|pane| pane.id.to_string()).unwrap_or_default(),
-                            tab: context
-                                .pane
-                                .is_none()
-                                .then(|| tab_id.to_string())
-                                .unwrap_or_default(),
+                            tab: if menu == ActionMenu::Tab {
+                                tab_id.to_string()
+                            } else {
+                                String::new()
+                            },
                             ..RunAction::default()
                         },
                     )
