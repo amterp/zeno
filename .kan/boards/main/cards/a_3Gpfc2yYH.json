@@ -8,18 +8,19 @@
   "blocked_by": [
     "a_3Gpfax3Lq"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1797196945769,
   "creator": "Alexander Terp",
   "description": "Add byte-identical cross-daemon `PullTelemetry` gathering and the `muster telemetry summary|export|sync|clear` CLI (`local-usage-telemetry@r1` / `kov0eu9x`).\n\n## Scope\n- **Cross-daemon byte-mirror gathering (`proto/muster_daemon.proto`, `proto/muster.proto`, `crates/muster-baseline`, `crates/muster-daemon-client`, `crates/muster-seam`):**\n  - Add version-gated (`speaks_since`) `PullTelemetry { repeated TelemetryFileCursor cursors; uint32 max_bytes; }` -\u003e `TelemetryPull { repeated TelemetryFileChunk chunks; repeated string available_files; }` where `TelemetryFileCursor = { name, offset, file_id }` and `TelemetryFileChunk = { name, file_id, next_offset, bytes, reset, has_more }`.\n  - Daemon serves up to `max_bytes` (256 KiB) per chunk, **trimmed strictly to the last `\n`** so chunk boundaries or concurrent CLI appends never split a JSONL line. If `file_id` does not match the file's header line (cleared \u0026 regrown), daemon responds with `reset = true` from byte 0. Remote daemon keeps its files intact (non-destructive pull so multiple laptops never steal each other's telemetry).\n  - Laptop app runs a background pull loop on remote daemon attach, every 15 minutes while connected, and on demand via `SyncTelemetry` (`proto/muster.proto`). Mirror files live at `\u003ctelemetry_dir\u003e/remote/\u003cescaped-daemon-id\u003e/\u003cfilename\u003e` (path-escaped/validated against `/` and `..`); each mirror file's own byte length IS its cursor (no `cursors.json`, eliminating crash-duplication windows). Skip pulling months older than the laptop's own `retain_days`.\n- **CLI (`crates/muster-cli`, `CORE_CLI_COMMANDS` in `crates/muster-lua/src/command.rs`):**\n  - Reserve `\"telemetry\"` in `CORE_CLI_COMMANDS` and implement clap subcommands in the same commit (`every_core_command_is_reserved_on_the_daemon`):\n    - `muster telemetry summary [--since 30d] [--machine \u003cname\u003e] [--by action|cli|feature|failure|harness] [--json]`: aggregates local app + local daemon/CLI + `remote/*/` mirrors, injects `machine` from directory name, joins `CliCommand { caller: Unknown, pane_id }` against `PaneLifecycle { event: HarnessDetected, pane_id, harness }` offline, reports top-used AND unused `bindings::Action` entries, CLI human/agent split, failure rates, harness mix, latest `ConfigSnapshot`, and `skipped_lines` count.\n    - `muster telemetry export [--since 30d] [--machine \u003cname\u003e]`: streams filtered JSONL (with `machine` injected) to stdout.\n    - `muster telemetry sync`: calls `SyncTelemetry` on the app to pull all attached remote daemons immediately and reports events/bytes pulled.\n    - `muster telemetry clear [--machine \u003cname\u003e] [--before \u003cdur\u003e | --all]`: purges local/gathered telemetry files cleanly.\n\n## Verification \u0026 Docs\n- Daemon + seam + CLI integration tests (and `./dev --linux`) for `PullTelemetry` pagination, `\n` boundary trimming, `file_id` reset after clear+regrow, retention-window skip, non-destructive multi-laptop pull, offline `pane_id` harness join, unused-action reporting, tolerant reader `skipped_lines`, `summary --json`, `export`, `sync`, and `clear`.\n- Add CLI docs for `muster telemetry`.",
   "id": "a_3Gpfc2yYH",
   "parent": "a_2die8Xhxs",
-  "position": "b46",
+  "position": "Zv",
   "provenance": "approved",
   "title": "T5.2: Cross-daemon PullTelemetry byte-mirror sync and muster telemetry CLI",
   "type": "feature",
-  "updated_at_millis": 1797196945769,
+  "updated_at_millis": 1797217235601,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797196945769}
+    {"field":"column","value":"backlog-hi","at":1797196945769},
+    {"field":"column","value":"in-progress","at":1797217235601}
   ]
 }
