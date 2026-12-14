@@ -1,7 +1,7 @@
 {
   "concept": "detection.prompt",
   "source": "authored",
-  "citation": "MIP-4, section 6: the doorbell rings only an empty prompt. The 2.1.283 screens are corpus/conformance/agent-detection-recorded.json's, recorded from Claude Code 2.1.283; the 2.1.288 screens of an agent at work were recorded the same way, by tools/detection-capture.py, with the capture's folder renamed /tmp/capture, as were Codex 0.154.0's and OpenCode 1.18.34's; how it draws a suggestion nobody typed, every cell faint, is held to the installed Claude Code by claude_code_doorbell's live check.",
+  "citation": "MIP-4, section 6: the doorbell rings only an empty prompt. The 2.1.283 screens are corpus/conformance/agent-detection-recorded.json's, recorded from Claude Code 2.1.283; the 2.1.288 screens of an agent at work were recorded the same way, by tools/detection-capture.py, with the capture's folder renamed /tmp/capture, as were Codex 0.154.0's and OpenCode 1.18.34's; the 2.1.346 screens were saved with `muster pane capture` (corpus/claude-code-2.1.346/status-line-rule.txt); how it draws a suggestion nobody typed, every cell faint, is held to the installed Claude Code by claude_code_doorbell's live check.",
   "why": "The doorbell types into a pane only when its agent's screen reads as that agent at an empty prompt. Each case is a screen as drawn, its title and progress, and the same screen as typed - every faint cell blank - and says whether the rule deciding the screen shows the prompt, and what the prompt holds. A case with no `typed` reads the screen as typed whole.",
   "cases": [
     {
@@ -619,6 +619,81 @@
         "atPrompt": true,
         "holds": "[Image 1]"
       }
+    },
+    {
+      "expect": {
+        "atPrompt": true
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "❯ Start two background Bash commands, 'sleep 3001' and 'sleep 3002', with run_in_background. Then\n  reply with the single word ready.\n· $ sleep 3001\n· $ sleep 3002\n\n⏺ ready\n\n✻ Brewed for 2s · done 8:58 am · 2 shells still running\n\n─────────────────────────────────────────────────────────────────────────────────────────────── probe ─\n❯ \n───────────────────────────────────────────────────────────────────────────────────────────────────────\n  ● [08:58:43] sleep 3001\n  ● [08:58:44] sleep 3002\n  ───────────────────────────────────────────────────────────────────────────────────────────────────\n  [08:58:45] /tmp/capture | Haiku 5.5 low | default | ▓░░…\n  ⏵⏵ bypass permissions on · 2 shells · ↓ to manage",
+        "title": "probe",
+        "typed": "❯ Start two background Bash commands, 'sleep 3001' and 'sleep 3002', with run_in_background. Then\n  reply with the single word ready.\n· $ sleep 3001\n· $ sleep 3002\n\n⏺ ready\n\n✻ Brewed for 2s · done 8:58 am · 2 shells still running\n\n─────────────────────────────────────────────────────────────────────────────────────────────── probe ─\n❯\n───────────────────────────────────────────────────────────────────────────────────────────────────────\n  ● [08:58:43] sleep 3001\n  ● [08:58:44] sleep 3002\n  ───────────────────────────────────────────────────────────────────────────────────────────────────\n  [08:58:45] /tmp/capture | Haiku 5.5 low | default | ▓░░…\n  ⏵⏵ bypass permissions on · 2 shells · ↓ to manage"
+      },
+      "name": "claude 2.1.346: an empty prompt with a rule drawn in its status line",
+      "why": "A mod draws the running background shells in the status line, with a rule of its own under them, indented by two columns. Taken for the prompt box's lower border, that rule made the list the prompt, and every wake was held."
+    },
+    {
+      "expect": {
+        "atPrompt": true,
+        "holds": "half typed"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "❯ Start two background Bash commands, 'sleep 3001' and 'sleep 3002', with run_in_background. Then\n  reply with the single word ready.\n· $ sleep 3001\n· $ sleep 3002\n\n⏺ ready\n\n✻ Brewed for 2s · done 8:58 am · 2 shells still running\n\n─────────────────────────────────────────────────────────────────────────────────────────────── probe ─\n❯ half typed\n───────────────────────────────────────────────────────────────────────────────────────────────────────\n  ● [08:58:43] sleep 3001\n  ● [08:58:44] sleep 3002\n  ───────────────────────────────────────────────────────────────────────────────────────────────────\n  [08:58:45] /tmp/capture | Haiku 5.5 low | default | ▓░░…\n  ⏵⏵ bypass permissions on · 2 shells",
+        "title": "probe",
+        "typed": "❯ Start two background Bash commands, 'sleep 3001' and 'sleep 3002', with run_in_background. Then\n  reply with the single word ready.\n· $ sleep 3001\n· $ sleep 3002\n\n⏺ ready\n\n✻ Brewed for 2s · done 8:58 am · 2 shells still running\n\n─────────────────────────────────────────────────────────────────────────────────────────────── probe ─\n❯ half typed\n───────────────────────────────────────────────────────────────────────────────────────────────────────\n  ● [08:58:43] sleep 3001\n  ● [08:58:44] sleep 3002\n  ───────────────────────────────────────────────────────────────────────────────────────────────────\n  [08:58:45] /tmp/capture | Haiku 5.5 low | default | ▓░░…\n  ⏵⏵ bypass permissions on · 2 shells"
+      },
+      "name": "claude 2.1.346: a draft with a rule drawn in its status line",
+      "why": "The same list under a prompt holding text nobody sent: a wake typed here would join it."
+    },
+    {
+      "expect": {
+        "atPrompt": true,
+        "holds": "first line ──────── last line"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "  reply with the single word ready.\n· $ sleep 3001\n· $ sleep 3002\n\n⏺ ready\n\n✻ Brewed for 2s · done 8:58 am · 2 shells still running\n\n                                                                                ctrl+g to edit in Vim\n─────────────────────────────────────────────────────────────────────────────────────────────── probe ─\n❯ first line\n  ────────\n  last line\n───────────────────────────────────────────────────────────────────────────────────────────────────────\n  ● [08:58:43] sleep 3001\n  ● [08:58:44] sleep 3002\n  ───────────────────────────────────────────────────────────────────────────────────────────────────\n  [08:58:45] /tmp/capture | Haiku 5.5 low | default | ▓░░…\n  ⏵⏵ bypass permissions on · 2 shells",
+        "title": "probe",
+        "typed": "  reply with the single word ready.\n· $ sleep 3001\n· $ sleep 3002\n\n⏺ ready\n\n✻ Brewed for 2s · done 8:58 am · 2 shells still running\n\n                                                                                ctrl+g to edit in Vim\n─────────────────────────────────────────────────────────────────────────────────────────────── probe ─\n❯ first line\n  ────────\n  last line\n───────────────────────────────────────────────────────────────────────────────────────────────────────\n  ● [08:58:43] sleep 3001\n  ● [08:58:44] sleep 3002\n  ───────────────────────────────────────────────────────────────────────────────────────────────────\n  [08:58:45] /tmp/capture | Haiku 5.5 low | default | ▓░░…\n  ⏵⏵ bypass permissions on · 2 shells"
+      },
+      "name": "claude 2.1.346: a draft holding a rule of its own",
+      "why": "A draft's later lines are indented as the status line is, so a rule typed into one is not a border of the box either."
+    },
+    {
+      "expect": {
+        "atPrompt": true,
+        "whileWorking": true
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;3;",
+        "screen": "… $ python3 -c 'import time; time.sleep(25)'\n     (ctrl+b to run in background)\n\n✻ Fiddle-faddling… (9s · ↓ 102 tokens)\n  ⎿  Tip: Use /theme to change the color theme\n\n─────────────────────────────────────────────────────────────────────────────────────────────── probe ─\n❯ \n───────────────────────────────────────────────────────────────────────────────────────────────────────\n  ● [09:01:56] sleep 3001\n  ● [09:01:56] sleep 3002\n  ───────────────────────────────────────────────────────────────────────────────────────────────────\n  [09:02:04] /tmp/capture | Haiku 5.5 low | default | ▓░░…\n  ⏵⏵ bypass permissions on · 2 shells · esc to interrupt · ↓ to manage",
+        "title": "probe",
+        "typed": "… $ python3 -c 'import time; time.sleep(25)'\n     (ctrl+b to run in background)\n\n✻ Fiddle-faddling… (9s · ↓ 102 tokens)\n  ⎿  Tip: Use /theme to change the color theme\n\n─────────────────────────────────────────────────────────────────────────────────────────────── probe ─\n❯\n───────────────────────────────────────────────────────────────────────────────────────────────────────\n  ● [09:01:56] sleep 3001\n  ● [09:01:56] sleep 3002\n  ───────────────────────────────────────────────────────────────────────────────────────────────────\n  [09:02:04] /tmp/capture | Haiku 5.5 low | default | ▓░░…\n  ⏵⏵ bypass permissions on · 2 shells · esc to interrupt · ↓ to manage"
+      },
+      "name": "claude 2.1.346: at work with a rule drawn in its status line, its prompt empty",
+      "why": "An urgent message is typed into the prompt of an agent at work, so the same screen mid-turn has to read too."
+    },
+    {
+      "expect": {
+        "atPrompt": true,
+        "holds": "and give it a title",
+        "whileWorking": true
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;3;",
+        "screen": "… $ python3 -c 'import time; time.sleep(25)'\n     (ctrl+b to run in background)\n\n✶ Fiddle-faddling… (11s · ↓ 102 tokens)\n  ⎿  Tip: Use /theme to change the color theme\n\n─────────────────────────────────────────────────────────────────────────────────────────────── probe ─\n❯ and give it a title\n───────────────────────────────────────────────────────────────────────────────────────────────────────\n  ● [09:01:56] sleep 3001\n  ● [09:01:56] sleep 3002\n  ───────────────────────────────────────────────────────────────────────────────────────────────────\n  [09:02:04] /tmp/capture | Haiku 5.5 low | default | ▓░░…\n  ⏵⏵ bypass permissions on · 2 shells",
+        "title": "probe",
+        "typed": "… $ python3 -c 'import time; time.sleep(25)'\n     (ctrl+b to run in background)\n\n✶ Fiddle-faddling… (11s · ↓ 102 tokens)\n  ⎿  Tip: Use /theme to change the color theme\n\n─────────────────────────────────────────────────────────────────────────────────────────────── probe ─\n❯ and give it a title\n───────────────────────────────────────────────────────────────────────────────────────────────────────\n  ● [09:01:56] sleep 3001\n  ● [09:01:56] sleep 3002\n  ───────────────────────────────────────────────────────────────────────────────────────────────────\n  [09:02:04] /tmp/capture | Haiku 5.5 low | default | ▓░░…\n  ⏵⏵ bypass permissions on · 2 shells"
+      },
+      "name": "claude 2.1.346: at work with a rule drawn in its status line, its prompt holding a draft",
+      "why": "The same turn with a draft in the prompt, which an urgent message must not join."
     }
   ]
 }

@@ -1,17 +1,24 @@
 id = "claude"
-version = "2026.12.13.2"
+version = "2026.12.14.1"
 min_engine_version = 21
-updated_at = "2026-12-13T00:00:00Z"
+updated_at = "2026-12-14T00:00:00Z"
 aliases = ["claude-code"]
 
-# The composer sits between the last two horizontal rules. Its lower border may have a label.
+# The composer sits between the last two horizontal rules that start at the left edge. Its lower
+# border may have a label. A rule further in is not a border: it was typed into a draft, whose later
+# lines are indented, or printed in the status line under the box.
 [[rows]]
 id = "box_top"
-regex = '^\s*(?:─{1,2}\s*$|─{3})'
+regex = '^(?:─{1,2}\s*$|─{3})'
 nth = 2
 
 [[rows]]
 id = "box_bottom"
+regex = '^(?:─{1,2}\s*$|─{3})'
+
+# Some dialogs draw their rules indented, and what they ask is below the last one.
+[[rows]]
+id = "last_rule"
 regex = '^\s*(?:─{1,2}\s*$|─{3})'
 
 [[rows]]
@@ -31,7 +38,7 @@ otherwise = "whole_recent"
 line = "above_box"
 
 [regions.after_composer_border]
-start = { row = "box_bottom", offset = 1 }
+start = { row = "last_rule", offset = 1 }
 otherwise = "whole_recent"
 
 # Typed at an empty prompt with a Return, as a person names a session: what `/resume` lists and

@@ -1,0 +1,72 @@
+Where Claude Code 2.1.346 draws a horizontal rule that a mod adds to its status line, and where it
+draws a rule typed into a draft.
+
+Captured 2026-12-14 on macOS from Claude Code 2.1.346 in 103-column Muster panes, on Haiku 5.5 at low
+effort, by `muster pane capture`, which saves the screen a pane holds and not the bytes Claude Code
+wrote. The sessions were named `probe` and had two background shells, `sleep 3001` and `sleep 3002`.
+A mod of the capturing person's (a plugin whose `ui.render` hook wraps `StatusLine`) lists the
+running shells above their own status line, with a divider of `─` under the list. Claude Code draws
+no such list itself. Rows above the last few of the turn are cropped, runs of blank rows are cut to
+one, and the folder and the session's name are made generic. The screens are the "claude 2.1.346"
+cases in corpus/conformance/agent-prompt.json and corpus/conformance/agent-detection-recorded.json.
+
+The prompt box's two borders start at column 0. Everything the status line draws is indented by two
+columns, the divider included:
+
+    ❯ Start two background Bash commands, 'sleep 3001' and 'sleep 3002', with run_in_background. Then
+      reply with the single word ready.
+    · $ sleep 3001
+    · $ sleep 3002
+
+    ⏺ ready
+
+    ✻ Brewed for 2s · done 8:58 am · 2 shells still running
+
+    ─────────────────────────────────────────────────────────────────────────────────────────────── probe ─
+    ❯
+    ───────────────────────────────────────────────────────────────────────────────────────────────────────
+      ● [08:58:43] sleep 3001
+      ● [08:58:44] sleep 3002
+      ───────────────────────────────────────────────────────────────────────────────────────────────────
+      [08:58:45] /tmp/capture | Haiku 5.5 low | default | ▓░░…
+      ⏵⏵ bypass permissions on · 2 shells · ↓ to manage
+
+A draft of three lines whose second is `────────`. The first line follows the caret, and the later
+lines are indented by two columns:
+
+      reply with the single word ready.
+    · $ sleep 3001
+    · $ sleep 3002
+
+    ⏺ ready
+
+    ✻ Brewed for 2s · done 8:58 am · 2 shells still running
+
+                                                                                    ctrl+g to edit in Vim
+    ─────────────────────────────────────────────────────────────────────────────────────────────── probe ─
+    ❯ first line
+      ────────
+      last line
+    ───────────────────────────────────────────────────────────────────────────────────────────────────────
+      ● [08:58:43] sleep 3001
+      ● [08:58:44] sleep 3002
+      ───────────────────────────────────────────────────────────────────────────────────────────────────
+      [08:58:45] /tmp/capture | Haiku 5.5 low | default | ▓░░…
+      ⏵⏵ bypass permissions on · 2 shells
+
+At work on a foreground command, with a draft typed into the box:
+
+    … $ python3 -c 'import time; time.sleep(25)'
+         (ctrl+b to run in background)
+
+    ✶ Fiddle-faddling… (11s · ↓ 102 tokens)
+      ⎿  Tip: Use /theme to change the color theme
+
+    ─────────────────────────────────────────────────────────────────────────────────────────────── probe ─
+    ❯ and give it a title
+    ───────────────────────────────────────────────────────────────────────────────────────────────────────
+      ● [09:01:56] sleep 3001
+      ● [09:01:56] sleep 3002
+      ───────────────────────────────────────────────────────────────────────────────────────────────────
+      [09:02:04] /tmp/capture | Haiku 5.5 low | default | ▓░░…
+      ⏵⏵ bypass permissions on · 2 shells

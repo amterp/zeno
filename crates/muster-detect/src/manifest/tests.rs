@@ -448,8 +448,16 @@ fn migrated_regions_slice_recorded_screens_like_legacy_regions() {
                 continue;
             }
             let drawn = case.given["screen"].as_str().expect("recorded screen");
+            // Claude's box is found by rules at the left edge alone; the legacy regions take one
+            // at any indentation for a border.
+            let has_indented_rule = drawn
+                .lines()
+                .any(|line| line.starts_with(' ') && line.trim_start().starts_with("───"));
             let mut screen = Screen::new(screen(drawn), &manifest.regions);
             for (defined, legacy) in *names {
+                if *agent == "claude" && has_indented_rule && *defined != "after_composer_border" {
+                    continue;
+                }
                 let defined_region = Region::parse(defined, &manifest.regions).unwrap();
                 let legacy_region = Region::parse(legacy, &manifest.regions).unwrap();
                 assert_eq!(
