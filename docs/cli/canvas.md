@@ -219,7 +219,7 @@ or is written anything but a loopback URL. When a forward cannot be made, the li
 strip says why and Reload tries again. Only the page's own address, and addresses it
 navigates to, are forwarded: a page that fetches from a second port on that machine does not
 reach it, and `muster forward` is how to forward that port yourself. A form posted to a
-loopback address whose forward is not made yet arrives without its body.
+loopback address whose forward is not made yet is sent, with its body, once the forward is.
 
 ## `window.muster`: a page that reaches Muster
 

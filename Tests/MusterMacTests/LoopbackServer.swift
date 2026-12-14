@@ -126,6 +126,21 @@ final class LoopbackServer {
         guard count > 0 else { break }
         request.append(buffer, count: count)
       }
+      // A posted form's body follows its headers, and may trail them.
+      if let headersEnd = request.range(of: Data("\r\n\r\n".utf8))?.upperBound {
+        let headers = String(decoding: request[..<headersEnd], as: UTF8.self).lowercased()
+        let length =
+          headers.components(separatedBy: "\r\n")
+          .first { $0.hasPrefix("content-length:") }
+          .flatMap {
+            Int($0.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces))
+          }
+        while request.count < headersEnd + (length ?? 0) {
+          let count = recv(connection, &buffer, buffer.count, 0)
+          guard count > 0 else { break }
+          request.append(buffer, count: count)
+        }
+      }
       let text = String(decoding: request, as: UTF8.self)
       requests.append(text)
       let asked = text.split(separator: " ", maxSplits: 2).dropFirst().first.map(String.init)
@@ -146,6 +161,16 @@ final class LoopbackServer {
   func paths() -> [String] {
     requests.compactMap { request in
       request.split(separator: " ", maxSplits: 2).dropFirst().first.map(String.init)
+    }
+  }
+
+  /// The method and body of each request for `path`, in the order they arrived.
+  func posts(to path: String) -> [String] {
+    requests.compactMap { request in
+      let parts = request.split(separator: " ", maxSplits: 2).map(String.init)
+      guard parts.count == 3, parts[1] == path else { return nil }
+      let body = request.range(of: "\r\n\r\n").map { String(request[$0.upperBound...]) } ?? ""
+      return "\(parts[0]) \(body)"
     }
   }
 

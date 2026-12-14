@@ -521,6 +521,9 @@ public final class MusterWindow: NSObject {
       guard let self else { return reply(.refused("this canvas's window has closed")) }
       self.carryOut(call, from: pane, reply: reply)
     }
+    canvas.onPageTitleChanged = { [weak self] title in
+      self?.sidebar.apply(pageTitle: title, for: pane.key)
+    }
     canvas.reportScriptErrors = { [weak self] pane, revision, errors in
       guard let self else { return }
       Core.reportCanvasScriptErrors(errors, of: pane, revision: revision, window: self.name)

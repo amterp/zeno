@@ -278,7 +278,7 @@
         ]
       },
       "expect": {
-        "refused": "a URL canvas takes an http:// or https:// URL: muster open refuses 'ftp:' URLs; only http:// and https:// URLs are allowed"
+        "refused": "a URL canvas takes an http:// or https:// URL: 'ftp:' URLs are refused"
       }
     },
     {

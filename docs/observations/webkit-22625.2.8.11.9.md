@@ -132,6 +132,8 @@ listener the test starts, in a web view whose configuration has
 | A response of `application/zip`, and one with `Content-Disposition: attachment` | `canShowMIMEType` is false for the first; cancelling either in `decidePolicyFor navigationResponse` leaves the shown page in place and ends the navigation with `WebKitErrorDomain` 102 |
 | A script sets `location` to a `file:` URL | nothing happens, and the delegate is not asked |
 | A click on a `mailto:` link | `decidePolicyFor` is asked once, in the main frame |
+| A form posted to an address, read in `decidePolicyFor` | `action.request` has the method and the body: canceling it and loading that request at another address sends both there (`redirectedFormKeepsItsBody`) |
+| An `https:` address whose certificate nothing vouches for, with no authentication-challenge delegate | `didFailProvisionalNavigation` with `NSURLErrorDomain`; the TLS handshake ends before any request is sent (`untrustedCertificate`) |
 | A load of a port nothing listens on | `didFailProvisionalNavigation` with `NSURLErrorDomain`; `reload()` afterwards reloads the page still shown, not the address that failed |
 
 ## 8. Not measured
@@ -145,7 +147,7 @@ listener the test starts, in a web view whose configuration has
   needs a key window, and the tests have none.
 - DNS, as in the earlier file: a loopback listener cannot see a lookup.
 - A Mac in system-wide Lockdown Mode, where a page allowed the network would still run under it.
-- A URL canvas in a real window: a Cmd-click, a certificate error, and where the store lands
+- A URL canvas in a real window: a Cmd-click, and where the store lands
   for the bundled app, which is inferred from the path measured under `swift test`.
 - WebKit's own context menu on a web page. The shell removes the items whose identifier starts
   `WKMenuItemIdentifierDownload` as the menu opens; whether those are all of the menu's ways to

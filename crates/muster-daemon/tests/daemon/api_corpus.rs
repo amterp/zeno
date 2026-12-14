@@ -41,7 +41,7 @@ fn a_client_of_the_shipped_api_is_refused_or_can_make_a_terminal_and_subscribe()
     let (major, minor) = shipped_version(&directory);
     let daemon = Daemon::start_detecting();
     let mut control = daemon.connect();
-    make_canvas(&mut control, "canvas", "notes", "");
+    make_canvas(&mut control, "canvas", "notes", "", proto::CanvasKind::Markdown, "notes");
     let mut stream = UnixStream::connect(daemon.socket_path()).unwrap();
     stream.set_read_timeout(Some(PATIENCE)).unwrap();
     let mut ask = |request, answer, value: Value| {
@@ -141,14 +141,21 @@ fn a_client_of_the_shipped_api_is_refused_or_can_make_a_terminal_and_subscribe()
     }
 }
 
-fn make_canvas(control: &mut Control, id: &str, tab: &str, title: &str) {
+fn make_canvas(
+    control: &mut Control,
+    id: &str,
+    tab: &str,
+    title: &str,
+    kind: proto::CanvasKind,
+    body: &str,
+) {
     let canvas = proto::pane_request::CreateCanvas {
         pane: id.to_string(),
         placement: Some(in_new_tab(tab)),
         document: Some(proto::CanvasDocument {
-            kind: proto::CanvasKind::Markdown.into(),
+            kind: kind.into(),
             title: title.to_string(),
-            body: b"notes".to_vec(),
+            body: body.as_bytes().to_vec(),
             ..Default::default()
         }),
         ..Default::default()
@@ -818,7 +825,17 @@ impl<'a> Conversation<'a> {
                 DONE,
             );
         } else if let Some(title) = text("canvas") {
-            make_canvas(&mut control, pane, &format!("t-{pane}"), title);
+            let tab = format!("t-{pane}");
+            make_canvas(&mut control, pane, &tab, title, proto::CanvasKind::Markdown, "notes");
+        } else if let Some(address) = text("url_canvas") {
+            make_canvas(
+                &mut control,
+                pane,
+                &format!("t-{pane}"),
+                "",
+                proto::CanvasKind::Url,
+                address,
+            );
         } else if let Some(group) = text("conversation") {
             let api = self.daemon.api();
             let source =
@@ -850,7 +867,7 @@ impl<'a> Conversation<'a> {
         } else {
             return Err(CaseError::new(
                 "a pane's step says neither made, closed, shows, agent, seen, report, \
-                 canvas, conversation nor session",
+                 canvas, url_canvas, conversation nor session",
             ));
         }
         Ok(())

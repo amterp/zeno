@@ -93,9 +93,23 @@ impl ValidUrl {
     }
 }
 
+/// Who is asking whether a URL is one Muster opens, which decides whose name a refusal carries.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Opener {
+    MusterOpen,
+    /// A refusal names nobody: the caller says what was refused before the reason.
+    Unnamed,
+}
+
 /// Validates a URL for `muster open`. Never echoes the raw URL in error messages so a URL
 /// carrying a secret token is not leaked into logs or stderr.
 pub fn validate(raw: &str) -> Result<ValidUrl, String> {
+    validate_for(Opener::MusterOpen, raw)
+}
+
+/// The same checks as [`validate`], with refusals worded for `opener`.
+pub fn validate_for(opener: Opener, raw: &str) -> Result<ValidUrl, String> {
+    let named = opener == Opener::MusterOpen;
     if raw.is_empty() {
         return Err("URL must not be empty; pass an http:// or https:// URL".to_string());
     }
@@ -113,33 +127,48 @@ pub fn validate(raw: &str) -> Result<ValidUrl, String> {
 
     let Some(colon) = scheme_colon(raw) else {
         if looks_like_file_path(raw) {
-            return Err(
+            return Err(if named {
                 "muster open only opens http:// and https:// URLs, not local or remote files"
-                    .to_string(),
-            );
+            } else {
+                "a local or remote file is not a URL"
+            }
+            .to_string());
         }
-        return Err(
-            "URL has no scheme; muster open only opens http:// and https:// URLs".to_string()
-        );
+        return Err(if named {
+            "URL has no scheme; muster open only opens http:// and https:// URLs"
+        } else {
+            "URL has no scheme"
+        }
+        .to_string());
     };
 
     let raw_scheme = &raw[..colon];
     if !is_valid_scheme(raw_scheme) {
-        return Err("URL has an invalid scheme; muster open only opens http:// and https:// URLs"
-            .to_string());
+        return Err(if named {
+            "URL has an invalid scheme; muster open only opens http:// and https:// URLs"
+        } else {
+            "URL has an invalid scheme"
+        }
+        .to_string());
     }
     let scheme = raw_scheme.to_ascii_lowercase();
     if scheme == "file" {
-        return Err(
+        return Err(if named {
             "muster open refuses file:// URLs; it only opens http:// and https:// URLs, not \
              local or remote files"
-                .to_string(),
-        );
+        } else {
+            "file:// URLs are refused, as are local and remote files"
+        }
+        .to_string());
     }
     if scheme != "http" && scheme != "https" {
-        return Err(format!(
-            "muster open refuses '{scheme}:' URLs; only http:// and https:// URLs are allowed"
-        ));
+        return Err(if named {
+            format!(
+                "muster open refuses '{scheme}:' URLs; only http:// and https:// URLs are allowed"
+            )
+        } else {
+            format!("'{scheme}:' URLs are refused")
+        });
     }
 
     let after_colon = &raw[colon + 1..];

@@ -399,6 +399,29 @@ struct SidebarTests {
     #expect(rows.map(\.onScreen) == [true, false])
   }
 
+  @Test("a URL canvas nobody titled is called what its page calls itself")
+  func urlCanvasRowsTakeThePagesTitle() {
+    func canvas(_ id: String, _ kind: CanvasInfo.Kind, given: String = "") -> Roster.Pane {
+      Roster.Pane(
+        key: PaneKey(daemon: "local", pane: id), place: 1, tabPress: 0, press: 1, label: id,
+        subtitle: given, onScreen: true,
+        canvas: CanvasInfo(revision: 1, kind: kind, title: given))
+    }
+    let site = canvas("site", .url)
+    let named = canvas("named", .url, given: "Docs")
+    let notes = canvas("notes", .markdown)
+    let titles = Dictionary(
+      uniqueKeysWithValues: [site, named, notes].map { ($0.key, "The Page") })
+    let rows = SidebarModel.rows(
+      roster: roster([site, named, notes]), agents: [:], pageTitles: titles
+    ).filter(\.isPane)
+
+    #expect(rows.map(\.subtitle) == ["The Page", "Docs", ""])
+    #expect(rows.map(\.title) == ["The Page", "Docs", ""])
+    let untold = SidebarModel.rows(roster: roster([site]), agents: [:]).filter(\.isPane)
+    #expect(untold.map(\.subtitle) == [""])
+  }
+
   @Test("an empty roster has no rows")
   func nothingIsNothing() {
     #expect(SidebarModel.rows(roster: Roster(tabs: []), agents: [:]).isEmpty)

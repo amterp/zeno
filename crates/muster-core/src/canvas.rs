@@ -94,7 +94,7 @@ impl CanvasDocument {
 pub fn validate_url(body: &[u8]) -> Result<open_url::ValidUrl, String> {
     let refused = |why: &str| format!("a URL canvas takes an http:// or https:// URL: {why}");
     let text = from_utf8(body).map_err(|_| refused("its body is not UTF-8"))?;
-    open_url::validate(text).map_err(|why| refused(&why))
+    open_url::validate_for(open_url::Opener::Unnamed, text).map_err(|why| refused(&why))
 }
 
 pub fn opened_by<T>(

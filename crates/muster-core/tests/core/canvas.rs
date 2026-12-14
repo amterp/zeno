@@ -333,7 +333,13 @@ fn a_url_canvas_takes_only_a_url_muster_open_would_take() {
             "{refusal}"
         );
         assert!(!refusal.contains("secret") && !refusal.contains("passwd"), "{refusal}");
+        // The reason is about the URL, whichever command would also have refused it.
+        assert!(!refusal.contains("muster open"), "{refusal}");
     }
+    assert_eq!(
+        url(b"ftp://example.com/", "").unwrap_err(),
+        "a URL canvas takes an http:// or https:// URL: 'ftp:' URLs are refused"
+    );
     assert_eq!(
         url(b"https://example.com/", "image/png").unwrap_err(),
         "a Markdown, HTML or URL canvas has no image type"

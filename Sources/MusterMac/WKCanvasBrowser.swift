@@ -259,6 +259,9 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   /// The address a URL canvas last failed to reach, which Reload tries again: WebKit's own
   /// reload goes to the page still shown.
   private var unreached: URL?
+  /// The navigation the view said to hold, as it was asked: a form's method and body are
+  /// part of it, and going to its address afresh would send neither.
+  private var held: URLRequest?
   private let now: () -> ContinuousClock.Instant
   private var dialogLimit = CanvasDialogLimit()
   /// Which document `dialogLimit` is about, counted up at each new one, so that an answer to
@@ -1033,6 +1036,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       webView.load(request)
       return .cancel
     case .wait:
+      held = action.request
       return .cancel
     }
   }
@@ -1065,10 +1069,16 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     decisionHandler(.cancel)
   }
 
-  func open(_ url: URL) {
+  func open(_ url: URL, inPlaceOf waited: URL?) {
     guard let webView, showsWeb, Self.isWeb(url) else { return }
     unreached = nil
-    webView.load(URLRequest(url: url))
+    var request = URLRequest(url: url)
+    if let held, let waited, held.url == waited {
+      request = held
+      request.url = url
+    }
+    held = nil
+    webView.load(request)
   }
 
   func step(_ step: CanvasStep) {
@@ -1373,6 +1383,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     displayed = nil
     policy = nil
     unreached = nil
+    held = nil
     for observation in observations { observation.invalidate() }
     observations = []
     guard let webView else { return }

@@ -723,7 +723,8 @@ public enum SidebarModel {
     roster: Roster, agents: [PaneKey: PaneAgent], keyboard: PaneKey? = nil,
     groups: [MessageGroup] = [], hiddenCollapsed: Bool = false, helpersOpen: Set<PaneKey> = [],
     members: Set<PaneKey> = [], now: Date = Date(),
-    activeZoom: (tab: String, paneIDs: Set<String>)? = nil
+    activeZoom: (tab: String, paneIDs: Set<String>)? = nil,
+    pageTitles: [PaneKey: String] = [:]
   ) -> [Row] {
     // Reserved from what a kind of row can carry in this window rather than from what each row
     // happens to carry, so the column is a property of the list - which is the whole point of
@@ -775,7 +776,7 @@ public enum SidebarModel {
         paneRow(
           pane, in: tab, agent: agents[pane.key] ?? "unknown", now: now, presses: (0, 0),
           onScreen: false, reservedPresses: twoPress ? 2 : 0, machine: mark(pane.key.daemon),
-          hidden: true, member: members.contains(pane.key)))
+          hidden: true, member: members.contains(pane.key), pageTitle: pageTitles[pane.key]))
       appendHelpers(of: pane)
     }
     // Puts a pane's helpers on the entry just appended for it, and lists them under it when its
@@ -804,7 +805,7 @@ public enum SidebarModel {
           helper.pane, in: helper.tab, agent: agents[helper.pane.key] ?? "unknown", now: now,
           presses: (0, 0), onScreen: helper.pane.onScreen, hasKeyboard: helper.pane.key == keyboard,
           machine: mark(helper.pane.key.daemon), hidden: helper.hidden, depth: 1,
-          member: members.contains(helper.pane.key))
+          member: members.contains(helper.pane.key), pageTitle: pageTitles[helper.pane.key])
         row.isHelper = true
         row.coveredByZoom = !helper.hidden && coveredByZoom(helper.pane, in: helper.tab)
         rows.append(row)
@@ -837,7 +838,7 @@ public enum SidebarModel {
             presses: (pane.tabPress, pane.press), onScreen: pane.onScreen,
             hasKeyboard: pane.key == keyboard, reservedPresses: twoPress ? 2 : 0,
             machine: mark(pane.key.daemon), isSecondPress: tab.armed,
-            member: members.contains(pane.key)))
+            member: members.contains(pane.key), pageTitle: pageTitles[pane.key]))
         rows[rows.count - 1].coveredByZoom = coveredByZoom(pane, in: tab.id)
         appendHelpers(of: pane)
       }
@@ -907,14 +908,18 @@ public enum SidebarModel {
     _ pane: Roster.Pane, in tab: String, agent: PaneAgent, now: Date,
     presses: (tab: Int, pane: Int), onScreen: Bool, hasKeyboard: Bool = false,
     reservedPresses: Int = 0, machine: MachineMark? = nil, isSecondPress: Bool = false,
-    hidden: Bool = false, depth: Int = 0, member: Bool = false
+    hidden: Bool = false, depth: Int = 0, member: Bool = false, pageTitle: String? = nil
   ) -> Row {
     let group = pane.conversationBody
+    // A URL canvas nobody gave a title is called what its page calls itself, which only the
+    // window showing the page knows. The pane's header follows the same rule.
+    let titled =
+      pane.subtitle.isEmpty && pane.canvas?.kind == .url ? pageTitle ?? "" : pane.subtitle
     let caption = group.map { $0.group == pane.besideCallsign ? "" : $0.group }
     var row = Row(
       kind: .pane(tabPress: presses.tab, press: presses.pane), daemon: pane.key.daemon, tab: tab,
       pane: pane.key, label: pane.label,
-      subtitle: caption ?? subtitle(pane.subtitle, agent: agent),
+      subtitle: caption ?? subtitle(titled, agent: agent),
       givenName: pane.givenName, state: group == nil ? agent.displayState : "",
       agent: group == nil ? agent : nil, onScreen: onScreen,
       hasKeyboard: hasKeyboard, reservedPresses: reservedPresses, machine: machine,
@@ -923,7 +928,7 @@ public enum SidebarModel {
       directory: pane.directory, directoryName: directoryName(pane.directory),
       tier: Tier(state: group == nil ? agent.displayState : ""),
       stateLine: group == nil ? stateLine(for: agent, now: now) : "")
-    row.title = pane.subtitle
+    row.title = titled
     row.paneColor = pane.color
     row.zoomSelected = pane.zoomSelected
     return row
@@ -1755,6 +1760,16 @@ public final class SidebarView: NSView {
     redraw()
   }
 
+  /// The title a URL canvas's page gives itself, or nil once it gives none, for the row of a
+  /// canvas nobody titled.
+  func apply(pageTitle: String?, for pane: PaneKey) {
+    guard pageTitles[pane] != pageTitle else { return }
+    pageTitles[pane] = pageTitle
+    redraw()
+  }
+
+  private var pageTitles: [PaneKey: String] = [:]
+
   /// What the list was last given, kept so that a minute passing can draw it again.
   private var inputs: (roster: Roster, agents: [PaneKey: PaneAgent], keyboard: PaneKey?)?
   var activeZoom: (tab: String, paneIDs: Set<String>)?
@@ -1788,7 +1803,7 @@ public final class SidebarView: NSView {
     let fresh = SidebarModel.rows(
       roster: inputs.roster, agents: inputs.agents, keyboard: inputs.keyboard, groups: groups,
       hiddenCollapsed: hiddenCollapsed, helpersOpen: helpersOpen, members: conversationMembers,
-      now: clock(), activeZoom: activeZoom)
+      now: clock(), activeZoom: activeZoom, pageTitles: pageTitles)
     let previous = rows
     rows = fresh
     defer { onShowsTimeChanged?() }

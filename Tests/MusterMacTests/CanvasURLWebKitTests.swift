@@ -1,4 +1,5 @@
 import AppKit
+import Network
 import Testing
 import WebKit
 
@@ -170,6 +171,65 @@ struct CanvasURLWebKitTests {
       canvas.browser.open(try #require(URL(string: "\(canvas.origin)/held")))
       canvas.browser.open(try #require(URL(string: "\(canvas.origin)/after")))
       try await canvas.arrives(at: "/after")
+      #expect(!server.paths().contains("/asked"))
+      #expect(!server.paths().contains("/held"))
+    }
+  }
+
+  @Test("a site whose certificate nothing vouches for is not shown, and the strip says so")
+  func untrustedCertificate() async throws {
+    let site = try await UntrustedSite()
+    defer { site.stop() }
+    try await LoadedURLCanvas.with(origin: "https://127.0.0.1:\(site.port)", "/") { canvas in
+      try await eventually("the refusal") {
+        canvas.heard.notices.contains {
+          if case .failed(_, let url) = $0 { return url?.scheme == "https" }
+          return false
+        }
+      }
+      // The connection ends at the handshake: no request is sent for the site to answer, and
+      // nothing of the site is drawn.
+      #expect(site.requests == 0)
+      #expect(canvas.webView.url?.scheme != "https")
+      #expect(canvas.heard.refused.isEmpty)
+    }
+  }
+
+  @Test("a form posted to an address the view redirects arrives there with its body")
+  func redirectedFormKeepsItsBody() async throws {
+    let server = try LoopbackServer()
+    defer { server.stop() }
+    server.pages["/"] = .init(
+      body: """
+        <!doctype html>
+        <form id="asked" method="post" action="/asked"><input name="k" value="v"></form>
+        <form id="held" method="post" action="/held"><input name="k" value="held"></form>
+        """)
+    try await LoadedURLCanvas.with(server, "/") { canvas in
+      let elsewhere = try #require(URL(string: "\(canvas.origin)/elsewhere"))
+      canvas.browser.redirect = { url in
+        switch url.path {
+        case "/asked": .to(elsewhere)
+        case "/held": .wait
+        default: .go
+        }
+      }
+      _ = try await canvas.asPage("document.getElementById('asked').submit();")
+      try await canvas.arrives(at: "/elsewhere")
+      #expect(server.posts(to: "/elsewhere") == ["POST k=v"])
+
+      // A navigation the view holds, as while a forward is being made, is the same request
+      // once the view says where it goes.
+      canvas.webView.load(URLRequest(url: try #require(URL(string: "\(canvas.origin)/"))))
+      try await eventually("the form's page again") {
+        server.paths().filter { $0 == "/" }.count == 2 && !canvas.webView.isLoading
+      }
+      _ = try await canvas.asPage("document.getElementById('held').submit();")
+      try await Task.sleep(for: .milliseconds(300))
+      let reached = try #require(URL(string: "\(canvas.origin)/reached"))
+      canvas.browser.open(reached, inPlaceOf: try #require(URL(string: "\(canvas.origin)/held")))
+      try await canvas.arrives(at: "/reached")
+      #expect(server.posts(to: "/reached") == ["POST k=held"])
       #expect(!server.paths().contains("/asked"))
       #expect(!server.paths().contains("/held"))
     }
@@ -421,5 +481,112 @@ private struct LoadedURLCanvas {
       try? await Task.sleep(for: .milliseconds(50))
     }
     Issue.record("the test's website data store \(data.identifier) was not removed: \(refusal)")
+  }
+}
+
+/// An HTTPS listener on 127.0.0.1 whose certificate it signed itself, made when the test runs so
+/// that no key is kept in the repository. The identity is held in memory and no keychain is
+/// touched.
+@MainActor
+final class UntrustedSite {
+  private enum Failure: Error {
+    case openssl(String)
+    case identity(OSStatus)
+    case listener
+  }
+
+  let port: UInt16
+  /// How many connections got as far as sending something over TLS, which a client that
+  /// refuses the certificate never does.
+  var requests: Int { heard.count }
+  private let heard: Heard
+  private let listener: NWListener
+
+  @MainActor
+  private final class Heard {
+    var count = 0
+  }
+
+  init() async throws {
+    let directory = FileManager.default.temporaryDirectory
+      .appendingPathComponent("muster-untrusted-site-\(UUID().uuidString)")
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let key = directory.appendingPathComponent("key.pem").path
+    let certificate = directory.appendingPathComponent("certificate.pem").path
+    let bundle = directory.appendingPathComponent("identity.p12")
+    try Self.openssl([
+      "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "2", "-subj", "/CN=127.0.0.1",
+      "-keyout", key, "-out", certificate,
+    ])
+    try Self.openssl([
+      "pkcs12", "-export", "-inkey", key, "-in", certificate, "-out", bundle.path,
+      "-passout", "pass:muster",
+    ])
+    var imported: CFArray?
+    let status = SecPKCS12Import(
+      try Data(contentsOf: bundle) as CFData,
+      [kSecImportExportPassphrase: "muster", kSecImportToMemoryOnly: true] as CFDictionary,
+      &imported)
+    guard status == errSecSuccess,
+      let first = (imported as? [[String: Any]])?.first,
+      let identity = first[kSecImportItemIdentity as String],
+      let wrapped = sec_identity_create(identity as! SecIdentity)
+    else { throw Failure.identity(status) }
+
+    let tls = NWProtocolTLS.Options()
+    sec_protocol_options_set_local_identity(tls.securityProtocolOptions, wrapped)
+    let parameters = NWParameters(tls: tls)
+    parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
+    listener = try NWListener(using: parameters)
+    let started = AsyncStream<Bool>.makeStream()
+    listener.stateUpdateHandler = { state in
+      switch state {
+      case .ready: started.continuation.yield(true)
+      case .failed, .cancelled: started.continuation.yield(false)
+      default: break
+      }
+    }
+    let heard = Heard()
+    self.heard = heard
+    listener.newConnectionHandler = { connection in
+      connection.start(queue: .main)
+      connection.receive(minimumIncompleteLength: 1, maximumLength: 4096) { data, _, _, _ in
+        MainActor.assumeIsolated {
+          if data?.isEmpty == false { heard.count += 1 }
+        }
+        connection.cancel()
+      }
+    }
+    listener.start(queue: .main)
+    var ready = false
+    for await state in started.stream {
+      ready = state
+      break
+    }
+    guard ready, let port = listener.port?.rawValue else {
+      listener.cancel()
+      throw Failure.listener
+    }
+    self.port = port
+  }
+
+  func stop() {
+    listener.cancel()
+  }
+
+  private static func openssl(_ arguments: [String]) throws {
+    let process = Process()
+    process.executableURL = URL(fileURLWithPath: "/usr/bin/openssl")
+    process.arguments = arguments
+    let said = Pipe()
+    process.standardOutput = said
+    process.standardError = said
+    try process.run()
+    let output = said.fileHandleForReading.readDataToEndOfFile()
+    process.waitUntilExit()
+    guard process.terminationStatus == 0 else {
+      throw Failure.openssl(String(decoding: output, as: UTF8.self))
+    }
   }
 }

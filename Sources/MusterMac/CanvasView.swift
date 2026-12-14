@@ -193,6 +193,10 @@ struct CanvasAppearance: Equatable {
   }
 }
 
+extension CanvasBrowser {
+  func open(_ url: URL) { open(url, inPlaceOf: nil) }
+}
+
 @MainActor
 protocol CanvasBrowser: AnyObject {
   var view: NSView { get }
@@ -212,7 +216,9 @@ protocol CanvasBrowser: AnyObject {
   var redirect: ((URL) -> CanvasRedirect)? { get set }
 
   /// Takes a URL canvas's page to `url`. Nothing for any other page.
-  func open(_ url: URL)
+  /// Goes to `url`. Where the browser was told to hold a navigation to `waited`, this is that
+  /// navigation going ahead, at `url`, as the request it was.
+  func open(_ url: URL, inPlaceOf waited: URL?)
   /// Reload stops a page that is still loading. Nothing for a page that is not a URL canvas's.
   func step(_ step: CanvasStep)
   func prepare(_ policy: CanvasPolicy) async throws
@@ -290,6 +296,9 @@ final class CanvasView: NSView, PaneContent {
   var onClick: (@MainActor () -> Void)?
   var onMenu: (@MainActor () -> NSMenu?)?
   var onTitleChanged: ((String) -> Void)?
+  /// Told the title a URL canvas's page gives itself while that is what `title` shows, and nil
+  /// once it is not. Only this view knows it, and the agent list draws it too.
+  var onPageTitleChanged: ((String?) -> Void)?
   var sendKey: ((NSEvent) -> Bool)?
   /// Carries out a call this canvas's page made through `window.muster`.
   var onBridgeCall: ((PaneKey, CanvasBridgeCall, @escaping CanvasBridgeReply) -> Void)?
@@ -500,6 +509,8 @@ final class CanvasView: NSView, PaneContent {
     work?.cancel()
     work = nil
     displayed = nil
+    onPageTitleChanged?(nil)
+    onPageTitleChanged = nil
     onBridgeCall = nil
     reportScriptErrors = nil
     requestStep = nil
@@ -747,6 +758,7 @@ final class CanvasView: NSView, PaneContent {
     title = shown
     titleIsFromPage = fromPage
     onTitleChanged?(shown)
+    onPageTitleChanged?(fromPage ? shown : nil)
   }
 
   private func setStrip(shown: Bool) {
@@ -763,7 +775,11 @@ final class CanvasView: NSView, PaneContent {
     case .focusURL:
       if let window { strip.focusField(in: window) }
     case .reload:
-      if let unforwarded { browser.open(unforwarded) } else { browser.step(.reload) }
+      if let unforwarded {
+        browser.open(unforwarded, inPlaceOf: unforwarded)
+      } else {
+        browser.step(.reload)
+      }
     case .back, .forward:
       browser.step(step)
     }
@@ -903,7 +919,7 @@ final class CanvasView: NSView, PaneContent {
         self.loadsLoopbackDirectly = true
         self.awaitingForward = nil
         self.show(notice: nil)
-        self.browser.open(url)
+        self.browser.open(url, inPlaceOf: url)
       case .refused(let why):
         self.awaitingForward = nil
         self.unforwarded = url
@@ -937,7 +953,7 @@ final class CanvasView: NSView, PaneContent {
     released[here] = nil
     guard waiting, showsWebPage else { return }
     show(notice: nil)
-    browser.open(reached)
+    browser.open(reached, inPlaceOf: asked)
   }
 
   private func activated(_ url: URL, revision: UInt64) {

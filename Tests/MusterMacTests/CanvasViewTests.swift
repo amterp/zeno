@@ -1303,7 +1303,7 @@ private final class TestCanvasBrowser: CanvasBrowser {
   private var version: CanvasDocumentVersion?
 
   /// As the web view does: a page goes where it is sent unless the view redirects it.
-  func open(_ url: URL) {
+  func open(_ url: URL, inPlaceOf waited: URL?) {
     switch redirect?(url) ?? .go {
     case .go: opened.append(url)
     case .to(let elsewhere): open(elsewhere)
