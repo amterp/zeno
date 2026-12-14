@@ -21,26 +21,27 @@ TESTS = {
     "tools/linux-run/test-on.py": (
         "tools/linux-run/on", "tools/linux-run/host.py", "tools/linux-run/ci", "tools/linux-run/run",
         "tools/linux-run/Dockerfile", "tools/failed_tests.py", "tools/gate-report.py"),
-    "tools/dev-suites-test.py": ("dev",),
+    "tools/dev-suites-test.py": ("dev", "tools/test_environment.py"),
     "tools/run-tests-test.py": (
         "tools/run-tests.py", "tools/run-tests-fixture", "tools/run-tests-owned", "tools/gate-report.py",
-        "tools/failed_tests.py"),
+        "tools/failed_tests.py", "tools/test_environment.py"),
     "tools/linux-run/test-ci-shard.py": (
         "tools/linux-run/ci", "tools/verify-ci-shards.py", "tools/failed_tests.py", "tools/gate-report.py"),
     "tools/run-tests-shard-test.py": (
         "tools/run-tests.py", "tools/run-tests-owned", "tools/pack-macos-tests.py", "tools/verify-ci-shards.py",
-        "tools/failed_tests.py"),
+        "tools/failed_tests.py", "tools/test_environment.py"),
     "tools/pre-commit-test.py": ("tools/pre-commit",),
     "tools/jobserver-test.py": ("tools/",),
     "tools/stress-test.py": (
         "tools/stress.py", "tools/run-tests.py", "tools/run-tests-fixture", "tools/run-tests-owned",
-        "tools/gate-report.py", "tools/failed_tests.py"),
+        "tools/gate-report.py", "tools/failed_tests.py", "tools/test_environment.py"),
     "tools/changed-suites-test.py": ("tools/", "tools/changed-suites.py", "tools/gate-tests.py"),
     "tools/dev-deps-test.py": ("dev",),
     "tools/dev-data-test.py": ("dev",),
     "tools/dev-timing-test.py": ("dev",),
     "tools/run-swift-tests-test.py": (
-        "tools/run-swift-tests.py", "tools/failed_tests.py", "tools/gate-report.py"),
+        "tools/run-swift-tests.py", "tools/failed_tests.py", "tools/gate-report.py",
+        "tools/test_environment.py"),
     "tools/launch-time-test.py": ("tools/launch-time.py",),
     "tools/install-release-test.py": ("tools/install-release", "tools/install-main"),
     "tools/release-test.py": ("release", ".github/workflows/release.yml", "packaging/homebrew/muster.rb"),

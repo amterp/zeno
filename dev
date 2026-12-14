@@ -804,7 +804,7 @@ fn check_tree(gate_tests):
 // places a suite can quietly stop running.
 fn run_rust_suite(skip_rust_suite):
     mark("test: Rust discovery")
-    stdout, stderr, code = $`cargo test --workspace -- --list` catch:
+    stdout, stderr, code = $`python3 tools/test_environment.py cargo test --workspace -- --list` catch:
         print_err(red("Rust test discovery failed, so that suite never ran."))
         print_err("Until it does, no Rust has been verified. Compiler output:")
         print_err(stderr.trim())
@@ -822,7 +822,7 @@ fn run_rust_suite(skip_rust_suite):
     // `--list --ignored` names exactly the tests `cargo test` will skip, so this needs no
     // parsing of a streaming run and the run keeps printing as it goes.
     failed = []
-    stdout, stderr, code = $`cargo test --workspace -- --list --ignored` catch:
+    stdout, stderr, code = $`python3 tools/test_environment.py cargo test --workspace -- --list --ignored` catch:
         print_err(red("Rust could not say which tests it will skip."))
         print_err(stderr.trim())
         failed += ["Rust test discovery"]
@@ -832,7 +832,7 @@ fn run_rust_suite(skip_rust_suite):
             "Add or remove the row in SKIPPED_SUITES above, or take the #[ignore] off. Try: cargo test --workspace -- --list --ignored")
     if skip_rust_suite:
         mark("test: Rust doc")
-        $`cargo test --workspace --doc --no-fail-fast` catch:
+        $`python3 tools/test_environment.py cargo test --workspace --doc --no-fail-fast` catch:
             failed += ["the Rust doc tests"]
         return failed
     return failed + run_rust_tests([])
@@ -858,7 +858,7 @@ fn run_rust_tests(narrowed):
 
 fn run_swift_suite():
     mark("test: Swift")
-    stdout, stderr, code = $`swift test list` catch:
+    stdout, stderr, code = $`python3 tools/test_environment.py swift test list` catch:
         if matches(stderr, "no tests found", partial=true):
             say_empty_suite("Swift", "Try: swift test list")
             return ["the Swift suite, which is empty"]

@@ -62,6 +62,7 @@ class Ran:
         with tempfile.TemporaryDirectory(prefix="muster-dev-suites-") as directory:
             root = Path(directory)
             (root / "tools").mkdir()
+            (root / "tools/test_environment.py").symlink_to(REPO / "tools/test_environment.py")
             (root / "target/gate").mkdir(parents=True)
             for name in TOOLS:
                 (root / "tools" / f"{name}.py").write_text(PYTHON_STUB.format(name=name))

@@ -122,6 +122,7 @@ def setup_repo(root: Path, symlink_target: bool = False) -> tuple[Path, dict[str
 
     artifacts_meta = []
     env = dict(os.environ)
+    env["PYTHONPATH"] = str(TOOLS)
     expected_tests: set[str] = set()
     for pkg, target, rel, tests, ignored in specs:
         pkg_dir = repo / "crates" / pkg

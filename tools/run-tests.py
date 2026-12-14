@@ -45,6 +45,7 @@ from failed_tests import (
     TEST_HANGS_SECONDS, Failure, failures_of_binary, record, run_again_alone, say_hung, tests_at_hang,
     tests_run,
 )
+from test_environment import test_environment
 
 TIMES = Path("target/gate/test-times.json")
 SHARD_COUNT = TIMES.parent / "shard-count.json"
@@ -90,14 +91,15 @@ class Binary:
 
     def tests(self, ignored):
         flags = ["--list", "--format", "terse"] + (["--ignored"] if ignored else [])
-        listed = subprocess.run(
-            [self.executable, *flags],
-            cwd=self.manifest.parent,
-            env=self.environment(),
-            capture_output=True,
-            text=True,
-            check=True,
-        )
+        with test_environment(self.environment()) as environment:
+            listed = subprocess.run(
+                [self.executable, *flags],
+                cwd=self.manifest.parent,
+                env=environment,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
         lines = listed.stdout.splitlines()
         return [line[: -len(": test")] for line in lines if line.endswith(": test")]
 
@@ -279,13 +281,13 @@ def run(job, timeout_seconds):
     # A file rather than a pipe, and the process waited for rather than the pipe's end: a test
     # that leaves a child behind leaves it holding whatever its output was, and a pipe would
     # keep this job open until that child ended. cargo waits for the binary alone, too.
-    with tempfile.TemporaryFile() as output:
+    with tempfile.TemporaryFile() as output, test_environment(job.env) as environment:
         # A process group of its own, so a ^C at the terminal reaches only this runner, and
         # stopping it ends the job's whole group. A test killed part way never stops its daemons
         # itself; they stop because OWNED names the job's pid to every daemon its tests start,
         # and the harness keeps them out of this group so they live long enough to end their
         # panes.
-        process = subprocess.Popen([OWNED, *job.argv], cwd=job.cwd, env=job.env, stdout=output,
+        process = subprocess.Popen([OWNED, *job.argv], cwd=job.cwd, env=environment, stdout=output,
                                    stderr=subprocess.STDOUT, process_group=0,
                                    # The jobserver is for cargo, which the doc tests are. A test
                                    # binary's daemons would hold it.

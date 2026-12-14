@@ -26,6 +26,7 @@ import time
 from pathlib import Path
 
 from failed_tests import LARGEST_OUTPUT_CHARS, TEST_HANGS_SECONDS, Failure, record, run_again_alone, say_hung
+from test_environment import test_environment
 
 # Past this many tests in progress, their names do not tell which one hung.
 MOST_NAMED_HUNG = 10
@@ -56,10 +57,10 @@ class Ran:
             stream = Path(directory, "events.jsonl")
             printed = Path(directory, "printed")
             # A file rather than a pipe, which a program the tests left behind could hold open.
-            with printed.open("wb") as output:
+            with printed.open("wb") as output, test_environment(os.environ) as environment:
                 process = subprocess.Popen(
                     ["swift", "test", *arguments, "--event-stream-output-path", stream, "--event-stream-version", "0"],
-                    stdout=output, stderr=subprocess.STDOUT)
+                    env=environment, stdout=output, stderr=subprocess.STDOUT)
                 self.timed_out = not ends_itself(process, stream, alone)
                 self.stacks = ""
                 if self.timed_out:

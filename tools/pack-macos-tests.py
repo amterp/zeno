@@ -31,6 +31,8 @@ import tarfile
 import tomllib
 from pathlib import Path
 
+from test_environment import test_environment
+
 REPO = Path(__file__).resolve().parent.parent
 DATA = Path("deps/muster-daemon-data")
 MANIFEST_REL = Path("target/gate/macos-test-manifest.json")
@@ -109,14 +111,15 @@ def list_tests(executable: str, manifest_path: Path, package: str, target_name: 
         "CARGO_PKG_NAME": package,
         "CARGO_CRATE_NAME": target_name.replace("-", "_"),
     }
-    listed = subprocess.run(
-        [executable, *flags],
-        cwd=manifest_path.parent,
-        env=env,
-        capture_output=True,
-        text=True,
-        check=True,
-    )
+    with test_environment(env) as environment:
+        listed = subprocess.run(
+            [executable, *flags],
+            cwd=manifest_path.parent,
+            env=environment,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
     return {
         line[: -len(": test")]
         for line in listed.stdout.splitlines()
