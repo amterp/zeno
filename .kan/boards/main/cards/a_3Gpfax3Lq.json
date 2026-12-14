@@ -13,6 +13,12 @@
       "body": "2026-12-13: split for building. Part one (core schema, writer, reader, pruning, [telemetry], SetTelemetry, ConfigSnapshot only) is in progress; the instrumentation bullets are a second assignment.",
       "author": "Alexander Terp",
       "created_at_millis": 1797207838553
+    },
+    {
+      "id": "c_3Gw1wgsCB",
+      "body": "2026-12-13: part one landed on main (feat(core): add typed usage events and the files that hold them, and four more). Events, monthly JSONL files, recorder, tolerant reader, pruning; [telemetry] in config.toml; SetTelemetry with max_disk_mb; the daemon writes \u003cinstall\u003e.telemetry/ and the app state/\u003cinstall\u003e/telemetry/; only ConfigSnapshot is recorded so far. A daemon records nothing until an app has sent it the setting. One test hung once under load in the worker's run (arranging::reopening_the_first_pane_of_a_tiny_split_keeps_the_tab_saveable); the recorder's wait at daemon stop is the suspect. Part two, the instrumentation, is in progress.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797212103781
     }
   ],
   "created_at_millis": 1797196945087,
@@ -24,7 +30,7 @@
   "provenance": "approved",
   "title": "T5.1: Local usage telemetry core, \u003csocket\u003e.telemetry/ writers, SetTelemetry, and instrumentation",
   "type": "feature",
-  "updated_at_millis": 1797207839079,
+  "updated_at_millis": 1797212103929,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797196945087},
     {"field":"column","value":"in-progress","at":1797207839079}
