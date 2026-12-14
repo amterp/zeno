@@ -123,7 +123,7 @@
     },
     {
       "name": "claude: progress 4;3 alone is not working",
-      "why": "Claude Code leaves OSC 9;4 progress at 4;3 while it waits for permission, so that value cannot mean working on its own; with no other evidence the agent is the idle fallback. (claude_osc_progress_4_3_alone_does_not_force_working)",
+      "why": "Claude Code holds OSC 9;4 progress at 4;3 while anything of its own runs: up to 2.1.288 while it waited for permission, and at 2.1.347 while a background agent works after the turn that started it has ended. So that value cannot mean working on its own; with no other evidence the agent is the idle fallback. (claude_osc_progress_4_3_alone_does_not_force_working)",
       "given": {
         "agent": "claude",
         "screen": "",

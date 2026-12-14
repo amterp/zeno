@@ -1,0 +1,158 @@
+What Claude Code 2.1.347 reports as its OSC 9;4 progress, and what it draws just above its prompt, as
+a turn runs, ends, is interrupted, and goes on in the background.
+
+Captured 2026-12-14 on macOS from one Claude Code session on Haiku 5.5 at low effort, in a 140-column,
+70-row Muster pane, by `muster pane capture` four times a second. That saves the screen a pane holds
+and not the bytes Claude Code wrote. `slow.py` sleeps for 25 seconds and prints one word, and
+`slower.py` sleeps for 60.
+
+Each line is a moment something changed: seconds since the step began, then either `>` and what was
+typed or pressed, or the progress, what the prompt holds, and the last row with anything on it above
+the prompt box. That row is `spinner`, `done line` ("Worked for 8s"), a `Waiting for` line as drawn, or
+`text` for anything else. A spinner that only moves is not a new line. The hint `ctrl+y to paste
+deleted text`, which Claude Code drew there after a draft was cleared, is left out.
+
+Nine menus were opened from the empty prompt and closed with Esc in the same session: /hooks, /mcp,
+/memory, /model, /login, /resume, /permissions, /theme and /status. The progress was 4;0 throughout.
+
+Whole screens from this session are the "claude 2.1.347" cases in
+corpus/conformance/agent-prompt.json and corpus/conformance/agent-detection-recorded.json. For the
+24-column and 8-row ones, the size Claude Code saw was set with `stty` on the pane's terminal.
+
+Streaming text with a draft typed into it
+
+    0.00  > send Write about 700 words on the history of lighthouses. Plain text, no tools.
+    0.06  4;3;  empty  spinner
+    5.03  > type a draft I am typing
+    5.16  4;3;  draft  spinner
+    6.96  4;3;  draft  text
+   13.39  4;3;  draft  spinner
+   13.64  4;0;  draft  done line
+
+Esc while streaming text, with a draft
+
+    0.00  > send Write about 2000 words on the history of bridges. Plain text, no tools.
+    0.21  4;3;  empty  spinner
+    6.38  4;3;  empty  text
+    8.02  > type second draft
+    8.18  4;3;  draft  text
+   11.05  > press esc
+   11.25  4;0;  draft  text
+
+A Bash call that prints nothing for 25 s, with a draft
+
+    0.00  > press ctrl+u
+    0.25  4;0;  empty  text
+    1.37  > send Run exactly this with the Bash tool in the foreground, then say ok: python3 slow.py
+    1.53  4;3;  empty  spinner
+   10.40  > type third draft
+   10.52  4;3;  draft  spinner
+   28.98  4;0;  draft  done line
+
+Esc during that Bash call, with a draft
+
+    0.00  > press ctrl+u
+    0.23  4;0;  empty  done line
+    1.35  > send Run python3 slow.py again in the foreground.
+    1.51  4;3;  empty  spinner
+   11.37  > type fourth draft
+   11.49  4;3;  draft  spinner
+   14.39  > press esc
+   14.58  4;0;  draft  text
+   20.68  > press ctrl+u
+   20.73  4;0;  empty  text
+
+A permission dialog, declined with Esc
+
+    0.00  > send Run this with the Bash tool: python3 slow.py > made.txt
+    0.02  4;0;  draft  text
+    0.27  4;3;  empty  spinner
+    1.55  4;0;  -      a dialog covers the prompt
+   17.25  > press esc
+   17.40  4;0;  empty  text
+
+A question from AskUserQuestion, dismissed with Esc
+
+    0.00  > send Use the AskUserQuestion tool to ask me whether I prefer tea or coffee.
+    0.15  4;3;  empty  spinner
+    1.16  4;0;  -      a dialog covers the prompt
+   12.07  > press esc
+   12.10  4;3;  empty  spinner
+   12.36  4;0;  empty  text
+
+A background agent running 25 s after its parent's turn ended
+
+    0.00  > send Start one general-purpose background agent (model haiku) whose whole task is to run 'python3 slow.py' once and say done. Then end your turn at 
+    0.02  4;3;  draft  text
+    0.28  4;3;  empty  spinner
+    3.60  4;3;  empty  ✻ Waiting for 1 background agent to finish
+   14.02  > type draft with a child running
+   14.14  4;3;  draft  ✻ Waiting for 1 background agent to finish
+   30.55  4;3;  draft  spinner
+   31.32  4;0;  draft  done line
+   54.06  > press ctrl+u
+   54.32  4;0;  empty  done line
+
+A background shell running 25 s after the turn ended
+
+    0.02  > send Start 'python3 slow.py' with the Bash tool in the background, then end your turn at once.
+    0.06  4;0;  empty  done line
+    0.32  4;3;  empty  spinner
+    2.11  4;0;  empty  done line
+   12.12  > type draft with a shell running
+   12.36  4;0;  draft  done line
+   26.42  4;3;  draft  spinner
+   27.18  4;0;  draft  done line
+   42.14  > press ctrl+u
+   42.28  4;0;  empty  done line
+
+/compact, with a draft
+
+    0.00  > send /compact
+    0.01  4;0;  empty  done line
+    0.26  4;3;  empty  spinner
+    3.02  > type draft in a compaction
+    3.08  4;3;  draft  spinner
+    9.47  4;0;  draft  text
+   38.04  > press ctrl+u
+   38.18  4;0;  empty  text
+
+A command typed in shell mode, with a draft
+
+    0.00  > type !
+    0.08  4;0;  shell  text
+    0.51  > send python3 slow.py
+    0.59  4;3;  empty  text
+    6.53  > type draft in shell
+    6.72  4;3;  draft  text
+   25.67  4;3;  draft  spinner
+   27.20  4;0;  draft  done line
+   32.56  > press ctrl+u
+   32.57  4;0;  empty  done line
+
+A workflow of one agent, and a background shell that ends before it
+
+    0.00  > send Use a workflow: call the Workflow tool now with a minimal script that runs exactly one agent whose task is to run 'python3 slow.py' once and re
+    0.04  4;3;  empty  spinner
+    3.10  4;3;  empty  ✻ Waiting for 1 dynamic workflow to finish
+   23.05  4;3;  empty  spinner
+   23.81  4;3;  empty  text
+   31.23  4;3;  empty  spinner
+   31.75  4;0;  empty  spinner
+   32.01  4;0;  empty  done line
+
+A background agent, and a background shell that ends before it
+
+    0.00  > send In one message: (1) start 'python3 slow.py' with the Bash tool in the background, and (2) start one general-purpose background agent (model hai
+    0.12  4;3;  empty  spinner
+    2.68  4;3;  empty  text
+    3.19  4;3;  empty  ✻ Waiting for 1 background agent to finish
+   26.35  4;3;  empty  spinner
+   27.12  4;3;  empty  text
+   42.12  > type some draft
+   42.28  4;3;  draft  text
+   44.19  > press ctrl+u
+   44.32  4;3;  empty  text
+   63.86  4;3;  empty  spinner
+   64.63  4;0;  empty  done line
+   99.05  4;0;  empty  text
