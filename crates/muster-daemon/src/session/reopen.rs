@@ -180,18 +180,10 @@ impl Session {
         let which = spawn::Which { pane: &pane, name: &called, callsign: &callsign };
         let shell = self.settings.shell.clone().unwrap_or_default();
         let resume = saved.resume.as_ref().map(|resume| resume.runnable(&pane, &saved.cwd));
-        let line = resume
-            .as_ref()
-            .map(|resume| resume.line(&pty::shell(shell.command.as_deref(), &self.inherited)));
-        let (argv, environment) = self.launch_with(&shell, which, line.as_deref(), &HashMap::new());
-        let plain = self.launch_with(&shell, which, None, &HashMap::new());
+        let ((argv, environment), plain) = self.reopening_launch(&shell, which, resume.as_ref());
         let shell_fallback = self.shell_fallback(&shell, |default| {
-            let line =
-                resume.as_ref().map(|resume| resume.line(&pty::default_shell(&self.inherited)));
-            (
-                self.launch_with(default, which, line.as_deref(), &HashMap::new()),
-                Some(self.launch_with(default, which, None, &HashMap::new())),
-            )
+            let (launch, plain) = self.reopening_launch(default, which, resume.as_ref());
+            (launch, Some(plain))
         });
         let program_resume = saved
             .resume
@@ -231,6 +223,21 @@ impl Session {
             })),
             prompt: None,
         })))
+    }
+
+    fn reopening_launch(
+        &self,
+        shell: &proto::Shell,
+        which: spawn::Which<'_>,
+        resume: Option<&persist::Resume>,
+    ) -> (Launched, Launched) {
+        let line = resume
+            .map(|resume| resume.line(&pty::shell(shell.command.as_deref(), &self.inherited)));
+        let requested = HashMap::new();
+        (
+            self.launch_with(shell, which, line.as_deref(), &requested),
+            self.launch_with(shell, which, None, &requested),
+        )
     }
 
     fn check_reopenable(
