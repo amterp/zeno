@@ -117,6 +117,13 @@ impl MachineLinks {
             .then_some(HumanClaim { coordinator: !saved.machines.is_empty() })
     }
 
+    /// Whether an app has given this daemon its SSH configuration, with machines in it or
+    /// none. An app gives it to one local daemon, which is what makes that daemon the
+    /// workstation's (`crate::workspace`).
+    pub(crate) fn configured(&self) -> bool {
+        poison::lock(&self.state, "machine links").saved.is_some()
+    }
+
     pub(crate) fn configure(shared: &Arc<Shared>, asked: proto::SetMachineLinks) -> Reply {
         match shared.machine_links.set(shared, asked) {
             Ok(()) => Reply::done(),
@@ -144,6 +151,7 @@ impl MachineLinks {
         drop(state);
         drop(retired);
         self.resume_forwards();
+        crate::session::workspace::publish(shared);
         Ok(())
     }
 

@@ -258,6 +258,8 @@ message SessionRequest {
     PullTelemetry pull_telemetry = 125;
     // Since 1.23. Answered with CanvasPosted.
     PostFromCanvas post_from_canvas = 120;
+    // Since 1.23. What this workstation's windows hold. Refused by a daemon that keeps none.
+    WorkspaceRequest workspace = 135;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -2291,6 +2293,9 @@ message Answer {
     TelemetryPull telemetry_pull = 75;
     // Since 1.23.
     CanvasPosted canvas_posted = 70;
+    // Since 1.23. The workspace after a WorkspaceRequest, or as it stands when one was refused
+    // for its base_rev.
+    WorkspaceSnapshot workspace = 85;
   }
 }
 
@@ -3132,6 +3137,9 @@ message Snapshot {
   // Since 1.10. Every closed pane a Reopen can still bring back, newest first.
   repeated ClosedPane closed = 11;
   PluginActions plugin_actions = 12;
+  // Since 1.23. What this workstation's windows hold. Absent from a daemon that keeps none,
+  // which is every daemon no app has given its SSH configuration to.
+  WorkspaceSnapshot workspace = 20;
 }
 
 // A closed pane the daemon remembers, so that a Reopen can bring it back (`PaneRequest.Reopen`).
@@ -3280,6 +3288,8 @@ message Event {
     // Since 1.13. A Who asked of this daemon may now answer differently in members or panes.
     MessagingChanged messaging_changed = 26;
     PluginActions plugin_actions_changed = 27;
+    // Since 1.23. The workspace changed, or this daemon began keeping one.
+    WorkspaceEvent workspace_changed = 35;
   }
 }
 
@@ -4333,6 +4343,78 @@ enum DetachReason {
 //
 // Kept only by the local daemon an app gives its SSH configuration to (SetMachineLinks), even
 // when that configuration names no machine. A daemon reached over SSH keeps none.
+
+// Since 1.23. Asks for the workspace or changes it. Every change is made whole or refused with
+// the workspace as it was, and the answer carries the workspace after it (Answer.workspace).
+// The outcome is ALREADY_SO for a change that altered nothing, which sends no event.
+message WorkspaceRequest {
+  // When set, the request is refused unless the workspace is at this revision, and the answer
+  // carries the workspace as it stands. When absent, requests apply in the order they arrive.
+  optional uint64 base_rev = 1;
+  oneof ask {
+    Get get = 2;
+    PutWindow put_window = 3;
+    RemoveWindow remove_window = 4;
+    MoveTab move_tab = 5;
+    FocusWindow focus_window = 6;
+    PutShared put_shared = 7;
+    ClaimUnheld claim_unheld = 8;
+    ReportDisplays report_displays = 9;
+  }
+
+  message Get {}
+
+  // Adds a window, or replaces the one of its name, whole. Every tab it lists leaves whichever
+  // other window held it, and a window whose showing tab left shows the tab that took its place.
+  message PutWindow {
+    WorkspaceSnapshot.Window window = 1;
+  }
+
+  // Forgets a window. Its tabs are held by no window until one claims them.
+  message RemoveWindow {
+    string window_id = 1;
+  }
+
+  // Moves a tab some window holds into a window, before the tab `before` names or last.
+  message MoveTab {
+    string tab = 1;
+    string window_id = 2;
+    optional string before = 3;
+  }
+
+  // Says a window came to the front now, by the daemon's clock.
+  message FocusWindow {
+    string window_id = 1;
+  }
+
+  // Replaces what the windows share, whole.
+  message PutShared {
+    repeated WorkspaceSnapshot.Daemon daemons = 1;
+    repeated WorkspaceSnapshot.FontSize font_sizes = 2;
+    repeated WorkspaceSnapshot.RemovedPane removed = 3;
+    repeated WorkspaceSnapshot.DepartedPart departed_parts = 4;
+  }
+
+  // Gives a window each of these tabs that no window holds, after the tabs it has. A tab some
+  // window already holds stays where it is.
+  message ClaimUnheld {
+    // Absent for the window that came to the front most recently.
+    optional string window_id = 1;
+    repeated WorkspaceSnapshot.Tab tabs = 2;
+  }
+
+  // Replaces the screens the shell sees, whole. Kept while the daemon runs and across a
+  // handoff, and never written down.
+  message ReportDisplays {
+    repeated WorkspaceSnapshot.Display displays = 1;
+  }
+}
+
+// Since 1.23. The workspace after a change, whole: a client compares workspace_rev with the
+// one it holds and keeps the higher.
+message WorkspaceEvent {
+  WorkspaceSnapshot workspace = 1;
+}
 
 // Since 1.23. Every window of one install, whole.
 message WorkspaceSnapshot {

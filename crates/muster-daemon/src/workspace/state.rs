@@ -56,6 +56,7 @@ pub(crate) struct WindowRecord {
 }
 
 impl WindowRecord {
+    #[cfg(test)]
     pub(crate) fn new(window_id: WindowName) -> WindowRecord {
         WindowRecord {
             window_id,
@@ -142,6 +143,7 @@ pub(crate) struct DisplayInfo {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Refused {
     NoSuchWindow(WindowName),
+    NoWindows,
     WindowListedTwice(WindowName),
     NoSuchTab(TabId),
     TabListedTwice(TabId),
@@ -160,6 +162,7 @@ impl fmt::Display for Refused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Refused::NoSuchWindow(window) => write!(f, "no window is called {window}"),
+            Refused::NoWindows => write!(f, "there is no window to take the tabs"),
             Refused::WindowListedTwice(window) => write!(f, "window {window} is listed twice"),
             Refused::NoSuchTab(tab) => write!(f, "no window holds tab {tab}"),
             Refused::TabListedTwice(tab) => write!(f, "tab {tab} is listed twice in one window"),
@@ -230,17 +233,19 @@ impl WorkspaceState {
         self.parts.workspace_rev
     }
 
+    #[cfg(test)]
     pub(crate) fn window(&self, window: &WindowName) -> Option<&WindowRecord> {
         self.parts.windows.iter().find(|record| &record.window_id == window)
     }
 
     /// The window holding a tab, if one does.
+    #[cfg(test)]
     pub(crate) fn holder(&self, tab: &TabId) -> Option<&WindowName> {
         self.parts.windows.iter().find(|record| record.holds(tab)).map(|record| &record.window_id)
     }
 
     /// The window that came to the front most recently: the one a tab nobody holds joins.
-    pub(crate) fn front_window(&self) -> Option<&WindowName> {
+    fn front_window(&self) -> Option<&WindowName> {
         self.parts
             .windows
             .iter()
@@ -403,13 +408,15 @@ impl WorkspaceState {
         })
     }
 
-    /// Gives `window` each of `tabs` that no window holds, after the tabs it has. A tab some
-    /// window already holds stays where it is.
+    /// Gives a window each of `tabs` that no window holds, after the tabs it has: `window`, or
+    /// the one most recently in front when none is named. A tab some window already holds stays
+    /// where it is.
     pub(crate) fn claim_unheld(
         &mut self,
         tabs: Vec<SavedTab>,
-        window: &WindowName,
+        window: Option<&WindowName>,
     ) -> Result<bool, Refused> {
+        let window = &window.or(self.front_window()).ok_or(Refused::NoWindows)?.clone();
         self.change(|parts| {
             let held: BTreeSet<TabId> = parts
                 .windows
@@ -586,7 +593,7 @@ mod tests {
         assert_eq!(state.focus_window(&nowhere, 5), Err(Refused::NoSuchWindow(nowhere.clone())));
         assert_eq!(state.remove_window(&nowhere), Err(Refused::NoSuchWindow(nowhere.clone())));
         assert_eq!(
-            state.claim_unheld(vec![tab("x")], &nowhere),
+            state.claim_unheld(vec![tab("x")], Some(&nowhere)),
             Err(Refused::NoSuchWindow(nowhere))
         );
         assert_eq!(state, before);
@@ -644,7 +651,10 @@ mod tests {
         assert_eq!(state.focus_window(&WindowName::new("window-1"), 40), Ok(false));
         assert_eq!(state.workspace_rev(), 2);
 
-        assert_eq!(state.claim_unheld(vec![tab("a")], &WindowName::new("window-1")), Ok(false));
+        assert_eq!(
+            state.claim_unheld(vec![tab("a")], Some(&WindowName::new("window-1"))),
+            Ok(false)
+        );
         assert_eq!(state.workspace_rev(), 2);
     }
 
@@ -681,13 +691,27 @@ mod tests {
         let changed = state
             .claim_unheld(
                 vec![tab("b"), tab("x"), tab("x"), tab("y")],
-                &WindowName::new("window-2"),
+                Some(&WindowName::new("window-2")),
             )
             .expect("claim");
 
         assert!(changed);
         assert_eq!(tabs_of(&state, "window-1"), ["a", "b", "c"]);
         assert_eq!(tabs_of(&state, "window-2"), ["d", "x", "y"]);
+    }
+
+    #[test]
+    fn tabs_claimed_for_no_window_by_name_join_the_one_most_recently_in_front() {
+        let mut state = WorkspaceState::default();
+        assert_eq!(state.claim_unheld(vec![tab("x")], None), Err(Refused::NoWindows));
+
+        let mut state = two_windows();
+        state.focus_window(&WindowName::new("window-2"), 200).expect("focus 2");
+        state.focus_window(&WindowName::new("window-1"), 300).expect("focus 1");
+
+        state.claim_unheld(vec![tab("x")], None).expect("claim");
+
+        assert_eq!(tabs_of(&state, "window-1"), ["a", "b", "c", "x"]);
     }
 
     #[test]

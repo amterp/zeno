@@ -372,6 +372,9 @@ pub fn named(event: &proto::Event) -> String {
         E::Shown(_) => "shown".to_string(),
         E::MessagingChanged(_) => "messaging_changed".to_string(),
         E::PluginActionsChanged(_) => "plugin_actions_changed".to_string(),
+        E::WorkspaceChanged(changed) => {
+            format!("workspace_changed:{}", changed.workspace.as_ref().unwrap().workspace_rev)
+        }
     }
 }
 

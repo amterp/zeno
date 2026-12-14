@@ -124,6 +124,10 @@ pub(super) fn changes_anything(service: &Service) -> bool {
                                 | proto::schedule_request::Ask::Show(_)
                         )
                     })
+                    | S::Workspace(proto::WorkspaceRequest {
+                        ask: Some(proto::workspace_request::Ask::Get(_)),
+                        ..
+                    })
             )
         }) | Service::Pane(proto::PaneRequest { request: Some(P::Read(_)) })
     )

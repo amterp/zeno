@@ -7,8 +7,6 @@
 //! The state is changed in memory under [`Workspace`]'s lock and written afterwards, outside
 //! it, so that nothing waits on a disk to learn what a window holds.
 
-#![cfg_attr(not(test), expect(dead_code, reason = "no request reaches the store yet"))]
-
 mod state;
 mod store;
 mod wire;
@@ -23,6 +21,7 @@ use muster_daemon_proto as proto;
 
 pub(crate) use state::{Refused, WorkspaceState};
 use store::Loaded;
+pub(crate) use wire::snapshot;
 
 #[derive(Debug)]
 pub(crate) struct Workspace {
@@ -52,6 +51,8 @@ pub(crate) enum NotChanged {
     Off(String),
     /// A daemon is taking this one's place, and holds the state as it was sent.
     HandingOver,
+    /// The request left out a part it needs.
+    Malformed(String),
     Refused(Refused),
 }
 
@@ -184,13 +185,73 @@ impl Workspace {
         Ok(changed.then(|| held.state.clone()))
     }
 
+    /// Makes the change a request asks for. `at_ms` is now, in milliseconds since the epoch.
+    pub(crate) fn apply(
+        &self,
+        ask: proto::workspace_request::Ask,
+        at_ms: i64,
+    ) -> Result<Option<WorkspaceState>, NotChanged> {
+        use proto::workspace_request::Ask;
+        let window = |name: String| muster_core::composition::WindowName::new(name);
+        let tab = |name: String| muster_core::mirror::backend::TabId::new(name);
+        match ask {
+            Ask::Get(_) => Ok(None),
+            Ask::PutWindow(put) => {
+                let record = put
+                    .window
+                    .ok_or_else(|| "the request names no window to put".to_string())
+                    .and_then(wire::read_window)
+                    .map_err(NotChanged::Malformed)?;
+                self.change(|state| state.put_window(record))
+            }
+            Ask::RemoveWindow(remove) => {
+                self.change(|state| state.remove_window(&window(remove.window_id)))
+            }
+            Ask::MoveTab(moved) => {
+                let before = moved.before.map(tab);
+                self.change(|state| {
+                    state.move_tab(&tab(moved.tab), &window(moved.window_id), before.as_ref())
+                })
+            }
+            Ask::FocusWindow(focus) => {
+                self.change(|state| state.focus_window(&window(focus.window_id), at_ms))
+            }
+            Ask::PutShared(shared) => {
+                let daemons = shared
+                    .daemons
+                    .into_iter()
+                    .map(wire::read_daemon)
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(NotChanged::Malformed)?;
+                let font_sizes = wire::read_font_sizes(shared.font_sizes);
+                let removed = wire::read_removed(shared.removed);
+                let departed = wire::read_departed(shared.departed_parts);
+                self.change(|state| state.put_shared(daemons, font_sizes, removed, departed))
+            }
+            Ask::ClaimUnheld(claim) => {
+                let tabs = claim.tabs.into_iter().map(wire::read_tab).collect();
+                let named = claim.window_id.map(window);
+                self.change(|state| state.claim_unheld(tabs, named.as_ref()))
+            }
+            Ask::ReportDisplays(report) => {
+                let displays = report
+                    .displays
+                    .into_iter()
+                    .map(wire::read_display)
+                    .collect::<Result<Vec<_>, _>>()
+                    .map_err(NotChanged::Malformed)?;
+                self.change(|state| state.set_displays(displays))
+            }
+        }
+    }
+
     /// Stops changes for a handoff and gives the state to send, or nothing when there is none
     /// this daemon could read. The file is written too, for a daemon too old to be sent it.
     pub(crate) fn freeze(&self) -> Option<proto::WorkspaceSnapshot> {
         let sent = {
             let held = self.held();
             self.frozen.store(true, Ordering::SeqCst);
-            held.off.is_none().then(|| wire::snapshot(&held.state))
+            held.off.is_none().then(|| snapshot(&held.state))
         };
         self.save();
         sent
@@ -365,7 +426,7 @@ mod tests {
         assert!(first.save());
         // What the file never got: the last daemon could not write it.
         let state = open(&first, "window-2");
-        let sent = wire::snapshot(&state);
+        let sent = snapshot(&state);
 
         let second = Workspace::new(&socket);
         second.adopt(sent).expect("adopted");
@@ -378,7 +439,7 @@ mod tests {
     #[test]
     fn a_state_that_breaks_a_rule_is_not_adopted() {
         let first = started(&scratch("adopt-refused"));
-        let mut sent = wire::snapshot(&open(&first, "window-1"));
+        let mut sent = snapshot(&open(&first, "window-1"));
         sent.focused_window = Some("window-9".to_string());
 
         let refused = Workspace::new(&scratch("adopt-refusing")).adopt(sent);

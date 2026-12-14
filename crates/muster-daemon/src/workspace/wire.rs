@@ -1,7 +1,8 @@
 //! The workspace as the daemon protocol says it.
 
 use muster_core::composition::{
-    Daemon, DaemonId, Endpoint, Frame, PaneKey, Presentation, SavedRegion, SavedTab, WindowName,
+    Daemon, DaemonId, Endpoint, FontSizes, Frame, PaneKey, Presentation, SavedRegion, SavedTab,
+    WindowName,
 };
 use muster_core::mirror::backend::{PaneId, TabId};
 use muster_daemon_proto as proto;
@@ -142,19 +143,22 @@ pub(crate) fn state(snapshot: proto::WorkspaceSnapshot) -> Result<WorkspaceState
         daemons: snapshot.daemons.into_iter().map(read_daemon).collect::<Result<_, _>>()?,
         windows: snapshot.windows.into_iter().map(read_window).collect::<Result<_, _>>()?,
         focused_window: snapshot.focused_window.map(WindowName::new),
-        font_sizes: snapshot
-            .font_sizes
-            .into_iter()
-            .map(|size| {
-                let pane = PaneKey::new(&DaemonId::new(size.daemon), &PaneId::new(size.pane));
-                (pane, size.offset_points)
-            })
-            .collect(),
+        font_sizes: read_font_sizes(snapshot.font_sizes),
         removed: read_removed(snapshot.removed),
         departed_parts: read_departed(snapshot.departed_parts),
         displays: snapshot.displays.into_iter().map(read_display).collect::<Result<_, _>>()?,
     };
     WorkspaceState::from_parts(parts).map_err(|refused| refused.to_string())
+}
+
+pub(crate) fn read_font_sizes(sizes: Vec<wire::FontSize>) -> FontSizes {
+    sizes
+        .into_iter()
+        .map(|size| {
+            let pane = PaneKey::new(&DaemonId::new(size.daemon), &PaneId::new(size.pane));
+            (pane, size.offset_points)
+        })
+        .collect()
 }
 
 pub(crate) fn read_removed(removed: Vec<wire::RemovedPane>) -> Vec<(TabId, PaneId)> {
@@ -255,7 +259,7 @@ pub(crate) fn read_tab(tab: wire::Tab) -> SavedTab {
     }
 }
 
-fn read_display(display: wire::Display) -> Result<DisplayInfo, String> {
+pub(crate) fn read_display(display: wire::Display) -> Result<DisplayInfo, String> {
     let (Some(frame), Some(visible_frame)) = (display.frame, display.visible_frame) else {
         return Err(format!("display {} has no frame", display.display_id));
     };

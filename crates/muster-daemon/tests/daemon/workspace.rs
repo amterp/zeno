@@ -1,0 +1,356 @@
+//! What a workstation's windows hold, as the daemon that owns it keeps it: who keeps one, what
+//! a change tells subscribers, and what survives a restart and a handoff.
+
+use proto::session_request::Request as S;
+use proto::workspace_request::{self, Ask};
+use proto::workspace_snapshot as wire;
+
+use crate::support::*;
+
+/// A daemon an app has given its SSH configuration to, naming no machine: a workstation's.
+fn workstation() -> Daemon {
+    workstation_with(&[])
+}
+
+fn workstation_with(environment: &[(&str, &str)]) -> Daemon {
+    let daemon = daemon_with(environment);
+    configure(&mut daemon.connect());
+    daemon
+}
+
+fn configure(control: &mut Control) {
+    let links = S::SetMachineLinks(proto::SetMachineLinks::default());
+    expect(control, session(links), proto::Outcome::Done);
+}
+
+fn asking(ask: Ask) -> proto::request::Service {
+    asking_against(None, ask)
+}
+
+fn asking_against(base_rev: Option<u64>, ask: Ask) -> proto::request::Service {
+    session(S::Workspace(proto::WorkspaceRequest { base_rev, ask: Some(ask) }))
+}
+
+fn carried(asked: &Asked) -> proto::WorkspaceSnapshot {
+    match &asked.answer.detail {
+        Some(proto::answer::Detail::Workspace(workspace)) => workspace.clone(),
+        other => panic!("the answer carries no workspace: {other:?}"),
+    }
+}
+
+fn get(control: &mut Control) -> proto::WorkspaceSnapshot {
+    carried(&expect(control, asking(Ask::Get(workspace_request::Get {})), proto::Outcome::Done))
+}
+
+fn tab(id: &str) -> wire::Tab {
+    wire::Tab {
+        id: id.to_string(),
+        regions: vec![wire::Region {
+            daemon: "local".to_string(),
+            weight: None,
+            pane: Some(format!("pane-of-{id}")),
+            keyboard: true,
+        }],
+    }
+}
+
+fn window(name: &str, tabs: &[&str]) -> wire::Window {
+    wire::Window {
+        window_id: name.to_string(),
+        title: None,
+        tabs: tabs.iter().map(|id| tab(id)).collect(),
+        active_tab: tabs.first().map(ToString::to_string),
+        presentation: Some(wire::Presentation {
+            sidebar: true,
+            sidebar_width_points: 200.0,
+            frame: Some(wire::Frame {
+                x_points: 40.0,
+                y_points: 60.0,
+                width_points: 1400.0,
+                height_points: 900.0,
+            }),
+            ..wire::Presentation::default()
+        }),
+        display_id: Some("display-1".to_string()),
+        last_focused_at_ms: 0,
+        floating: Vec::new(),
+    }
+}
+
+fn put(control: &mut Control, name: &str, tabs: &[&str]) -> proto::WorkspaceSnapshot {
+    let put = Ask::PutWindow(workspace_request::PutWindow { window: Some(window(name, tabs)) });
+    carried(&expect(control, asking(put), proto::Outcome::Done))
+}
+
+fn display() -> wire::Display {
+    let frame =
+        wire::Frame { x_points: 0.0, y_points: 0.0, width_points: 1728.0, height_points: 1117.0 };
+    wire::Display {
+        display_id: "display-1".to_string(),
+        name: "Built-in Retina Display".to_string(),
+        frame: Some(frame),
+        visible_frame: Some(wire::Frame { y_points: 38.0, height_points: 1079.0, ..frame }),
+        scale: 2.0,
+        primary: true,
+    }
+}
+
+fn report_displays(control: &mut Control) -> proto::WorkspaceSnapshot {
+    let report =
+        Ask::ReportDisplays(workspace_request::ReportDisplays { displays: vec![display()] });
+    carried(&expect(control, asking(report), proto::Outcome::Done))
+}
+
+fn tabs_of(workspace: &proto::WorkspaceSnapshot, name: &str) -> Vec<String> {
+    let window = workspace.windows.iter().find(|window| window.window_id == name);
+    window.expect("the window").tabs.iter().map(|tab| tab.id.clone()).collect()
+}
+
+fn workspace_events(events: &[proto::Event]) -> Vec<u64> {
+    events
+        .iter()
+        .filter_map(|event| match &event.event {
+            Some(proto::event::Event::WorkspaceChanged(changed)) => {
+                Some(changed.workspace.as_ref().expect("a workspace").workspace_rev)
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_daemon_no_app_configured_keeps_no_workspace() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+
+    let refused =
+        expect(&mut control, asking(Ask::Get(workspace_request::Get {})), proto::Outcome::Refused);
+
+    assert!(refused.answer.reason.contains("keeps no workspace"), "{}", refused.answer.reason);
+    assert_eq!(refused.answer.detail, None);
+    assert_eq!(snapshot(&mut control).workspace, None);
+    let put =
+        Ask::PutWindow(workspace_request::PutWindow { window: Some(window("window-1", &[])) });
+    expect(&mut control, asking(put), proto::Outcome::Refused);
+    assert!(!daemon.socket_path().with_extension("workspace.json").exists());
+}
+
+#[test]
+fn a_workstation_with_no_ssh_machines_keeps_a_workspace() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let mut watcher = daemon.connect();
+    expect(&mut watcher, subscribe_request(), proto::Outcome::Done);
+
+    configure(&mut control);
+
+    // Becoming the workstation's daemon is news to whoever was already listening.
+    let heard = events_until(&mut watcher, "the workspace appears", |events| {
+        !workspace_events(events).is_empty()
+    });
+    assert_eq!(workspace_events(&heard), [0]);
+    assert_eq!(get(&mut control), proto::WorkspaceSnapshot::default());
+    assert_eq!(snapshot(&mut control).workspace, Some(proto::WorkspaceSnapshot::default()));
+}
+
+#[test]
+fn each_change_tells_subscribers_the_workspace_whole_at_a_rising_revision() {
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    let mut watcher = daemon.connect();
+    expect(&mut watcher, subscribe_request(), proto::Outcome::Done);
+
+    put(&mut control, "window-1", &["a", "b"]);
+    put(&mut control, "window-2", &["c"]);
+    let focus =
+        Ask::FocusWindow(workspace_request::FocusWindow { window_id: "window-2".to_string() });
+    let focused = carried(&expect(&mut control, asking(focus), proto::Outcome::Done));
+
+    let heard =
+        events_until(&mut watcher, "three changes", |events| workspace_events(events).len() == 3);
+    assert_eq!(workspace_events(&heard), [1, 2, 3]);
+    let Some(proto::event::Event::WorkspaceChanged(last)) = &heard.last().unwrap().event else {
+        panic!("the last event is the workspace's")
+    };
+    assert_eq!(last.workspace.as_ref(), Some(&focused));
+    assert_eq!(focused.focused_window.as_deref(), Some("window-2"));
+    assert!(focused.windows[1].last_focused_at_ms > 0);
+    assert_eq!(snapshot(&mut control).workspace, Some(focused));
+}
+
+#[test]
+fn a_change_that_alters_nothing_says_so_and_tells_nobody() {
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    let first = put(&mut control, "window-1", &["a"]);
+    let mut watcher = daemon.connect();
+    expect(&mut watcher, subscribe_request(), proto::Outcome::Done);
+
+    let again =
+        Ask::PutWindow(workspace_request::PutWindow { window: Some(window("window-1", &["a"])) });
+    let same = expect(&mut control, asking(again), proto::Outcome::AlreadySo);
+    put(&mut control, "window-2", &[]);
+
+    assert_eq!(carried(&same), first);
+    let heard = events_until(&mut watcher, "the next change", |events| {
+        !workspace_events(events).is_empty()
+    });
+    assert_eq!(workspace_events(&heard), [2]);
+}
+
+#[test]
+fn a_tab_is_only_ever_in_one_window() {
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    put(&mut control, "window-1", &["a", "b", "c"]);
+
+    let taken = put(&mut control, "window-2", &["b"]);
+    assert_eq!(tabs_of(&taken, "window-1"), ["a", "c"]);
+    assert_eq!(tabs_of(&taken, "window-2"), ["b"]);
+
+    let moving = Ask::MoveTab(workspace_request::MoveTab {
+        tab: "a".to_string(),
+        window_id: "window-2".to_string(),
+        before: Some("b".to_string()),
+    });
+    let moved = carried(&expect(&mut control, asking(moving), proto::Outcome::Done));
+    assert_eq!(tabs_of(&moved, "window-1"), ["c"]);
+    assert_eq!(tabs_of(&moved, "window-2"), ["a", "b"]);
+    assert_eq!(moved.windows[0].active_tab.as_deref(), Some("c"));
+
+    let claiming = Ask::ClaimUnheld(workspace_request::ClaimUnheld {
+        window_id: Some("window-1".to_string()),
+        tabs: vec![tab("a"), tab("z")],
+    });
+    let claimed = carried(&expect(&mut control, asking(claiming), proto::Outcome::Done));
+    assert_eq!(tabs_of(&claimed, "window-1"), ["c", "z"]);
+    assert_eq!(tabs_of(&claimed, "window-2"), ["a", "b"]);
+}
+
+#[test]
+fn a_change_that_breaks_a_rule_is_refused_with_the_workspace_as_it_was() {
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    let before = put(&mut control, "window-1", &["a"]);
+
+    let mut showing_another = window("window-1", &["a"]);
+    showing_another.active_tab = Some("b".to_string());
+    let put = Ask::PutWindow(workspace_request::PutWindow { window: Some(showing_another) });
+    let refused = expect(&mut control, asking(put), proto::Outcome::Refused);
+    assert!(refused.answer.reason.contains("does not hold"), "{}", refused.answer.reason);
+    assert_eq!(carried(&refused), before);
+
+    let nowhere =
+        Ask::FocusWindow(workspace_request::FocusWindow { window_id: "window-9".to_string() });
+    let absent = expect(&mut control, asking(nowhere), proto::Outcome::NotThere);
+    assert_eq!(carried(&absent), before);
+
+    let empty = Ask::PutWindow(workspace_request::PutWindow { window: None });
+    expect(&mut control, asking(empty), proto::Outcome::Refused);
+    assert_eq!(get(&mut control), before);
+}
+
+#[test]
+fn a_request_made_against_an_older_revision_is_refused_and_shown_the_newer() {
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    put(&mut control, "window-1", &["a"]);
+    let now = put(&mut control, "window-2", &["b"]);
+    assert_eq!(now.workspace_rev, 2);
+
+    let remove =
+        || Ask::RemoveWindow(workspace_request::RemoveWindow { window_id: "window-2".to_string() });
+    let stale = expect(&mut control, asking_against(Some(1), remove()), proto::Outcome::Refused);
+
+    assert!(stale.answer.reason.contains("revision 2"), "{}", stale.answer.reason);
+    assert_eq!(carried(&stale), now);
+    let current = expect(&mut control, asking_against(Some(2), remove()), proto::Outcome::Done);
+    assert_eq!(carried(&current).workspace_rev, 3);
+    assert_eq!(carried(&current).windows.len(), 1);
+}
+
+#[test]
+fn what_the_windows_share_is_replaced_whole() {
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    let shared = workspace_request::PutShared {
+        daemons: vec![wire::Daemon {
+            id: "devenv".to_string(),
+            endpoint: Some(wire::daemon::Endpoint::Ssh(wire::daemon::Ssh {
+                host: "devenv".to_string(),
+                options: vec!["-p".to_string(), "2222".to_string()],
+                socket_path: None,
+            })),
+        }],
+        font_sizes: vec![wire::FontSize {
+            daemon: "local".to_string(),
+            pane: "p1".to_string(),
+            offset_points: 2,
+        }],
+        removed: vec![wire::RemovedPane { tab: "a".to_string(), pane: "p9".to_string() }],
+        departed_parts: vec![wire::DepartedPart {
+            tab: "a".to_string(),
+            daemon: "devenv".to_string(),
+        }],
+    };
+
+    let put = expect(&mut control, asking(Ask::PutShared(shared.clone())), proto::Outcome::Done);
+
+    let workspace = carried(&put);
+    assert_eq!(workspace.daemons, shared.daemons);
+    assert_eq!(workspace.font_sizes, shared.font_sizes);
+    assert_eq!(workspace.removed, shared.removed);
+    assert_eq!(workspace.departed_parts, shared.departed_parts);
+}
+
+#[test]
+fn a_restart_brings_back_the_workspace_at_its_revision_without_its_screens() {
+    let mut daemon = workstation();
+    let mut control = daemon.connect();
+    put(&mut control, "window-1", &["a", "b"]);
+    let held = report_displays(&mut control);
+    assert_eq!(held.displays, [display()]);
+    drop(control);
+
+    daemon.kill();
+    daemon.restart();
+
+    let mut control = daemon.connect();
+    let back = get(&mut control);
+    assert_eq!(back, proto::WorkspaceSnapshot { displays: Vec::new(), ..held });
+    assert_eq!(snapshot(&mut control).workspace, Some(back));
+}
+
+#[test]
+fn a_handoff_carries_the_workspace_whole_with_its_screens() {
+    let mut daemon = workstation();
+    let mut control = daemon.connect();
+    put(&mut control, "window-1", &["a", "b"]);
+    put(&mut control, "window-2", &["c"]);
+    let held = report_displays(&mut control);
+    drop(control);
+
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+
+    let mut control = daemon.connect();
+    assert_eq!(get(&mut control), held);
+    assert_eq!(snapshot(&mut control).workspace, Some(held.clone()));
+    let next = put(&mut control, "window-3", &[]);
+    assert_eq!(next.workspace_rev, held.workspace_rev + 1);
+}
+
+#[test]
+fn a_handoff_that_fails_leaves_the_old_daemon_changing_its_workspace() {
+    // The daemon taking over ends once the old one has frozen its workspace for it.
+    let fault = ("MUSTER_DAEMON_HANDOFF_FAULT", "exit-before-ready");
+    let mut daemon = workstation_with(&[fault]);
+    let held = put(&mut daemon.connect(), "window-1", &["a"]);
+
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Refused, "{}", answer.reason);
+
+    let mut control = daemon.connect();
+    assert_eq!(get(&mut control), held);
+    assert_eq!(put(&mut control, "window-2", &[]).workspace_rev, held.workspace_rev + 1);
+}

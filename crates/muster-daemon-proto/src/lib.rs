@@ -244,6 +244,19 @@ pub fn service_name(service: &request::Service) -> &'static str {
             Some(session_request::Request::Forward(_)) => "session.forward",
             Some(session_request::Request::ForwardLease(_)) => "session.forward_lease",
             Some(session_request::Request::CoreActionRan(_)) => "session.core_action_ran",
+            Some(session_request::Request::Workspace(asked)) => match &asked.ask {
+                Some(workspace_request::Ask::Get(_)) => "session.workspace.get",
+                Some(workspace_request::Ask::PutWindow(_)) => "session.workspace.put_window",
+                Some(workspace_request::Ask::RemoveWindow(_)) => "session.workspace.remove_window",
+                Some(workspace_request::Ask::MoveTab(_)) => "session.workspace.move_tab",
+                Some(workspace_request::Ask::FocusWindow(_)) => "session.workspace.focus_window",
+                Some(workspace_request::Ask::PutShared(_)) => "session.workspace.put_shared",
+                Some(workspace_request::Ask::ClaimUnheld(_)) => "session.workspace.claim_unheld",
+                Some(workspace_request::Ask::ReportDisplays(_)) => {
+                    "session.workspace.report_displays"
+                }
+                None => "session.workspace",
+            },
             None => "session",
         },
         Service::Tab(asked) => match &asked.request {

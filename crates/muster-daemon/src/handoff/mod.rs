@@ -776,7 +776,7 @@ pub(crate) fn take_over(
     // still its own.
     shared.plugins.start(Arc::downgrade(&shared), crate::plugins::Started::Handoff, plugin_states);
     shared.schedules.start(Arc::downgrade(&shared));
-    shared.workspace.start();
+    crate::session::workspace::start(&shared);
     MachineLinks::start(&shared);
     #[cfg(debug_assertions)]
     crate::test_clock::serves(&shared);

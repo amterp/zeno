@@ -80,3 +80,4 @@ mod unread;
 mod verbs;
 mod verbs_cases;
 mod waits;
+mod workspace;

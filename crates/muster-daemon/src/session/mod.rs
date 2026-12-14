@@ -35,6 +35,7 @@ mod resume;
 mod schedules;
 mod settings;
 mod verbs;
+pub(crate) mod workspace;
 
 use events::{live_record, pending_work, replaced, sync_episodes, sync_last_input};
 pub(crate) use handoff::{HANDING_OVER, HandedPane, Handing, Replacement, Resuming};
@@ -322,6 +323,7 @@ impl Shared {
                     telemetry: Arc::clone(&telemetry),
                     plugin_actions: proto::PluginActions::default(),
                     plugin_order: Vec::new(),
+                    workspace: None,
                     verbs: plugins.verbs(),
                 }),
                 stopping,
@@ -607,6 +609,9 @@ pub(crate) struct Session {
     telemetry: Arc<Telemetry>,
     plugin_actions: proto::PluginActions,
     plugin_order: Vec<String>,
+    /// What this workstation's windows hold, as `crate::workspace` last said it, for a
+    /// snapshot to carry. None while this daemon keeps no workspace.
+    workspace: Option<proto::WorkspaceSnapshot>,
     /// The plugins' intents in flight, which learn here how the typing they asked for ended.
     verbs: Arc<crate::verbs::Verbs>,
 }
@@ -721,6 +726,9 @@ pub(crate) enum Handled {
     /// their own, and write a file.
     Schedule(Box<proto::ScheduleRequest>),
     ConfigSchedules(Box<proto::SetConfigSchedules>),
+    /// A request about the workspace, which takes the session's lock itself and writes a file
+    /// once it has let go.
+    Workspace(Box<proto::WorkspaceRequest>),
 }
 
 /// A `ReadPluginLog` the daemon can answer: its log is on, and the level is one.
@@ -882,6 +890,7 @@ impl Session {
                 S::ReadPluginLog(read) => return self.read_plugin_log(read),
                 S::Schedule(schedule) => return Handled::Schedule(Box::new(schedule)),
                 S::SetConfigSchedules(set) => return Handled::ConfigSchedules(Box::new(set)),
+                S::Workspace(asked) => return Handled::Workspace(Box::new(asked)),
                 S::Replace(replace) => return self.replace(replace),
                 S::Stop(_) => {
                     self.close_everything();
@@ -1065,6 +1074,7 @@ impl Session {
             restored_from_file: self.restored_from_file,
             plugin_actions: (!self.plugin_actions.actions.is_empty())
                 .then(|| self.plugin_actions.clone()),
+            workspace: self.workspace.clone(),
             asking,
             presence: Some(presence),
             human: self
