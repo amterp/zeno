@@ -83,3 +83,74 @@ canvas to check whether it arrived before sending another.
 If a directory sync fails after the daemon replaces the document file, `write` exits 1 and
 prints the daemon's durability message. The daemon rereads the file and publishes the revision
 it finds. Read the canvas before sending another write.
+
+## `window.muster`: a page that reaches Muster
+
+An HTML canvas shown under `canvas_policy = "unrestricted"` has a `window.muster` object, defined
+before the page's own scripts run. A page uses it to tell the agent that opened it what the person
+did there, or to run a plugin's action. No other canvas has it: not a Markdown or image canvas,
+and not an HTML canvas under `"offline"` or `"no-scripts"`.
+
+```js
+window.muster.info
+// { pane: "p1w3r07bsd", callsign: "sage", opener: "otter", title: "Review", revision: 3 }
+
+const { group, seq } = await window.muster.post("Approved as written.");
+const { text, json } = await window.muster.action("review.apply", { args: { choice: "ship" } });
+```
+
+`info` says which canvas the page is, and is frozen. `opener` is the callsign of the pane that
+opened the canvas: `null` when no pane did, and that pane's id once it has closed. `title` and
+`revision` are the document's when the page loaded.
+
+`post(body, { group, delivery })` posts a message as the canvas. `body` is a string of up to
+1 MiB.
+
+- Without `group`, the post is addressed to the pane that opened the canvas, in a group that holds
+  only that pane, which Muster makes when there is none. It wakes that pane's agent at once.
+  `delivery: "when_idle"` waits until the agent is idle.
+- With `group`, the post goes to that group unaddressed. The group must be one the opening pane
+  is in. It is delivered as the group's policy says, unless `delivery` is `"now"` or
+  `"when_idle"`.
+
+The Promise resolves with the group's name and the post's number in it. The post's author is the
+canvas and never `@human`: `muster msg read` shows it as `sage (canvas)`, and `--json` gives the
+post `"author_kind": "canvas"`. A canvas is a member of no group and reads nothing, so an agent
+answers a page by writing the canvas (`muster docs msg`).
+
+`action(id, { pane, args })` runs a plugin's action. It never runs one of Muster's own, so an id
+that starts `core.` is refused.
+
+- `args` is an object holding the action's arguments, of up to 64 KiB as JSON.
+- `pane` is the pane to act on, by id, callsign or name. It must be open on the same machine as
+  the canvas. Left out, the action acts on the pane that opened the canvas.
+- The handler's `ctx.caller` is `canvas`, and `ctx.caller_pane` is the canvas.
+- A question the handler asks with `ui.pick` or `ui.input` is drawn over the window, as for an
+  action run from the omni bar. The Promise stays pending until the action ends, whether the
+  question was answered or dismissed.
+
+The Promise resolves with `text`, what the action printed, and `json`, the data its handler
+returned, or `null`.
+
+A call Muster refuses rejects its Promise with an `Error` whose `message` says why:
+
+| `message` | When |
+|---|---|
+| `canvas has no opening pane` | no pane opened the canvas, as when `open` ran in a plain terminal |
+| `opening pane <id> is closed` | the pane that opened it has closed, or is on another machine than the canvas |
+| `<group> is not a group <opener> is in` | `post` named a group the opening pane is not in, or one that does not exist |
+| `the message is <n> bytes, over the 1048576 a message may be` | `post` with a longer body |
+| `<id> is one of Muster's own actions, and a canvas runs plugin actions only` | `action` with a `core.` id |
+| `no plugin action called <id> on <machine>` | `action` with an id no plugin on the canvas's machine registered |
+| `the action's arguments are <n> bytes, over the 65536 a canvas may pass` | `action` with larger `args` |
+| `no pane called <name>` | `action` named a pane that is not open |
+| `pane <name> is on another machine than this canvas` | `action` named a pane another machine holds |
+| `this document is no longer the canvas's page` | the call came from a document a later `write` is replacing |
+
+An action that fails rejects with the action's own error.
+
+Every script the page runs can call `window.muster`, one loaded from another site included, and
+so can a frame at the page's own origin, through `parent.muster`. A frame showing another site
+cannot. Whoever wrote those scripts can therefore post to the opening pane's agent as the canvas
+and run any plugin's action. Show a document you do not trust under `canvas_policy = "offline"`,
+where the page has no `window.muster`.

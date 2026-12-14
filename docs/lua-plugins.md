@@ -1547,7 +1547,7 @@ message PluginStatus {
 
 message RunPluginAction {
   string action = 1; string args_json = 2; optional string pane = 3;
-  PluginCaller caller = 4;        // OMNI, KEY, CLI, API, PLUGIN
+  PluginCaller caller = 4;        // OMNI, KEY, CLI, API, PLUGIN, CANVAS
   bool interactive = 5;           // the sender can answer a PluginPrompt on this connection
   uint64 invocation = 6;          // the sender's, echoed in PluginPrompt
 }

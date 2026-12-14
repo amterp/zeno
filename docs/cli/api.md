@@ -102,7 +102,9 @@ it names or, naming none, the group the author and `to` share, made for it when 
 Every post records the client's name from its Hello, shown beside the author as `Alex (@human) via
 lookout`. That name is attribution, not identity: any program can give any name. Since 0.8, a
 post Muster made for a plugin, by `@muster`, names that plugin in `via_plugin`
-(`msg.post.via_plugin` in `features.fields`). A post offering
+(`msg.post.via_plugin` in `features.fields`). Since 0.11, a post an HTML canvas's page made
+has `author_kind` `AUTHOR_KIND_CANVAS` (`msg.post.author_kind` in `features.fields`); on every
+other post it is unset. A post offering
 `options` is a question, and one with `answering` answers a question. An answer is composed as the
 CLI composes one, `Answer: Yes` and then the post's body as a note, and goes to whoever asked
 unless `to` names others. A question takes one answer, so a second is refused ANSWERED, and a

@@ -47,9 +47,9 @@ Use a canvas to show a plan, diff summary, diagram, or table beside your pane wh
 reads it and you keep working. `muster canvas open FILE --title TITLE` shows the document and
 prints its callsign. `muster canvas write FILE` replaces the one canvas your pane opened. Save
 the callsign and pass `--pane CALLSIGN` when you have several. Use `muster canvas read --pane
-CALLSIGN` for the original document, or `--output FILE` to save it. An HTML canvas runs its
-inline scripts but loads nothing from the network, so put every script and stylesheet in the
-document rather than linking a CDN. See `muster docs canvas`.
+CALLSIGN` for the original document, or `--output FILE` to save it. Unless `canvas_policy`
+restricts it, an HTML canvas is an ordinary web page, and its scripts can message you with
+`window.muster.post("...")`, so a page can hand you the person's choice. See `muster docs canvas`.
 
 ## Rules the reference states once and agents still break
 

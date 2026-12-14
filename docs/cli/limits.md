@@ -20,7 +20,19 @@ A canvas holds up to 4 MiB of Markdown, HTML, or image data. Under the default
 `canvas_policy = "unrestricted"`, an HTML canvas is an ordinary web page: its scripts run and it
 may load from and send to any host, so a document from a source you do not trust can send out
 whatever it holds. It still cannot replace itself by navigating, open a pop-up window, or use the
-camera or microphone, and it does not yet reach Muster: no `window.muster` is defined.
+camera or microphone.
+
+That page also has `window.muster` (`muster docs canvas`), and so does every script it loads. A
+script from anywhere can post a message to the opening pane's agent as the canvas and run any
+plugin's action with arguments of its choosing. It cannot run one of Muster's own actions, post
+as you, post to a group the opening pane is not in, or act on a pane on another machine.
+
+- Nothing limits how often a page posts or runs an action.
+- A canvas whose opening pane is on another machine than the canvas cannot post to it or act on
+  it: the page is told the opening pane is closed.
+- Muster does not record that a page ran an action in its usage records.
+- A canvas cannot be posted to. It is a member of no group, so a page learns of nothing unless
+  its canvas is written again.
 
 The rest of this section is about a canvas kept off the network: an HTML canvas under
 `canvas_policy = "offline"` or `"no-scripts"`, and every Markdown and image canvas. The view blocks

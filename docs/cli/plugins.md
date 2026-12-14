@@ -192,7 +192,10 @@ asks for it.
 
 A handler's `ctx` holds `args`, `pane` (the record of the pane acted on), `caller_pane` (the record
 of the pane the caller sits in, when it has one and this machine can see it), `interactive` (true
-only for a person at a window), and `caller`: `omni`, `key`, `cli`, `api` or `plugin`. An action
+only for a person at a window), and `caller`: `omni`, `key`, `cli`, `api`, `plugin` or `canvas`.
+A `canvas` caller is an HTML canvas's page running the action through `window.muster`
+(`muster docs canvas`): `caller_pane` is the canvas, and `interactive` is true, since the person
+is at the window the page is in. An action
 for a pane on another machine runs on that machine's daemon with the same `caller`, `caller_pane`
 and `interactive`.
 

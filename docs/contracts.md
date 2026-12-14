@@ -321,6 +321,9 @@ A post's `author` is who it speaks for. A plugin's post is written by `@muster`,
 names the plugin in `via_plugin`. A program's post is written by the participant it posts as and
 names the program in `via`. A post an agent's pane made as `@human` names that pane's
 participant in `via_pane`; it is absent on every post that did not come through an agent's pane.
+A post an HTML canvas's page made through `window.muster` is written by the canvas's participant
+and has `author_kind` `canvas`. The canvas is a member of no group, and a post addressed to one
+is refused.
 
 ### 3.5 What a member holds unread
 
@@ -1368,8 +1371,10 @@ happens to a program on the API, since the CLI in a pane asks that pane's own da
 
 A handler's `ctx` has `args`, `pane` (the record of the pane acted on), `caller_pane` (the record
 of the pane the caller sits in, when it has one), `interactive`, and `caller`: `omni`, `key`, `cli`,
-`api` or `plugin`. A command's `ctx` has `flags`, `json` and `cwd` as well. A handler returns nil,
-a string, or a table of `text`, `stderr`, `json` and `exit`. `caller_pane` is new, and an action
+`api`, `plugin` or `canvas`. A `canvas` caller is an HTML canvas's page calling
+`window.muster.action`: `caller_pane` is the canvas, `interactive` is true, a `core.` action is
+refused and its arguments are at most 64 KiB. A command's `ctx` has `flags`, `json` and `cwd` as
+well. A handler returns nil, a string, or a table of `text`, `stderr`, `json` and `exit`. `caller_pane` is new, and an action
 carried to another machine now arrives with its `caller`, `caller_pane`, `interactive` and the
 window that started it, where today it arrives as `api` with none of them.
 

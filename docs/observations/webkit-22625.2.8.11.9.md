@@ -92,8 +92,30 @@ own world, to listen again.
 Whether the connection is preceded by a DNS lookup, and whether the switch stops that too, was
 not measured.
 
-## 6. Not measured
+## 6. A reply handler in the page's world
 
+For a page allowed the network, the shell registers a `WKScriptMessageHandlerWithReply` in
+`WKContentWorld.page` and adds a user script there with `forMainFrameOnly: true`. The page held a
+`srcdoc` frame and a frame loaded from a `data:` URL.
+
+| Question | Measured |
+|---|---|
+| What `postMessage` on the handler returns | a Promise |
+| The reply handler is called with a dictionary and no error | the Promise resolves with an object holding its keys; an `NSNumber` arrives as a number and `NSNull` as `null` |
+| The reply handler is called with an error string | the Promise rejects with an `Error` whose `message` is that string |
+| The user script in the two frames | absent from both |
+| The handler in the two frames | present in both: `window.webkit.messageHandlers.<name>` can be called from each |
+| `frameInfo` of a message from the main frame | `isMainFrame` true; `securityOrigin` has protocol `muster-canvas` and host the pane id |
+| `frameInfo` of a message from the `srcdoc` frame | `isMainFrame` false; `securityOrigin` is the page's own |
+| `frameInfo` of a message from the `data:` frame | `securityOrigin` is not the page's: the shell's check of protocol and host fails |
+| A script in the `srcdoc` frame calls a function of `parent` | runs as the page's own script; a message it sends has `isMainFrame` true |
+| A page under Lockdown Mode, or with scripts off, where the handler was not registered | `window.webkit.messageHandlers.<name>` is `undefined` |
+| A one-megabyte string as a message's field | arrives whole |
+
+## 7. Not measured
+
+- Whether a message an inline script sends while the page loads reaches the handler before
+  `didFinish`. The shell takes the token of a load still pending, so either order works.
 - Which APIs limited to secure contexts this origin has. `isSecureContext` read true in the
   scratch app; no test holds it.
 - `WebSocket`, `EventSource` and `sendBeacon` from a page allowed the network.

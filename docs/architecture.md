@@ -1559,11 +1559,38 @@ which gives the page an origin of its own. For a page kept off the network it in
 resource rules before loading and runs scripts only under WebKit's Lockdown Mode; for a page
 allowed the network it installs no rules and lets frames load. Under every policy it cancels a
 navigation that would replace the page and hands a permitted link clicked by the person to the
-system. Nothing injects `window.muster` yet. The shell keeps a web view for the life of its pane,
+system. The shell keeps a web view for the life of its pane,
 including time off screen, keeps one read in flight per view, and drops replies older than the
 latest known revision. The WebKit observations for
 [macOS 26.4.1](observations/webkit-21624.1.16.11.4.md) and
 [macOS 27.2.1](observations/webkit-22625.2.8.11.9.md) explain the policy's constraints.
+
+A page whose policy gives it the bridge has `window.muster`, through which it posts a message as
+its canvas and runs a plugin's action (`docs/cli/canvas.md`). The page is a document a model
+wrote, which may load scripts and frames from anywhere, so each of the three layers a call
+crosses checks it without trusting the one before:
+
+- **The shell** defines `window.muster` with a user script in the main frame, and registers the
+  message handler behind it, only for a page with the bridge. `WKCanvasBrowser.admit` takes a
+  message as a call only from the main frame of its own web view, at the origin
+  `muster-canvas://<this pane>`, carrying a token the script was given for the document shown
+  now. WebKit lets every frame reach a handler in the page's world, so the frame and origin
+  checks are what stop a document the page embeds from acting as the canvas.
+- **The core** takes the request `CanvasBridgeCall` from a window and refuses it from the command
+  socket, which every pane can reach. It reads the canvas from its mirror and works the policy
+  out again, so a pane that is not an HTML canvas under `unrestricted` has no bridge whatever the
+  shell sent. It resolves the pane an action names within the canvas's own daemon.
+- **The daemon** takes a post as `PostFromCanvas` and an action as `RunPluginAction` with the
+  caller `PLUGIN_CALLER_CANVAS`, and checks again that the pane is an HTML canvas it holds. It
+  refuses a `core.` action and arguments over 64 KiB, because its socket is a door of its own.
+
+A canvas's post is appended as a non-member's, the way Muster's own posts are. The canvas joins
+no group: a member that never reads would hold its group up and invite replies nothing would
+see. The post carries `author_kind = canvas`, and a post addressed to a canvas is refused at
+every door. An action run for a canvas counts as started by a person at a window, so its handler
+may ask a question, which the window's plugin prompt overlay draws; the page's Promise settles
+with how the action ended. See the
+[canvas web view decision](../.fencil/decisions/canvas-web-view.toml).
 
 ## Degradation
 

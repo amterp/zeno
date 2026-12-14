@@ -72,6 +72,11 @@ types it into another agent's prompt as the person's answer. A post as `@human` 
 agent that is in no pane of the daemon's, or in one being restarted, is refused, since there is no
 pane to mark it with.
 
+An HTML canvas's page can post too, with `window.muster.post` (`muster docs canvas`). Its post
+is written by the canvas: `muster msg read` shows the author as `sage (canvas)` and `--json`
+gives `"author_kind": "canvas"`. The canvas is a member of no group and reads nothing, so a post
+`--to` a canvas is refused: `pane sage is a canvas; update it with muster canvas write`.
+
 `--as` naming your own pane, by its callsign or its id, is you: the same participant as running
 the command without `--as`, under whatever name you joined by. It does not make a second
 participant. Another pane's callsign is refused.
