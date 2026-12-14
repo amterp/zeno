@@ -18,6 +18,7 @@ pub(super) fn reports_directory(core_pattern: &Path, directory: &Path) -> Option
 }
 
 pub(super) fn find_dump(directory: &Path, pid: u32, since_ms: u64) -> io::Result<Option<PathBuf>> {
+    // SAFETY: geteuid takes no arguments and reads the current process's effective UID.
     let uid = unsafe { libc::geteuid() };
     let earliest_ms = since_ms.saturating_sub(REPORT_WRITTEN_EARLY_MS);
     Ok(fs::read_dir(directory)?
@@ -56,7 +57,7 @@ fn dump_timestamp_us(path: &Path, pid: u32, uid: u32) -> Option<u64> {
 
 fn decimal_attribute(file: &File, name: &CStr) -> Option<u64> {
     let mut bytes = [0_u8; 24];
-    // The descriptor and name stay live for the read, and the buffer length bounds the write.
+    // SAFETY: The descriptor and name stay live for the read, and the buffer length bounds the write.
     let len = unsafe {
         libc::fgetxattr(file.as_raw_fd(), name.as_ptr(), bytes.as_mut_ptr().cast(), bytes.len())
     };

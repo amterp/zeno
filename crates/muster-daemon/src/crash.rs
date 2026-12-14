@@ -314,6 +314,7 @@ mod tests {
         let file = std::fs::File::create(path).unwrap();
         for (name, value) in attributes {
             let value = value.to_string();
+            // SAFETY: The descriptor, name and value remain live, and the size is the value's length.
             let result = unsafe {
                 libc::fsetxattr(
                     file.as_raw_fd(),
@@ -353,6 +354,7 @@ mod tests {
         let dir = scratch("systemd-dump");
         let since_ms = 30_000;
         let pid = 700;
+        // SAFETY: geteuid takes no arguments and reads the current process's effective UID.
         let uid = u64::from(unsafe { libc::geteuid() });
         let dump = |name, pid, uid, timestamp_us| {
             let path = dir.join(name);
