@@ -461,8 +461,10 @@ fn restart_refusing(target: &impl Target, line: &str, timing: Timing) -> Result<
     let ended = if until(timing.grace, timing.look_every, || !target.running()) {
         Ended::Asked
     } else {
+        let deadline = clock::machine_now() + timing.killed_within;
         target.kill();
-        if !until(timing.killed_within, timing.look_every, || !target.running()) {
+        let left = deadline.saturating_duration_since(clock::machine_now());
+        if !until(left, timing.look_every, || !target.running()) {
             return Err(Failed::StillRunning);
         }
         Ended::Killed
@@ -627,6 +629,8 @@ mod tests {
         ends_after: usize,
         signals: Cell<usize>,
         unkillable: bool,
+        kill_takes: Duration,
+        looks_since_kill: Cell<usize>,
         shell_never: bool,
         refused: Cell<bool>,
     }
@@ -660,9 +664,12 @@ mod tests {
         fn kill(&self) {
             self.signals.set(self.signals.get() + 1);
             self.step("kill");
+            std::thread::sleep(self.kill_takes);
+            self.looks_since_kill.set(0);
         }
 
         fn running(&self) -> bool {
+            self.looks_since_kill.set(self.looks_since_kill.get() + 1);
             self.unkillable || self.signals.get() < self.ends_after
         }
 
@@ -714,6 +721,14 @@ mod tests {
         let fake = Fake { unkillable: true, ..Fake::default() };
         assert_eq!(restart(&fake, "claude --resume s-3", FAST), Err(Failed::StillRunning));
         assert_eq!(fake.steps(), ["refuse", "flush", "term", "kill", "accept"]);
+    }
+
+    /// A handoff waits only so long for a restart, so the time is not to be spent twice.
+    #[test]
+    fn a_kill_that_took_all_its_time_is_looked_at_once_more_and_not_waited_for() {
+        let fake = Fake { unkillable: true, kill_takes: FAST.killed_within, ..Fake::default() };
+        assert_eq!(restart(&fake, "claude --resume s-5", FAST), Err(Failed::StillRunning));
+        assert_eq!(fake.looks_since_kill.get(), 1);
     }
 
     #[test]

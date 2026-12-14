@@ -111,7 +111,12 @@ pub(crate) mod testing {
         (leader, said.trim().parse().expect("a pid"))
     }
 
+    /// Asserts that `pid` ends, and that [`kill_groups`](super::kill_groups) is what ended it.
     pub(crate) fn assert_gone(pid: i32) {
+        assert!(
+            MISSED.with_borrow(|missed| missed.as_ref().is_some_and(|missed| !missed.is_empty())),
+            "no kill was made to miss, so one sent some other way ended this"
+        );
         let deadline = Instant::now() + Duration::from_secs(5);
         while crate::pty::process_started(pid).is_some() {
             if Instant::now() >= deadline {
