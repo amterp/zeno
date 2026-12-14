@@ -27,9 +27,6 @@ public enum ContextChoice: Equatable, Sendable {
   case hideHelpers
   /// Take a pane whose machine is not answering out of its tab, without closing it.
   case removeFromTab
-  /// `muster pane unread`, for an agent's row. Not one of the core's actions: nothing a chord
-  /// is pressed on would be worth marking, since the keyboard is on what somebody is looking at.
-  case markUnread
   case setColor(String)
   case pickCustomColor
 }
@@ -95,6 +92,7 @@ public enum ContextMenuModel {
   public static func pane(
     machines: [String], splitSide: DropSide = .right, hasSelection: Bool, canPaste: Bool,
     canCompact: Bool = false, canClear: Bool = false, canRestart: Bool = false,
+    canMarkUnread: Bool = false,
     quiet: Bool = false, floatingMinimized: Bool? = nil, zoom: Zoom? = nil
   ) -> [ContextEntry] {
     let split = "split_\(splitSide.rawValue)"
@@ -123,6 +121,7 @@ public enum ContextMenuModel {
         .item(.action("compact_pane"), enabled: canCompact),
         .item(.action("clear_pane"), enabled: canClear),
         .item(.action("restart_agent"), enabled: canRestart),
+        .item(.action("mark_unread"), enabled: canMarkUnread),
         .item(.action("hide_pane")),
         .toggle(.action("quiet_pane"), on: quiet),
         .separator,
@@ -195,7 +194,7 @@ public enum ContextMenuModel {
     color: ContextEntry? = nil, floatingMinimized: Bool? = nil, zoom: Zoom? = nil
   ) -> [ContextEntry] {
     var entries: [ContextEntry] = [
-      .item(.markUnread, enabled: canMarkUnread),
+      .item(.action("mark_unread"), enabled: canMarkUnread),
       .separator,
       .item(.action("rename_pane")),
     ]
@@ -379,7 +378,6 @@ final class ContextMenu: NSMenu {
     case .showHelpers: "Show Helpers"
     case .hideHelpers: "Hide Helpers"
     case .removeFromTab: "Remove from Tab"
-    case .markUnread: "Mark as Unread"
     case .setColor(let name): name.isEmpty ? "None" : name.capitalized
     case .pickCustomColor: "Custom Color…"
     }
@@ -460,7 +458,8 @@ public enum ContextMenus {
   public static func pane(
     _ pane: PaneKey, surface: SurfaceView?, machines: [String], splitSide: DropSide = .right,
     canCompact: Bool = false,
-    canClear: Bool = false, canRestart: Bool = false, quiet: Bool = false, window: String = "",
+    canClear: Bool = false, canRestart: Bool = false, canMarkUnread: Bool = false,
+    quiet: Bool = false, window: String = "",
     floatingMinimized: Bool? = nil, zoom: ContextMenuModel.Zoom? = nil,
     rename: @escaping @MainActor (PaneKey) -> Void,
     restart: @escaping @MainActor (PaneKey) -> Void = { _ in },
@@ -471,7 +470,8 @@ public enum ContextMenus {
     let entries = ContextMenuModel.pane(
       machines: machines, splitSide: splitSide, hasSelection: surface?.hasSelection ?? false,
       canPaste: surface?.canPaste ?? false, canCompact: canCompact, canClear: canClear,
-      canRestart: canRestart, quiet: quiet, floatingMinimized: floatingMinimized, zoom: zoom)
+      canRestart: canRestart, canMarkUnread: canMarkUnread, quiet: quiet,
+      floatingMinimized: floatingMinimized, zoom: zoom)
     return ContextMenu.build(entries, subject: subject(pane), window: window) { choice in
       switch choice {
       case .copy: surface?.copy(nil)
@@ -668,9 +668,8 @@ public enum ContextMenus {
         if !taken { NSSound.beep() }
       }
     case .action(let name) where MenuActions.zoomActions.contains(name):
-      Core.runCoreAction(name, title: MenuActions.byName[name]?.title ?? name, pane: pane) {
-        taken in
-        if !taken { NSSound.beep() }
+      Core.runCoreAction(name, title: MenuActions.byName[name]?.title ?? name, pane: pane) { why in
+        if why != nil { NSSound.beep() }
       }
     case .action("new_floating_pane"):
       Core.newFloating(pane: pane) { why in
@@ -719,12 +718,10 @@ public enum ContextMenus {
         then: { why in
           if let why { refused(PaneRefusal.quiet, why) }
         })
-    case .markUnread:
-      Core.markUnread(
-        daemonID: pane.daemon, paneID: pane.pane,
-        then: { why in
-          if let why { refused(PaneRefusal.markUnread, why) }
-        })
+    case .action("mark_unread"):
+      Core.markUnread(pane: pane) { why in
+        if let why { refused(PaneRefusal.markUnread, why) }
+      }
     case .showPane:
       Core.showPane(
         daemonID: pane.daemon, paneID: pane.pane,

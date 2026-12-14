@@ -150,7 +150,9 @@ modifiers and a key, in any order and any case, spelled the way you would say th
 `next_tab`, `previous_tab`, `split_*` for each direction, `close_pane`, `reopen_pane`, `next_pane`,
 `previous_pane`, `next_in_roster`, `previous_in_roster`, `focus_*` and `resize_*` for each
 direction, `numbered_chord_1` to
-`numbered_chord_9`, `focus_asking`, `focus_back`, `focus_forward`, `omni_bar`, `omni_bar_actions`, `rename_pane`, `compact_pane`, `clear_pane`, `restart_agent`, `hide_pane`, `quiet_pane`, `rename_tab`, `close_tab`, `hide_tab`, `move_pane_to_new_tab`, `find`,
+`numbered_chord_9`, `focus_asking`, `focus_back`, `focus_forward`, `omni_bar`, `omni_bar_actions`,
+`rename_pane`, `compact_pane`, `clear_pane`, `restart_agent`, `mark_unread`, `hide_pane`, `quiet_pane`,
+`rename_tab`, `close_tab`, `hide_tab`, `move_pane_to_new_tab`, `find`,
 `find_next`, `find_previous`, `send_message`, `close_conversation`, `zoom`, `equalize_panes`, `scroll_to_top`, `scroll_to_bottom`, `scroll_page_up`,
 `scroll_page_down`, `jump_to_previous_prompt`, `jump_to_next_prompt`, `select_all`,
 `clear_screen`, `reset_terminal`, `increase_font_size`, `decrease_font_size`, `reset_font_size`, `canvas_focus_url`,
@@ -259,6 +261,9 @@ session, asking first unless the agent is idle with nothing unread, so a chord w
 question; its menu item, Restart Agent…, is
 greyed out while that pane's agent has no session Muster can resume (`muster docs agents`,
 "Restarting an agent").
+
+`core.mark_unread` marks the focused pane's idle agent unread. Mark as Unread ships without a
+default chord. Set one under `[keymap]` to use it from the keyboard.
 
 `hide_tab` is the fourteenth, for the reason `hide_pane` is: Hide Tab takes the tab the keyboard
 is in out of the window with every pane in it, splits kept, and showing any of its panes brings it

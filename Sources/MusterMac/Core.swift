@@ -836,18 +836,12 @@ public enum Core {
     ) { then(refusal($0)) }
   }
 
-  /// Marks an agent's pane unread, so it reads `done` and asks until somebody next sees it.
   @MainActor
-  public static func markUnread(
-    daemonID: String, paneID: String,
-    then: @escaping @MainActor @Sendable (String?) -> Void = { _ in }
+  static func markUnread(
+    pane: PaneKey? = nil, then: @escaping @MainActor @Sendable (String?) -> Void
   ) {
-    var mark = Muster_MarkUnread()
-    mark.daemonID = daemonID
-    mark.paneID = paneID
-    var request = Muster_Request()
-    request.markUnread = mark
-    act("Mark Unread", request) { then(refusal($0)) }
+    runCoreAction(
+      "mark_unread", title: "Mark as Unread", pane: pane, movesKeyboard: false, then: then)
   }
 
   /// Restarts the agent in a pane, in its session, and calls `then` on the main thread with the
@@ -1389,8 +1383,8 @@ public enum Core {
 
   @MainActor
   static func runCoreAction(
-    _ action: String, title: String, pane: PaneKey? = nil,
-    then: @escaping @MainActor @Sendable (Bool) -> Void
+    _ action: String, title: String, pane: PaneKey? = nil, movesKeyboard: Bool = true,
+    then: @escaping @MainActor @Sendable (String?) -> Void
   ) {
     var request = Muster_Request()
     request.runAction = .with {
@@ -1405,8 +1399,8 @@ public enum Core {
           $0.runAction.daemonID = $1.pane.daemon
           $0.runAction.pane = $1.pane.pane
         } : nil,
-      movesKeyboard: true
-    ) { then(refusal($0) == nil) }
+      movesKeyboard: movesKeyboard
+    ) { then(refusal($0)) }
   }
 
   /// Gives every pane in the keyboard's tab the same area, the request `muster pane resize

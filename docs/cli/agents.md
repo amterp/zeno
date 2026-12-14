@@ -485,9 +485,10 @@ It reads `done` again, in every window, and is among what the chord to the pane 
 goes to, with no banner raised. The first look at it clears that, as it clears any finish: on a
 pane you are looking at when you mark it, the first look after it has been off screen or its
 window has lost the keyboard. Only an agent that reads `idle` can be marked; a busy one asks for
-you on its own when it next finishes or blocks. An agent row's right-click menu offers the same as
-Mark as Unread, and `muster window --json` says where it would work as each agent's
-`markable_unread`.
+you on its own when it next finishes or blocks. Choose Mark as Unread from the right-click menu
+of a pane or its agent row. The omni bar and the optional `core.mark_unread` keybinding act on
+the focused pane. In `muster window --json`, `markable_unread` says whether the agent can be
+marked.
 
 `muster pane seen otter` does what the first look does, without anybody looking: the agent reads
 `idle` again in every window. On a pane with no finish to see it changes nothing.

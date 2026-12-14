@@ -107,6 +107,7 @@ pub enum Action {
     /// `pane restart` with no environment. The window asks first unless the agent is idle with
     /// nothing unread, since it ends the agent.
     RestartAgent,
+    MarkUnread,
     RenameTab,
     /// Closes the tab the keyboard is in, and every pane in it.
     ///
@@ -265,7 +266,7 @@ impl Action {
     /// Deliberately not alphabetical: a menu is read top to bottom, and the order here is what
     /// somebody scanning it expects - making something, then arranging it, then moving around
     /// it. A shell that sorted these would produce a menu nobody can find anything in.
-    pub const ALL: [Action; 88] = [
+    pub const ALL: [Action; 89] = [
         Action::NewWindow,
         Action::ReopenWindow,
         Action::CloseWindow,
@@ -291,6 +292,7 @@ impl Action {
         Action::CompactPane,
         Action::ClearPane,
         Action::RestartAgent,
+        Action::MarkUnread,
         Action::MovePaneToNewTab,
         Action::HidePane,
         Action::QuietPane,
@@ -411,6 +413,7 @@ impl Action {
             Action::CompactPane => "compact_pane",
             Action::ClearPane => "clear_pane",
             Action::RestartAgent => "restart_agent",
+            Action::MarkUnread => "mark_unread",
             Action::RenameTab => "rename_tab",
             Action::CloseTab => "close_tab",
             Action::HideTab => "hide_tab",
@@ -522,6 +525,7 @@ impl Action {
             Action::CompactPane => "Compact Agent",
             Action::ClearPane => "Clear Agent",
             Action::RestartAgent => "Restart Agent",
+            Action::MarkUnread => "Mark as Unread",
             Action::MovePaneToNewTab => "Move Pane to New Tab",
             Action::HidePane => "Hide Pane",
             Action::QuietPane => "Quiet Pane",
@@ -598,6 +602,7 @@ impl Action {
                 | Action::CompactPane
                 | Action::ClearPane
                 | Action::RestartAgent
+                | Action::MarkUnread
                 | Action::MovePaneToNewTab
                 | Action::HidePane
                 | Action::QuietPane
@@ -649,6 +654,7 @@ impl Action {
                 | Action::CompactPane
                 | Action::ClearPane
                 | Action::RestartAgent
+                | Action::MarkUnread
                 | Action::MovePaneToNewTab
                 | Action::HidePane
                 | Action::QuietPane
@@ -758,6 +764,7 @@ impl Action {
             | Action::CompactPane
             | Action::ClearPane
             | Action::RestartAgent
+            | Action::MarkUnread
             | Action::HidePane
             | Action::QuietPane
             | Action::CloseTab

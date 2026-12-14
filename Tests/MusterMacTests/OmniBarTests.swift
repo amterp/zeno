@@ -100,6 +100,22 @@ struct OmniBarTests {
   }
 
   @MainActor
+  @Test("the omni bar offers Mark as Unread when the focused pane can be marked")
+  func offersMarkUnread() {
+    let bindings = [Core.Binding(action: "mark_unread", key: "", modifiers: [])]
+    let unavailable = OmniBar.offered(bindings: bindings) { selector, _ in
+      MusterWindow.isAvailable(selector, markableUnread: false)
+    }
+    let available = OmniBar.offered(bindings: bindings) { selector, _ in
+      MusterWindow.isAvailable(selector, markableUnread: true)
+    }
+    #expect(unavailable.isEmpty)
+    #expect(available.map(\.name) == ["core.mark_unread"])
+    #expect(available.map(\.offered.title) == ["Mark as Unread"])
+    #expect(available.map(\.offered.chord) == [""])
+  }
+
+  @MainActor
   @Test("machine splits appear alongside ordinary splits only with several machines")
   func offersSplitsOnMachines() {
     let bindings = [

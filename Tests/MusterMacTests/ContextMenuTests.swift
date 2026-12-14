@@ -28,7 +28,7 @@ struct ContextMenuTests {
         "Copy", "Paste", "-", "Split Right", "-",
         "Zoom Pane", "Move Pane to New Tab", "New Floating Pane", "Float Pane", "Rename Pane…",
         "Compact Agent", "Clear Context",
-        "Restart Agent…",
+        "Restart Agent…", "Mark as Unread",
         "Hide Pane", "Quiet Pane", "-", "Copy Pane ID", "-", "Close Pane",
       ])
   }
@@ -433,24 +433,32 @@ struct ContextMenuTests {
     #expect(sent.allSatisfy { $0.then.isEmpty })
   }
 
-  @Test("Mark as Unread is offered where the core says, and marks the row that was right-clicked")
+  @Test("both Mark as Unread items use the core's availability and the clicked pane")
   func markUnreadNamesItsPane() async {
     let recorder = recorder()
-    let menu = { (can: Bool) in
-      ContextMenus.agentRow(laptopPane, onScreen: true, canMarkUnread: can, rename: { _ in })
+    let otherPane = PaneKey(daemon: "devenv", pane: "other")
+    let paneMenu = { (can: Bool) in
+      ContextMenus.pane(
+        laptopPane, surface: nil, machines: [], canMarkUnread: can, rename: { _ in })
     }
-    #expect(item("Mark as Unread", in: menu(false))?.isEnabled == false)
-    #expect(item("Mark as Unread", in: menu(true))?.isEnabled == true)
+    let rowMenu = { (can: Bool) in
+      ContextMenus.agentRow(otherPane, onScreen: false, canMarkUnread: can, rename: { _ in })
+    }
     let mark = recorder.requests.count
 
-    choose("Mark as Unread", in: menu(true))
+    for menu in [paneMenu, rowMenu] {
+      #expect(item("Mark as Unread", in: menu(false))?.isEnabled == false)
+      #expect(item("Mark as Unread", in: menu(true))?.isEnabled == true)
+      choose("Mark as Unread", in: menu(true))
+    }
 
     await settled()
     let sent = recorder.sent(since: mark) {
-      if case .markUnread = $0.payload { true } else { false }
-    }.map(\.markUnread)
-    #expect(sent.count == 1)
-    #expect(sent.allSatisfy { $0.daemonID == "laptop" && $0.paneID == "p1w3r07bsd" })
+      if case .runAction = $0.payload { true } else { false }
+    }.map(\.runAction)
+    #expect(sent.map(\.action) == ["core.mark_unread", "core.mark_unread"])
+    #expect(sent.map(\.daemonID) == [laptopPane.daemon, otherPane.daemon])
+    #expect(sent.map(\.pane) == [laptopPane.pane, otherPane.pane])
   }
 
   /// A restart ends the agent, so a pick asks the window, which asks the person, rather than

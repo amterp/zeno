@@ -1068,7 +1068,8 @@ extension MusterWindow: NSMenuItemValidation {
       item.action, keyboard: keyboard,
       replying: banners.holdsKeyboard || focusedConversation?.host.holdsKeyboard == true,
       conversationFocused: focusedConversation != nil,
-      urlCanvasFocused: keyboardKey.flatMap(webCanvas) != nil)
+      urlCanvasFocused: keyboardKey.flatMap(webCanvas) != nil,
+      markableUnread: keyboardKey.flatMap { agents[$0]?.markableUnread } ?? false)
   }
 
   /// The pane's canvas, while it shows a URL canvas's page.
@@ -1081,7 +1082,7 @@ extension MusterWindow: NSMenuItemValidation {
   /// `keyboard` is the roster's row for the pane the keyboard is on, if the roster has one.
   static func isAvailable(
     _ action: Selector?, keyboard: Roster.Pane? = nil, replying: Bool = false,
-    conversationFocused: Bool = false, urlCanvasFocused: Bool = false
+    conversationFocused: Bool = false, urlCanvasFocused: Bool = false, markableUnread: Bool = false
   ) -> Bool {
     if conversationFocused, let action, terminalActions.contains(action) { return false }
     return switch action {
@@ -1094,6 +1095,7 @@ extension MusterWindow: NSMenuItemValidation {
     case #selector(compactAgent(_:)): keyboard?.compactable ?? false
     case #selector(clearAgent(_:)): keyboard?.clearable ?? false
     case #selector(restartAgent(_:)): !(keyboard?.resumesAs.isEmpty ?? true)
+    case #selector(markUnread(_:)): markableUnread
     case #selector(floatPane(_:)): keyboard != nil && keyboard?.floatingMinimized == nil
     case #selector(tilePane(_:)), #selector(minimizeFloatingPane(_:)),
       #selector(raiseFloatingPane(_:)), #selector(lowerFloatingPane(_:)):
@@ -1106,6 +1108,7 @@ extension MusterWindow: NSMenuItemValidation {
 extension MusterWindow {
   static let terminalActions: Set<Selector> = [
     #selector(compactAgent(_:)), #selector(clearAgent(_:)), #selector(restartAgent(_:)),
+    #selector(markUnread(_:)),
     #selector(find(_:)), #selector(findNext(_:)),
     #selector(findPrevious(_:)), #selector(scrollToTop(_:)), #selector(scrollToBottom(_:)),
     #selector(scrollPageUp(_:)), #selector(scrollPageDown(_:)),
@@ -1602,6 +1605,14 @@ extension MusterWindow {
     confirmRestart(keyboardKey)
   }
 
+  @objc public func markUnread(_ sender: Any?) {
+    speaking {
+      Core.markUnread { [weak self] why in
+        if let why { self?.tell(PaneRefusal.markUnread, why) }
+      }
+    }
+  }
+
   /// Hides the pane the keyboard is on.
   @objc public func hidePane(_ sender: Any?) {
     speaking {
@@ -1806,6 +1817,7 @@ extension MusterWindow {
       canCompact: namedPane(pane)?.compactable ?? false,
       canClear: namedPane(pane)?.clearable ?? false,
       canRestart: !(namedPane(pane)?.resumesAs.isEmpty ?? true),
+      canMarkUnread: agents[pane]?.markableUnread ?? false,
       quiet: namedPane(pane)?.quiet ?? false, window: name,
       floatingMinimized: namedPane(pane)?.floatingMinimized, zoom: zoomMenu(for: pane),
       rename: { [weak self] in self?.rename(pane: $0) },
@@ -2070,7 +2082,7 @@ extension MusterWindow {
   private func runZoomAction(_ action: String) {
     speaking {
       Core.runCoreAction(action, title: MenuActions.byName[action]?.title ?? action) {
-        [weak self] taken in self?.beepUnless(taken)
+        [weak self] why in self?.beepUnless(why == nil)
       }
     }
   }

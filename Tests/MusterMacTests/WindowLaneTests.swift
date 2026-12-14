@@ -530,7 +530,7 @@ struct Waiting: Sendable, CustomTestStringConvertible {
       Core.clearAgent(daemonID: pane.daemon, paneID: pane.pane) { _ in done() }
     },
     Waiting(name: "Mark Unread") { done in
-      Core.markUnread(daemonID: pane.daemon, paneID: pane.pane) { _ in done() }
+      Core.markUnread(pane: pane) { _ in done() }
     },
     Waiting(name: "Hide Pane") { done in
       Core.hidePane(daemonID: pane.daemon, paneID: pane.pane) { _ in done() }

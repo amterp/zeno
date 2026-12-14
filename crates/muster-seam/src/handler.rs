@@ -3119,6 +3119,9 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
             pane_id,
             ..proto::RestartAgent::default()
         }),
+        Action::MarkUnread => {
+            request::Payload::MarkUnread(proto::MarkUnread { daemon_id, pane_id })
+        }
         Action::MovePaneToNewTab => request::Payload::ArrangePane(proto::ArrangePane {
             daemon_id,
             pane_id,

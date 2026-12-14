@@ -138,6 +138,8 @@ public enum MenuActions {
     // (`RestartQuestion`).
     "restart_agent": Described(
       title: "Restart Agent…", selector: #selector(MusterWindow.restartAgent(_:)), group: .pane),
+    "mark_unread": Described(
+      title: "Mark as Unread", selector: #selector(MusterWindow.markUnread(_:)), group: .pane),
     // No ellipsis: it asks nothing before doing it. The name a tab could be given belongs to
     // the CLI's `--name`, because a chord means "get this out of the split" and a sheet in the
     // way of that is a sheet nobody wanted.
