@@ -2005,7 +2005,31 @@ shell names in `Startup`. A checkout's use is therefore never counted as the rel
 directory records nothing. Each deletes old files only from its own directory. A daemon reads no config, so the app
 sends it `[telemetry]` as `SetTelemetry`, which it keeps through a restart. It records nothing until it is first told.
 While recording is off the directory holds an empty file named `disabled`, so that a `muster` command can find out
-with one `stat`.
+with one `stat`. A command writes only into a directory a daemon has already made.
+
+Each use is recorded once, by the one process that can name it from a declaration rather than from what was typed:
+
+| Use | Recorded by |
+|---|---|
+| an action picked by chord, menu, context menu or omni bar, a plugin's included | the app, from the `ActionUsed` the shell sends as it is picked |
+| a core action run over the app's socket | the app, with its outcome |
+| a core action a program asks a daemon for | that daemon, with what the window answered |
+| a plugin's action run by a program or a plugin | the daemon that runs it, when its handler ends |
+| a core `muster` command | the command itself, after it has answered |
+| a plugin's `muster` command | the daemon that runs it |
+
+The rest follows from that:
+
+- The app hears of a pick before it is carried out, so a picked action has no outcome.
+- `muster action run` leaves two records, a command and an action.
+- A name nothing declares is dropped, and a command line that does not read keeps at most its first word, when that is a
+  command Muster has.
+- A pane is recorded only under an id Muster minted.
+- A daemon that stops or hands over records none of its panes as closed, and none as created when they come back.
+- A failure is a subsystem and a code, without its message. One that stands, such as a machine that stays unreachable,
+  is recorded when it begins and not at each retry.
+- No crate may name a harness, so a command's record says that an agent ran it and not which. The pane's id leads to the
+  daemon's record of the harness seen there.
 
 ## Seams and test hooks
 

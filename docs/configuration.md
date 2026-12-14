@@ -723,17 +723,23 @@ cannot be above `warn_above_ms`, and a file that lowers only `warn_above_ms` bel
 Saving the file is enough.
 
 `[telemetry]` decides whether Muster records how it is used, and how much of that it keeps. The
-records stay on the machine that made them, as lines of JSON, and Muster sends them nowhere. So far
-the only thing recorded is how Muster is set up, once when the app or a daemon starts and again
-when that changes:
+records stay on the machine that made them, as lines of JSON, and Muster sends them nowhere:
 
-| Written by | File | What a record holds |
+| Written by | File | What its records hold |
 |---|---|---|
-| the app | `~/.muster/state/<install>/telemetry/app-YYYY-MM.jsonl` | `canvas_policy`, `open_urls`, whether the theme is one of your own, and how many included files, changed chords and `[[daemon]]` blocks there are |
-| each daemon | `~/.muster/daemon/<install>.telemetry/daemon-YYYY-MM.jsonl`, on its own machine | the names of the plugins that are on, the plugins that are off, and the harnesses it detects |
+| the app | `~/.muster/state/<install>/telemetry/app-YYYY-MM.jsonl` | each action you pick, and whether by chord, menu or omni bar; each of Muster's own actions a program runs through the app; each config reload that was refused; each time an SSH machine stopped answering; and how the app is set up: `canvas_policy`, `open_urls`, whether the theme is one of your own, and how many included files, changed chords, `[[schedule]]` blocks and `[[daemon]]` blocks there are |
+| each daemon | `~/.muster/daemon/<install>.telemetry/daemon-YYYY-MM.jsonl`, on its own machine | each action a program or a plugin asks it for, and each plugin command; what happens to each pane, such as created, closed, hidden, crashed, compacted, or a harness seen in it; each plugin, scheduled run, canvas or handoff that failed; and the names of the plugins that are on, the plugins that are off, and the harnesses it detects |
+| each `muster` command | `cli-YYYY-MM.jsonl` in that machine's daemon's directory | the command (`pane new`), the names of the flags it was given, its exit code, how long it took, the id of the pane it ran in, and whether an agent ran it, when `$AI_AGENT` says so |
 
-The plugins and harnesses named include your own. A record never holds what you typed, a pane's
-text, a message, a path, a URL, or the name of a theme, pane, tab or machine. `enabled = false`
+How Muster is set up is recorded when the app or a daemon starts and again when that changes. The
+mouse's back and forward buttons are not recorded, and neither is a chord that a text box or a
+conversation handles itself, so an action missing from the records may still be one you use. A
+`muster` command stopped with Ctrl-C leaves no record.
+
+The plugins and harnesses named include your own, and so do the plugin actions, commands and flags.
+A record never holds what you typed, the value of a flag, a pane's text, a message, an error's text,
+a path, a URL, or the name of a theme, pane, tab or machine. A pane is recorded by the id Muster
+gave it. `enabled = false`
 stops the app and every daemon it is attached to, and keeps the files already written. Delete those
 directories to remove them. `retain_days` and `max_disk_mb` apply to each directory separately, and
 both must be whole numbers of at least 1. Files are deleted a whole month at a time, and the current
