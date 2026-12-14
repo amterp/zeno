@@ -55,6 +55,25 @@ fn sent(
     }
 }
 
+/// The message a `fetched` step says was posted.
+fn posted(step: &Value) -> conversation::Message {
+    conversation::Message {
+        answers: strings(step, "answers"),
+        recommended: text(step, "recommended").map(str::to_string),
+        via: text(step, "via").map(str::to_string),
+        author_kind: step
+            .get("canvas")
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
+            .then_some(muster_core::posting::AuthorKind::Canvas),
+        ..conversation::Message::new(
+            text(step, "author").unwrap_or_default().to_string(),
+            vec!["@human".to_string()],
+            text(step, "body").unwrap_or_default().to_string(),
+        )
+    }
+}
+
 fn take(
     banners: &mut Banners,
     step: &Value,
@@ -93,21 +112,7 @@ fn take(
         let result = if let Some(why) = text(step, "error") {
             Err(why.to_string())
         } else {
-            let message = conversation::Message {
-                answers: strings(step, "answers"),
-                recommended: text(step, "recommended").map(str::to_string),
-                via: text(step, "via").map(str::to_string),
-                author_kind: step
-                    .get("canvas")
-                    .and_then(Value::as_bool)
-                    .unwrap_or(false)
-                    .then_some(muster_core::posting::AuthorKind::Canvas),
-                ..conversation::Message::new(
-                    text(step, "author").unwrap_or_default().to_string(),
-                    vec!["@human".to_string()],
-                    text(step, "body").unwrap_or_default().to_string(),
-                )
-            };
+            let message = posted(step);
             Ok(Message::of(seq, 0, &message))
         };
         let called = step
