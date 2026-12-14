@@ -236,11 +236,16 @@ final class PickerPanel: NSObject, NSTextFieldDelegate, NSTableViewDataSource,
   }
 
   private func makePanel() -> KeyPanel {
+    // A nonactivating window is used while another app is active, so what opens over it has to
+    // show and take the keyboard then too.
+    let usedInactive = parent?.styleMask.contains(.nonactivatingPanel) == true
     let panel = KeyPanel(
       contentRect: NSRect(x: 0, y: 0, width: Self.width, height: Self.fieldHeight),
-      styleMask: [.borderless], backing: .buffered, defer: false)
+      styleMask: usedInactive ? [.borderless, .nonactivatingPanel] : [.borderless],
+      backing: .buffered, defer: false)
     panel.isFloatingPanel = true
-    panel.hidesOnDeactivate = true
+    panel.hidesOnDeactivate = !usedInactive
+    if usedInactive, let parent { panel.collectionBehavior = parent.collectionBehavior }
     panel.hasShadow = true
     panel.isOpaque = false
     panel.delegate = self

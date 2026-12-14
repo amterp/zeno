@@ -3,6 +3,7 @@ import Carbon
 import Testing
 
 @testable import MusterMac
+@testable import MusterRenderer
 
 @MainActor
 @Suite("Quick Terminal")
@@ -52,6 +53,79 @@ struct QuickTerminalTests {
     presentation.hideOnFocusLoss = false
     presentation.lostFocus()
     #expect(hides == [1])
+  }
+
+  @Test("a custom link opens its URL and runs its plugin action over the panel", .ownsTheSeam)
+  func customLinks() async throws {
+    let recording = seam(
+      RecordingDispatcher { request in
+        guard case .terminalLinkClick(let click) = request.payload else { return nil }
+        if case .urlTemplate(let template)? = click.target {
+          return .terminalLinkURL(.with { $0.url = template })
+        }
+        return .pluginPrompt(
+          .with {
+            $0.daemonID = "local"
+            $0.id = 7
+            $0.title = "Open card?"
+            $0.pick.options = ["Open"]
+          })
+      })
+    Core.finishLinkRegistration(
+      [
+        .with { $0.url = "https://docs.example/card" },
+        .with { $0.action = "cards.open" },
+      ], problem: nil)
+    defer { Core.finishLinkRegistration([], problem: nil) }
+    let controller = QuickTerminalController { _, _, _ in }
+    var opened: [String] = []
+    controller.openExternalURL = {
+      opened.append($0.absoluteString)
+      return true
+    }
+    let picker = offscreenPanel()
+    controller.makePicker = { picker }
+    controller.makePanel()
+    let terminal = controller.makeTerminal(for: PaneKey(daemon: "local", pane: "quick"))
+    func click(rule: Int) {
+      terminal.onCustomLinkClick?(
+        CustomLinkMatch(ruleIndex: rule, textBytes: Data("REF-42".utf8), captureBytes: []))
+    }
+
+    click(rule: 0)
+    #expect(opened == ["https://docs.example/card"])
+    click(rule: 1)
+    await until("the plugin's question") { picker.isShown }
+    #expect(picker.headingTitle.stringValue == "Open card?")
+    let clicks = recording.requests.compactMap {
+      if case .terminalLinkClick(let click) = $0.payload { click.paneID } else { nil }
+    }
+    #expect(clicks == ["quick", "quick"])
+
+    // Nothing is left to ask it over once the panel hides.
+    controller.apply(.with { $0.presentation = 1 })
+    await until("the question to be ended") {
+      recording.requests.contains {
+        if case .answerPluginPrompt(let ended) = $0.payload { ended.windowClosed } else { false }
+      }
+    }
+    #expect(!picker.isShown)
+  }
+
+  @Test("the panel keeps its place while a question over it has the keyboard")
+  func questionOverThePanel() {
+    let panel = QuickTerminalPanel()
+    var losses = 0
+    panel.onFocusLoss = { losses += 1 }
+    let question = NSPanel(
+      contentRect: .zero, styleMask: .borderless, backing: .buffered, defer: true)
+    let resigned = Notification(name: NSWindow.didResignKeyNotification)
+    panel.addChildWindow(question, ordered: .above)
+    panel.windowDidResignKey(resigned)
+    #expect(losses == 0)
+    panel.removeChildWindow(question)
+    panel.windowDidResignKey(resigned)
+    #expect(losses == 1)
   }
 
   @Test("placement uses the chosen display's usable top and width")

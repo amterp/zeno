@@ -145,7 +145,7 @@ pub(crate) fn clicked_terminal(
         .pane(&key.pane)
         .ok_or("the clicked terminal has closed")?
         .require_terminal()?;
-    if !session.reachable(window, &key) {
+    if !session.can_act_on(window, &key) {
         return Err("the clicked terminal is no longer in this window".into());
     }
     Ok(key)

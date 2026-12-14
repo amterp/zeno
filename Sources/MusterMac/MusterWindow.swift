@@ -869,21 +869,11 @@ public final class MusterWindow: NSObject {
   }
 
   func openTerminalLink(_ request: Muster_Request, onThisMachine: Bool, pane: PaneKey) {
-    switch request.terminalLinkClick.target {
-    case .urlTemplate:
-      speaking {
-        switch Core.expandTerminalLink(request) {
-        case .success(let link):
-          if let link { open(link, onThisMachine: onThisMachine, pane: pane) }
-        case .failure(let failure):
-          tell("The link could not be opened", failure.reason)
-        }
-      }
-    case .action:
-      let prompts = pluginPrompts
-      Core.runTerminalLinkAction(request) { prompts.follow($0) }
-    case nil:
-      break
+    speaking {
+      CustomLinks.follow(
+        request, prompts: pluginPrompts,
+        open: { open($0, onThisMachine: onThisMachine, pane: pane) },
+        refused: { tell("The link could not be opened", $0) })
     }
   }
 

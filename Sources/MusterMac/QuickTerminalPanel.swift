@@ -203,7 +203,8 @@ final class QuickTerminalPanel: NSPanel, NSWindowDelegate, QuickTerminalPresenti
 
   func windowDidResignKey(_ notification: Notification) {
     terminal?.apply(windowIsKey: false)
-    if attachedSheet == nil { onFocusLoss?() }
+    // A sheet or a plugin's question over the panel took the keyboard, and goes if the panel does.
+    if attachedSheet == nil, childWindows?.isEmpty != false { onFocusLoss?() }
   }
 
   func windowDidChangeOcclusionState(_ notification: Notification) {

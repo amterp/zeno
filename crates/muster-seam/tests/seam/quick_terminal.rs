@@ -2,8 +2,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use muster::proto::{
     CloseWindow, Event, FocusPane, KeyDown, KeyEvent, OpenWindow, QuickTerminalInput, ReadWindow,
-    ReloadConfig, Request, Response, RunAction, SetQuickTerminal, ShowPane, Startup, Window, event,
-    quick_terminal_input::Input, request, response,
+    ReloadConfig, Request, Response, RunAction, SetQuickTerminal, ShowPane, Startup,
+    TerminalLinkClick, Window, event, quick_terminal_input::Input, request, response,
+    terminal_link_click,
 };
 use muster::testing::assert_ok;
 use muster_harness::requests::{create, in_new_tab, make, snapshot, until_text};
@@ -166,4 +167,46 @@ fn the_quick_terminal_uses_the_workstation_even_when_another_daemon_has_focus() 
     assert_eq!(shown.quick_terminal.unwrap().daemon_id, "workstation");
     assert_eq!(shown.view.unwrap().keyboard_pane_id, "p2");
     assert_eq!(snapshot(&mut other.connect()).panes.len(), 1);
+}
+
+#[test]
+fn a_custom_link_in_the_quick_terminal_opens_while_it_is_on_screen() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    assert_ok(&answer(request::Payload::Startup(Startup {
+        config_path: daemon.muster_config().to_string_lossy().into_owned(),
+        ..Startup::default()
+    })));
+    assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
+    until("the workspace pane to arrive", || !window().panes.is_empty(), ());
+    toggle();
+    let quick = window().quick_terminal.unwrap();
+    let click = || {
+        answer(request::Payload::TerminalLinkClick(TerminalLinkClick {
+            daemon_id: quick.daemon_id.clone(),
+            pane_id: quick.pane_id.clone(),
+            matched: Some(terminal_link_click::Match {
+                text: b"REF-42".to_vec(),
+                captures: vec![],
+            }),
+            target: Some(terminal_link_click::Target::UrlTemplate(
+                "https://docs.example/$0".into(),
+            )),
+        }))
+        .payload
+    };
+    let opens = |answered: &Option<response::Payload>| {
+        matches!(answered, Some(response::Payload::TerminalLinkUrl(opened))
+            if opened.url.as_deref() == Some("https://docs.example/REF-42"))
+    };
+
+    let shown = click();
+    assert!(opens(&shown), "{shown:?}");
+    assert_ok(&answer(request::Payload::CloseWindow(CloseWindow {})));
+    let windowless = click();
+    assert!(opens(&windowless), "it is drawn in a panel of its own: {windowless:?}");
+    toggle();
+    let hidden = click();
+    assert!(matches!(hidden, Some(response::Payload::Failure(_))), "{hidden:?}");
 }

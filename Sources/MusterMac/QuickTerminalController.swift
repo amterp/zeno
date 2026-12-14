@@ -5,8 +5,9 @@ import MusterRenderer
 public final class QuickTerminalController: NSObject {
   private(set) static var current: QuickTerminalController?
 
-  private let renderer: Renderer
-  private let executable: String
+  typealias StartTerminal = @MainActor (SurfaceView, WindowContents.Machine, PaneTree.Leaf) -> Void
+
+  private let startTerminal: StartTerminal
   private let registry = CarbonHotkeyRegistry()
   private lazy var hotkey = QuickTerminalHotkey(
     register: registry.register, report: Core.reportQuickTerminalHotkey,
@@ -18,6 +19,11 @@ public final class QuickTerminalController: NSObject {
   private var presentation: QuickTerminalPresentation?
   private var placement: Placement?
   private var heightFraction: CGFloat = 0.5
+  /// External URL launcher, overridable by tests so they never launch a real browser.
+  var openExternalURL: (URL) -> Bool = { NSWorkspace.shared.open($0) }
+  var makePicker: () -> PickerPanel = { PickerPanel() }
+  /// The questions of the plugin actions run from the panel since it was last shown.
+  private var prompts: PluginPrompts?
   private var hideOnFocusLoss = true
   private lazy var heldPastes = HeldPastes { [weak self] held, answer in
     guard let panel = self?.panel, panel.isVisible else { return answer(false) }
@@ -36,9 +42,8 @@ public final class QuickTerminalController: NSObject {
     let restarts: UInt32
   }
 
-  private init(renderer: Renderer, executable: String) {
-    self.renderer = renderer
-    self.executable = executable
+  init(startTerminal: @escaping StartTerminal) {
+    self.startTerminal = startTerminal
     super.init()
     registry.receive = { [weak self] id, pressed in
       self?.hotkey.receive(id: id, pressed: pressed) ?? false
@@ -46,13 +51,17 @@ public final class QuickTerminalController: NSObject {
   }
 
   public static func start(renderer: Renderer, executable: String) {
-    current = QuickTerminalController(renderer: renderer, executable: executable)
+    current = QuickTerminalController { terminal, machine, pane in
+      TerminalBridge.start(
+        terminal, on: machine, pane: pane, renderer: renderer, executable: executable)
+    }
   }
 
   public static func stop() {
     guard let controller = current else { return }
     controller.hotkey.stop()
     controller.registry.stop()
+    controller.endQuestions()
     controller.panel?.dismiss()
     controller.panel?.terminal?.tearDown()
     NotificationCenter.default.removeObserver(controller)
@@ -74,6 +83,7 @@ public final class QuickTerminalController: NSObject {
 
   func apply(_ changed: Muster_QuickTerminalChanged) {
     guard changed.presentation >= (presentation?.revision ?? 0) else { return }
+    if !changed.visible { endQuestions() }
     guard changed.hasPane, changed.hasMachine else {
       presentation?.apply(revision: changed.presentation, visible: false, hasPane: false)
       removeTerminal()
@@ -97,9 +107,7 @@ public final class QuickTerminalController: NSObject {
         let leaf = PaneTree.Leaf(
           daemon: key.daemon, paneID: key.pane, linkSocketPath: transport.linkSocket,
           bridgeRestarts: transport.restarts)
-        TerminalBridge.start(
-          terminal, on: .init(socket: transport.daemonSocket), pane: leaf,
-          renderer: renderer, executable: executable)
+        startTerminal(terminal, .init(socket: transport.daemonSocket), leaf)
         terminal.apply(windowIsKey: panel.isKeyWindow)
       }
     }
@@ -114,7 +122,7 @@ public final class QuickTerminalController: NSObject {
     return true
   }
 
-  private func makePanel() {
+  func makePanel() {
     let panel = QuickTerminalPanel()
     let presentation = QuickTerminalPresentation(panel: panel) { revision in
       Core.setQuickTerminal(visible: false, presentation: revision)
@@ -140,17 +148,19 @@ public final class QuickTerminalController: NSObject {
     placement = nil
   }
 
-  private func makeTerminal(for key: PaneKey) -> SurfaceView {
+  func makeTerminal(for key: PaneKey) -> SurfaceView {
     let terminal = SurfaceView(frame: .zero)
     terminal.onPointer = { pointer in
       Core.pointer(daemonID: key.daemon, paneID: key.pane, pointer)
     }
-    terminal.onOpenLink = { [weak self] link in
-      guard let panel = self?.panel else { return }
-      LinkPolicy.open(
-        LinkPolicy.decide(link, onThisMachine: true), on: panel, daemon: key.daemon,
-        saying: "A program in this pane linked some text to this address, which the screen does "
-          + "not show.")
+    terminal.onOpenLink = { [weak self] link in self?.open(link, from: key) }
+    terminal.onCustomLinkClick = { [weak self] matched in
+      guard let self, let panel,
+        let request = Core.terminalLinkClick(matched, in: key, window: "")
+      else { return }
+      CustomLinks.follow(
+        request, prompts: questions(over: panel), open: { self.open($0, from: key) },
+        refused: { Self.tell("The link could not be opened", $0, on: panel) })
     }
     terminal.onFilesDropped = { [weak self] paths in
       guard let failure = Core.dropFiles(paths, on: key) else { return }
@@ -172,6 +182,37 @@ public final class QuickTerminalController: NSObject {
       return menu
     }
     return terminal
+  }
+
+  private func open(_ link: OpenedLink, from key: PaneKey) {
+    guard let panel else { return }
+    LinkPolicy.open(
+      LinkPolicy.decide(link, onThisMachine: true), on: panel, daemon: key.daemon,
+      opening: openExternalURL,
+      saying: "A program in this pane linked some text to this address, which the screen does "
+        + "not show.")
+  }
+
+  private func questions(over panel: NSWindow) -> PluginPrompts {
+    if let prompts { return prompts }
+    let made = PluginPrompts(window: panel, panel: makePicker()) { [weak panel] reason in
+      guard let panel else { return }
+      Self.tell("Muster couldn’t run the plugin action", reason, on: panel)
+    }
+    prompts = made
+    return made
+  }
+
+  /// Ends what is being asked over the panel, as closing a window does. An action still running
+  /// holds the questions it was started with, and hears the same if it asks one later.
+  private func endQuestions() {
+    prompts?.windowClosed()
+    prompts = nil
+  }
+
+  private static func tell(_ heading: String, _ reason: String, on panel: NSWindow) {
+    NSSound.beep()
+    ConfirmSheet.tell(on: panel, heading: heading, body: reason)
   }
 
   @objc private func hide() {

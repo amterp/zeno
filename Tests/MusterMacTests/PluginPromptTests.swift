@@ -267,7 +267,7 @@ private final class Endings {
 
 /// A panel that is never put on screen.
 @MainActor
-private func offscreenPanel() -> PickerPanel {
+func offscreenPanel() -> PickerPanel {
   let panel = PickerPanel()
   panel.present = { _, _ in }
   panel.giveKeyboard = { _, _ in }

@@ -1624,7 +1624,7 @@ public enum Core {
   }
 
   @MainActor
-  private static func finishLinkRegistration(_ rules: [Muster_TerminalLinkRule], problem: String?) {
+  static func finishLinkRegistration(_ rules: [Muster_TerminalLinkRule], problem: String?) {
     if problem == nil { activeLinkRules = rules }
     reportLinkRules(problem)
   }

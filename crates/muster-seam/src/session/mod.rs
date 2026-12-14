@@ -1083,6 +1083,12 @@ impl Session {
         self.holding.elsewhere(&self.windows[window].name, &tab).is_none()
     }
 
+    /// Whether somebody in `window` can be acting on a pane: one the window can go to, or the quick
+    /// terminal while it is on screen, whose panel belongs to no window.
+    fn can_act_on(&self, window: WindowId, pane: &PaneKey) -> bool {
+        self.quick_terminal.showing() == Some(pane) || self.reachable(window, pane)
+    }
+
     /// The window to treat as in front once `closing` has closed: the open one that came to the
     /// front most recently, as the record says. The shell says which is key a moment later; this
     /// is what a request naming no window means until it does.
