@@ -76,7 +76,9 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   private let world = WKContentWorld.world(name: "Muster Canvas")
   private var webView: WKWebView?
   private var policy: CanvasPolicy?
-  private var prepared: (policy: CanvasPolicy, rules: WKContentRuleList)?
+  /// A policy and the rules that hold a page to its `loadSchemes`: nil only for a policy that
+  /// allows the network, which has nothing to hold it to.
+  private var prepared: (policy: CanvasPolicy, rules: WKContentRuleList?)?
   private var pending: Load?
   private var displayed: Document?
   /// The page `load` is navigating to and has not yet handed to the web view.
@@ -101,6 +103,10 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
 
   func prepare(_ policy: CanvasPolicy) async throws {
     if self.policy == policy || prepared?.policy == policy { return }
+    if policy.allowNetwork {
+      prepared = (policy, nil)
+      return
+    }
     let json = try Self.ruleJSON(allowing: policy.loadSchemes)
     let digest = SHA256.hash(data: Data(json.utf8))
       .map { String(format: "%02x", $0) }.joined()
@@ -112,7 +118,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     prepared = (policy, rules)
   }
 
-  private func install(_ policy: CanvasPolicy, rules: WKContentRuleList) {
+  private func install(_ policy: CanvasPolicy, rules: WKContentRuleList?) {
     let focusWindow: NSWindow? = webView.flatMap { old in
       guard let window = old.window, let responder = window.firstResponder as? NSView,
         responder === old || responder.isDescendant(of: old)
@@ -124,15 +130,17 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     let configuration = WKWebViewConfiguration()
     configuration.websiteDataStore = .nonPersistent()
     let preferences: WKWebpagePreferences = configuration.defaultWebpagePreferences
-    // The load rules do not cover WebRTC, and Lockdown Mode removes it, so a page runs scripts
-    // only under it. This is the setting macOS 26.4 also spells `securityRestrictionMode =
-    // .lockdown`; that spelling needs the 26.4 SDK (docs/observations/webkit-21624.1.16.11.4.md,
-    // section 6). It is only ever set to true, so a system-wide Lockdown Mode still applies.
-    if policy.scriptsEnabled { preferences.isLockdownModeEnabled = true }
-    preferences.allowsContentJavaScript = policy.scriptsEnabled && preferences.isLockdownModeEnabled
+    // The load rules do not cover WebRTC, and Lockdown Mode removes it, so a page kept off the
+    // network runs scripts only under it. This is the setting macOS 26.4 also spells
+    // `securityRestrictionMode = .lockdown`; that spelling needs the 26.4 SDK
+    // (docs/observations/webkit-21624.1.16.11.4.md, section 6). It is only ever set to true,
+    // so a system-wide Lockdown Mode still applies to a page whose policy does not ask for it.
+    if policy.lockdownMode { preferences.isLockdownModeEnabled = true }
+    preferences.allowsContentJavaScript =
+      policy.scriptsEnabled && (!policy.lockdownMode || preferences.isLockdownModeEnabled)
     configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
     let controller = configuration.userContentController
-    controller.add(rules)
+    if let rules { controller.add(rules) }
     controller.add(LinkHandler(browser: self), contentWorld: world, name: Self.linkMessage)
     configuration.setURLSchemeHandler(PageServer(browser: self), forURLScheme: Self.scheme)
 
@@ -142,6 +150,9 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     webView.navigationDelegate = self
     webView.uiDelegate = self
     webView.pageZoom = zoom
+    // Web Inspector reads and runs anything in the page, so only a page already allowed
+    // everything gets it.
+    webView.isInspectable = policy.allowNetwork && policy.scriptsEnabled
     if let background { webView.underPageBackgroundColor = background }
     self.webView = webView
     self.policy = policy
@@ -176,9 +187,9 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     }
     try Task.checkCancellation()
     if policy != page.policy {
-      guard let prepared, prepared.policy == page.policy else {
-        throw Failure.rulesUnavailable
-      }
+      guard let prepared, prepared.policy == page.policy,
+        prepared.rules != nil || prepared.policy.allowNetwork
+      else { throw Failure.rulesUnavailable }
       install(prepared.policy, rules: prepared.rules)
       self.prepared = nil
     }
@@ -188,9 +199,9 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     controller.removeAllUserScripts()
     controller.addUserScript(
       WKUserScript(
-        source: Self.documentScript(token: document.token), injectionTime: .atDocumentStart,
-        forMainFrameOnly: false, in: world))
-    if page.policy.scriptsEnabled {
+        source: Self.documentScript(token: document.token, policy: page.policy),
+        injectionTime: .atDocumentStart, forMainFrameOnly: false, in: world))
+    if page.policy.scriptsEnabled, !page.policy.allowNetwork {
       // Programmatic form.submit() bypasses the submit event, and canceling one started during
       // load drops this isolated world's window listeners in WebKit on macOS 27.2.1, letting
       // later link clicks bypass interceptLink and start a speculative TCP connection.
@@ -224,51 +235,64 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     })();
     """
 
-  private static func documentScript(token: String) -> String {
-    """
-    globalThis.musterCanvasDocument = "\(token)";
-
-    function staysInDocument(url) {
-      const here = new URL(location.href);
-      if (!url.href.includes("#")) return false;
-      url.hash = here.hash = "";
-      return url.href === here.href;
-    }
-
-    function interceptLink(event) {
-      const anchor = event.composedPath().find(element =>
-        element instanceof Element && ["a", "area"].includes(element.localName));
-      if (!anchor) return;
-      const href = anchor.getAttribute("href") ??
-        anchor.getAttributeNS("http://www.w3.org/1999/xlink", "href");
-      if (href === null) return;
-      let url = null;
-      try { url = new URL(href, anchor.baseURI); } catch {}
-      // A link to a place in this document scrolls there and loads nothing.
-      if (url !== null && staysInDocument(new URL(url.href))) return;
-
-      event.preventDefault();
-      if (url === null) return;
-      if (!event.isTrusted || event.type !== "click" || event.button !== 0) return;
-      try {
-        window.webkit.messageHandlers.\(linkMessage).postMessage({
-          token: globalThis.musterCanvasDocument,
-          url: url.href
-        });
-      } catch {}
-    }
-
-    window.addEventListener("click", interceptLink, true);
-    window.addEventListener("auxclick", interceptLink, true);
-    for (const type of ["contextmenu", "drop", "dragover", "submit"]) {
-      window.addEventListener(type, event => event.preventDefault(), true);
-    }
-    window.addEventListener("DOMContentLoaded", () => {
-      for (const control of document.querySelectorAll("input[type=file]")) {
-        control.disabled = true;
+  /// What every page gets before its own scripts: link clicks handed to the shell, and, for a
+  /// page kept off the network, the ways a document sends something out without a script.
+  private static func documentScript(token: String, policy: CanvasPolicy) -> String {
+    let offline = """
+      for (const type of ["drop", "dragover", "submit"]) {
+        window.addEventListener(type, event => event.preventDefault(), true);
       }
-    }, {once: true});
-    """
+      window.addEventListener("DOMContentLoaded", () => {
+        for (const control of document.querySelectorAll("input[type=file]")) {
+          control.disabled = true;
+        }
+      }, {once: true});
+      """
+    return """
+      globalThis.musterCanvasDocument = "\(token)";
+
+      // A page allowed the network may route its own links, as a single-page app does. The shell
+      // still refuses a navigation that would replace the document.
+      const ownsItsLinks = \(policy.allowNetwork);
+
+      function leftToThePage(url) {
+        const here = new URL(location.href);
+        // Scheme and host rather than `origin`, which is "null" for a URL of a scheme the URL
+        // parser does not know, whatever its host.
+        if (ownsItsLinks && url.protocol === here.protocol && url.host === here.host) return true;
+        if (!url.href.includes("#")) return false;
+        url.hash = here.hash = "";
+        return url.href === here.href;
+      }
+
+      function interceptLink(event) {
+        const anchor = event.composedPath().find(element =>
+          element instanceof Element && ["a", "area"].includes(element.localName));
+        if (!anchor) return;
+        const href = anchor.getAttribute("href") ??
+          anchor.getAttributeNS("http://www.w3.org/1999/xlink", "href");
+        if (href === null) return;
+        let url = null;
+        try { url = new URL(href, anchor.baseURI); } catch {}
+        // A link to a place in this document scrolls there and loads nothing.
+        if (url !== null && leftToThePage(new URL(url.href))) return;
+
+        event.preventDefault();
+        if (url === null) return;
+        if (!event.isTrusted || event.type !== "click" || event.button !== 0) return;
+        try {
+          window.webkit.messageHandlers.\(linkMessage).postMessage({
+            token: globalThis.musterCanvasDocument,
+            url: url.href
+          });
+        } catch {}
+      }
+
+      window.addEventListener("click", interceptLink, true);
+      window.addEventListener("auxclick", interceptLink, true);
+      window.addEventListener("contextmenu", event => event.preventDefault(), true);
+      \(policy.allowNetwork ? "" : offline)
+      """
   }
 
   private func receive(_ message: WKScriptMessage) {
@@ -300,11 +324,20 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       Self.staysInDocument(url, shown: webView.url)
     {
       decisionHandler(.allow, preferences)
+    } else if webView === self.webView, policy?.allowNetwork == true,
+      action.targetFrame?.isMainFrame == false, !action.shouldPerformDownload,
+      let scheme = url?.scheme?.lowercased(), Self.frameSchemes.contains(scheme)
+    {
+      decisionHandler(.allow, preferences)
     } else {
       onBlockedNavigation?(url)
       decisionHandler(.cancel, preferences)
     }
   }
+
+  /// What a frame inside a page that is allowed the network may load: the web, and the
+  /// documents a page makes for itself (`srcdoc`, `data:` and `blob:` URLs).
+  private static let frameSchemes: Set<String> = ["http", "https", "about", "data", "blob"]
 
   /// Whether going to `url` only moves within the document at `shown`: the same URL apart
   /// from a fragment, which WebKit scrolls to without loading anything.

@@ -30,6 +30,8 @@ struct CanvasWebKitTests {
     let preferences = try #require(canvas.webView.configuration.defaultWebpagePreferences)
     #expect(preferences.allowsContentJavaScript)
     #expect(preferences.isLockdownModeEnabled)
+    // Web Inspector reads and runs anything in a page, so an offline page does not offer it.
+    #expect(!canvas.webView.isInspectable)
     // macOS 26.4 names the same setting `securityRestrictionMode`, whose `.lockdown` is 2. The
     // shell sets the older spelling because the newer needs the 26.4 SDK; a WebKit that splits
     // the two settings fails here rather than leaving canvases with the weaker one.
@@ -146,6 +148,113 @@ struct CanvasWebKitTests {
     #expect(canvas.seen.opened.isEmpty)
     #expect(canvas.seen.refused == ["\(host)/early"])
     #expect(try await canvas.read("document.URL") == "muster-canvas://\(LoadedCanvas.pane.pane)/")
+  }
+
+  @Test("an unrestricted page uses the network from its pane's origin, outside Lockdown Mode")
+  func unrestrictedPageUsesTheNetwork() async throws {
+    let server = try LoopbackServer()
+    defer { server.stop() }
+    let host = "http://127.0.0.1:\(server.port)"
+    let canvas = try await LoadedCanvas(
+      html: """
+        <!doctype html><html><body>
+        <img src="\(host)/image.png">
+        <iframe src="\(host)/frame"></iframe>
+        <iframe srcdoc="<script>parent.document.documentElement.dataset.framed = 'yes'</script>">
+        </iframe>
+        <form id="form"><input id="file" type="file"></form>
+        <script>
+        const result = document.documentElement.dataset;
+        result.wasm = typeof WebAssembly;
+        result.bridge = typeof window.muster;
+        result.submit = String(String(HTMLFormElement.prototype.submit).includes("[native code]"));
+        fetch("\(host)/fetch").then(response => response.text())
+          .then(text => { result.fetched = text; }, error => { result.fetched = error.name; });
+        </script>
+        </body></html>
+        """,
+      row: .unrestricted)
+    defer { canvas.close() }
+    try await answered("the page's fetch and its frame") {
+      let fetched = try? await canvas.read("document.documentElement.dataset.fetched")
+      return fetched != nil && server.paths().contains("/frame")
+    }
+    #expect(try await canvas.read("document.documentElement.dataset.fetched") == "ok")
+    #expect(Set(server.paths()).isSuperset(of: ["/image.png", "/frame", "/fetch"]))
+    // What lets a dev server allow a canvas by origin, which `null` never could.
+    #expect(server.header("origin", of: "/fetch") == "muster-canvas://\(LoadedCanvas.pane.pane)")
+    #expect(try await canvas.read("document.documentElement.dataset.framed") == "yes")
+    #expect(try await canvas.read("document.documentElement.dataset.wasm") == "object")
+    #expect(try await canvas.read("document.documentElement.dataset.submit") == "true")
+    #expect(try await canvas.read("String(document.getElementById('file').disabled)") == "false")
+    // The policy carries the bridge; nothing puts it in the page yet.
+    #expect(try await canvas.read("document.documentElement.dataset.bridge") == "undefined")
+    let preferences = try #require(canvas.webView.configuration.defaultWebpagePreferences)
+    #expect(preferences.allowsContentJavaScript)
+    #expect(!preferences.isLockdownModeEnabled)
+    #expect(canvas.webView.isInspectable)
+    #expect(canvas.seen.refused.isEmpty)
+
+    // The page may load anything into itself and still may not replace itself.
+    _ = try await canvas.webView.callAsyncJavaScript(
+      "location.href = url;", arguments: ["url": "\(host)/away"], in: nil, contentWorld: .page)
+    try await answered("the navigation to be refused") { !canvas.seen.refused.isEmpty }
+    #expect(canvas.seen.refused == ["\(host)/away"])
+    #expect(try await canvas.read("document.URL") == "muster-canvas://\(LoadedCanvas.pane.pane)/")
+    #expect(canvas.seen.opened.isEmpty)
+  }
+
+  @Test("only an unrestricted page routes links within its own origin itself")
+  func ownLinksAreThePagesOnlyWhenUnrestricted() async throws {
+    let html = """
+      <a id="own" href="/settings">Settings</a>
+      <script>
+      window.addEventListener("click", event => {
+        document.documentElement.dataset.prevented = String(event.defaultPrevented);
+        event.preventDefault();
+      });
+      </script>
+      """
+    for (row, prevented) in [(LoadedCanvas.Row.unrestricted, "false"), (.offline, "true")] {
+      let canvas = try await LoadedCanvas(html: html, row: row)
+      defer { canvas.close() }
+      try await canvas.clickAsPage("own")
+      #expect(
+        try await canvas.read("document.documentElement.dataset.prevented") == prevented,
+        "\(row)")
+      #expect(canvas.seen.opened.isEmpty)
+      #expect(canvas.seen.refused.isEmpty)
+    }
+  }
+
+  /// The rows with every permission off: an HTML page under `no-scripts`, and a Markdown or
+  /// image page under any setting, which is a page Muster built from a file nobody vetted.
+  @Test(
+    "a page with nothing allowed reaches no listener and cannot be inspected",
+    arguments: [CanvasPage.Kind.html, .markdown, .image])
+  func nothingAllowedReachesNoListener(kind: CanvasPage.Kind) async throws {
+    let tcp = try LoopbackListener(stream: true)
+    let host = "http://127.0.0.1:\(tcp.port)"
+    let canvas = try await LoadedCanvas(
+      html: """
+        <!doctype html><html><head><link rel="stylesheet" href="\(host)/style.css"></head><body>
+        <p id="x">Static</p>
+        <img src="\(host)/image.png"><iframe src="\(host)/frame"></iframe>
+        <script src="\(host)/script.js"></script>
+        <script>x.textContent = "Scripted";</script>
+        <a id="link" href="\(host)/link">Link</a>
+        </body></html>
+        """,
+      row: .nothing, kind: kind)
+    defer { canvas.close() }
+    try await canvas.clickAsPage("link")
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(tcp.count() == 0)
+    #expect(try await canvas.read("document.getElementById('x').textContent") == "Static")
+    let preferences = try #require(canvas.webView.configuration.defaultWebpagePreferences)
+    #expect(!preferences.allowsContentJavaScript)
+    #expect(!canvas.webView.isInspectable)
+    #expect(canvas.seen.opened.isEmpty)
   }
 
   /// Every way a page with scripts tries to reach a listener. A control view without Muster's rules reaches the same kind of listener, so a zero here
@@ -289,20 +398,37 @@ private struct LoadedCanvas {
     var opened: [String] = []
   }
 
+  /// The rows of the core's policy that differ in what the shell must do. `offline` and
+  /// `nothing` are what these tests always ran under, as scripts on and scripts off.
+  enum Row {
+    case unrestricted
+    case offline
+    case nothing
+
+    var policy: CanvasPolicy {
+      CanvasPolicy(
+        loadSchemes: ["muster-canvas", "data", "blob", "about"], scriptsEnabled: self != .nothing,
+        externalLinkSchemes: ["http", "https", "mailto"], allowNetwork: self == .unrestricted,
+        lockdownMode: self == .offline, bridgeEnabled: self == .unrestricted)
+    }
+  }
+
   init(html: String, scripts: Bool) async throws {
+    try await self.init(html: html, row: scripts ? .offline : .nothing)
+  }
+
+  init(html: String, row: Row, kind: CanvasPage.Kind = .html) async throws {
     let browser = WKCanvasBrowser()
     let seen = Seen()
     browser.onBlockedNavigation = { seen.refused.append($0?.absoluteString ?? "nil") }
     browser.onLink = { _, url in seen.opened.append(url.absoluteString) }
     self.seen = seen
     browser.view.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
-    let policy = CanvasPolicy(
-      loadSchemes: ["muster-canvas", "data", "blob", "about"], scriptsEnabled: scripts,
-      externalLinkSchemes: ["http", "https", "mailto"])
+    let policy = row.policy
     do {
       try await browser.prepare(policy)
       try await browser.load(
-        CanvasPage(revision: 1, kind: .html, title: nil, html: html, policy: policy),
+        CanvasPage(revision: 1, kind: kind, title: nil, html: html, policy: policy),
         for: Self.pane, generation: 1)
       webView = try #require(browser.focusTarget as? WKWebView)
     } catch {
@@ -379,6 +505,98 @@ private final class LoopbackListener {
       arrivals += 1
     }
     return arrivals
+  }
+}
+
+/// A server on 127.0.0.1 that answers every request `ok`, allows any origin, and keeps what
+/// it was asked. It answers from a task on the main actor rather than a thread: a page's load
+/// does not finish until its images and frames are answered, so the test cannot be the one
+/// to prompt it.
+@MainActor
+private final class LoopbackServer {
+  let port: UInt16
+  private let descriptor: Int32
+  private var requests: [String] = []
+  private var answering: Task<Void, Never>?
+
+  init() throws {
+    let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+    guard descriptor >= 0 else { throw POSIXError(.EIO) }
+    var address = sockaddr_in()
+    address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_addr.s_addr = inet_addr("127.0.0.1")
+    var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+    let ready = withUnsafeMutablePointer(to: &address) {
+      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { address in
+        bind(descriptor, address, length) == 0 && listen(descriptor, 64) == 0
+          && fcntl(descriptor, F_SETFL, O_NONBLOCK) == 0
+          && getsockname(descriptor, address, &length) == 0
+      }
+    }
+    guard ready else {
+      close(descriptor)
+      throw POSIXError(.EADDRNOTAVAIL)
+    }
+    self.descriptor = descriptor
+    port = UInt16(bigEndian: address.sin_port)
+    answering = Task { [weak self] in
+      while !Task.isCancelled, let self {
+        self.answerWaiting()
+        try? await Task.sleep(for: .milliseconds(5))
+      }
+    }
+  }
+
+  func stop() {
+    answering?.cancel()
+    answering = nil
+    close(descriptor)
+  }
+
+  private func answerWaiting() {
+    while true {
+      let connection = accept(descriptor, nil, nil)
+      guard connection >= 0 else { return }
+      // The listener is nonblocking and macOS hands that on; a request's bytes may trail its
+      // connection, so wait for them, and not forever.
+      _ = fcntl(connection, F_SETFL, 0)
+      var patience = timeval(tv_sec: 2, tv_usec: 0)
+      setsockopt(
+        connection, SOL_SOCKET, SO_RCVTIMEO, &patience, socklen_t(MemoryLayout<timeval>.size))
+      var request = Data()
+      var buffer = [UInt8](repeating: 0, count: 4096)
+      while request.range(of: Data("\r\n\r\n".utf8)) == nil {
+        let count = recv(connection, &buffer, buffer.count, 0)
+        guard count > 0 else { break }
+        request.append(buffer, count: count)
+      }
+      requests.append(String(decoding: request, as: UTF8.self))
+      let reply =
+        "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: text/plain\r\n"
+        + "Content-Length: 2\r\nConnection: close\r\n\r\nok"
+      _ = reply.withCString { send(connection, $0, strlen($0), 0) }
+      close(connection)
+    }
+  }
+
+  /// The path of each request so far, in the order they arrived.
+  func paths() -> [String] {
+    requests.compactMap { request in
+      request.split(separator: " ", maxSplits: 2).dropFirst().first.map(String.init)
+    }
+  }
+
+  /// A header of the first request for `path`, by its lowercased name.
+  func header(_ name: String, of path: String) -> String? {
+    let request = requests.first { $0.hasPrefix("GET \(path) ") }
+    for line in request?.components(separatedBy: "\r\n").dropFirst() ?? [] {
+      let parts = line.split(separator: ":", maxSplits: 1)
+      if parts.count == 2, parts[0].lowercased() == name {
+        return parts[1].trimmingCharacters(in: .whitespaces)
+      }
+    }
+    return nil
   }
 }
 
