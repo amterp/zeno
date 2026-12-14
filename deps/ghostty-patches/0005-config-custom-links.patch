@@ -1,0 +1,991 @@
+Config and surface: expose ordered custom link matches to the embedder
+
+Registers an ordered Oniguruma rule list ahead of the built-in URL matcher.
+An invalid pattern leaves the active list in place. OSC 8 keeps precedence.
+Custom hover, click and raw lookup report the same match and captures.
+Custom clicks are dispatched only as runtime actions.
+
+diff --git a/include/ghostty.h b/include/ghostty.h
+index 63190e09..ff043d72 100644
+--- a/include/ghostty.h
++++ b/include/ghostty.h
+@@ -795,10 +795,34 @@ typedef enum {
+   GHOSTTY_MOUSE_HIDDEN,
+ } ghostty_action_mouse_visibility_e;
+ 
++// apprt.action.OpenUrl.Kind
++typedef enum {
++  GHOSTTY_ACTION_OPEN_URL_KIND_UNKNOWN,
++  GHOSTTY_ACTION_OPEN_URL_KIND_TEXT,
++  GHOSTTY_ACTION_OPEN_URL_KIND_HTML,
++  GHOSTTY_ACTION_OPEN_URL_KIND_OSC8,
++  GHOSTTY_ACTION_OPEN_URL_KIND_CUSTOM,
++} ghostty_action_open_url_kind_e;
++
++typedef struct {
++  const char* GHOSTTY_NULLABLE ptr;
++  size_t len_bytes;
++} ghostty_link_bytes_s;
++
++typedef struct {
++  ghostty_action_open_url_kind_e kind;
++  int32_t rule_index; // Zero-based for a custom rule, -1 otherwise.
++  ghostty_link_bytes_s text; // The entire match (capture zero) or the OSC 8 destination.
++  // Starts at capture one. An absent group has a null ptr. An empty group has zero len_bytes.
++  const ghostty_link_bytes_s* GHOSTTY_NULLABLE captures;
++  size_t capture_count;
++} ghostty_link_match_s;
++
+ // apprt.action.MouseOverLink
+ typedef struct {
+   const char* url;
+   size_t len;
++  const ghostty_link_match_s* GHOSTTY_NULLABLE custom_link; // Borrowed until the callback returns.
+ } ghostty_action_mouse_over_link_s;
+ 
+ // apprt.action.SizeLimit
+@@ -893,18 +917,13 @@ typedef enum {
+   GHOSTTY_ACTION_WINDOW_THEME_DARK,
+ } ghostty_action_window_theme_e;
+ 
+-// apprt.action.OpenUrlKind
+-typedef enum {
+-  GHOSTTY_ACTION_OPEN_URL_KIND_UNKNOWN,
+-  GHOSTTY_ACTION_OPEN_URL_KIND_TEXT,
+-  GHOSTTY_ACTION_OPEN_URL_KIND_HTML,
+-  GHOSTTY_ACTION_OPEN_URL_KIND_OSC8,
+-} ghostty_action_open_url_kind_e;
+-
+ // apprt.action.OpenUrl.C
+ typedef struct {
+   ghostty_action_open_url_kind_e kind;
+-  const char* url;
++  union {
++    const char* url;
++    const ghostty_link_match_s* GHOSTTY_NULLABLE custom_link; // CUSTOM only, borrowed during callback.
++  };
+   uintptr_t len;
+ } ghostty_action_open_url_s;
+ 
+@@ -1176,6 +1195,10 @@ GHOSTTY_API void ghostty_config_load_file(ghostty_config_t, const char*);
+ GHOSTTY_API void ghostty_config_load_default_files(ghostty_config_t);
+ GHOSTTY_API void ghostty_config_load_recursive_files(ghostty_config_t);
+ GHOSTTY_API void ghostty_config_finalize(ghostty_config_t);
++// Main thread. Copies the patterns. A null return means success. On error, use the
++// static message and rule index (-1 for a list error). The previous rules still apply.
++GHOSTTY_API const char* GHOSTTY_NULLABLE ghostty_config_set_links(
++    ghostty_config_t, const ghostty_link_bytes_s* GHOSTTY_NULLABLE, size_t, int32_t*);
+ GHOSTTY_API bool ghostty_config_get(ghostty_config_t, void*, const char*, uintptr_t);
+ GHOSTTY_API ghostty_input_trigger_s ghostty_config_trigger(ghostty_config_t,
+                                                               const char*,
+@@ -1265,10 +1288,15 @@ GHOSTTY_API void ghostty_surface_complete_clipboard_request(
+ GHOSTTY_API void ghostty_surface_deny_clipboard_request(ghostty_surface_t,
+                                                            void*);
+ GHOSTTY_API bool ghostty_surface_has_selection(ghostty_surface_t);
+-// Read a raw link at points from the surface's top left, ignoring mouse capture
+-// and modifiers. Paths are not resolved. Free the returned string with ghostty_string_free.
++// Main thread. Read a built-in link at points from the surface's top left, ignoring mouse capture
++// and modifiers. Paths are not resolved. If a custom rule wins, use read_link_details.
++// Free the returned string with ghostty_string_free.
+ GHOSTTY_API bool ghostty_surface_read_link(ghostty_surface_t, double, double,
+                                          ghostty_action_open_url_kind_e*, ghostty_string_s*);
++// Main thread. Same coordinates as read_link. Free a non-null result with ghostty_link_match_free.
++GHOSTTY_API const ghostty_link_match_s* GHOSTTY_NULLABLE ghostty_surface_read_link_details(
++    ghostty_surface_t, double, double);
++GHOSTTY_API void ghostty_link_match_free(const ghostty_link_match_s* GHOSTTY_NULLABLE);
+ GHOSTTY_API bool ghostty_surface_read_selection(ghostty_surface_t, ghostty_text_s*);
+ GHOSTTY_API bool ghostty_surface_read_text(ghostty_surface_t,
+                                               ghostty_selection_s,
+diff --git a/macos/Sources/Ghostty/Ghostty.App.swift b/macos/Sources/Ghostty/Ghostty.App.swift
+index 0cf2c1f3..dd99eb2b 100644
+--- a/macos/Sources/Ghostty/Ghostty.App.swift
++++ b/macos/Sources/Ghostty/Ghostty.App.swift
+@@ -132,10 +132,10 @@ extension Ghostty {
+             guard !str.isEmpty else { return }
+             let fileURL = URL(fileURLWithPath: str).absoluteString
+             fileURL.withCString { cStr in
+-                let action = ghostty_action_open_url_s(
+-                    kind: GHOSTTY_ACTION_OPEN_URL_KIND_TEXT,
+-                    url: cStr,
+-                    len: UInt(fileURL.count))
++                var action = ghostty_action_open_url_s()
++                action.kind = GHOSTTY_ACTION_OPEN_URL_KIND_TEXT
++                action.url = cStr
++                action.len = UInt(fileURL.count)
+                 _ = App.openURL(action)
+             }
+         }
+diff --git a/src/Surface.zig b/src/Surface.zig
+index acc89c8e..4da0c6dd 100644
+--- a/src/Surface.zig
++++ b/src/Surface.zig
+@@ -21,11 +21,11 @@ const assert = @import("quirks.zig").inlineAssert;
+ const Allocator = std.mem.Allocator;
+ const ArenaAllocator = std.heap.ArenaAllocator;
+ const global = @import("global.zig");
+-const oni = @import("oniguruma");
+ const simd = @import("simd/main.zig");
+ const crash = @import("crash/main.zig");
+ const unicode = @import("unicode/main.zig");
+ const rendererpkg = @import("renderer.zig");
++const renderer_link = @import("renderer/link.zig");
+ const termio = @import("termio.zig");
+ const font = @import("font/main.zig");
+ const Command = @import("Command.zig");
+@@ -352,11 +352,7 @@ const DerivedConfig = struct {
+     notify_on_command_finish_after: Duration,
+     key_remaps: input.KeyRemapSet,
+ 
+-    const Link = struct {
+-        regex: oni.Regex,
+-        action: input.Link.Action,
+-        highlight: input.Link.Highlight,
+-    };
++    const Link = renderer_link.Link;
+ 
+     pub fn init(alloc_gpa: Allocator, config: *const configpkg.Config) !DerivedConfig {
+         var arena = ArenaAllocator.init(alloc_gpa);
+@@ -1675,6 +1671,7 @@ fn mouseRefreshLinks(
+     // Get our link at the current position. This returns null if there
+     // isn't a link OR if we shouldn't be showing links for some reason
+     // (see further comments for cases).
++    var custom_link: apprt.action.LinkMatch = undefined;
+     const link_: ?apprt.action.MouseOverLink, const preview: bool = link: {
+         // If we clicked and our mouse moved cells then we never
+         // highlight links until the mouse is unclicked. This follows
+@@ -1694,7 +1691,7 @@ fn mouseRefreshLinks(
+             }
+         }
+ 
+-        const link = (try self.linkAtPos(pos)) orelse break :link .{ null, false };
++        const link = (try self.linkAtPos(pos, alloc)) orelse break :link .{ null, false };
+         switch (link.action) {
+             .open => {
+                 const str = try self.io.terminal.screens.active.selectionString(alloc, .{
+@@ -1707,6 +1704,11 @@ fn mouseRefreshLinks(
+                 };
+             },
+ 
++            .custom => {
++                custom_link = link.custom_link.?;
++                break :link .{ .{ .url = "", .custom_link = &custom_link }, true };
++            },
++
+             ._open_osc8 => {
+                 // Show the URL in the status bar
+                 const pin = link.selection.start();
+@@ -4161,6 +4163,7 @@ pub fn mouseButtonCallback(
+                 if (self.linkAtPin(
+                     pin,
+                     null,
++                    null,
+                 )) |result_| {
+                     if (result_) |result| {
+                         press_selection = result.selection;
+@@ -4244,7 +4247,7 @@ pub fn mouseButtonCallback(
+ 
+                 // If there is a link at this position, we want to
+                 // select the link. Otherwise, select the word.
+-                if (try self.linkAtPos(pos)) |link| {
++                if (try self.linkAtPos(pos, null)) |link| {
+                     try self.setSelectionAndCopy(link.selection);
+                 } else {
+                     const sel = screen.selectWord(
+@@ -4448,18 +4451,16 @@ fn promptClickRelativeRow(
+     return click_y - prompt_y + 1;
+ }
+ 
+-const Link = struct {
+-    action: input.Link.Action,
+-    selection: terminal.Selection,
+-};
++const Link = renderer_link.Match;
+ 
+ /// Reads a raw link without applying mouse capture, modifiers, or path resolution.
+-/// The caller owns the returned URL, allocated with alloc.
++/// The caller owns the result. When including custom links, alloc is an arena.
+ pub fn readLinkAtPos(
+     self: *Surface,
+     pos: apprt.CursorPos,
+     alloc: Allocator,
+-) !?struct { kind: apprt.action.OpenUrl.Kind, url: [:0]const u8 } {
++    include_custom: bool,
++) !?apprt.action.LinkMatch {
+     self.renderer_state.mutex.lockUncancelable(global.io());
+     defer self.renderer_state.mutex.unlock(global.io());
+ 
+@@ -4468,13 +4469,14 @@ pub fn readLinkAtPos(
+     if (self.config.link_osc8) {
+         if (self.osc8URI(pin)) |uri| return .{
+             .kind = .osc8,
+-            .url = try alloc.dupeSentinel(u8, uri, 0),
++            .text = .fromSlice(try alloc.dupeSentinel(u8, uri, 0)),
+         };
+     }
+-    const link = try self.linkAtPin(pin, null) orelse return null;
++    const link = (try self.linkAtPin(pin, null, if (include_custom) alloc else null)) orelse return null;
++    if (link.action == .custom) return link.custom_link;
+     return .{
+         .kind = .unknown,
+-        .url = try screen.selectionString(alloc, .{ .sel = link.selection, .trim = false }),
++        .text = .fromSlice(try screen.selectionString(alloc, .{ .sel = link.selection, .trim = false })),
+     };
+ }
+ 
+@@ -4484,6 +4486,7 @@ pub fn readLinkAtPos(
+ fn linkAtPos(
+     self: *Surface,
+     pos: apprt.CursorPos,
++    capture_alloc: ?Allocator,
+ ) !?Link {
+     // Convert our cursor position to a screen point.
+     const screen: *terminal.Screen = self.renderer_state.terminal.screens.active;
+@@ -4511,7 +4514,7 @@ fn linkAtPos(
+     }
+ 
+     // Fall back to configured links
+-    return try self.linkAtPin(mouse_pin, mouse_mods);
++    return try self.linkAtPin(mouse_pin, mouse_mods, capture_alloc);
+ }
+ 
+ /// Detects if a link is present at the given pin.
+@@ -4524,7 +4527,16 @@ fn linkAtPin(
+     self: *Surface,
+     mouse_pin: terminal.Pin,
+     mouse_mods: ?input.Mods,
++    capture_alloc: ?Allocator,
+ ) !?Link {
++    if (renderer_link.hasCustom(self.config.links)) return renderer_link.matchAtPin(
++        self.config.links,
++        self.renderer_state.terminal.screens.active,
++        mouse_pin,
++        mouse_mods,
++        self.alloc,
++        capture_alloc,
++    );
+     if (self.config.links.len == 0) return null;
+ 
+     const screen: *terminal.Screen = self.renderer_state.terminal.screens.active;
+@@ -4589,7 +4601,9 @@ fn mouseModsWithCapture(self: *Surface, mods: input.Mods) input.Mods {
+ ///
+ /// Requires the renderer state mutex is held.
+ fn processLinks(self: *Surface, pos: apprt.CursorPos) !bool {
+-    const link = try self.linkAtPos(pos) orelse return false;
++    var arena = ArenaAllocator.init(self.alloc);
++    defer arena.deinit();
++    const link = try self.linkAtPos(pos, arena.allocator()) orelse return false;
+     switch (link.action) {
+         .open => {
+             const str = try self.io.terminal.screens.active.selectionString(self.alloc, .{
+@@ -4605,6 +4619,14 @@ fn processLinks(self: *Surface, pos: apprt.CursorPos) !bool {
+             try self.openUrl(.{ .kind = .unknown, .url = url_to_open });
+         },
+ 
++        .custom => {
++            _ = try self.rt_app.performAction(
++                .{ .surface = self },
++                .open_url,
++                .{ .kind = .custom, .url = "", .custom_link = &link.custom_link.? },
++            );
++        },
++
+         ._open_osc8 => {
+             const uri = self.osc8URI(link.selection.start()) orelse {
+                 log.warn("failed to get URI for OSC8 hyperlink", .{});
+@@ -5231,9 +5253,9 @@ pub fn performBindingAction(self: *Surface, action: input.Binding.Action) !bool
+ 
+             self.renderer_state.mutex.lockUncancelable(global.io());
+             defer self.renderer_state.mutex.unlock(global.io());
+-            if (try self.linkAtPos(pos)) |link_info| {
++            if (try self.linkAtPos(pos, null)) |link_info| {
+                 const url_text = switch (link_info.action) {
+-                    .open => url_text: {
++                    .open, .custom => url_text: {
+                         // For regex links, get the text from selection
+                         break :url_text (self.io.terminal.screens.active.selectionString(self.alloc, .{
+                             .sel = link_info.selection,
+diff --git a/src/apprt/action.zig b/src/apprt/action.zig
+index 0cacc049..d2c7e597 100644
+--- a/src/apprt/action.zig
++++ b/src/apprt/action.zig
+@@ -716,19 +716,30 @@ pub const PromptTitle = enum(c_int) {
+     }
+ };
+ 
++pub const LinkMatch = extern struct {
++    kind: OpenUrl.Kind,
++    rule_index: i32 = -1,
++    text: input.Link.Bytes,
++    captures: ?[*]const input.Link.Bytes = null,
++    capture_count: usize = 0,
++};
++
+ pub const MouseOverLink = struct {
+     url: [:0]const u8,
++    custom_link: ?*const LinkMatch = null,
+ 
+     // Sync with: ghostty_action_mouse_over_link_s
+     pub const C = extern struct {
+         url: [*]const u8,
+         len: usize,
++        custom_link: ?*const LinkMatch,
+     };
+ 
+     pub fn cval(self: MouseOverLink) C {
+         return .{
+             .url = self.url.ptr,
+             .len = self.url.len,
++            .custom_link = self.custom_link,
+         };
+     }
+ };
+@@ -959,6 +970,7 @@ pub const OpenUrl = struct {
+     /// The URL to open. Depending on `kind`, this may be a plain file
+     /// path or arbitrary text rather than a well-formed URL.
+     url: []const u8,
++    custom_link: ?*const LinkMatch = null,
+ 
+     /// Where the URL came from, used to decide how to open it.
+     ///
+@@ -988,6 +1000,9 @@ pub const OpenUrl = struct {
+         /// program sent it. The visible link text may not match it.
+         osc8,
+ 
++        /// Terminal text matched by a custom rule. Dispatch only to the embedder.
++        custom,
++
+         test "ghostty.h OpenUrl.Kind" {
+             try lib.checkGhosttyHEnum(Kind, "GHOSTTY_ACTION_OPEN_URL_KIND_");
+         }
+@@ -996,14 +1011,17 @@ pub const OpenUrl = struct {
+     // Sync with: ghostty_action_open_url_s
+     pub const C = extern struct {
+         kind: Kind,
+-        url: [*]const u8,
++        value: extern union {
++            url: [*]const u8,
++            custom_link: *const LinkMatch,
++        },
+         len: usize,
+     };
+ 
+     pub fn cval(self: OpenUrl) C {
+         return .{
+             .kind = self.kind,
+-            .url = self.url.ptr,
++            .value = if (self.custom_link) |match| .{ .custom_link = match } else .{ .url = self.url.ptr },
+             .len = self.url.len,
+         };
+     }
+diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
+index 0ae7bdeb..9a895aaf 100644
+--- a/src/apprt/embedded.zig
++++ b/src/apprt/embedded.zig
+@@ -2233,7 +2233,6 @@ pub const CAPI = struct {
+         return surface.core_surface.mouseCaptured();
+     }
+ 
+-    /// Tell the surface that it needs to schedule a render
+     /// Coordinates are points from the surface's top left, as for mouse_pos.
+     /// Returns raw link text without path resolution. Free url with ghostty_string_free.
+     export fn ghostty_surface_read_link(
+@@ -2244,15 +2243,49 @@ pub const CAPI = struct {
+         url: *String,
+     ) bool {
+         const pos = surface.cursorPosToPixels(.{ .x = @floatCast(x), .y = @floatCast(y) }) catch return false;
+-        const link = surface.core_surface.readLinkAtPos(pos, global.alloc()) catch |err| {
++        const link = surface.core_surface.readLinkAtPos(pos, global.alloc(), false) catch |err| {
+             log.warn("error reading link err={}", .{err});
+             return false;
+         } orelse return false;
+         kind.* = link.kind;
+-        url.* = .fromSlice(link.url);
++        url.* = .fromSlice(link.text.ptr.?[0..link.text.len_bytes :0]);
+         return true;
+     }
+ 
++    const OwnedLink = struct {
++        arena: std.heap.ArenaAllocator,
++        match: apprt.action.LinkMatch,
++    };
++
++    export fn ghostty_surface_read_link_details(
++        surface: *Surface,
++        x: f64,
++        y: f64,
++    ) ?*const apprt.action.LinkMatch {
++        const pos = surface.cursorPosToPixels(.{ .x = @floatCast(x), .y = @floatCast(y) }) catch return null;
++        var arena = std.heap.ArenaAllocator.init(global.alloc());
++        const alloc = arena.allocator();
++        const match = surface.core_surface.readLinkAtPos(pos, alloc, true) catch |err| err: {
++            log.warn("error reading link err={}", .{err});
++            break :err null;
++        };
++        if (match) |value| {
++            if (global.alloc().create(OwnedLink)) |owned| {
++                owned.* = .{ .arena = arena, .match = value };
++                return &owned.match;
++            } else |_| {}
++        }
++        arena.deinit();
++        return null;
++    }
++
++    export fn ghostty_link_match_free(match: ?*const apprt.action.LinkMatch) void {
++        const value = match orelse return;
++        const owned: *OwnedLink = @fieldParentPtr("match", @constCast(value));
++        owned.arena.deinit();
++        global.alloc().destroy(owned);
++    }
++
+     export fn ghostty_surface_mouse_button(
+         surface: *Surface,
+         action: input.MouseButtonState,
+diff --git a/src/config/CApi.zig b/src/config/CApi.zig
+index f69f48ea..a520f11f 100644
+--- a/src/config/CApi.zig
++++ b/src/config/CApi.zig
+@@ -90,6 +90,35 @@ export fn ghostty_config_finalize(self: *Config) void {
+     };
+ }
+ 
++/// Replace the custom link patterns in the supplied order. The error string, if any, is static.
++export fn ghostty_config_set_links(
++    self: *Config,
++    patterns: ?[*]const inputpkg.Link.Bytes,
++    pattern_count: usize,
++    bad_rule_index: *i32,
++) ?[*:0]const u8 {
++    const max_rules = 64;
++    bad_rule_index.* = -1;
++    if (pattern_count > max_rules) return "At most 64 custom link rules are supported";
++    const inputs = if (patterns) |ptr| ptr[0..pattern_count] else if (pattern_count == 0) &.{} else return "Missing link patterns";
++    var rules: [max_rules]inputpkg.Link = undefined;
++    for (inputs, rules[0..pattern_count], 0..) |pattern, *rule, index| {
++        bad_rule_index.* = @intCast(index);
++        const bytes = if (pattern.ptr) |ptr| ptr[0..pattern.len_bytes] else if (pattern.len_bytes == 0) "" else return "Missing pattern bytes";
++        if (!std.unicode.utf8ValidateSlice(bytes)) return "Expected a UTF-8 pattern";
++        rule.* = .{
++            .regex = bytes,
++            .action = .{ .custom = @intCast(index) },
++            .highlight = .{ .hover_mods = inputpkg.ctrlOrSuper(.{}) },
++        };
++        var regex = rule.oniRegex() catch |err| return @errorName(err);
++        regex.deinit();
++    }
++    bad_rule_index.* = -1;
++    self.link.replaceCustom(self._arena.?.allocator(), rules[0..pattern_count]) catch |err| return @errorName(err);
++    return null;
++}
++
+ export fn ghostty_config_get(
+     self: *Config,
+     ptr: *anyopaque,
+@@ -146,6 +175,37 @@ const Diagnostic = extern struct {
+     message: [*:0]const u8 = "",
+ };
+ 
++test "custom link registration replaces rules atomically and preserves the URL matcher" {
++    const testing = std.testing;
++    var cfg = try Config.default(testing.allocator);
++    defer cfg.deinit();
++    var bad_rule_index: i32 = undefined;
++    const Bytes = inputpkg.Link.Bytes;
++    var patterns = [_]Bytes{ .fromSlice("(ABC)"), .fromSlice("DEF") };
++    try testing.expect(ghostty_config_set_links(&cfg, &patterns, patterns.len, &bad_rule_index) == null);
++    try testing.expectEqual(@as(usize, 3), cfg.link.links.items.len);
++    try testing.expectEqualStrings("(ABC)", cfg.link.links.items[0].regex);
++    try testing.expectEqual(@as(i32, 1), cfg.link.links.items[1].action.custom);
++    try testing.expect(cfg.link.links.items[2].action == .open);
++
++    patterns = .{ .fromSlice("different"), .fromSlice("(") };
++    try testing.expect(ghostty_config_set_links(&cfg, &patterns, patterns.len, &bad_rule_index) != null);
++    try testing.expectEqual(@as(i32, 1), bad_rule_index);
++    try testing.expectEqualStrings("(ABC)", cfg.link.links.items[0].regex);
++
++    var copy = try cfg.clone(testing.allocator);
++    defer copy.deinit();
++    copy.@"link-url" = false;
++    try copy.finalize();
++    try testing.expectEqual(@as(usize, 2), copy.link.links.items.len);
++    try testing.expect(ghostty_config_set_links(&copy, null, 0, &bad_rule_index) == null);
++    try testing.expectEqual(@as(usize, 0), copy.link.links.items.len);
++
++    try testing.expect(ghostty_config_set_links(&cfg, null, 0, &bad_rule_index) == null);
++    try testing.expectEqual(@as(usize, 1), cfg.link.links.items.len);
++    try testing.expect(cfg.link.links.items[0].action == .open);
++}
++
+ test "ghostty_config_get: bool" {
+     const testing = std.testing;
+     const alloc = testing.allocator;
+diff --git a/src/config/Config.zig b/src/config/Config.zig
+index a6494d1c..d146b990 100644
+--- a/src/config/Config.zig
++++ b/src/config/Config.zig
+@@ -4588,6 +4588,12 @@ pub fn changeConditionalState(
+     var it = Replay.iterator(self._replay_steps.items, &new_config);
+     try new_config.loadIter(alloc_gpa, &it);
+     try new_config.finalize();
++    if (self.link.custom_count != 0) {
++        try new_config.link.replaceCustom(
++            new_config._arena.?.allocator(),
++            self.link.links.items[0..self.link.custom_count],
++        );
++    }
+ 
+     return new_config;
+ }
+@@ -4930,7 +4936,13 @@ pub fn finalize(self: *Config) !void {
+ 
+     // If URLs are disabled, cut off the first link. The first link is
+     // always the URL matcher.
+-    if (!self.@"link-url") self.link.links.items = self.link.links.items[1..];
++    if (!self.@"link-url") {
++        if (self.link.custom_count == 0) {
++            self.link.links.items = self.link.links.items[1..];
++        } else {
++            self.link.links.items.len = self.link.custom_count;
++        }
++    }
+ 
+     // We warn when the quit-after-last-window-closed-delay is set to a very
+     // short value because it can cause Ghostty to quit before the first
+@@ -8801,6 +8813,18 @@ pub const RepeatableLink = struct {
+     const Self = @This();
+ 
+     links: std.ArrayList(inputpkg.Link) = .empty,
++    custom_count: usize = 0,
++
++    /// Replace the prefix supplied by the embedder, retaining the built-in rule if present.
++    pub fn replaceCustom(self: *Self, alloc: Allocator, custom: []const inputpkg.Link) Allocator.Error!void {
++        if (self.custom_count == 0 and custom.len == 0) return;
++        const builtin_links = self.links.items[self.custom_count..];
++        var list = try std.ArrayList(inputpkg.Link).initCapacity(alloc, custom.len + builtin_links.len);
++        for (custom) |item| list.appendAssumeCapacity(try item.clone(alloc));
++        list.appendSliceAssumeCapacity(builtin_links);
++        self.links = list;
++        self.custom_count = custom.len;
++    }
+ 
+     pub fn parseCLI(self: *Self, alloc: Allocator, input_: ?[]const u8) !void {
+         _ = self;
+@@ -8826,7 +8850,7 @@ pub const RepeatableLink = struct {
+             list.appendAssumeCapacity(copy);
+         }
+ 
+-        return .{ .links = list };
++        return .{ .links = list, .custom_count = self.custom_count };
+     }
+ 
+     /// Compare if two of our value are requal. Required by Config.
+diff --git a/src/input/Link.zig b/src/input/Link.zig
+index 37b45dbd..e163da68 100644
+--- a/src/input/Link.zig
++++ b/src/input/Link.zig
+@@ -26,11 +26,24 @@ pub const Action = union(enum) {
+     /// For example, on macOS this is "open" and on Linux this is "xdg-open".
+     open: void,
+ 
++    /// Report the terminal text to the embedder as a custom link.
++    custom: i32,
++
+     /// Open the OSC8 hyperlink under the mouse position. _-prefixed means
+     /// this can't be user-specified, it's only used internally.
+     _open_osc8: void,
+ };
+ 
++/// A sized byte slice shared with the embedded C API.
++pub const Bytes = extern struct {
++    ptr: ?[*]const u8 = null,
++    len_bytes: usize = 0,
++
++    pub fn fromSlice(slice: []const u8) Bytes {
++        return .{ .ptr = slice.ptr, .len_bytes = slice.len };
++    }
++};
++
+ pub const Highlight = union(enum) {
+     /// Always highlight the link.
+     always: void,
+diff --git a/src/os/open.zig b/src/os/open.zig
+index beee9524..4a571cfb 100644
+--- a/src/os/open.zig
++++ b/src/os/open.zig
+@@ -22,11 +22,13 @@ pub fn open(
+     kind: apprt.action.OpenUrl.Kind,
+     url: []const u8,
+ ) !void {
++    if (kind == .custom) return error.UntrustedLink;
++
+     // If an embedder declines an untrusted URL, refuse it rather than skip
+     // the apprt's safety checks by passing it to `open`.
+     if (comptime builtin.target.os.tag == .macos) {
+         switch (kind) {
+-            .unknown, .osc8 => return error.UntrustedLink,
++            .unknown, .osc8, .custom => return error.UntrustedLink,
+             .text, .html => {},
+         }
+     }
+@@ -37,7 +39,7 @@ pub fn open(
+         .macos => switch (kind) {
+             .text => .{ .argv = &.{ "open", "-t", url } },
+             .html => .{ .argv = &.{ "open", url } },
+-            .unknown, .osc8 => unreachable,
++            .unknown, .osc8, .custom => unreachable,
+         },
+         .ios => return error.Unimplemented,
+         else => @compileError("unsupported OS"),
+diff --git a/src/renderer/generic.zig b/src/renderer/generic.zig
+index 8b44ba1a..3b72fa60 100644
+--- a/src/renderer/generic.zig
++++ b/src/renderer/generic.zig
+@@ -617,6 +617,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+             bg_image_fit: configpkg.BackgroundImageFit,
+             bg_image_repeat: bool,
+             links: link.Set,
++            link_osc8: bool,
+             vsync: bool,
+             colorspace: configpkg.Config.WindowColorspace,
+             blending: configpkg.Config.AlphaBlending,
+@@ -692,6 +693,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+                     .bg_image_fit = config.@"background-image-fit",
+                     .bg_image_repeat = config.@"background-image-repeat",
+                     .links = links,
++                    .link_osc8 = config.@"link-osc8",
+                     .vsync = config.@"window-vsync",
+                     .colorspace = config.@"window-colorspace",
+                     .blending = config.@"alpha-blending",
+@@ -1396,6 +1398,8 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+             defer arena.deinit();
+             const arena_alloc = arena.allocator();
+ 
++            const has_custom_links = link.hasCustom(self.config.links.links);
++
+             // Data we extract out of the critical area.
+             const Critical = struct {
+                 links: terminal.RenderState.CellSet,
+@@ -1527,7 +1531,8 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+ 
+                 // Get our OSC8 links we're hovering if we have a mouse.
+                 // This requires terminal state because of URLs.
+-                const links: terminal.RenderState.CellSet = osc8: {
++                var links: terminal.RenderState.CellSet = osc8: {
++                    if (has_custom_links and !self.config.link_osc8) break :osc8 .empty;
+                     // If our mouse isn't hovering, we have no links.
+                     const vp = state.mouse.point orelse break :osc8 .empty;
+ 
+@@ -1544,6 +1549,20 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+                     };
+                 };
+ 
++                if (has_custom_links and links.count() == 0) {
++                    if (state.mouse.point) |vp| {
++                        links = self.config.links.customCellMap(
++                            arena_alloc,
++                            state.terminal.screens.active,
++                            vp,
++                            state.mouse.mods,
++                        ) catch |err| err: {
++                            log.warn("error searching custom links err={}", .{err});
++                            break :err .empty;
++                        };
++                    }
++                }
++
+                 const overlay_features: []const Overlay.Feature = overlay: {
+                     const insp = state.inspector orelse break :overlay &.{};
+                     const renderer_info = insp.rendererInfo();
+@@ -1568,7 +1587,7 @@ pub fn Renderer(comptime GraphicsAPI: type) type {
+ 
+             // Outside the critical area we can update our links to contain
+             // our regex results.
+-            self.config.links.renderCellMap(
++            if (!has_custom_links) self.config.links.renderCellMap(
+                 arena_alloc,
+                 &critical.links,
+                 &self.terminal_state,
+diff --git a/src/renderer/link.zig b/src/renderer/link.zig
+index dfc6fe67..7b3f66da 100644
+--- a/src/renderer/link.zig
++++ b/src/renderer/link.zig
+@@ -2,6 +2,7 @@ const std = @import("std");
+ const assert = std.debug.assert;
+ const Allocator = std.mem.Allocator;
+ const oni = @import("oniguruma");
++const apprt = @import("../apprt.zig");
+ const inputpkg = @import("../input.zig");
+ const terminal = @import("../terminal/main.zig");
+ const point = terminal.point;
+@@ -17,6 +18,7 @@ pub const Link = struct {
+ 
+     /// The situations in which the link should be highlighted.
+     highlight: inputpkg.Link.Highlight,
++    action: inputpkg.Link.Action = .{ .open = {} },
+ 
+     pub fn deinit(self: *Link) void {
+         self.regex.deinit();
+@@ -37,6 +39,93 @@ pub const Link = struct {
+     }
+ };
+ 
++pub const Match = struct {
++    action: inputpkg.Link.Action,
++    selection: terminal.Selection,
++    custom_link: ?apprt.action.LinkMatch = null,
++};
++
++pub fn hasCustom(links: []const Link) bool {
++    return links.len != 0 and links[0].action == .custom;
++}
++
++fn matchesModifiers(highlight: inputpkg.Link.Highlight, mouse_mods: ?inputpkg.Mods) bool {
++    const mods = mouse_mods orelse return true;
++    return switch (highlight) {
++        .always, .hover => true,
++        .always_mods, .hover_mods => |required| required.equal(mods),
++    };
++}
++
++/// Find the first rule covering the pin. Callers hold the renderer state mutex.
++/// If provided, capture_alloc owns the returned custom match text and captures.
++pub fn matchAtPin(
++    links: []const Link,
++    screen: *Screen,
++    mouse_pin: terminal.Pin,
++    mouse_mods: ?inputpkg.Mods,
++    alloc: Allocator,
++    capture_alloc: ?Allocator,
++) !?Match {
++    for (links) |link| {
++        if (matchesModifiers(link.highlight, mouse_mods)) break;
++    } else return null;
++    const line = screen.selectLine(.{
++        .pin = mouse_pin,
++        .whitespace = null,
++        // Respect semantic prompt boundaries so link/path matching doesn't
++        // merge shell prompt content with the text beside it.
++        .semantic_prompt_boundary = true,
++    }) orelse return null;
++    const strmap = try screen.selectionStringMap(alloc, .{
++        .sel = line,
++        .trim = false,
++    });
++    defer strmap.deinit(alloc);
++
++    for (links) |link| {
++        if (!matchesModifiers(link.highlight, mouse_mods)) continue;
++        var it = strmap.searchIterator(link.regex);
++        while (true) {
++            var match = (try if (link.action == .custom) it.nextNonEmpty() else it.next()) orelse break;
++            defer match.deinit();
++            const selection = match.selection();
++            if (!selection.contains(screen, mouse_pin)) continue;
++            return .{
++                .action = link.action,
++                .selection = selection,
++                .custom_link = if (capture_alloc) |capture| switch (link.action) {
++                    .custom => |index| try copyMatch(capture, match, index),
++                    else => null,
++                } else null,
++            };
++        }
++    }
++    return null;
++}
++
++fn copyMatch(alloc: Allocator, match: terminal.StringMap.Match, rule_index: i32) Allocator.Error!apprt.action.LinkMatch {
++    const starts = match.region.starts();
++    const ends = match.region.ends();
++    const text = try copyGroup(alloc, match.map.string, match.offset, starts[0], ends[0]);
++    const groups = try alloc.alloc(inputpkg.Link.Bytes, starts.len - 1);
++    for (groups, starts[1..], ends[1..]) |*group, start, end| {
++        group.* = try copyGroup(alloc, match.map.string, match.offset, start, end);
++    }
++    return .{
++        .kind = .custom,
++        .rule_index = rule_index,
++        .text = text,
++        .captures = groups.ptr,
++        .capture_count = groups.len,
++    };
++}
++
++fn copyGroup(alloc: Allocator, line: []const u8, offset: usize, start: c_int, end: c_int) Allocator.Error!inputpkg.Link.Bytes {
++    if (start < 0 or end < start) return .{};
++    return .fromSlice(try alloc.dupe(u8, line[offset + @as(usize, @intCast(start)) ..][0..@intCast(end - start)]));
++}
++
+ /// A set of links. This provides a higher level API for renderers
+ /// to match against a viewport and determine if cells are part of
+ /// a link.
+@@ -57,6 +146,7 @@ pub const Set = struct {
+             try links.append(alloc, .{
+                 .regex = regex,
+                 .highlight = link.highlight,
++                .action = link.action,
+             });
+         }
+ 
+@@ -68,6 +158,37 @@ pub const Set = struct {
+         alloc.free(self.links);
+     }
+ 
++    /// Use the same logical line and precedence as pointer events. The caller holds the
++    /// renderer state mutex and has already checked OSC 8.
++    pub fn customCellMap(
++        self: *const Set,
++        alloc: Allocator,
++        screen: *Screen,
++        mouse_viewport: point.Coordinate,
++        mouse_mods: inputpkg.Mods,
++    ) !terminal.RenderState.CellSet {
++        const pin = screen.pages.pin(.{ .viewport = mouse_viewport }) orelse return .empty;
++        const match = (try matchAtPin(self.links, screen, pin, mouse_mods, alloc, null)) orelse return .empty;
++        const start: point.Coordinate = if (screen.pages.pointFromPin(.viewport, match.selection.topLeft(screen))) |pt|
++            pt.viewport
++        else
++            .{ .x = 0, .y = 0 };
++        const end: point.Coordinate = if (screen.pages.pointFromPin(.viewport, match.selection.bottomRight(screen))) |pt|
++            pt.viewport
++        else
++            .{ .x = screen.pages.cols - 1, .y = screen.pages.rows - 1 };
++        var cells: terminal.RenderState.CellSet = .empty;
++        errdefer cells.deinit(alloc);
++        for (start.y..@as(usize, end.y) + 1) |row| {
++            const first_col = if (row == start.y) start.x else 0;
++            const after_last_col = if (row == end.y) @as(usize, end.x) + 1 else screen.pages.cols;
++            for (first_col..after_last_col) |col| {
++                try cells.put(alloc, .{ .x = @intCast(col), .y = @intCast(row) }, {});
++            }
++        }
++        return cells;
++    }
++
+     /// Fills matches with the matches from regex link matches.
+     pub fn renderCellMap(
+         self: *const Set,
+@@ -144,6 +265,51 @@ pub const Set = struct {
+     }
+ };
+ 
++test "custom link matching keeps the first rule and raw captures" {
++    const testing = std.testing;
++    const alloc = testing.allocator;
++    var term: Terminal = try .init(testing.io, alloc, .{ .cols = 25, .rows = 3 });
++    defer term.deinit(alloc);
++    var stream = term.vtStream();
++    defer stream.deinit();
++    stream.nextSlice("é https://host/é42.");
++
++    const link_mods = inputpkg.ctrlOrSuper(.{});
++    const highlight: inputpkg.Link.Highlight = .{ .hover_mods = link_mods };
++    var set = try Set.fromConfig(alloc, &.{
++        .{ .regex = "(?=é)", .action = .{ .custom = 0 }, .highlight = highlight },
++        .{ .regex = "https://host/(é)([0-9]+)(x)?()(?=(\\.))", .action = .{ .custom = 1 }, .highlight = highlight },
++        .{ .regex = "https://host/é42", .action = .{ .custom = 2 }, .highlight = highlight },
++        .{ .regex = "https://host/.*", .action = .{ .open = {} }, .highlight = highlight },
++    });
++    defer set.deinit(alloc);
++    var arena = std.heap.ArenaAllocator.init(alloc);
++    defer arena.deinit();
++    const screen = term.screens.active;
++    const point_on_url: point.Coordinate = .{ .x = 5, .y = 0 };
++    const pin = screen.pages.pin(.{ .viewport = point_on_url }).?;
++    const match = (try matchAtPin(set.links, screen, pin, null, alloc, arena.allocator())).?.custom_link.?;
++    try testing.expectEqual(@as(i32, 1), match.rule_index);
++    try testing.expectEqualStrings("https://host/é42", match.text.ptr.?[0..match.text.len_bytes]);
++    try testing.expectEqual(@as(usize, 5), match.capture_count);
++    const groups = match.captures.?;
++    try testing.expectEqualStrings("é", groups[0].ptr.?[0..groups[0].len_bytes]);
++    try testing.expectEqualStrings("42", groups[1].ptr.?[0..groups[1].len_bytes]);
++    try testing.expect(groups[2].ptr == null);
++    try testing.expect(groups[3].ptr != null and groups[3].len_bytes == 0);
++    try testing.expectEqualStrings(".", groups[4].ptr.?[0..groups[4].len_bytes]);
++
++    var cells = try set.customCellMap(alloc, screen, point_on_url, link_mods);
++    defer cells.deinit(alloc);
++    try testing.expectEqual(@as(usize, 16), cells.count());
++    try testing.expect(cells.contains(.{ .x = 2, .y = 0 }));
++    try testing.expect(!cells.contains(.{ .x = 18, .y = 0 }));
++
++    var failing = std.testing.FailingAllocator.init(alloc, .{ .fail_index = 0 });
++    const inactive = try set.customCellMap(failing.allocator(), screen, point_on_url, .{});
++    try testing.expectEqual(@as(usize, 0), inactive.count());
++}
++
+ test "renderCellMap" {
+     const testing = std.testing;
+     const alloc = testing.allocator;
+diff --git a/src/terminal/StringMap.zig b/src/terminal/StringMap.zig
+index 7b8aac06..d37ae5ff 100644
+--- a/src/terminal/StringMap.zig
++++ b/src/terminal/StringMap.zig
+@@ -52,6 +52,22 @@ pub const SearchIterator = struct {
+     /// Returns the next regular expression match or null if there are
+     /// no more matches.
+     pub fn next(self: *SearchIterator) !?Match {
++        return self.nextMatch(false);
++    }
++
++    /// Custom links must cover a cell. Keep the full line available to anchors and lookbehind.
++    pub fn nextNonEmpty(self: *SearchIterator) !?Match {
++        while (try self.nextMatch(true)) |value| {
++            var match = value;
++            if (match.region.starts()[0] < match.region.ends()[0]) return match;
++            match.deinit();
++            if (self.offset == self.map.string.len) return null;
++            self.offset += std.unicode.utf8ByteSequenceLength(self.map.string[self.offset]) catch 1;
++        }
++        return null;
++    }
++
++    fn nextMatch(self: *SearchIterator, comptime whole_line: bool) !?Match {
+         if (self.offset >= self.map.string.len) return null;
+ 
+         // Use per-search match params so we can bound regex retry steps
+@@ -60,11 +76,11 @@ pub const SearchIterator = struct {
+         defer match_param.deinit();
+         try match_param.setRetryLimitInSearch(oni_search_retry_limit);
+ 
+-        var region = self.regex.searchWithParam(
+-            self.map.string[self.offset..],
+-            .{},
+-            &match_param,
+-        ) catch |err| switch (err) {
++        var region: oni.Region = .{};
++        errdefer region.deinit();
++        const string = if (whole_line) self.map.string else self.map.string[self.offset..];
++        const start = if (whole_line) self.offset else 0;
++        _ = self.regex.searchAdvancedWithParam(string, start, string.len, &region, .{}, &match_param) catch |err| switch (err) {
+             // Retry/stack-limit errors mean we hit our work budget and
+             // aborted matching.
+             // For iterator callers this is equivalent to "no further matches".
+@@ -74,23 +90,24 @@ pub const SearchIterator = struct {
+             error.MatchStackLimitOver,
+             error.SubexpCallLimitInSearchOver,
+             => {
++                region.deinit();
+                 self.offset = self.map.string.len;
+                 return null;
+             },
+ 
+             else => return err,
+         };
+-        errdefer region.deinit();
+ 
+         // Increment our offset by the number of bytes in the match.
+         // We defer this so that we can return the match before
+         // modifying the offset.
+         const end_idx: usize = @intCast(region.ends()[0]);
+-        defer self.offset += end_idx;
++        const match_offset = if (whole_line) 0 else self.offset;
++        defer self.offset = match_offset + end_idx;
+ 
+         return .{
+             .map = self.map,
+-            .offset = self.offset,
++            .offset = match_offset,
+             .region = region,
+         };
+     }

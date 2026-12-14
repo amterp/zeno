@@ -52,6 +52,8 @@ public struct Appearance: Equatable, Sendable {
   /// reattach replays as much as the surface held. Absent leaves Ghostty's own default.
   public var scrollbackBytes: UInt64?
 
+  public var customLinkPatterns: [String]
+
   public init(
     fontFamily: String? = nil, fontSize: Float? = nil,
     background: String? = nil, foreground: String? = nil,
@@ -61,7 +63,8 @@ public struct Appearance: Equatable, Sendable {
     palette: [String] = [],
     cursorStyle: CursorStyle? = nil, cursorBlink: Bool? = nil,
     panePadding: UInt32? = nil, scrollMultiplier: Double? = nil,
-    hidePointerWhileTyping: Bool = false, scrollbackBytes: UInt64? = nil
+    hidePointerWhileTyping: Bool = false, scrollbackBytes: UInt64? = nil,
+    customLinkPatterns: [String] = []
   ) {
     self.fontFamily = fontFamily
     self.fontSize = fontSize
@@ -79,6 +82,7 @@ public struct Appearance: Equatable, Sendable {
     self.scrollMultiplier = scrollMultiplier
     self.hidePointerWhileTyping = hidePointerWhileTyping
     self.scrollbackBytes = scrollbackBytes
+    self.customLinkPatterns = customLinkPatterns
   }
 
   /// The shapes a cursor comes in, in Muster's spelling.
@@ -94,9 +98,8 @@ public struct Appearance: Equatable, Sendable {
 /// Muster's appearance as libghostty's own configuration file.
 ///
 /// The whole of the translation, and the only function in Muster that knows what a ghostty
-/// config key is called. A file rather than anything in memory because libghostty has no
-/// setter: `ghostty_config_new` fills in defaults and the only ways to change one are the four
-/// `load_*` functions (docs/observations/libghostty-9f9b8d1d.md section 9). Feeding it a
+/// config key is called. The `load_*` functions set these values after `ghostty_config_new`
+/// fills in defaults (docs/observations/libghostty-9f9b8d1d.md section 9). Feeding it a
 /// synthesized argv works too and needs nothing on disk, but only once per process - so a file
 /// is what lets a reload use the same path as a launch instead of a second one that can
 /// disagree with it.

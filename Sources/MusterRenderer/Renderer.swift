@@ -26,6 +26,8 @@ private func rendererWakeup(_ userdata: UnsafeMutableRawPointer?) {
   Task { @MainActor in Renderer.current?.tick() }
 }
 
+private let linkRulesRevision = OSAllocatedUnfairLock(initialState: UInt64(0))
+
 /// Takes the actions Muster's find bar, links and pointer are built on, and declines the rest.
 ///
 /// The counts are what the bar draws. Starting and ending a search are claimed without doing
@@ -52,6 +54,12 @@ private func rendererAction(
   case GHOSTTY_ACTION_OPEN_URL:
     // Copied here, on libghostty's thread: the bytes are only libghostty's until this returns.
     let open = action.action.open_url
+    if open.kind == GHOSTTY_ACTION_OPEN_URL_KIND_CUSTOM {
+      if let targetToken = token(of: target), let match = open.custom_link {
+        reportCustomLink(CustomLinkMatch(match.pointee), hover: false, token: targetToken)
+      }
+      return true
+    }
     let url = String(
       decoding: UnsafeRawBufferPointer(start: open.url, count: Int(open.len)), as: UTF8.self)
     let kind: OpenedLink.Kind = open.kind == GHOSTTY_ACTION_OPEN_URL_KIND_OSC8 ? .hyperlink : .text
@@ -70,9 +78,13 @@ private func rendererAction(
   case GHOSTTY_ACTION_MOUSE_OVER_LINK:
     // Copied here, as for OPEN_URL. Empty is the pointer leaving a link.
     let over = action.action.mouse_over_link
+    guard let token = token(of: target) else { return false }
+    if let match = over.custom_link {
+      reportCustomLink(CustomLinkMatch(match.pointee), hover: true, token: token)
+      return true
+    }
     let url = String(
       decoding: UnsafeRawBufferPointer(start: over.url, count: Int(over.len)), as: UTF8.self)
-    guard let token = token(of: target) else { return false }
     Task { @MainActor in Surface.reportHover(url.isEmpty ? nil : url, token: token) }
     return true
   case GHOSTTY_ACTION_MOUSE_VISIBILITY:
@@ -85,6 +97,19 @@ private func rendererAction(
     return true
   default:
     return false
+  }
+}
+
+private func reportCustomLink(_ match: CustomLinkMatch, hover: Bool, token: UInt) {
+  let revision = linkRulesRevision.withLock { $0 }
+  Task { @MainActor in
+    // The index refers to the list that was active when Ghostty matched the link.
+    guard linkRulesRevision.withLock({ $0 }) == revision else { return }
+    if hover {
+      Surface.reportCustomLinkHover(match, token: token)
+    } else {
+      Surface.reportCustomLinkClick(match, token: token)
+    }
   }
 }
 
@@ -230,17 +255,12 @@ public final class Renderer {
   private var padding: Double
   /// Where the derived config is written, kept so a reload writes to the same place.
   private let configPath: String
+  private var hasCustomLinkRules: Bool
 
   /// Surfaces freed and still stopping their threads, which the app must outlive.
   private let frees = SurfaceFrees()
 
-  /// What libghostty made of the configuration Muster handed it, if anything.
-  ///
-  /// Empty is the ordinary case. A line here means Muster's own translation emitted something
-  /// libghostty does not accept, which is a bug in `ghosttyConfiguration` rather than in
-  /// anybody's config file - the person's own file was parsed and refused by the core long
-  /// before this. Held rather than logged because this module has no way to reach the log, and
-  /// answering to whoever built it is the smaller of the two dependencies.
+  /// Errors from loading the derived config or registering custom link rules.
   public private(set) var diagnostics: [String] = []
 
   /// Stands up the runtime, painting panes the way `appearance` says.
@@ -270,10 +290,15 @@ public final class Renderer {
       configPath.withCString { ghostty_config_load_file(config, $0) }
     }
     ghostty_config_finalize(config)
+    let linkError =
+      appearance.customLinkPatterns.isEmpty
+      ? nil : registerCustomLinkPatterns(appearance.customLinkPatterns, in: config)
     self.config = config
     self.configPath = configPath
+    self.hasCustomLinkRules = linkError == nil && !appearance.customLinkPatterns.isEmpty
     self.padding = surfacePadding(appearance)
     self.diagnostics = Renderer.complaints(about: config)
+    if let linkError { diagnostics.append(linkError) }
 
     // Six callbacks, and a spike owes real answers to none of them.
     var runtime = ghostty_runtime_config_s(
@@ -345,8 +370,7 @@ public final class Renderer {
 
   /// Repaints every surface from an appearance that has just been read again.
   ///
-  /// A whole new config handle rather than a mutation, because there is no setter: the same
-  /// file-and-load path a launch takes, handed to `ghostty_app_update_config`, which pushes it
+  /// The same file-and-load path a launch takes, handed to `ghostty_app_update_config`, which pushes it
   /// to every surface. Colours, cursor, font size and the wheel's multiplier take effect
   /// immediately; padding and scrollback are documented as reaching new surfaces only.
   ///
@@ -360,8 +384,20 @@ public final class Renderer {
     }
     ghostty_config_finalize(updated)
     diagnostics = Renderer.complaints(about: updated)
+    if !appearance.customLinkPatterns.isEmpty,
+      let message = registerCustomLinkPatterns(appearance.customLinkPatterns, in: updated)
+    {
+      diagnostics.append(message)
+      ghostty_config_free(updated)
+      return
+    }
 
+    let hasNewRules = !appearance.customLinkPatterns.isEmpty
+    if hasCustomLinkRules || hasNewRules {
+      linkRulesRevision.withLock { $0 &+= 1 }
+    }
     ghostty_app_update_config(app, updated)
+    hasCustomLinkRules = hasNewRules
     ghostty_config_free(config)
     config = updated
     padding = surfacePadding(appearance)
@@ -444,6 +480,10 @@ public final class Surface {
   /// is text a program printed and may point anywhere.
   public var onOpenLink: (@MainActor (OpenedLink) -> Void)?
 
+  public var onCustomLinkClick: (@MainActor (CustomLinkMatch) -> Void)?
+  /// Nil when the pointer leaves a custom link.
+  public var onCustomLinkHover: (@MainActor (CustomLinkMatch?) -> Void)?
+
   /// Called when the pointer over this surface should change shape: a hand over a link that a
   /// click would open, an I-beam over text, or what the program asked for.
   public var onPointerShape: (@MainActor (PointerShape) -> Void)?
@@ -524,6 +564,16 @@ public final class Surface {
 
   static func reportHover(_ url: String?, token: UInt) {
     living[token]?.surface?.onHoverLink?(url)
+    living[token]?.surface?.onCustomLinkHover?(nil)
+  }
+
+  static func reportCustomLinkHover(_ match: CustomLinkMatch, token: UInt) {
+    living[token]?.surface?.onHoverLink?(nil)
+    living[token]?.surface?.onCustomLinkHover?(match)
+  }
+
+  static func reportCustomLinkClick(_ match: CustomLinkMatch, token: UInt) {
+    living[token]?.surface?.onCustomLinkClick?(match)
   }
 
   static func reportPointerVisibility(_ visible: Bool, token: UInt) {
@@ -721,6 +771,21 @@ public final class Surface {
         decoding: UnsafeBufferPointer(
           start: UnsafeRawPointer(text).assumingMemoryBound(to: UInt8.self), count: Int(url.len)),
         as: UTF8.self))
+  }
+
+  public func linkMatch(at point: NSPoint) -> SurfaceLink? {
+    guard let result = ghostty_surface_read_link_details(surface, point.x, point.y) else {
+      return nil
+    }
+    defer { ghostty_link_match_free(result) }
+    let match = result.pointee
+    if match.kind == GHOSTTY_ACTION_OPEN_URL_KIND_CUSTOM {
+      return .custom(CustomLinkMatch(match))
+    }
+    guard let url = linkText(match.text) else { return nil }
+    return .url(
+      OpenedLink(
+        kind: match.kind == GHOSTTY_ACTION_OPEN_URL_KIND_OSC8 ? .hyperlink : .text, url: url))
   }
 
   /// Presses or releases a button, named by AppKit's `buttonNumber`, and says whether libghostty

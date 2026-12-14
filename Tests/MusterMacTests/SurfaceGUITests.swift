@@ -480,6 +480,84 @@ extension SurfaceGUITests {
     }
     #expect(opened.first == OpenedLink(kind: .hyperlink, url: "https://example.com/muster"))
   }
+
+  @MainActor
+  @Test("custom link rules win in order, with OSC 8 first")
+  func orderedCustomLinks() async throws {
+    let renderer = try sharedRenderer()
+    let text = "https://example.com/issue42"
+    let destination = "https://example.net/elsewhere"
+    renderer.apply(
+      appearance: Appearance(customLinkPatterns: [
+        #"https://example\.com/(issue)([0-9]+)(x)?()"#,
+        #"https://example\.com/\S+"#,
+      ]))
+    defer { renderer.apply(appearance: Appearance()) }
+    #expect(renderer.diagnostics.isEmpty)
+
+    let view = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
+    let surface = try renderer.makeSurface(
+      in: view,
+      command: "/bin/sh -c 'printf \"\\033[H\\033[2J%s"
+        + "\\033[2;1H\\033]8;;%s\\007%s\\033]8;;\\007\" "
+        + "\"\(text)\" \"\(destination)\" \"\(text)\"; sleep 10'")
+    surface.setSize(width: 800, height: 600)
+    let scale = NSScreen.main?.backingScaleFactor ?? 2
+    func point(row: Int) -> NSPoint? {
+      guard let cell = surface.cellPixelSize else { return nil }
+      return NSPoint(
+        x: surface.padding + 2.5 * Double(cell.width) / scale,
+        y: surface.padding + (Double(row) + 0.5) * Double(cell.height) / scale)
+    }
+    try await answered("both links to be available at their cells") {
+      guard let plain = point(row: 0), let hyperlink = point(row: 1) else { return false }
+      guard case .custom? = surface.linkMatch(at: plain) else { return false }
+      return surface.linkMatch(at: hyperlink)
+        == .url(OpenedLink(kind: .hyperlink, url: destination))
+    }
+    let plain = try #require(point(row: 0))
+    let hyperlink = try #require(point(row: 1))
+    guard case .custom(let match)? = surface.linkMatch(at: plain) else {
+      Issue.record("expected the first custom match")
+      return
+    }
+    #expect(match.ruleIndex == 0)
+    #expect(match.text == text)
+    #expect(match.captures == ["issue", "42", nil, ""])
+    #expect(surface.link(at: plain) == nil)
+
+    var hovered: CustomLinkMatch?
+    var clicked: [CustomLinkMatch] = []
+    var opened: [OpenedLink] = []
+    surface.onCustomLinkHover = { hovered = $0 }
+    surface.onCustomLinkClick = { clicked.append($0) }
+    surface.onOpenLink = { opened.append($0) }
+    func click(_ point: NSPoint) {
+      surface.mouseMoved(to: point, modifiers: .command)
+      surface.mouseButton(0, pressed: true, modifiers: .command)
+      surface.mouseButton(0, pressed: false, modifiers: .command)
+    }
+    surface.mouseMoved(to: plain, modifiers: .command)
+    try await answered("the custom hover payload") { hovered == match }
+    click(plain)
+    try await answered("the custom click payload") { !clicked.isEmpty }
+    #expect(clicked == [match])
+    #expect(opened.isEmpty)
+
+    click(hyperlink)
+    try await answered("the OSC 8 click and custom hover clear") {
+      !opened.isEmpty && hovered == nil
+    }
+    #expect(opened == [OpenedLink(kind: .hyperlink, url: destination)])
+    #expect(clicked == [match])
+
+    renderer.apply(appearance: Appearance(customLinkPatterns: ["https", "("]))
+    #expect(renderer.diagnostics.contains { $0.contains("rule 2") })
+    #expect(surface.linkMatch(at: plain) == .custom(match))
+
+    renderer.apply(appearance: Appearance())
+    #expect(surface.linkMatch(at: plain) == .url(OpenedLink(kind: .text, url: text)))
+  }
 }
 
 extension SurfaceGUITests {

@@ -1,9 +1,9 @@
 import Foundation
 import GhosttyKit
-import MusterRenderer
 import Testing
 
 @testable import MusterMac
+@testable import MusterRenderer
 
 // What libghostty makes of a config file Muster wrote, asserted against the real library rather
 // than believed. This is the mechanism the whole appearance vocabulary rests on: there is no
@@ -42,6 +42,42 @@ import Testing
     path.path.withCString { ghostty_config_load_file(config, $0) }
     ghostty_config_finalize(config)
     return config
+  }
+
+  @MainActor
+  @Test func customLinkRegistrationReportsTheInvalidPattern() throws {
+    let config = try loaded([])
+    defer { ghostty_config_free(config) }
+
+    #expect(registerCustomLinkPatterns(["(é)", "REF-[0-9]+"], in: config) == nil)
+    let message = try #require(registerCustomLinkPatterns(["(ok)", "("], in: config))
+    #expect(message.contains("rule 2"))
+    #expect(registerCustomLinkPatterns(Array(repeating: "REF", count: 64), in: config) == nil)
+    #expect(registerCustomLinkPatterns(Array(repeating: "REF", count: 65), in: config) != nil)
+    #expect(registerCustomLinkPatterns([], in: config) == nil)
+  }
+
+  @Test func customLinkPayloadCopiesSizedTextAndPreservesMissingGroups() {
+    var bytes = Array("é\0!".utf8CString)
+    let match = bytes.withUnsafeBufferPointer { text in
+      let textBytes = ghostty_link_bytes_s(ptr: text.baseAddress, len_bytes: 4)
+      let groups = [
+        ghostty_link_bytes_s(ptr: text.baseAddress, len_bytes: 2),
+        ghostty_link_bytes_s(ptr: nil, len_bytes: 0),
+        ghostty_link_bytes_s(ptr: text.baseAddress, len_bytes: 0),
+      ]
+      return groups.withUnsafeBufferPointer { captures in
+        CustomLinkMatch(
+          ghostty_link_match_s(
+            kind: GHOSTTY_ACTION_OPEN_URL_KIND_CUSTOM, rule_index: 1, text: textBytes,
+            captures: captures.baseAddress, capture_count: captures.count))
+      }
+    }
+    bytes[0] = 0
+
+    #expect(match.ruleIndex == 1)
+    #expect(match.text == "é\0!")
+    #expect(match.captures == ["é", nil, ""])
   }
 
   @Test func aFileMusterWroteDecidesWhatASurfaceLooksLike() throws {
