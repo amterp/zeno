@@ -152,6 +152,8 @@ pub(crate) fn submit_from(
             | BackendIntent::SetTabColor { .. }
             | BackendIntent::SetTabTree { .. }
             | BackendIntent::SetFloating { .. }
+            | BackendIntent::FloatOverWindow { .. }
+            | BackendIntent::LeaveWindowFloat { .. }
             | BackendIntent::SetTabHidden { .. }
             | BackendIntent::ParentClosed { .. }
             | BackendIntent::AdoptHelper { .. }

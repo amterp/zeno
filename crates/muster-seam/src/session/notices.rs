@@ -128,6 +128,12 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
             return workspace_sync::heard(daemon, false);
         }
         Notice::Changed(change) => {
+            if matches!(change, Change::PaneRelabelled(_) | Change::PaneRemoved { .. }) {
+                let session = poison::lock(&SESSION, "session");
+                if super::window_floats::unsettled(&session) {
+                    workspace_sync::settle_floats_later(&session);
+                }
+            }
             if let Change::TabAdded(tab) | Change::TabRelabelled(tab) | Change::TabRecolored(tab) =
                 &change
             {

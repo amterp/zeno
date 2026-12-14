@@ -67,6 +67,7 @@ mod unreachable;
 mod untypeable;
 mod upgrading;
 mod view;
+mod window_floats;
 mod window_frame;
 mod windows;
 mod workspace;

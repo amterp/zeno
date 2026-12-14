@@ -162,7 +162,9 @@ pub(crate) mod startup;
 pub(crate) mod telemetry;
 pub(crate) mod telemetry_gather;
 mod window;
+mod window_floats;
 mod workspace_sync;
+pub(crate) use window_floats::change as set_window_float;
 pub(crate) use workspace_sync::{report_displays, set_frame_settle};
 
 use window::{Lifecycle, Sent, Windows};
@@ -687,7 +689,11 @@ impl Session {
     fn hidden(&self, daemon: &DaemonId, pane: &PaneId) -> bool {
         self.backends.get(daemon).is_some_and(|backend| {
             let mirror = poison::lock(&backend.mirror, "mirror");
-            mirror.pane(pane).and_then(|held| mirror.tab(&held.tab)).is_some_and(|tab| tab.hidden)
+            mirror
+                .pane(pane)
+                .filter(|held| held.window_float.is_none())
+                .and_then(|held| mirror.tab(&held.tab))
+                .is_some_and(|tab| tab.hidden)
         })
     }
 
@@ -858,7 +864,8 @@ impl Session {
         if let Some(tree) = &mut view.tree {
             tree.visit_panes_mut(&mut open);
         }
-        for float in view.floating.iter_mut().filter(|float| !float.minimized) {
+        let floats = view.floating.iter_mut().chain(&mut view.window_floating);
+        for float in floats.filter(|float| !float.minimized) {
             if let Some(pane) = &mut float.pane {
                 open(&float.key.daemon, pane);
             }
@@ -986,6 +993,9 @@ impl Session {
 
     /// Where a window's keyboard is, as the pane it feeds.
     fn keyboard_key(&self, window: WindowId) -> Option<PaneKey> {
+        if let Some(float) = self.windows[window].float_with_keyboard() {
+            return Some(float.clone());
+        }
         let region = self.windows[window].composition.focused_region()?;
         Some(PaneKey::new(&region.daemon, region.pane.as_ref()?))
     }
@@ -1044,6 +1054,7 @@ impl Session {
             None => self.surface(window, daemon, pane)?,
         };
         self.windows[window].composition.focus_pane(region, pane.clone());
+        self.windows[window].float_keyboard = None;
         if let Some((_, tab)) = self.locate(pane) {
             self.windows[window].presentation.folded_tabs.remove(&tab);
         }
@@ -1053,6 +1064,10 @@ impl Session {
     /// Whether a window's keyboard can go to a pane by itself: a daemon here still holds the pane,
     /// it is visible in its tab, and no other window holds the tab, as this process last heard.
     fn reachable(&self, window: WindowId, pane: &PaneKey) -> bool {
+        if let Some(over) = self.window_floating(pane) {
+            return over == window
+                && self.windows[window].window_float(pane).is_some_and(|float| !float.minimized);
+        }
         let Some(backend) = self.backends.get(&pane.daemon) else { return false };
         let tab = {
             let mirror = poison::lock(&backend.mirror, "mirror");

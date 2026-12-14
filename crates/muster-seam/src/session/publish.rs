@@ -142,12 +142,26 @@ impl Session {
         mirrors: &BTreeMap<&DaemonId, MutexGuard<'_, Mirror>>,
     ) -> View {
         let attaching = self.attaching();
-        View::of(
+        let view = View::of(
             &self.windows[window].composition,
             |daemon| mirrors.get(daemon).map(|held| &**held),
             |daemon| attaching.contains(daemon),
             |daemon| self.daemon_socket(daemon),
             |daemon| self.remote(daemon),
+            |daemon, pane| self.view_pane(window, daemon, pane, mirrors),
+        );
+        if self.windows[window].floating.is_empty() {
+            return view;
+        }
+        let floats = self.window_floats_drawn(window, mirrors);
+        view.floating_over_window(
+            &floats,
+            self.windows[window].float_with_keyboard(),
+            |daemon| muster_core::composition::ViewMachine {
+                daemon: daemon.clone(),
+                socket: self.daemon_socket(daemon),
+                remote: self.remote(daemon),
+            },
             |daemon, pane| self.view_pane(window, daemon, pane, mirrors),
         )
     }

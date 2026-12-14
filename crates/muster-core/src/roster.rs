@@ -836,7 +836,7 @@ fn hidden_tabs<'a>(
         let Some(held) = mirror(&daemon.id) else { continue };
         for part in held.tabs().filter(|tab| tab.hidden) {
             let panes = ordered_panes(held, &part.id);
-            if panes.iter().any(|pane| pane.quick_terminal) {
+            if panes.iter().any(|pane| pane.quick_terminal || pane.window_float.is_some()) {
                 continue;
             }
             let at = if let Some(at) = hidden.iter().position(|tab| tab.id == part.id) {

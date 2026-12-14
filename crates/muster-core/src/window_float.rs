@@ -48,6 +48,14 @@ pub struct Verdict {
     pub drop_entry: bool,
 }
 
+/// What a pane's own daemon says the pane floats over.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FloatsOver {
+    /// The identity of the daemon keeping the window.
+    pub workstation: String,
+    pub window: String,
+}
+
 /// A request to the pane's daemon. Each carries the `rev` it was decided at, and the daemon
 /// refuses one older than its own.
 #[derive(Debug, Clone, PartialEq, Eq)]

@@ -327,6 +327,11 @@ pub fn pane(record: proto::Pane) -> Pane {
         }),
         quiet: record.quiet,
         quick_terminal: record.quick_terminal,
+        window_float: record.window_float.map(|over| muster_core::window_float::FloatsOver {
+            workstation: over.workstation_daemon,
+            window: over.window_id,
+        }),
+        window_float_rev: record.window_float_rev,
         session: record.session,
         resume: record
             .resume

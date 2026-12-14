@@ -1,0 +1,405 @@
+//! A pane floating over a window: drawn above whichever tab the window shows, changed at once
+//! when a person moves it, and kept by two daemons that this window keeps agreeing.
+//!
+//! Every test holds real windows in one session against real daemons, and reads each daemon's
+//! side over a connection of its own.
+
+use muster::proto::set_window_float::{Change, Tile};
+use muster::proto::{
+    CloseWindow, CreateTab, FloatPlacement, FloatingBounds, OpenWindow, Request, Response,
+    SetFloatingPane, SetWindowFloat, SplitPane, request, set_floating_pane, view_tree,
+};
+use muster::testing::assert_ok;
+use muster_daemon_proto as daemon_proto;
+use muster_daemon_proto::workspace_request::{self as ask, Ask};
+use muster_harness::requests::{create, in_new_tab, make, snapshot};
+use muster_harness::{Control, Daemon, until};
+
+use crate::workspace::{
+    answer, change, focus_tab, get, in_window, keyboard_in, last_view, listed, one_window, quiet,
+    quiet_session, read_window, showing_in, start, two_windows, until_workspace, window,
+};
+
+fn bounds(x_fraction: f32) -> FloatingBounds {
+    FloatingBounds { x_fraction, y_fraction: 0.1, width_fraction: 0.4, height_fraction: 0.4 }
+}
+
+fn set(window: &str, machine: &str, pane: &str, change: Change) -> Response {
+    answer(&in_window(
+        window,
+        request::Payload::SetWindowFloat(SetWindowFloat {
+            pane_id: pane.to_string(),
+            daemon_id: machine.to_string(),
+            change: Some(change),
+        }),
+    ))
+}
+
+/// The panes a window was last told float over it, from the back, each with its placement.
+fn floating(window: &str) -> Vec<(String, FloatPlacement)> {
+    let Some(view) = last_view(window) else { return Vec::new() };
+    view.window_floating
+        .iter()
+        .map(|float| {
+            let pane = match float.leaf.as_ref().and_then(|leaf| leaf.node.as_ref()) {
+                Some(view_tree::Node::Pane(leaf)) => {
+                    leaf.pane.as_ref().map(|pane| pane.pane_id.clone()).unwrap_or_default()
+                }
+                Some(view_tree::Node::Unreachable(leaf)) => leaf.pane_id.clone(),
+                _ => String::new(),
+            };
+            (pane, float.placement.unwrap_or_default())
+        })
+        .collect()
+}
+
+fn floats(window: &str) -> Vec<String> {
+    floating(window).into_iter().map(|(pane, _)| pane).collect()
+}
+
+/// The panes in the tree of the tab a window shows.
+fn tiled(window: &str) -> Vec<String> {
+    let view = last_view(window);
+    let Some(tree) = view.as_ref().and_then(|view| view.tree.as_ref()) else { return Vec::new() };
+    crate::view::leaf_panes(tree).into_iter().map(|(_, pane)| pane.pane_id.clone()).collect()
+}
+
+/// Splits the pane a window's keyboard is on, and answers the new pane.
+fn a_second_pane(window: &str) -> String {
+    let pane = keyboard_in(window).expect("the window's keyboard is on a pane");
+    assert_ok(&answer(&in_window(
+        window,
+        request::Payload::SplitPane(SplitPane {
+            pane_id: pane.clone(),
+            side: "right".to_string(),
+            ..SplitPane::default()
+        }),
+    )));
+    until("the split to be drawn", || tiled(window).len() == 2, || format!("{:?}", tiled(window)));
+    tiled(window).into_iter().find(|held| held != &pane).expect("the new pane")
+}
+
+/// Floats a second pane of `window` over it, and answers the pane once it is drawn floating.
+fn a_floating_pane(window: &str) -> String {
+    let pane = a_second_pane(window);
+    assert_ok(&set(window, "", &pane, Change::Float(bounds(0.1))));
+    until(
+        "the pane to be drawn floating over its window",
+        || floats(window) == [pane.clone()] && !tiled(window).contains(&pane),
+        || format!("floating {:?}, tiled {:?}", floats(window), tiled(window)),
+    );
+    pane
+}
+
+fn kept(workspace: &daemon_proto::WorkspaceSnapshot, name: &str) -> Vec<String> {
+    let held = workspace.windows.iter().find(|window| window.window_id == name);
+    held.map(|window| window.floating.iter().map(|float| float.pane_id.clone()).collect())
+        .unwrap_or_default()
+}
+
+/// The window a pane's own daemon says it floats over.
+fn floats_over(control: &mut Control, pane: &str) -> Option<String> {
+    let record = snapshot(control).panes.into_iter().find(|held| held.pane == pane)?;
+    record.window_float.map(|over| over.window_id)
+}
+
+fn runs(control: &mut Control, pane: &str) -> bool {
+    snapshot(control).panes.iter().any(|held| held.pane == pane)
+}
+
+#[test]
+fn a_pane_floated_over_its_window_stays_drawn_and_keeps_the_keyboard_across_a_tab_switch() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let first = one_window(&daemon, &daemon.muster_config());
+    let mut control = daemon.connect();
+
+    let pane = a_floating_pane("window-1");
+
+    until_workspace(&mut control, "the daemon to keep the pane's place", |workspace| {
+        kept(workspace, "window-1") == [pane.clone()]
+    });
+    assert_eq!(
+        floats_over(&mut control, &pane),
+        Some("window-1".to_string()),
+        "the pane's own daemon says which window it floats over"
+    );
+    assert_eq!(keyboard_in("window-1"), Some(pane.clone()), "the keyboard went with the pane");
+    let hidden = read_window("window-1").roster.map(|roster| roster.hidden).unwrap_or_default();
+    assert!(
+        hidden.iter().all(|tab| tab.panes.iter().all(|held| held.pane_id != pane)),
+        "a floating pane is not listed among the hidden ones: {hidden:?}"
+    );
+
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::CreateTab(CreateTab { take_focus: true, ..CreateTab::default() }),
+    )));
+    until(
+        "the window to show its new tab",
+        || showing_in("window-1").is_some_and(|tab| tab != first),
+        String::new,
+    );
+    assert_eq!(floats("window-1"), [pane.as_str()], "the new tab is drawn under the pane");
+    assert_eq!(keyboard_in("window-1"), Some(pane.clone()));
+
+    focus_tab("window-1", &first);
+    assert_eq!(floats("window-1"), [pane.as_str()]);
+    assert!(!tiled("window-1").contains(&pane), "the pane is in no tab's tree");
+    assert_eq!(listed("window-1").len(), 2);
+}
+
+#[test]
+fn a_move_and_a_minimize_show_at_once_and_reach_the_daemons_workspace() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    one_window(&daemon, &daemon.muster_config());
+    let mut control = daemon.connect();
+    let pane = a_floating_pane("window-1");
+    until_workspace(&mut control, "the daemon to keep the pane's place", |workspace| {
+        kept(workspace, "window-1") == [pane.clone()]
+    });
+    let rev = window(&get(&mut control), "window-1").floating[0].rev;
+
+    assert_ok(&set("window-1", "", &pane, Change::Bounds(bounds(0.3))));
+    let placed = floating("window-1")[0].1;
+    assert_eq!(placed.bounds, Some(bounds(0.3)), "the move waited for the daemon");
+
+    assert_ok(&set("window-1", "", &pane, Change::Minimized(true)));
+    assert!(floating("window-1")[0].1.minimized, "the minimize waited for the daemon");
+    assert_ne!(keyboard_in("window-1"), Some(pane.clone()), "a minimized pane takes no keys");
+
+    let held = until_workspace(&mut control, "the daemon to hear of both", |workspace| {
+        let float = &window(workspace, "window-1").floating[0];
+        float.bounds == Some(daemon_bounds(0.3)) && float.minimized
+    });
+    assert_eq!(window(&held, "window-1").floating[0].rev, rev, "a move is no new decision");
+
+    quiet(&mut control);
+    let placed = floating("window-1")[0].1;
+    assert!(placed.minimized && placed.bounds == Some(bounds(0.3)), "the daemon undid it");
+
+    let refused = set("window-1", "", &pane, Change::Bounds(bounds(0.9)));
+    assert!(refused_it(&refused), "a pane may not be moved out of its window");
+}
+
+fn refused_it(response: &Response) -> bool {
+    matches!(response.payload, Some(muster::proto::response::Payload::Failure(_)))
+}
+
+fn daemon_bounds(x_fraction: f32) -> daemon_proto::FloatingBounds {
+    daemon_proto::FloatingBounds {
+        x_fraction,
+        y_fraction: 0.1,
+        width_fraction: 0.4,
+        height_fraction: 0.4,
+    }
+}
+
+#[test]
+fn the_tab_floats_requests_reach_a_pane_floating_over_its_window() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    one_window(&daemon, &daemon.muster_config());
+    let pane = a_floating_pane("window-1");
+
+    let asked = |change| {
+        answer(&in_window(
+            "window-1",
+            request::Payload::SetFloatingPane(SetFloatingPane {
+                pane_id: pane.clone(),
+                change: Some(change),
+                ..SetFloatingPane::default()
+            }),
+        ))
+    };
+    assert_ok(&asked(set_floating_pane::Change::Minimized(true)));
+    assert!(floating("window-1")[0].1.minimized);
+    assert!(refused_it(&asked(set_floating_pane::Change::Float(muster::proto::CenteredFloat {}))));
+}
+
+#[test]
+fn tiling_a_floating_pane_puts_it_back_in_its_tab_and_drops_its_place() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    one_window(&daemon, &daemon.muster_config());
+    let mut control = daemon.connect();
+    let pane = a_floating_pane("window-1");
+
+    assert_ok(&set("window-1", "", &pane, Change::Tile(Tile {})));
+
+    until(
+        "the pane to be back in its tab",
+        || floats("window-1").is_empty() && tiled("window-1").contains(&pane),
+        || format!("floating {:?}, tiled {:?}", floats("window-1"), tiled("window-1")),
+    );
+    until_workspace(&mut control, "the daemon to drop the pane's place", |workspace| {
+        kept(workspace, "window-1").is_empty()
+    });
+    assert_eq!(floats_over(&mut control, &pane), None);
+    assert!(runs(&mut control, &pane));
+}
+
+#[test]
+fn a_window_that_closes_leaves_its_floating_pane_running_and_hidden() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    two_windows(&daemon, &daemon.muster_config());
+    let mut control = daemon.connect();
+    let pane = a_floating_pane("window-2");
+    until_workspace(&mut control, "the daemon to keep the pane's place", |workspace| {
+        kept(workspace, "window-2") == [pane.clone()]
+    });
+
+    assert_ok(&answer(&in_window("window-2", request::Payload::CloseWindow(CloseWindow {}))));
+
+    until(
+        "the pane to stop floating over the closed window",
+        || runs(&mut control, &pane) && floats_over(&mut control, &pane).is_none(),
+        String::new,
+    );
+    assert!(kept(&get(&mut control), "window-2").is_empty());
+    let hidden = read_window("window-1").roster.map(|roster| roster.hidden).unwrap_or_default();
+    assert!(
+        hidden.iter().any(|tab| tab.panes.iter().any(|held| held.pane_id == pane)),
+        "the pane is listed among the hidden ones, to be brought back: {hidden:?}"
+    );
+}
+
+#[test]
+fn a_place_made_at_the_daemon_is_drawn_here_and_not_erased() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    one_window(&daemon, &daemon.muster_config());
+    let mut control = daemon.connect();
+    let pane = a_second_pane("window-1");
+    quiet(&mut control);
+
+    change(
+        &mut control,
+        Ask::PutFloat(ask::PutFloat {
+            window_id: "window-1".to_string(),
+            daemon: "local".to_string(),
+            pane_id: pane.clone(),
+            bounds: Some(daemon_bounds(0.2)),
+            minimized: false,
+            above_rev: 0,
+        }),
+    );
+
+    until(
+        "the window to draw the pane floating",
+        || floats("window-1") == [pane.clone()],
+        || format!("{:?}", floats("window-1")),
+    );
+    let settled = quiet(&mut control);
+    assert_eq!(kept(&settled, "window-1"), [pane.as_str()], "the window erased a place");
+    assert_eq!(floating("window-1")[0].1.bounds, Some(bounds_of(0.2)));
+}
+
+fn bounds_of(x_fraction: f32) -> FloatingBounds {
+    FloatingBounds { x_fraction, ..bounds(0.0) }
+}
+
+/// Two daemons on this machine in one window, and which of them keeps the windows: the first
+/// to say it keeps a workspace, which a test cannot choose.
+struct TwoDaemons {
+    workstation: Daemon,
+    other: Daemon,
+    /// What the window calls the daemon that does not keep it, and a pane it runs.
+    other_name: &'static str,
+    pane: &'static str,
+}
+
+fn two_daemons() -> TwoDaemons {
+    let laptop = Daemon::start_built();
+    let devenv = Daemon::start_built();
+    make(&mut laptop.connect(), create("p1laptop00", in_new_tab("t1laptop00")));
+    make(&mut devenv.connect(), create("p1devenv00", in_new_tab("t1devenv00")));
+    let config = laptop.muster_config_naming("laptop", &[("devenv", &devenv)]);
+    start(&laptop, &config);
+    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow::default()))));
+    let keeps = |daemon: &Daemon| !get(&mut daemon.connect()).windows.is_empty();
+    until("a daemon to keep the window", || keeps(&laptop) || keeps(&devenv), String::new);
+    if keeps(&laptop) {
+        TwoDaemons { workstation: laptop, other: devenv, other_name: "devenv", pane: "p1devenv00" }
+    } else {
+        TwoDaemons { workstation: devenv, other: laptop, other_name: "laptop", pane: "p1laptop00" }
+    }
+}
+
+/// Waits until a daemon's saved state says its pane floats over a window, so that killing the
+/// daemon loses nothing a restart needs.
+fn until_saved_floating(daemon: &Daemon) -> std::path::PathBuf {
+    let state = daemon.root().join("daemon.state.json");
+    until(
+        "the pane's daemon to save that the pane floats",
+        || std::fs::read_to_string(&state).is_ok_and(|saved| saved.contains("\"window_float\"")),
+        String::new,
+    );
+    state
+}
+
+#[test]
+fn a_pane_on_another_daemon_floats_and_is_kept_while_that_daemon_is_unreachable() {
+    let _turn = quiet_session();
+    let TwoDaemons { workstation, mut other, other_name, pane } = two_daemons();
+    let mut control = workstation.connect();
+
+    assert_ok(&set("window-1", other_name, pane, Change::Float(bounds(0.1))));
+    until(
+        "the other daemon's pane to be drawn floating",
+        || floats("window-1") == [pane.to_string()],
+        || format!("{:?}", floats("window-1")),
+    );
+    assert_eq!(
+        floats_over(&mut other.connect(), pane),
+        Some("window-1".to_string()),
+        "the pane's daemon was told by this window, which hears both"
+    );
+
+    until_saved_floating(&other);
+    other.kill();
+    // Changes that have the two accounts compared again while one of them is a guess.
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::CreateTab(CreateTab { take_focus: true, ..CreateTab::default() }),
+    )));
+    assert_ok(&set("window-1", other_name, pane, Change::Bounds(bounds(0.2))));
+    let settled = quiet(&mut control);
+    assert_eq!(kept(&settled, "window-1"), [pane.to_string()], "the place was dropped");
+    assert_eq!(floats("window-1"), [pane.to_string()], "the pane left the window");
+
+    other.restart();
+    until("the pane's daemon to be heard again", || runs(&mut other.connect(), pane), String::new);
+    let settled = quiet(&mut control);
+    assert_eq!(kept(&settled, "window-1"), [pane.to_string()]);
+    assert_eq!(
+        floats_over(&mut other.connect(), pane),
+        Some("window-1".to_string()),
+        "a pane that was only unreachable was hidden"
+    );
+    assert_eq!(floats("window-1"), [pane.to_string()]);
+}
+
+#[test]
+fn a_pane_gone_while_its_daemon_was_away_loses_its_place_once_the_daemon_is_heard() {
+    let _turn = quiet_session();
+    let TwoDaemons { workstation, mut other, other_name, pane } = two_daemons();
+    let mut control = workstation.connect();
+    assert_ok(&set("window-1", other_name, pane, Change::Float(bounds(0.1))));
+    until_workspace(&mut control, "the daemon to keep the pane's place", |workspace| {
+        kept(workspace, "window-1") == [pane.to_string()]
+    });
+    until("the pane to be drawn floating", || floats("window-1") == [pane], String::new);
+
+    let state = until_saved_floating(&other);
+    other.kill();
+    std::fs::remove_file(state).expect("the daemon saved its panes");
+    other.restart();
+
+    until_workspace(&mut control, "the place of a pane that is gone to be dropped", |workspace| {
+        kept(workspace, "window-1").is_empty()
+    });
+    assert!(floats("window-1").is_empty());
+}

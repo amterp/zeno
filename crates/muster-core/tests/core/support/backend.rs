@@ -184,6 +184,8 @@ pub(crate) fn read_pane(given: &Value) -> Pane {
     Pane {
         id: PaneId::new(text(given, "id")),
         quick_terminal: false,
+        window_float: None,
+        window_float_rev: 0,
         kind: if let Some(canvas) = given.get("canvas") {
             use muster_core::canvas::{CanvasInfo, CanvasKind, CanvasMetadata};
             PaneKind::Canvas(CanvasMetadata {

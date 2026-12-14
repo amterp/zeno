@@ -804,14 +804,14 @@ fn a_window_follows_its_display_away_and_back_and_its_recorded_frame_stays() {
 
 /// A session whose panes are not watched for bridges and whose frames are sent without the
 /// wait that makes a drag one request.
-fn quiet_session() -> muster::testing::Turn {
+pub(crate) fn quiet_session() -> muster::testing::Turn {
     let turn = muster::testing::fresh_session();
     muster::testing::set_typeable_deadline(Duration::ZERO);
     muster::testing::set_workspace_frame_settle(Duration::ZERO);
     turn
 }
 
-fn start(daemon: &Daemon, config: &std::path::Path) {
+pub(crate) fn start(daemon: &Daemon, config: &std::path::Path) {
     forget_events();
     muster::ffi::muster_set_event_callback(Some(note));
     assert_ok(&answer(&Request::new(request::Payload::Startup(Startup {
@@ -827,7 +827,7 @@ fn arrangement(daemon: &Daemon, window: &str) -> PathBuf {
 }
 
 /// Opens `window-1` onto a tab, and answers the tab.
-fn one_window(daemon: &Daemon, config: &std::path::Path) -> String {
+pub(crate) fn one_window(daemon: &Daemon, config: &std::path::Path) -> String {
     start(daemon, config);
     assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow::default()))));
     until("the first window to open onto a tab", || showing_in("window-1").is_some(), String::new);
@@ -835,7 +835,7 @@ fn one_window(daemon: &Daemon, config: &std::path::Path) -> String {
 }
 
 /// Opens `window-1` and `window-2`, each onto a tab of its own, and answers the two tabs.
-fn two_windows(daemon: &Daemon, config: &std::path::Path) -> (String, String) {
+pub(crate) fn two_windows(daemon: &Daemon, config: &std::path::Path) -> (String, String) {
     let first = one_window(daemon, config);
     assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
         state_path: arrangement(daemon, "window-2").to_string_lossy().into_owned(),
@@ -849,16 +849,16 @@ fn two_windows(daemon: &Daemon, config: &std::path::Path) -> (String, String) {
     (first, showing_in("window-2").expect("just waited for it"))
 }
 
-fn in_window(window: &str, payload: request::Payload) -> Request {
+pub(crate) fn in_window(window: &str, payload: request::Payload) -> Request {
     Request::new(payload).for_window(window)
 }
 
-fn answer(request: &Request) -> Response {
+pub(crate) fn answer(request: &Request) -> Response {
     let reply = muster::dispatch(&request.encode_to_vec());
     Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
 }
 
-fn focus_tab(window: &str, tab: &str) {
+pub(crate) fn focus_tab(window: &str, tab: &str) {
     assert_ok(&answer(&in_window(
         window,
         request::Payload::FocusTab(FocusTab { tab_id: tab.to_string(), ..FocusTab::default() }),
@@ -912,7 +912,7 @@ fn report_displays(displays: &[report_displays::Display]) {
     }))));
 }
 
-fn read_window(window: &str) -> muster::proto::Window {
+pub(crate) fn read_window(window: &str) -> muster::proto::Window {
     match answer(&in_window(window, request::Payload::ReadWindow(ReadWindow::default()))).payload {
         Some(response::Payload::Window(answer)) => answer,
         other => panic!("asking {window} what it shows answered {other:?}"),
@@ -920,7 +920,7 @@ fn read_window(window: &str) -> muster::proto::Window {
 }
 
 /// The tabs a window lists, in its order.
-fn listed(window: &str) -> Vec<String> {
+pub(crate) fn listed(window: &str) -> Vec<String> {
     read_window(window)
         .roster
         .iter()
@@ -945,7 +945,7 @@ fn forget_events() {
     EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
 }
 
-fn last_view(window: &str) -> Option<muster::proto::ViewChanged> {
+pub(crate) fn last_view(window: &str) -> Option<muster::proto::ViewChanged> {
     let events = EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     events.iter().rev().find_map(|event| match &event.payload {
         Some(event::Payload::ViewChanged(view)) if event.window == window => Some(view.clone()),
@@ -954,14 +954,14 @@ fn last_view(window: &str) -> Option<muster::proto::ViewChanged> {
 }
 
 /// The tab a window was last told it shows.
-fn showing_in(window: &str) -> Option<String> {
+pub(crate) fn showing_in(window: &str) -> Option<String> {
     let view = last_view(window)?;
     view.tree.as_ref()?;
     Some(view.tab_id)
 }
 
 /// The pane a window's keyboard is on, from the last view sent to it.
-fn keyboard_in(window: &str) -> Option<String> {
+pub(crate) fn keyboard_in(window: &str) -> Option<String> {
     crate::view::keyboard_pane(&last_view(window)?)
 }
 
@@ -1039,7 +1039,7 @@ fn asking(ask: Ask) -> daemon_proto::request::Service {
 }
 
 /// The workspace as the daemon holds it, or an empty one while it keeps none.
-fn get(control: &mut Control) -> WorkspaceSnapshot {
+pub(crate) fn get(control: &mut Control) -> WorkspaceSnapshot {
     match control.ask(asking(Ask::Get(ask::Get {}))).answer.detail {
         Some(daemon_proto::answer::Detail::Workspace(workspace)) => workspace,
         _ => WorkspaceSnapshot::default(),
@@ -1047,12 +1047,12 @@ fn get(control: &mut Control) -> WorkspaceSnapshot {
 }
 
 /// Changes the workspace as something other than this window does.
-fn change(control: &mut Control, ask: Ask) {
+pub(crate) fn change(control: &mut Control, ask: Ask) {
     let asked = control.ask(asking(ask));
     assert_eq!(asked.outcome(), daemon_proto::Outcome::Done, "{}", asked.answer.reason);
 }
 
-fn until_workspace(
+pub(crate) fn until_workspace(
     control: &mut Control,
     what: &str,
     reached: impl Fn(&WorkspaceSnapshot) -> bool,
@@ -1070,7 +1070,7 @@ fn until_workspace(
 }
 
 /// Waits until the workspace has stopped changing, and answers it.
-fn quiet(control: &mut Control) -> WorkspaceSnapshot {
+pub(crate) fn quiet(control: &mut Control) -> WorkspaceSnapshot {
     let mut last = get(control);
     let mut still = 0;
     until(
@@ -1087,7 +1087,7 @@ fn quiet(control: &mut Control) -> WorkspaceSnapshot {
     last
 }
 
-fn window<'a>(workspace: &'a WorkspaceSnapshot, name: &str) -> &'a wire::Window {
+pub(crate) fn window<'a>(workspace: &'a WorkspaceSnapshot, name: &str) -> &'a wire::Window {
     workspace
         .windows
         .iter()

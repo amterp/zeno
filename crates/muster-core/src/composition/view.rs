@@ -40,6 +40,9 @@ pub struct View {
     pub tree: Option<ViewTree>,
     /// The tab's floats in back-to-front order. Minimized panes keep their placement.
     pub floating: Vec<ViewFloat>,
+    /// The panes floating over the window whichever tab it shows, in back-to-front order and
+    /// in front of every one of the tab's ([`View::floating_over_window`]).
+    pub window_floating: Vec<ViewFloat>,
     /// The pane filling the tab, when it is zoomed: the one the keyboard is on, wherever in the
     /// tab it runs, which is how a window draws a zoom.
     pub zoomed: Option<PaneKey>,
@@ -49,7 +52,8 @@ pub struct View {
     /// The pane Muster's keyboard feeds.
     pub keyboard: Option<PaneKey>,
     /// Every machine holding a part of the tab on screen that this window follows, with where its
-    /// panes' bridges dial, in the order its regions sit.
+    /// panes' bridges dial, in the order its regions sit, and then each other machine a pane
+    /// floating over the window runs on.
     pub machines: Vec<ViewMachine>,
     /// The group of the conversation pane with the keyboard.
     pub conversation: Option<GroupKey>,
@@ -311,6 +315,7 @@ impl View {
                 tab: None,
                 tree: None,
                 floating: Vec::new(),
+                window_floating: Vec::new(),
                 zoomed: None,
                 zoomed_panes: Vec::new(),
                 recorded_zoom: Vec::new(),
@@ -427,6 +432,7 @@ impl View {
             tab: Some(tab),
             tree,
             floating,
+            window_floating: Vec::new(),
             zoomed,
             zoomed_panes,
             recorded_zoom,
@@ -450,6 +456,42 @@ impl View {
     /// arrived, and a tree the daemon has contradicted since. A window in either state is still
     /// drawing the panes it had, and reported every one of them hidden, which is a pane painting
     /// frames and telling an agent that it needs surfacing.
+    /// This view with the window's own floating panes over it, which a tab switch leaves
+    /// where they are. `keyboard` is the one of them the window's keyboard is on, if any: it
+    /// takes the keyboard from the tab's pane while it is on screen.
+    #[must_use]
+    pub fn floating_over_window(
+        mut self,
+        floats: &[super::workspace::WindowFloat],
+        keyboard: Option<&PaneKey>,
+        machine: impl Fn(&DaemonId) -> ViewMachine,
+        pane: impl Fn(&DaemonId, &PaneId) -> ViewPane,
+    ) -> View {
+        for float in floats {
+            let shown = pane(&float.pane.daemon, &float.pane.pane);
+            if self.machines.iter().all(|held| held.daemon != float.pane.daemon) {
+                self.machines.push(machine(&float.pane.daemon));
+            }
+            if float.minimized {
+                self.showing.remove(&float.pane);
+            } else {
+                self.showing.insert(float.pane.clone());
+            }
+            if keyboard == Some(&float.pane) && !float.minimized {
+                self.keyboard = Some(float.pane.clone());
+                self.conversation =
+                    shown.conversation.clone().filter(|group| !group.daemon.as_str().is_empty());
+            }
+            self.window_floating.push(ViewFloat {
+                key: float.pane.clone(),
+                pane: Some(shown),
+                bounds: float.bounds,
+                minimized: float.minimized,
+            });
+        }
+        self
+    }
+
     pub fn showing(&self) -> &BTreeSet<PaneKey> {
         &self.showing
     }
@@ -552,8 +594,11 @@ impl View {
         let whole = Rect { x: 0.0, y: 0.0, width: 1.0, height: 1.0 };
         let mut places = self.tree.as_ref().map(|tree| places_in(tree, whole)).unwrap_or_default();
         places.extend(
-            self.floating.iter().filter(|float| !float.minimized && float.pane.is_some()).map(
-                |float| {
+            self.floating
+                .iter()
+                .chain(&self.window_floating)
+                .filter(|float| !float.minimized && float.pane.is_some())
+                .map(|float| {
                     let bounds = float.bounds;
                     (
                         float.key.clone(),
@@ -564,8 +609,7 @@ impl View {
                             height: bounds.height_fraction,
                         },
                     )
-                },
-            ),
+                }),
         );
         places
     }

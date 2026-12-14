@@ -440,6 +440,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::Mouse(mouse) => mouse_over(&mouse),
         request::Payload::SplitPane(split) => split_pane(window, &split, from_pane),
         request::Payload::SetFloatingPane(set) => set_floating_pane(window, &set),
+        request::Payload::SetWindowFloat(set) => set_window_float(window, &set),
         request::Payload::OpenCanvas(open) => open_canvas(window, open, from_pane),
         request::Payload::CanvasNavigate(navigate) => canvas_navigate(window, &navigate, from_pane),
         request::Payload::CanvasForward(forward) => canvas_forward(forward),
@@ -3791,6 +3792,39 @@ fn set_floating_pane(window: WindowId, set: &proto::SetFloatingPane) -> Response
     let tab = (!set.tab_id.is_empty()).then(|| TabId::new(&set.tab_id));
     relayed(
         session::set_floating(window, &PaneKey::new(&target.daemon, &pane), tab.as_ref(), change)
+            .map(|()| Response::ok()),
+    )
+}
+
+fn set_window_float(window: WindowId, set: &proto::SetWindowFloat) -> Response {
+    use muster_core::floating::{Bounds, Change, StackPosition};
+    use proto::set_window_float::Change as Asked;
+
+    let target = match target(window, &set.daemon_id, &set.pane_id) {
+        Ok(target) => target,
+        Err(refusal) => return *refusal,
+    };
+    let Some(pane) = target.pane else { return Response::failure("there is no pane to float") };
+    let bounds = |bounds: &proto::FloatingBounds| Bounds {
+        x_fraction: bounds.x_fraction,
+        y_fraction: bounds.y_fraction,
+        width_fraction: bounds.width_fraction,
+        height_fraction: bounds.height_fraction,
+    };
+    let change = match &set.change {
+        Some(Asked::Float(over)) => Change::Float(bounds(over)),
+        Some(Asked::Tile(_)) => Change::Tile,
+        Some(Asked::Bounds(to)) => Change::Bounds(bounds(to)),
+        Some(Asked::Minimized(minimized)) => Change::Minimized(*minimized),
+        Some(Asked::StackPosition(position)) => match proto::StackPosition::try_from(*position) {
+            Ok(proto::StackPosition::Front) => Change::StackPosition(StackPosition::Front),
+            Ok(proto::StackPosition::Back) => Change::StackPosition(StackPosition::Back),
+            _ => return Response::failure("choose the front or back of the stack"),
+        },
+        None => return Response::failure("the request carries no floating change"),
+    };
+    relayed(
+        session::set_window_float(window, &PaneKey::new(&target.daemon, &pane), change)
             .map(|()| Response::ok()),
     )
 }

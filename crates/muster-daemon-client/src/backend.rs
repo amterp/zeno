@@ -164,6 +164,16 @@ impl DaemonBackend {
         }
     }
 
+    fn window_float(
+        &self,
+        ask: proto::window_float_request::Ask,
+    ) -> Result<proto::Answer, Refusal> {
+        self.speaks_since(proto::version::WINDOW_FLOATS, "float a pane over a window")?;
+        let request =
+            session_request::Request::WindowFloat(proto::WindowFloatRequest { ask: Some(ask) });
+        self.ask(Service::Session(proto::SessionRequest { request: Some(request) }))
+    }
+
     fn pane_request(&self, request: pane_request::Request) -> Result<proto::Answer, Refusal> {
         self.ask(Service::Pane(proto::PaneRequest { request: Some(request) }))
     }
@@ -794,6 +804,26 @@ impl BackendChannel for DaemonBackend {
                     Some(tab.to_string()),
                     change,
                 ))?;
+                done
+            }
+            BackendIntent::FloatOverWindow { pane, workstation, window, rev } => {
+                use proto::window_float_request::{Ask, Float};
+                self.window_float(Ask::Float(Float {
+                    pane: pane.to_string(),
+                    workstation_daemon: workstation,
+                    window_id: window,
+                    rev,
+                }))?;
+                done
+            }
+            BackendIntent::LeaveWindowFloat { pane, rev, show } => {
+                use proto::window_float_request::{Ask, Release, Then};
+                let then = if show { Then::ShowBack } else { Then::Hide };
+                self.window_float(Ask::Release(Release {
+                    pane: pane.to_string(),
+                    rev,
+                    then: then.into(),
+                }))?;
                 done
             }
             BackendIntent::SetTabHidden { tab, hidden, name } => {

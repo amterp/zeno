@@ -174,35 +174,39 @@ pub(crate) fn backend_health(heard: &DaemonHealth) -> proto::BackendHealth {
 /// spelling for a field nobody set. The one place that is not good enough is the tree: a tab
 /// whose arrangement has not arrived is a different answer from a tab with no panes, so
 /// `tree` is an absent message rather than an empty one.
+fn floats(floats: &[muster_core::composition::ViewFloat]) -> Vec<proto::ViewFloat> {
+    floats
+        .iter()
+        .enumerate()
+        .map(|(stack_index, float)| {
+            let leaf = match &float.pane {
+                Some(pane) => proto::view_tree::Node::Pane(proto::ViewTreePane {
+                    daemon_id: float.key.daemon.to_string(),
+                    pane: Some(self::pane(pane)),
+                }),
+                None => proto::view_tree::Node::Unreachable(proto::ViewTreeUnreachable {
+                    daemon_id: float.key.daemon.to_string(),
+                    pane_id: float.key.pane.to_string(),
+                }),
+            };
+            proto::ViewFloat {
+                leaf: Some(proto::ViewTree { node: Some(leaf) }),
+                placement: Some(float_placement(muster_core::floating::Placement {
+                    bounds: float.bounds,
+                    minimized: float.minimized,
+                    stack_index,
+                })),
+            }
+        })
+        .collect()
+}
+
 pub(crate) fn view(view: &View) -> proto::ViewChanged {
     proto::ViewChanged {
         tab_id: view.tab.as_ref().map(ToString::to_string).unwrap_or_default(),
         tree: view.tree.as_ref().map(tree),
-        floating: view
-            .floating
-            .iter()
-            .enumerate()
-            .map(|(stack_index, float)| {
-                let leaf = match &float.pane {
-                    Some(pane) => proto::view_tree::Node::Pane(proto::ViewTreePane {
-                        daemon_id: float.key.daemon.to_string(),
-                        pane: Some(self::pane(pane)),
-                    }),
-                    None => proto::view_tree::Node::Unreachable(proto::ViewTreeUnreachable {
-                        daemon_id: float.key.daemon.to_string(),
-                        pane_id: float.key.pane.to_string(),
-                    }),
-                };
-                proto::ViewFloat {
-                    leaf: Some(proto::ViewTree { node: Some(leaf) }),
-                    placement: Some(float_placement(muster_core::floating::Placement {
-                        bounds: float.bounds,
-                        minimized: float.minimized,
-                        stack_index,
-                    })),
-                }
-            })
-            .collect(),
+        floating: floats(&view.floating),
+        window_floating: floats(&view.window_floating),
         zoomed_pane_id: view
             .zoomed
             .as_ref()

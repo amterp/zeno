@@ -175,6 +175,13 @@ fn asks_a_closed_window(payload: &request::Payload) -> bool {
 /// forward: ⌘⇧A and a pane's banner pick a pane wherever it is, and showing it here would take
 /// its terminals from the window showing them.
 pub(crate) fn focus(asked: WindowId, daemon: &DaemonId, pane: &PaneId) -> Result<(), Refusal> {
+    if let Some(over) = super::window_floats::focus(&PaneKey::new(daemon, pane)) {
+        publish("focus");
+        if over != asked {
+            raise(over);
+        }
+        return Ok(());
+    }
     // Going to a hidden pane brings it back first, into the window that asked: a banner about
     // it, the chord to whatever asks, and a click on its row all mean "show me this".
     if is_hidden(daemon, pane) {

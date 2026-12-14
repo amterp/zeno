@@ -613,6 +613,8 @@ fn label_change(before: &Pane, now: &Pane) -> Option<Change> {
         || before.compactable != now.compactable
         || before.clearable != now.clearable
         || before.quiet != now.quiet
+        || before.window_float != now.window_float
+        || before.window_float_rev != now.window_float_rev
         || before.name != now.name
         || before.callsign != now.callsign
     {

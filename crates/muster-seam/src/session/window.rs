@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use muster_core::attention::GroupKey;
+use muster_core::composition::workspace::WindowFloat;
 use muster_core::composition::{
     Composition, Daemon, DaemonId, PaneKey, Presentation, Saved, WindowName,
 };
@@ -89,6 +90,14 @@ pub(crate) struct Window {
     /// Spans the daemons, because a step back from a devenv pane can land on a laptop one.
     pub(super) focus_history: FocusHistory,
     pub(super) last_keyboard: Option<PaneKey>,
+
+    /// The panes floating over this window whichever tab it shows, from the back of its stack
+    /// to the front: the copy a person moves and resizes, which the workstation's daemon is
+    /// sent after (`window_floats`).
+    pub(super) floating: Vec<WindowFloat>,
+    /// The one of them the keyboard is on, in place of the pane it is on in the tab showing.
+    /// It stays there through a tab switch, as the pane does.
+    pub(super) float_keyboard: Option<PaneKey>,
 
     /// The panes whose helpers this window's agent list lists under their rows, a line apiece.
     ///
@@ -248,6 +257,8 @@ impl Default for Window {
             armed: None,
             focus_history: FocusHistory::new(),
             last_keyboard: None,
+            floating: Vec::new(),
+            float_keyboard: None,
             helpers_open: BTreeSet::new(),
             sent: Sent::default(),
             arrangement: None,
@@ -264,6 +275,16 @@ impl Default for Window {
 }
 
 impl Window {
+    pub(super) fn window_float(&self, pane: &PaneKey) -> Option<&WindowFloat> {
+        self.floating.iter().find(|float| &float.pane == pane)
+    }
+
+    /// The floating pane the keyboard is on, while it is one a person can see.
+    pub(super) fn float_with_keyboard(&self) -> Option<&PaneKey> {
+        let pane = self.float_keyboard.as_ref()?;
+        self.window_float(pane).is_some_and(|float| !float.minimized).then_some(pane)
+    }
+
     /// What a window is once somebody has closed it: its name and its arrangement, attached to
     /// the machines it was, and nothing else.
     ///

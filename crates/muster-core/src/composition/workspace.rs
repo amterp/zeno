@@ -13,9 +13,23 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use super::holding::WindowName;
 use super::presentation::{FontSizes, Frame, Presentation};
-use super::record::{Daemon, DaemonId};
+use super::record::{Daemon, DaemonId, PaneKey};
 use super::saved::{Saved, SavedTab};
+use crate::floating::{Bounds, StackPosition};
 use crate::mirror::backend::{PaneId, TabId};
+
+/// A pane floating over whichever tab its window shows, as the workstation's daemon keeps it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WindowFloat {
+    pub pane: PaneKey,
+    /// Fractions of the window's content area.
+    pub bounds: Bounds,
+    pub minimized: bool,
+    /// The daemon's count of the decisions that put the pane here, which a move, a resize and a
+    /// restack leave alone. On a float the daemon has not been told of yet, the pane's own
+    /// count as it was read, which the daemon's will be above.
+    pub rev: u64,
+}
 
 /// A screen a shell reported, in logical points measured from the primary screen's top left.
 #[derive(Debug, Clone, PartialEq)]
@@ -40,6 +54,8 @@ pub struct WorkspaceWindow {
     pub presentation: Presentation,
     pub display_id: Option<String>,
     pub open: bool,
+    /// The panes floating over the window, from the back of its stack to the front.
+    pub floating: Vec<WindowFloat>,
 }
 
 impl WorkspaceWindow {
@@ -62,7 +78,13 @@ impl WorkspaceWindow {
             presentation: Presentation { frame, ..saved.presentation.clone() },
             display_id,
             open,
+            floating: Vec::new(),
         }
+    }
+
+    #[must_use]
+    pub fn float(&self, pane: &PaneKey) -> Option<&WindowFloat> {
+        self.floating.iter().find(|float| &float.pane == pane)
     }
 
     fn holds(&self, tab: &TabId) -> bool {
@@ -84,6 +106,9 @@ pub struct WorkspaceShared {
 pub struct Workspace {
     /// Rises by one with each change the daemon makes.
     pub rev: u64,
+    /// The identity of the daemon keeping this workspace, which a pane floating over one of
+    /// its windows names. Empty from a daemon that does not say.
+    pub daemon_identity: String,
     pub windows: Vec<WorkspaceWindow>,
     pub focused_window: Option<WindowName>,
     pub shared: WorkspaceShared,
@@ -138,6 +163,30 @@ pub enum WorkspaceChange {
         window: WindowName,
         open: bool,
     },
+    /// A pane floating over `window` in front of the window's others: one that floated over
+    /// no window, over another, or here by an older decision.
+    PutFloat {
+        window: WindowName,
+        float: WindowFloat,
+    },
+    SetFloat {
+        pane: PaneKey,
+        change: FloatChange,
+    },
+    /// A pane that floats over no window any more. `rev` is the place's, so that a daemon
+    /// holding a newer place for the pane keeps it.
+    DropFloat {
+        pane: PaneKey,
+        rev: u64,
+    },
+}
+
+/// One thing about a floating pane's place that leaves it floating where it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum FloatChange {
+    Bounds(Bounds),
+    Minimized(bool),
+    Stack(StackPosition),
 }
 
 /// The steps that turn `from` into `to`, in an order that can be carried out one at a time
@@ -153,7 +202,12 @@ pub fn changes(from: &[WorkspaceWindow], to: &[WorkspaceWindow]) -> Vec<Workspac
 
     for window in to {
         if !known.contains(&window.name) {
-            let added = WorkspaceWindow { tabs: Vec::new(), showing: None, ..window.clone() };
+            let added = WorkspaceWindow {
+                tabs: Vec::new(),
+                showing: None,
+                floating: Vec::new(),
+                ..window.clone()
+            };
             steps.push(WorkspaceChange::AddWindow(added));
         }
     }
@@ -196,6 +250,11 @@ pub fn changes(from: &[WorkspaceWindow], to: &[WorkspaceWindow]) -> Vec<Workspac
         }
         chrome(before, window, &mut steps);
     }
+    let mut stood = from.to_vec();
+    for step in &steps {
+        carry_out(&mut stood, step);
+    }
+    floats(stood, to, &mut steps);
 
     for window in from {
         if !to.iter().any(|kept| kept.name == window.name) {
@@ -296,7 +355,108 @@ pub fn carry_out(windows: &mut Vec<WorkspaceWindow>, step: &WorkspaceChange) {
         WorkspaceChange::SetOpen { window, open } => {
             if let Some(at) = at(windows, window) {
                 windows[at].open = *open;
+                if !open {
+                    windows[at].floating.clear();
+                }
             }
+        }
+        WorkspaceChange::PutFloat { window, float } => put_float(windows, window, float),
+        WorkspaceChange::SetFloat { pane, change } => set_float(windows, pane, *change),
+        WorkspaceChange::DropFloat { pane, rev } => {
+            for window in windows.iter_mut() {
+                window.floating.retain(|held| &held.pane != pane || held.rev > *rev);
+            }
+        }
+    }
+}
+
+fn put_float(windows: &mut [WorkspaceWindow], window: &WindowName, float: &WindowFloat) {
+    let Some(at) = windows.iter().position(|held| &held.name == window) else { return };
+    for window in windows.iter_mut() {
+        window.floating.retain(|held| held.pane != float.pane);
+    }
+    windows[at].floating.push(float.clone());
+}
+
+fn set_float(windows: &mut [WorkspaceWindow], pane: &PaneKey, change: FloatChange) {
+    let Some(window) = windows.iter_mut().find(|window| window.float(pane).is_some()) else {
+        return;
+    };
+    let Some(at) = window.floating.iter().position(|held| &held.pane == pane) else { return };
+    match change {
+        FloatChange::Bounds(bounds) => window.floating[at].bounds = bounds,
+        FloatChange::Minimized(minimized) => window.floating[at].minimized = minimized,
+        FloatChange::Stack(position) => {
+            let float = window.floating.remove(at);
+            let index = position.index(window.floating.len() + 1);
+            window.floating.insert(index, float);
+        }
+    }
+}
+
+/// The steps that leave every window of `to` with its floating panes, given the windows as
+/// they stand once `to`'s tabs and chrome are in place.
+fn floats(
+    mut reached: Vec<WorkspaceWindow>,
+    to: &[WorkspaceWindow],
+    steps: &mut Vec<WorkspaceChange>,
+) {
+    let mut take = |step: WorkspaceChange, reached: &mut Vec<WorkspaceWindow>| {
+        carry_out(reached, &step);
+        steps.push(step);
+    };
+    let kept: BTreeSet<&PaneKey> =
+        to.iter().flat_map(|window| &window.floating).map(|float| &float.pane).collect();
+    let dropped: Vec<WindowFloat> = reached
+        .iter()
+        .flat_map(|window| &window.floating)
+        .filter(|float| !kept.contains(&float.pane))
+        .cloned()
+        .collect();
+    for float in dropped {
+        take(WorkspaceChange::DropFloat { pane: float.pane, rev: float.rev }, &mut reached);
+    }
+    for window in to {
+        let held = |reached: &[WorkspaceWindow]| {
+            reached
+                .iter()
+                .find(|reached| reached.name == window.name)
+                .map(|reached| reached.floating.clone())
+                .unwrap_or_default()
+        };
+        for float in &window.floating {
+            let before = held(&reached).into_iter().find(|held| held.pane == float.pane);
+            let Some(before) = before.filter(|before| before.rev == float.rev) else {
+                let step =
+                    WorkspaceChange::PutFloat { window: window.name.clone(), float: float.clone() };
+                take(step, &mut reached);
+                continue;
+            };
+            let mut set = |change| {
+                take(WorkspaceChange::SetFloat { pane: float.pane.clone(), change }, &mut reached);
+            };
+            if before.bounds != float.bounds {
+                set(FloatChange::Bounds(float.bounds));
+            }
+            if before.minimized != float.minimized {
+                set(FloatChange::Minimized(float.minimized));
+            }
+        }
+        // A pane brought to the front goes behind none, so the panes left alone are those at
+        // the back of `to` that already stand in its order.
+        let order: Vec<PaneKey> = held(&reached).into_iter().map(|held| held.pane).collect();
+        let place = |pane: &PaneKey| order.iter().position(|held| held == pane);
+        let mut settled = 0;
+        while settled < window.floating.len()
+            && (settled == 0
+                || place(&window.floating[settled - 1].pane)
+                    < place(&window.floating[settled].pane))
+        {
+            settled += 1;
+        }
+        for float in &window.floating[settled..] {
+            let change = FloatChange::Stack(StackPosition::Front);
+            take(WorkspaceChange::SetFloat { pane: float.pane.clone(), change }, &mut reached);
         }
     }
 }
@@ -412,6 +572,16 @@ mod tests {
             presentation: Presentation::default(),
             display_id: None,
             open: true,
+            floating: Vec::new(),
+        }
+    }
+
+    fn float(pane: &str, rev: u64) -> WindowFloat {
+        WindowFloat {
+            pane: PaneKey::new(&DaemonId::new("local"), &PaneId::new(pane)),
+            bounds: Bounds::CENTERED,
+            minimized: false,
+            rev,
         }
     }
 
@@ -557,6 +727,89 @@ mod tests {
         closed[0].open = false;
         assert_eq!(
             arrives(&folded, &closed),
+            [WorkspaceChange::SetOpen { window: WindowName::new("window-1"), open: false }]
+        );
+    }
+
+    #[test]
+    fn a_pane_newly_floating_is_put_and_one_that_stopped_is_dropped_at_its_rev() {
+        let mut from = [window("window-1", &["a"])];
+        from[0].floating = vec![float("gone", 4)];
+        let mut to = from.clone();
+        to[0].floating = vec![float("new", 2)];
+
+        assert_eq!(
+            arrives(&from, &to),
+            [
+                WorkspaceChange::DropFloat { pane: float("gone", 4).pane, rev: 4 },
+                WorkspaceChange::PutFloat {
+                    window: WindowName::new("window-1"),
+                    float: float("new", 2)
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn a_float_moved_to_another_window_or_placed_anew_is_put_and_not_dropped() {
+        let mut from = [window("window-1", &["a"]), window("window-2", &["b"])];
+        from[0].floating = vec![float("moves", 1), float("placed-again", 1)];
+        let mut to = from.clone();
+        to[0].floating = vec![float("placed-again", 3)];
+        to[1].floating = vec![float("moves", 1)];
+
+        let steps = arrives(&from, &to);
+
+        assert_eq!(steps.len(), 2, "{steps:?}");
+        assert!(steps.iter().all(|step| matches!(step, WorkspaceChange::PutFloat { .. })));
+    }
+
+    #[test]
+    fn a_move_a_minimize_and_a_restack_are_each_one_step_naming_the_pane() {
+        let mut from = [window("window-1", &["a"])];
+        from[0].floating = vec![float("back", 1), float("middle", 1), float("front", 1)];
+        let mut to = from.clone();
+        to[0].floating[2].bounds.x_fraction = 0.3;
+        to[0].floating[1].minimized = true;
+        let pane = |at: usize| from[0].floating[at].pane.clone();
+
+        assert_eq!(
+            arrives(&from, &to),
+            [
+                WorkspaceChange::SetFloat { pane: pane(1), change: FloatChange::Minimized(true) },
+                WorkspaceChange::SetFloat {
+                    pane: pane(2),
+                    change: FloatChange::Bounds(to[0].floating[2].bounds)
+                },
+            ]
+        );
+
+        let mut raised = from.clone();
+        let back = raised[0].floating.remove(0);
+        raised[0].floating.push(back);
+        assert_eq!(
+            arrives(&from, &raised),
+            [WorkspaceChange::SetFloat {
+                pane: pane(0),
+                change: FloatChange::Stack(StackPosition::Front)
+            }]
+        );
+
+        let mut reversed = from.clone();
+        reversed[0].floating.reverse();
+        assert_eq!(arrives(&from, &reversed).len(), 2, "the pane at the back stays");
+    }
+
+    #[test]
+    fn a_window_that_closes_loses_its_floats_without_a_step_for_each() {
+        let mut from = [window("window-1", &["a"])];
+        from[0].floating = vec![float("over", 1)];
+        let mut to = from.clone();
+        to[0].open = false;
+        to[0].floating.clear();
+
+        assert_eq!(
+            arrives(&from, &to),
             [WorkspaceChange::SetOpen { window: WindowName::new("window-1"), open: false }]
         );
     }

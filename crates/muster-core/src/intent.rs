@@ -432,6 +432,23 @@ pub enum BackendIntent {
         change: crate::floating::Change,
     },
 
+    /// Has a pane float over a window of the workstation whose daemon has that identity, out
+    /// of whatever tab holds it. `rev` is the workstation's count for the place it keeps.
+    FloatOverWindow {
+        pane: PaneId,
+        workstation: String,
+        window: String,
+        rev: u64,
+    },
+
+    /// Has a pane stop floating over a window: back where it was before it floated when
+    /// `show`, and hidden otherwise. Refused when the pane's own count is above `rev`.
+    LeaveWindowFloat {
+        pane: PaneId,
+        rev: u64,
+        show: bool,
+    },
+
     /// Hides a tab from every window, or brings it back, its panes arranged as they were: how a
     /// parent's helpers come forward together and go back (MIP-7, section 5).
     SetTabHidden {

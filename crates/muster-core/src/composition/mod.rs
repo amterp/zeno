@@ -47,4 +47,4 @@ pub use record::{
     Composition, Daemon, DaemonId, Endpoint, MusterTab, PaneKey, Region, RegionId, TabKey,
 };
 pub use saved::{Restorable, Saved, SavedRegion, SavedTab};
-pub use view::{Rect, Step, View, ViewMachine, ViewPane, ViewTree, places_in};
+pub use view::{Rect, Step, View, ViewFloat, ViewMachine, ViewPane, ViewTree, places_in};

@@ -1,11 +1,12 @@
 //! The windows' workspace, between the daemon protocol and `muster_core`'s account of it.
 
 use muster_core::composition::workspace::{
-    Display, Workspace, WorkspaceChange, WorkspaceShared, WorkspaceWindow,
+    Display, FloatChange, WindowFloat, Workspace, WorkspaceChange, WorkspaceShared, WorkspaceWindow,
 };
 use muster_core::composition::{
     Daemon, DaemonId, Endpoint, Frame, PaneKey, Presentation, SavedRegion, SavedTab, WindowName,
 };
+use muster_core::floating::{Bounds, StackPosition};
 use muster_core::mirror::backend::{PaneId, TabId};
 use muster_daemon_proto as proto;
 use proto::workspace_request::{self as request, Ask};
@@ -16,6 +17,7 @@ use proto::workspace_snapshot as wire;
 pub fn read(snapshot: proto::WorkspaceSnapshot) -> Workspace {
     Workspace {
         rev: snapshot.workspace_rev,
+        daemon_identity: snapshot.daemon_identity,
         windows: snapshot.windows.into_iter().map(read_window).collect(),
         focused_window: snapshot.focused_window.map(WindowName::new),
         shared: WorkspaceShared {
@@ -77,6 +79,8 @@ fn read_frame(frame: wire::Frame) -> Frame {
 
 fn read_window(window: wire::Window) -> WorkspaceWindow {
     let presentation = window.presentation.unwrap_or_default();
+    let mut floating = window.floating;
+    floating.sort_by_key(|float| float.z_order);
     WorkspaceWindow {
         name: WindowName::new(window.window_id),
         tabs: window.tabs.into_iter().map(read_tab).collect(),
@@ -92,6 +96,33 @@ fn read_window(window: wire::Window) -> WorkspaceWindow {
         },
         display_id: window.display_id,
         open: window.open,
+        floating: floating
+            .into_iter()
+            .map(|float| WindowFloat {
+                pane: PaneKey::new(&DaemonId::new(float.daemon), &PaneId::new(float.pane_id)),
+                bounds: float.bounds.map_or(Bounds::CENTERED, read_bounds),
+                minimized: float.minimized,
+                rev: float.rev,
+            })
+            .collect(),
+    }
+}
+
+fn read_bounds(bounds: proto::FloatingBounds) -> Bounds {
+    Bounds {
+        x_fraction: bounds.x_fraction,
+        y_fraction: bounds.y_fraction,
+        width_fraction: bounds.width_fraction,
+        height_fraction: bounds.height_fraction,
+    }
+}
+
+fn bounds(bounds: Bounds) -> proto::FloatingBounds {
+    proto::FloatingBounds {
+        x_fraction: bounds.x_fraction,
+        y_fraction: bounds.y_fraction,
+        width_fraction: bounds.width_fraction,
+        height_fraction: bounds.height_fraction,
     }
 }
 
@@ -151,8 +182,8 @@ fn tab(tab: &SavedTab) -> wire::Tab {
 /// The request that has the daemon make one step.
 pub fn ask(change: &WorkspaceChange) -> Ask {
     match change {
-        // Whole, which is right only because the daemon has no such window: a window it has
-        // holds parts this account of it does not carry, its floating panes among them.
+        // Whole, which is right only because the daemon has no such window. Its floating
+        // panes are put by steps of their own, which is what gives each one its rev.
         WorkspaceChange::AddWindow(window) => Ask::PutWindow(request::PutWindow {
             window: Some(wire::Window {
                 window_id: window.name.to_string(),
@@ -202,6 +233,36 @@ pub fn ask(change: &WorkspaceChange) -> Ask {
         WorkspaceChange::SetOpen { window, open } => {
             Ask::SetOpen(request::SetOpen { window_id: window.to_string(), open: *open })
         }
+        WorkspaceChange::PutFloat { window, float } => Ask::PutFloat(request::PutFloat {
+            window_id: window.to_string(),
+            daemon: float.pane.daemon.to_string(),
+            pane_id: float.pane.pane.to_string(),
+            bounds: Some(bounds(float.bounds)),
+            minimized: float.minimized,
+            above_rev: float.rev,
+        }),
+        WorkspaceChange::SetFloat { pane, change } => Ask::SetFloat(request::SetFloat {
+            daemon: pane.daemon.to_string(),
+            pane_id: pane.pane.to_string(),
+            change: Some(match change {
+                FloatChange::Bounds(to) => request::set_float::Change::Bounds(bounds(*to)),
+                FloatChange::Minimized(minimized) => {
+                    request::set_float::Change::Minimized(*minimized)
+                }
+                FloatChange::Stack(position) => request::set_float::Change::StackPosition(
+                    match position {
+                        StackPosition::Front => proto::StackPosition::Front,
+                        StackPosition::Back => proto::StackPosition::Back,
+                    }
+                    .into(),
+                ),
+            }),
+        }),
+        WorkspaceChange::DropFloat { pane, rev } => Ask::DropFloat(request::DropFloat {
+            daemon: pane.daemon.to_string(),
+            pane_id: pane.pane.to_string(),
+            rev: *rev,
+        }),
     }
 }
 

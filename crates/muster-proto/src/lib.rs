@@ -186,6 +186,7 @@ pub fn names(payload: &request::Payload) -> Option<Names<'_>> {
         Payload::ClosePane(close) => pane(&close.pane_id),
         Payload::SplitPane(split) => pane(&split.pane_id),
         Payload::SetFloatingPane(set) => pane(&set.pane_id),
+        Payload::SetWindowFloat(set) => pane(&set.pane_id),
         Payload::OpenCanvas(open) => match open.placement.as_ref()? {
             open_canvas::Placement::Beside(beside) => pane(&beside.pane_id),
             open_canvas::Placement::NewTab(tab) => pane(&tab.pane_id),
@@ -255,6 +256,7 @@ pub fn typed_panes(payload: &mut request::Payload) -> Vec<&mut String> {
         Payload::ClosePane(close) => vec![&mut close.pane_id],
         Payload::SplitPane(split) => vec![&mut split.pane_id, &mut split.parent],
         Payload::SetFloatingPane(set) => vec![&mut set.pane_id],
+        Payload::SetWindowFloat(set) => vec![&mut set.pane_id],
         Payload::OpenCanvas(open) => match open.placement.as_mut() {
             Some(open_canvas::Placement::Beside(beside)) => vec![&mut beside.pane_id],
             Some(open_canvas::Placement::NewTab(tab)) => vec![&mut tab.pane_id],

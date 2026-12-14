@@ -425,6 +425,14 @@ impl Follower {
         })
     }
 
+    /// Whether the daemon floats a pane over a window and keeps a place for one. False while
+    /// not connected.
+    pub fn speaks_window_floats(&self) -> bool {
+        self.connection.control().is_some_and(|control| {
+            control.welcome().protocol.unwrap_or_default().minor >= proto::version::WINDOW_FLOATS
+        })
+    }
+
     /// Asks the daemon to change the workspace it keeps, for the caller to wait on. None while
     /// not connected.
     pub fn workspace(&self, request: proto::WorkspaceRequest) -> Option<Pending> {

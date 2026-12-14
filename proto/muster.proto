@@ -157,6 +157,7 @@ message Request {
     ReportLinkRules report_link_rules = 251;
     ReportCanvasScriptErrors report_canvas_script_errors = 240;
     TerminalLinkClick terminal_link_click = 270;
+    SetWindowFloat set_window_float = 280;
     SetQuickTerminal set_quick_terminal = 260;
     ReportQuickTerminalHotkey report_quick_terminal_hotkey = 261;
     QuickTerminalInput quick_terminal_input = 262;
@@ -4772,6 +4773,10 @@ message ViewChanged {
   repeated ViewMachine machines = 7;
   // Back to front, including minimized panes.
   repeated ViewFloat floating = 8;
+  // The panes floating over the window whichever tab it shows, back to front and in front of
+  // every pane in `floating`, including minimized panes. Their bounds are fractions of the
+  // same area a tab's floating panes are placed in. Present with no tab on screen too.
+  repeated ViewFloat window_floating = 25;
 
   // The group of the conversation pane with the keyboard, empty otherwise.
   string conversation_daemon_id = 20;
@@ -4800,6 +4805,24 @@ message SetFloatingPane {
     bool minimized = 7;
     StackPosition stack_position = 8;
   }
+  message Tile {}
+}
+
+// Changes how a pane floats over a window, whichever tab the window shows. `float` takes the
+// pane out of the tab or the window that holds it and floats it over the window the request
+// is about; every other change is to a pane already floating over a window. A move, a resize,
+// a minimize and a restack change the view before any daemon answers.
+message SetWindowFloat {
+  string pane_id = 1;
+  string daemon_id = 2;
+  oneof change {
+    FloatingBounds float = 3;
+    Tile tile = 4;
+    FloatingBounds bounds = 5;
+    bool minimized = 6;
+    StackPosition stack_position = 7;
+  }
+  // Back where the pane was before it floated.
   message Tile {}
 }
 

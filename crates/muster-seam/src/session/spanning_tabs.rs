@@ -884,6 +884,13 @@ pub(crate) fn set_floating(
     change: muster_core::floating::Change,
 ) -> Result<(), Refusal> {
     use muster_core::floating::{Change, StackPosition};
+    if super::window_floats::floats(key) {
+        // A pane floating over its window has no tab to be floated in or tiled out of.
+        if matches!(change, Change::Float(_)) {
+            return Err(Refusal::Declined("the pane already floats over its window".into()));
+        }
+        return super::window_floats::change(window, key, change);
+    }
     let Some(tab) = tab_of(&key.daemon, &key.pane) else {
         return Err(Refusal::NotThere(format!("no pane {} on {}", key.pane, key.daemon)));
     };

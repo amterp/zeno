@@ -72,6 +72,10 @@ id_type!(
 pub struct Pane {
     pub id: PaneId,
     pub quick_terminal: bool,
+    /// The window the pane floats over, when it sits in no tab a window shows.
+    pub window_float: Option<crate::window_float::FloatsOver>,
+    /// The daemon's count of the decisions about whether the pane floats over a window.
+    pub window_float_rev: u64,
     pub kind: PaneKind<crate::canvas::CanvasMetadata>,
     /// The tab whose tree holds this pane. The daemon's record does not carry it, so the
     /// mirror sets it from the tab trees it holds, and whatever a backend passes is replaced.

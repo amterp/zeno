@@ -29,10 +29,11 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use muster_core::composition::workspace::{
-    Display, Workspace, WorkspaceChange, WorkspaceShared, WorkspaceWindow, changes, placement,
+    Display, FloatChange, Workspace, WorkspaceChange, WorkspaceShared, WorkspaceWindow, changes,
+    placement,
 };
 use muster_core::composition::{
-    Composition, DaemonId, Frame, Presentation, Saved, SavedTab, WindowName,
+    Composition, DaemonId, Frame, PaneKey, Presentation, Saved, SavedTab, WindowName,
 };
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
@@ -43,7 +44,9 @@ use muster_daemon_client::convert::workspace as wire;
 use muster_daemon_proto as daemon_proto;
 use muster_daemon_proto::install;
 
-use super::{SESSION, Session, WindowId, lifecycle, patience, publish, reconcile_every_daemon};
+use super::{
+    SESSION, Session, WindowId, lifecycle, patience, publish, reconcile_every_daemon, window_floats,
+};
 use crate::ffi;
 use crate::holding::named_after_a_process;
 use crate::proto::{Event, RaiseWindow, ReopenWindow, WindowFrameChanged, WindowRect, event};
@@ -145,12 +148,63 @@ pub(super) struct Sync {
     raising: Option<WindowName>,
     raise_sent: Option<WindowName>,
     displays: Vec<Display>,
+    /// What was last done about each floating pane whose two daemons disagreed
+    /// ([`window_floats::settle`]).
+    floats_asked: BTreeMap<PaneKey, muster_core::window_float::Verdict>,
     queue: Arc<Queue>,
 }
 
 impl Sync {
     fn active(&self) -> bool {
         self.confirmed.is_some()
+    }
+}
+
+/// The daemon keeping the workspace, once one has reported one.
+pub(super) fn workstation(session: &Session) -> Option<DaemonId> {
+    session.workspace.daemon.clone().filter(|_| session.workspace.active())
+}
+
+/// The identity of the daemon keeping the workspace, which a pane floating over one of its
+/// windows names. None from a daemon that does not say.
+pub(super) fn identity(session: &Session) -> Option<String> {
+    let confirmed = session.workspace.confirmed.as_ref()?;
+    Some(confirmed.daemon_identity.clone()).filter(|identity| !identity.is_empty())
+}
+
+/// The daemon's account of the workspace while the windows here agree with it: every change
+/// made here has been sent and answered, and its answer applied.
+pub(super) fn settled(session: &Session) -> Option<&Workspace> {
+    let sync = &session.workspace;
+    if !sync.taken || sync.queue.lock().pending() {
+        return None;
+    }
+    sync.confirmed.as_ref()
+}
+
+pub(super) fn asked(session: &Session) -> &BTreeMap<PaneKey, muster_core::window_float::Verdict> {
+    &session.workspace.floats_asked
+}
+
+pub(super) fn asked_mut(
+    session: &mut Session,
+) -> &mut BTreeMap<PaneKey, muster_core::window_float::Verdict> {
+    &mut session.workspace.floats_asked
+}
+
+/// Takes a floating pane out of every window's record, open here or not. [`follow`] then owes
+/// the daemon the difference.
+pub(super) fn drop_float(session: &mut Session, pane: &PaneKey) {
+    for record in session.workspace.records.values_mut() {
+        record.floating.retain(|float| &float.pane != pane);
+    }
+}
+
+/// Has the floating panes' two accounts compared on the worker's thread, which may wait on a
+/// daemon where the thread a daemon's events arrive on may not.
+pub(super) fn settle_floats_later(session: &Session) {
+    if session.workspace.active() {
+        session.workspace.queue.settle_later();
     }
 }
 
@@ -172,12 +226,20 @@ enum Owed {
 impl Owed {
     /// Whether this makes `older` pointless: the same kind of request about the same thing.
     fn replaces(&self, older: &Owed) -> bool {
-        use WorkspaceChange::{PutTab, SetFrame, SetOpen, SetPresentation, ShowTab};
+        use WorkspaceChange::{PutTab, SetFloat, SetFrame, SetOpen, SetPresentation, ShowTab};
         match (self, older) {
             (Owed::Focus(_), Owed::Focus(_))
             | (Owed::Displays(_), Owed::Displays(_))
             | (Owed::Shared(_), Owed::Shared(_)) => true,
             (Owed::Change(new), Owed::Change(old)) => match (new, old) {
+                (
+                    SetFloat { pane: new, change: FloatChange::Bounds(_) },
+                    SetFloat { pane: old, change: FloatChange::Bounds(_) },
+                )
+                | (
+                    SetFloat { pane: new, change: FloatChange::Minimized(_) },
+                    SetFloat { pane: old, change: FloatChange::Minimized(_) },
+                ) => new == old,
                 (ShowTab { window: new, .. }, ShowTab { window: old, .. })
                 | (SetFrame { window: new, .. }, SetFrame { window: old, .. })
                 | (SetPresentation { window: new, .. }, SetPresentation { window: old, .. })
@@ -210,6 +272,9 @@ impl Owed {
             Owed::Change(WorkspaceChange::SetFrame { .. }) => "set_frame",
             Owed::Change(WorkspaceChange::SetPresentation { .. }) => "set_presentation",
             Owed::Change(WorkspaceChange::SetOpen { .. }) => "set_open",
+            Owed::Change(WorkspaceChange::PutFloat { .. }) => "put_float",
+            Owed::Change(WorkspaceChange::SetFloat { .. }) => "set_float",
+            Owed::Change(WorkspaceChange::DropFloat { .. }) => "drop_float",
             Owed::Focus(_) => "focus_window",
             Owed::Displays(_) => "report_displays",
             Owed::Shared(_) => "put_shared",
@@ -252,7 +317,7 @@ impl Queued {
 
 /// What the worker does next.
 enum Next {
-    Send(Owed),
+    Send(Box<Owed>),
     Settle,
     Stop,
 }
@@ -330,7 +395,7 @@ impl Queue {
                 state.owed.iter().position(|(_, due)| flushing || due.is_none_or(|due| due <= now));
             if let Some((owed, _)) = ready.and_then(|at| state.owed.remove(at)) {
                 state.in_flight = true;
-                return Next::Send(owed);
+                return Next::Send(Box::new(owed));
             }
             if let Some(earliest) = state.owed.iter().filter_map(|(_, due)| *due).min() {
                 let wait = earliest.saturating_duration_since(now);
@@ -403,12 +468,12 @@ fn work(queue: &Arc<Queue>) {
             Next::Send(owed) => match send(queue, &owed) {
                 Sent::Answered => queue.answered(),
                 Sent::Unanswered { connected: true } => {
-                    queue.keep(owed);
+                    queue.keep(*owed);
                     std::thread::sleep(AGAIN_AFTER);
                 }
                 // A reconnect starts the worker again (`heard`).
                 Sent::Unanswered { connected: false } => {
-                    queue.keep(owed);
+                    queue.keep(*owed);
                     queue.stop();
                     return;
                 }
@@ -504,6 +569,11 @@ pub(super) fn heard(daemon: &DaemonId, connected: bool) {
         sync.daemon = Some(daemon.clone());
         log::info("workspace.attached", fields! { "daemon" => daemon.to_string() });
     }
+    if connected {
+        // A daemon that connects again may have lost what it was asked.
+        let workstation = sync.daemon.as_ref() == Some(daemon);
+        sync.floats_asked.retain(|pane, _| !workstation && &pane.daemon != daemon);
+    }
     if sync.daemon.as_ref() != Some(daemon) {
         // Another machine answering may be what a tab the daemon lists was waiting for.
         if connected && sync.active() {
@@ -535,7 +605,7 @@ pub(super) fn note(session: &mut Session, window: WindowId, saved: &Saved) {
         return;
     }
     let held = &session.windows[window];
-    let record = WorkspaceWindow::of(
+    let mut record = WorkspaceWindow::of(
         held.name.clone(),
         saved,
         held.placed.frame,
@@ -549,6 +619,7 @@ pub(super) fn note(session: &mut Session, window: WindowId, saved: &Saved) {
             })
             .unwrap_or(true),
     );
+    record.floating.clone_from(&held.floating);
     let part = WorkspaceShared {
         daemons: saved.daemons.clone(),
         font_sizes: session.font_sizes.clone(),
@@ -565,9 +636,11 @@ pub(super) fn note(session: &mut Session, window: WindowId, saved: &Saved) {
 pub(super) fn note_chrome(session: &mut Session, window: WindowId, presentation: &Presentation) {
     let held = &session.windows[window];
     let (frame, display_id) = (held.placed.frame, held.placed.display_id.clone());
+    let floating = held.floating.clone();
     if let Some(record) = session.workspace.records.get_mut(&held.name) {
         record.presentation = Presentation { frame, ..presentation.clone() };
         record.display_id = display_id;
+        record.floating = floating;
     }
 }
 
@@ -598,6 +671,10 @@ fn finish_close(session: &mut Session, window: &WindowName, closed: bool) {
     };
     if let Some(record) = sync.records.get_mut(window) {
         record.open = open;
+        if !open {
+            // The daemon drops a closed window's floating panes, and their own daemons hide them.
+            record.floating.clear();
+        }
     }
     if let Some(asked) = sync.close_answers.remove(window) {
         if closed {
@@ -828,7 +905,7 @@ fn settle(queue: &Arc<Queue>) {
     if moved {
         reconcile_every_daemon();
     }
-    let (mut changed, events) = {
+    let (mut changed, events, asks) = {
         let mut session = poison::lock(&SESSION, "session");
         if !idle(&session) || (!moved && owes_unsaved(&mut session, queue)) {
             // Asked for again by the answer to whatever is now owed.
@@ -837,8 +914,10 @@ fn settle(queue: &Arc<Queue>) {
         let (changed, events) = arrange(&mut session);
         take_account(&mut session);
         owe_differences(&mut session, true);
-        (changed, events)
+        let asks = window_floats::settle(&mut session);
+        (changed, events, asks)
     };
+    window_floats::ask(asks);
     changed |= moved;
     if changed {
         log::info("workspace.applied", fields! { "events" => events.len().to_string() });
@@ -976,6 +1055,11 @@ fn arrange(session: &mut Session) -> (bool, Vec<Event>) {
             && showing.as_ref() != Some(tab)
         {
             changed |= window.composition.show(tab);
+        }
+
+        if window.floating != said.floating {
+            window.floating.clone_from(&said.floating);
+            changed = true;
         }
 
         let chrome = Presentation {
@@ -1289,13 +1373,13 @@ mod tests {
         queue.owe(frame("window-1", 20.0));
         queue.owe(show("window-1", "t1"));
 
-        assert!(matches!(queue.next(), Next::Send(sent) if sent == show("window-1", "t1")));
+        assert!(matches!(queue.next(), Next::Send(sent) if *sent == show("window-1", "t1")));
         queue.lock().in_flight = false;
         assert_eq!(owed(&queue), vec![frame("window-1", 20.0)], "a drag is one request");
 
         queue.lock().flushing = true;
         assert!(
-            matches!(queue.next(), Next::Send(sent) if sent == frame("window-1", 20.0)),
+            matches!(queue.next(), Next::Send(sent) if *sent == frame("window-1", 20.0)),
             "quitting sends a frame without waiting for it to settle"
         );
         set_frame_settle(None);
@@ -1320,7 +1404,7 @@ mod tests {
         queue.owe(show("window-1", "t1"));
         queue.owe(show("window-2", "t2"));
         let Next::Send(first) = queue.next() else { panic!("a request is owed") };
-        queue.keep(first.clone());
+        queue.keep((*first).clone());
 
         assert!(matches!(queue.next(), Next::Send(again) if again == first));
     }
