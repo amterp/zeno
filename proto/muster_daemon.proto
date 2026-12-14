@@ -5170,9 +5170,6 @@ message Expect {
   bool no_holding = 10;
 }
 
-// One try of a verb the sending daemon was asked for and the receiving daemon carries out
-// (`docs/contracts.md`, section 4.4). The receiver keeps a record of the use, so that a try sent
-// again does nothing twice, and answers each try it takes up with one VerbEnded. Since 1.20.
 // A workstation workspace verb. Since 1.23.
 message WorkspaceVerb {
   oneof change {
@@ -5260,6 +5257,9 @@ message WorkspaceVerb {
   }
 }
 
+// One try of a verb the sending daemon was asked for and the receiving daemon carries out
+// (`docs/contracts.md`, section 4.4). The receiver keeps a record of the use, so that a try sent
+// again does nothing twice, and answers each try it takes up with one VerbEnded. Since 1.20.
 message VerbTry {
   // The use of the operation's name this try is under, which the sender chose and no other use
   // has.

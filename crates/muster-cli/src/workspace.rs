@@ -102,10 +102,9 @@ pub(crate) fn ask(
             Err(_) if fallback => return None,
             Err(error) => return Some(Err(error)),
         };
-    let supported = welcome
-        .machine
-        .and_then(|machine| machine.features)
-        .is_some_and(|features| features.requests.iter().any(|request| request == name));
+    let supported = welcome.machine.and_then(|machine| machine.features).is_some_and(|features| {
+        features.requests.iter().any(|request| request == "workspace.change")
+    });
     if !supported {
         return if fallback {
             None

@@ -1618,7 +1618,7 @@ terminal text out of shell strings.
 | `plugin.list_actions` | new | the catalog of 5.11: each action's id, title, arguments, whether it takes a pane and whether it needs a window |
 | `plugin.run_command` | today | `pane` and `caller_pane` as for `run_action` |
 | `workspace.get` | 0.11 | reads the local workstation's workspace |
-| Workspace verbs in 4.7 | 0.11 | `WorkspaceRequest.Change` takes one typed request and the verb's guards, and answers when it ends |
+| `workspace.change` | 0.11 | takes one typed workspace verb from 4.7 and its guards, and answers when it ends |
 
 In a schema, `expect` is a message with one `optional` field for each field of 4.3 and a list,
 `absent`, of the fields expected absent.
