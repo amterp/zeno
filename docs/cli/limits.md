@@ -16,11 +16,18 @@ window. A pane made since carries the install in the name it is told.
 
 ## What a canvas page can do
 
-A canvas holds up to 4 MiB of Markdown, HTML, or image data. The view blocks remote resource
-loads, cancels navigation, and refuses frames and pop-up windows. An HTML canvas runs its
-document's scripts under WebKit's Lockdown Mode unless `canvas_scripts = false`, and Markdown and
-image canvases never run scripts. The load rules do not cover WebRTC, and Lockdown Mode removes
-it, along with WebAssembly and WebGL. DNS was not measured: a script can name a host, through a
+A canvas holds up to 4 MiB of Markdown, HTML, or image data. Under the default
+`canvas_policy = "unrestricted"`, an HTML canvas is an ordinary web page: its scripts run and it
+may load from and send to any host, so a document from a source you do not trust can send out
+whatever it holds. It still cannot replace itself by navigating, open a pop-up window, or use the
+camera or microphone, and it does not yet reach Muster: no `window.muster` is defined.
+
+The rest of this section is about a canvas kept off the network: an HTML canvas under
+`canvas_policy = "offline"` or `"no-scripts"`, and every Markdown and image canvas. The view blocks
+remote resource loads, cancels navigation, and refuses frames and pop-up windows. An HTML canvas
+under `"offline"` runs its document's scripts under WebKit's Lockdown Mode; under `"no-scripts"`,
+and in a Markdown or image canvas, scripts never run. The load rules do not cover WebRTC, and
+Lockdown Mode removes it, along with WebAssembly and WebGL. DNS was not measured: a script can name a host, through a
 `dns-prefetch` hint or a navigation the view refuses, and whether WebKit then looks that name up
 is unknown. If it does, nothing Muster sets is known to stop it, and a page could put data into
 the name it asks for. A person can select and copy a canvas's contents and open permitted links

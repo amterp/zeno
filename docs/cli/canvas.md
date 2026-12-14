@@ -40,18 +40,38 @@ original bytes. For an image, use `--output` or redirect stdout to a file or pip
 revision, plus `image_type` for images. Combine `--output` and `--json` to save the bytes and
 print the metadata.
 
-An HTML canvas runs the scripts in its document, so a page can sort a table, switch tabs or
-redraw a chart. Scripts run under WebKit's Lockdown Mode, which has no WebAssembly, WebGL or
-WebRTC, so a library that needs one of them does not work. A canvas loads nothing from the
-network: a script, stylesheet, font or image at an `http:` or `https:` URL is blocked, and `open`
-and `write` print a note on stderr naming a script or stylesheet the document links that way. Put
-scripts and styles inline in the document, and embed images as `data:` URIs. Frames and pop-up
-windows never open. Set `canvas_scripts = false` in `config.toml` to turn scripts off in every
-HTML canvas. Markdown and image canvases never run scripts.
+An HTML canvas is an ordinary web page unless `canvas_policy` in `config.toml` says otherwise. It
+runs the scripts in its document and loads scripts, stylesheets, fonts and images from the
+network, a CDN or a server on `localhost` included. Muster blocks none of what a web view offers a
+page, so `fetch`, WebSockets, WebAssembly and WebGL are available. The page is served from `muster-canvas://<pane-id>/`, so it has
+`localStorage` for as long as it is shown, and a server sees that origin on its requests and can
+allow it. A frame in the page may load a web page. Right-click opens the web view's own menu, with
+Copy and Inspect Element, and `alert`, `confirm`, `prompt` and file inputs work.
+
+A canvas shows one document. A link opens in your browser when you click it, and anything else
+that would replace the page is refused: setting `location`, or a form that submits by loading a
+new page. A form handled by a script works. Pop-up windows never open, and the camera and
+microphone are refused.
+
+Two settings restrict every HTML canvas:
+
+| `canvas_policy` | Scripts | Network | Also |
+|---|---|---|---|
+| `"unrestricted"` (default) | run | allowed | |
+| `"offline"` | run under WebKit's Lockdown Mode | blocked | no WebAssembly, WebGL or WebRTC; no frames, dialogs, file inputs or form submission; Muster's menu on right-click |
+| `"no-scripts"` | off | blocked | as `"offline"` |
+
+Under `"offline"` and `"no-scripts"`, put scripts and styles inline in the document and embed
+images as `data:` URIs. `open` and `write` then name a script or stylesheet the document links
+from the network: on stderr, or as `note` in the `--json` answer. No note is printed when the
+command reaches a daemon with no window open, which does not know the setting.
+
+Markdown and image canvases never run scripts and never load from the network, under every
+setting.
 
 You can type into an HTML canvas's inputs, textareas and editable regions, but the typing stays
 in the window. `read` returns the document as it was last written, and the next `write` replaces
-what you typed. A form in the page cannot be submitted.
+what you typed.
 
 When no window answers, or with `--no-window`, the commands ask the local daemon. From a plain
 terminal, `open` puts the canvas in a new tab unless you name a pane to split. `--tab` opens a

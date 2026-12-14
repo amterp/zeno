@@ -1545,13 +1545,25 @@ as HTML and returns the page, revision, and policy. A web view handles the diagr
 agent can express in HTML. Each platform's shell enforces the core's policy with its own web
 view. See the [canvas web view decision](../.fencil/decisions/canvas-web-view.toml).
 
-The policy permits embedded resources under `about:`, `blob:`, and `data:`. It lets an HTML
-page's scripts run unless `canvas_scripts` is off, and keeps them off in a Markdown or image page.
-The macOS shell runs page scripts only under WebKit's Lockdown Mode, installs the resource rules
-before loading, cancels page navigation, and hands a permitted link clicked by the person to the
-system. It keeps a web view for the life of its pane, including time off screen. The shell keeps
-one read in flight per view and drops replies older than the latest known revision. The
-[WebKit observations](observations/webkit-21624.1.16.11.4.md) explain the policy's constraints.
+The policy is a set of permissions the core derives from the document's kind and `canvas_policy`
+(`CanvasPolicy::for_document`): whether scripts run, whether the page may use the network, whether
+it must run under the platform's strictest web content mode, whether it gets `window.muster`,
+whether it may navigate, and whether its storage persists. Only an HTML document gets anything:
+scripts, the network and the bridge under `unrestricted`, scripts in the strict mode under
+`offline`, nothing under `no-scripts`. A Markdown or image page gets nothing under any setting,
+because Muster builds it, often from a file nobody vetted. A page kept off the network may load
+only from `muster-canvas:`, `about:`, `blob:`, and `data:`.
+
+The macOS shell serves each page from `muster-canvas://<pane-id>/` through a URL scheme handler,
+which gives the page an origin of its own. For a page kept off the network it installs the
+resource rules before loading and runs scripts only under WebKit's Lockdown Mode; for a page
+allowed the network it installs no rules and lets frames load. Under every policy it cancels a
+navigation that would replace the page and hands a permitted link clicked by the person to the
+system. Nothing injects `window.muster` yet. The shell keeps a web view for the life of its pane,
+including time off screen, keeps one read in flight per view, and drops replies older than the
+latest known revision. The WebKit observations for
+[macOS 26.4.1](observations/webkit-21624.1.16.11.4.md) and
+[macOS 27.2.1](observations/webkit-22625.2.8.11.9.md) explain the policy's constraints.
 
 ## Degradation
 
