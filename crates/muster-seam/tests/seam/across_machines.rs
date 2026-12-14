@@ -1199,6 +1199,76 @@ fn a_canvas_page_cannot_act_on_a_pane_on_another_machine() {
     assert_eq!(about("nowhere"), "no pane called nowhere");
 }
 
+#[test]
+fn a_closed_pane_reopens_in_its_spanning_tab() {
+    use muster::proto::{ReadClosedPanes, ReopenPane};
+
+    let _turn = muster::testing::fresh_session();
+    let machines = a_window_showing_two_machines();
+    let local = pane_on("laptop").expect("the laptop pane");
+    let tab = tab_holding(&local).expect("the laptop pane's tab");
+    let remote = made(answer(request::Payload::SplitPane(SplitPane {
+        pane_id: local.clone(),
+        new_pane_daemon_id: "devenv".into(),
+        side: "down".into(),
+        ratio: 0.7,
+        ..SplitPane::default()
+    })));
+    let both = format!("rows({local}@laptop, {remote}@devenv)");
+    until(
+        "the two panes to share a tab",
+        || drawn(&tab).as_ref() == Some(&both),
+        || format!("{} holds {:?}", tab, drawn(&tab)),
+    );
+    assert_ok(&answer(request::Payload::ClosePane(ClosePane {
+        pane_id: remote.clone(),
+        daemon_id: "devenv".into(),
+    })));
+    let ready_to_reopen = || {
+        let listed = answer(request::Payload::ReadClosedPanes(ReadClosedPanes::default()));
+        matches!(listed.payload, Some(response::Payload::ClosedPanes(panes))
+            if panes.panes.iter().any(|pane| pane.pane_id == remote))
+    };
+    let alone = format!("{local}@laptop");
+    until(
+        "the shared tab to lose its remote pane and the pane to be reopenable",
+        || drawn(&tab).as_ref() == Some(&alone) && ready_to_reopen(),
+        || format!("{} holds {:?}, can reopen: {}", tab, drawn(&tab), ready_to_reopen()),
+    );
+    let reopened = answer(request::Payload::ReopenPane(ReopenPane {
+        pane: remote.clone(),
+        ..ReopenPane::default()
+    }));
+    assert!(matches!(reopened.payload, Some(response::Payload::Reopened(_))), "{reopened:?}");
+    until(
+        "the reopened pane to split its old tab again",
+        || drawn(&tab).as_ref() == Some(&both),
+        || {
+            format!(
+                "{} holds {:?}, the reopened pane is in {:?}",
+                tab,
+                drawn(&tab),
+                tab_holding(&remote)
+            )
+        },
+    );
+    until(
+        "both daemons to keep the reopened pane in the old tab",
+        || {
+            [&machines.laptop, &machines.devenv]
+                .into_iter()
+                .all(|daemon| copy_of(daemon, &tab).is_some_and(|tree| tree.contains(&remote)))
+        },
+        || {
+            format!(
+                "copies: {:?}, {:?}",
+                copy_of(&machines.laptop, &tab),
+                copy_of(&machines.devenv, &tab)
+            )
+        },
+    );
+}
+
 /// A machine on a daemon from before a tab could span machines keeps a tab the old way: a pane
 /// made there joins the tab as that machine's part, beside the others, and a pane cannot be
 /// dropped beside another machine's.
