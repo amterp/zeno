@@ -159,7 +159,7 @@ fn nothing_of_it_is_saved_or_handed_on() {
 }
 
 #[test]
-fn tied_to_a_pane_another_machine_runs_it_ends_when_that_pane_closes() {
+fn tied_to_a_pane_another_machine_runs_it_survives_close_and_ends_when_forgotten() {
     let mut bench = Bench::new();
     let far = bench.pane_like(FixturePane {
         callsign: "heron".into(),
@@ -170,6 +170,10 @@ fn tied_to_a_pane_another_machine_runs_it_ends_when_that_pane_closes() {
     let tied = Ephemeral { owner_pane: Some(far.id.clone()), ..watcher("watch") };
     bench.runtime.load_ephemeral(tied).unwrap();
     bench.close(&far);
+    assert!(bench.loaded("watch"), "closing a reopenable far pane must not end its watcher");
+    assert!(ended(&bench, "plugin.ephemeral.expired").is_empty());
+
+    bench.forget(&far);
     assert!(!bench.loaded("watch"));
     assert_eq!(
         ended(&bench, "plugin.ephemeral.expired"),

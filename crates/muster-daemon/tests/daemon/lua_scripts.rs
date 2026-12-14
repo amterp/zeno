@@ -229,3 +229,85 @@ fn a_handoff_carries_no_ephemeral_plugin() {
     assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
     assert!(names(&mut daemon.connect()).is_empty(), "the new daemon runs an ephemeral plugin");
 }
+
+#[test]
+fn an_ephemeral_plugin_tied_to_a_far_pane_survives_close_reopen_and_link_drop_until_forgotten() {
+    use crate::linked::{cut, link, link_named};
+
+    let near = bare();
+    let far = bare();
+    let mut near_control = near.connect();
+    let mut far_control = far.connect();
+    let mut near_log = following(&near);
+    let mut far_log = following(&far);
+    let holding = link(&near, &far, &mut near_log, 1);
+
+    make(&mut far_control, create("work", in_new_tab("t1")));
+    until_some("work mirrored on near", || {
+        let subscribed = near.api().subscribe(&[api::Topic::Panes]);
+        subscribed.snapshot().panes.iter().any(|pane| pane.pane == "work").then_some(())
+    });
+    watched(&mut near_control, watch("far_watch", Some("work"), None));
+
+    // Closing a reopenable far pane must not end its watcher.
+    expect(
+        &mut far_control,
+        pane(pane_request::Request::Close(pane_request::Close {
+            pane: "work".into(),
+            ..Default::default()
+        })),
+        proto::Outcome::Done,
+    );
+    until_some("work closed on near", || {
+        let subscribed = near.api().subscribe(&[api::Topic::Panes]);
+        subscribed.snapshot().panes.iter().all(|pane| pane.pane != "work").then_some(())
+    });
+    assert_eq!(names(&mut near_control), ["far_watch"], "reopenable close ended far watcher");
+
+    // Reopening the far pane keeps the same watcher running.
+    crate::reopen::reopened(&mut far_control, "work", "t1");
+    until_some("work reopened on near", || {
+        let subscribed = near.api().subscribe(&[api::Topic::Panes]);
+        subscribed.snapshot().panes.iter().any(|pane| pane.pane == "work").then_some(())
+    });
+    assert_eq!(names(&mut near_control), ["far_watch"]);
+
+    // Close again, then drop the link while closed and reconnect under a new machine name:
+    // the watcher must stay alive while disconnected and once reconnected while still reopenable.
+    expect(
+        &mut far_control,
+        pane(pane_request::Request::Close(pane_request::Close {
+            pane: "work".into(),
+            ..Default::default()
+        })),
+        proto::Outcome::Done,
+    );
+    until_some("work closed a second time on near", || {
+        let subscribed = near.api().subscribe(&[api::Topic::Panes]);
+        subscribed.snapshot().panes.iter().all(|pane| pane.pane != "work").then_some(())
+    });
+    cut(holding, &mut near_log, &mut far_log, 1);
+    assert_eq!(names(&mut near_control), ["far_watch"], "link drop ended watcher on closed pane");
+
+    let holding = link_named(&near, far.socket_path(), "far-renamed", &mut near_log, 2);
+    // Wait for near to catch up on the renamed link by creating a sentinel pane on far.
+    make(&mut far_control, create("seen", in_new_tab("t2")));
+    until_some("seen mirrored on near after renamed reconnect", || {
+        let subscribed = near.api().subscribe(&[api::Topic::Panes]);
+        subscribed.snapshot().panes.iter().any(|pane| pane.pane == "seen").then_some(())
+    });
+    assert_eq!(names(&mut near_control), ["far_watch"], "renamed reconnect ended watcher");
+
+    // Drop the link again, reopen `work` on far and let its shell exit (non-reopenable ->
+    // forgotten) while disconnected. Reconnecting must forget `work` and end the watcher.
+    cut(holding, &mut near_log, &mut far_log, 2);
+    crate::reopen::reopened(&mut far_control, "work", "t1");
+    far.type_into("work", "exit 0");
+    until_some("work exited on far", || {
+        snapshot(&mut far_control).panes.iter().all(|pane| pane.pane != "work").then_some(())
+    });
+    let _holding = link_named(&near, far.socket_path(), "far-renamed", &mut near_log, 3);
+    until_some("far watcher ends once reconnect reports work forgotten", || {
+        names(&mut near_control).is_empty().then_some(())
+    });
+}

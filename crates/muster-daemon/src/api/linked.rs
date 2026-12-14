@@ -1584,6 +1584,95 @@ mod tests {
     }
 
     #[test]
+    fn removing_a_link_and_reconnecting_under_a_new_name_does_not_forget_its_panes() {
+        use api::event::Event;
+
+        let (hub, linked) = (hub(), Linked::default());
+        let link = |name: &str| api::MachineLink {
+            name: name.to_string(),
+            state: api::MachineLinkState::Connected.into(),
+            ..api::MachineLink::default()
+        };
+        let stopped = AtomicBool::new(false);
+        linked.set_link(&hub, link("devenv"));
+        let first = linked
+            .claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, Some(("devenv", &stopped)))
+            .unwrap();
+        let closed = api::ReopenablePane { pane: "p1".into(), ..api::ReopenablePane::default() };
+        linked.caught_up(
+            &hub,
+            &first,
+            api::Snapshot {
+                reopenable_panes: Some(api::ReopenablePanes { panes: vec![closed.clone()] }),
+                ..api::Snapshot::default()
+            },
+            api::SourceState::Current,
+            6,
+        );
+        let (mut client, _) = subscribed(&hub, &linked, &[api::Topic::Panes]);
+
+        stopped.store(true, Ordering::Release);
+        linked.lost(&hub, &first, 6);
+        linked.remove_link(&hub, "devenv");
+
+        let renamed = Peer { name: "box".to_string(), calls_us: "laptop".to_string() };
+        let resumed = AtomicBool::new(false);
+        linked.set_link(&hub, link("box"));
+        let second = linked
+            .claim(&hub, far(1), Arc::new(Nowhere), renamed, 7, Some(("box", &resumed)))
+            .unwrap();
+        linked.caught_up(
+            &hub,
+            &second,
+            api::Snapshot {
+                panes: vec![pane("sentinel", api::PaneState::Idle)],
+                reopenable_panes: Some(api::ReopenablePanes { panes: vec![closed] }),
+                ..api::Snapshot::default()
+            },
+            api::SourceState::Current,
+            8,
+        );
+        loop {
+            match next_event(&mut client) {
+                Event::PaneAppeared(event)
+                    if event.pane.as_ref().is_some_and(|pane| pane.pane == "sentinel") =>
+                {
+                    break;
+                }
+                Event::PaneForgotten(event) => {
+                    panic!("removing and renaming a link must not forget panes: {event:?}");
+                }
+                _ => {}
+            }
+        }
+        let mut world = muster_lua::host::World::default();
+        linked.extend_plugin_world(&mut world);
+        assert!(
+            world.closed.iter().any(|pane| pane == "p1"),
+            "p1 is still reopenable after reconnect under new name"
+        );
+
+        linked.heard(
+            &hub,
+            &second,
+            api::Event {
+                source: Some(far_source(1)),
+                event: Some(Event::PaneForgotten(api::PaneForgotten { pane: "p1".into() })),
+                ..api::Event::default()
+            },
+            None,
+            9,
+        );
+        loop {
+            match next_event(&mut client) {
+                Event::PaneForgotten(event) if event.pane == "p1" => break,
+                Event::SourceChanged(_) => {}
+                other => panic!("expected PaneForgotten(p1), got {other:?}"),
+            }
+        }
+    }
+
+    #[test]
     fn no_request_is_carried_to_a_machine_until_its_snapshot_is_taken_in() {
         let (hub, linked) = (hub(), Linked::default());
         let first = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();

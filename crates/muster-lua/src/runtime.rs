@@ -763,8 +763,6 @@ pub struct Runtime {
     ephemeral: Vec<Ephemeral>,
     /// Scripts [`Runtime::start_eval`] started that have yet to end, each a plugin of its own.
     evaluating: Vec<Evaluating>,
-    /// The ephemeral plugins tied to a pane another machine runs.
-    far_owned: BTreeSet<PluginId>,
     /// The number the last script's plugin was named with.
     last_eval: u64,
     /// When this runtime was made, by its clock.
@@ -897,7 +895,6 @@ impl Runtime {
             sources: Vec::new(),
             ephemeral: Vec::new(),
             evaluating: Vec::new(),
-            far_owned: BTreeSet::new(),
             last_eval: 0,
             started_ms,
             place_again: false,
@@ -1160,9 +1157,6 @@ impl Runtime {
             if !world.knows_pane(pane) {
                 return Err(EphemeralRefused::UnknownPane(pane.clone()));
             }
-            if world.pane(pane).is_some_and(|known| !known.owned) {
-                self.far_owned.insert(id.clone());
-            }
         }
         let (owner_pane, expires_at_ms) = (ephemeral.owner_pane.clone(), ephemeral.expires_at_ms);
         self.ephemeral.push(ephemeral);
@@ -1344,7 +1338,6 @@ impl Runtime {
             return false;
         };
         self.ephemeral.remove(at);
-        self.far_owned.remove(plugin);
         let slot = self
             .slots
             .iter()
@@ -2685,18 +2678,6 @@ impl Runtime {
                 self.env.host().pane_records(pane, crate::host::RecordPane::Closed);
                 for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
                     loaded.shared.state().kept.close_pane(pane);
-                }
-                // Nothing says when another machine forgets a pane it closed, so for a plugin
-                // tied to one the close is the end.
-                let far: Vec<PluginId> = self
-                    .ephemeral
-                    .iter()
-                    .filter(|ephemeral| ephemeral.owner_pane.as_deref() == Some(pane))
-                    .map(|ephemeral| ephemeral.source.id().clone())
-                    .filter(|id| self.far_owned.contains(id))
-                    .collect();
-                for plugin in far {
-                    self.end_ephemeral(&plugin, "plugin.ephemeral.expired", "pane_closed");
                 }
             }
             (Kind::PaneForgotten, Some(pane)) => {
