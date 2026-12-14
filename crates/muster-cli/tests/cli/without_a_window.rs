@@ -2317,6 +2317,34 @@ fn focusing_a_hidden_pane_with_no_window_says_how_to_bring_it_back() {
     assert!(refused.contains("is hidden") && refused.contains("muster pane show"), "{refused}");
 }
 
+#[test]
+fn a_pane_floating_over_its_window_is_arranged_with_no_window_as_the_app_arranges_it() {
+    let (here, mut control) = workstation();
+    let float = || ok(&here.muster(&["pane", "new", "--floating", "--scope", "window"]));
+    let (first, second) = (float(), float());
+    let first_id = pane_called(&mut control, &first).pane;
+    let second_id = pane_called(&mut control, &second).pane;
+    let stack = |control: &mut muster_harness::Control| -> Vec<String> {
+        let mut floats = workspace(control).windows[0].floating.clone();
+        floats.sort_by_key(|entry| entry.z_order);
+        floats.into_iter().map(|entry| entry.pane_id).collect()
+    };
+    assert_eq!(stack(&mut control), [first_id.clone(), second_id.clone()]);
+
+    ok(&here.muster(&["pane", "float", &first, "--raise"]));
+    assert_eq!(stack(&mut control), [second_id.clone(), first_id.clone()]);
+    ok(&here.muster(&["pane", "float", &first, "--lower"]));
+    assert_eq!(stack(&mut control), [first_id.clone(), second_id.clone()]);
+
+    let refused = refused_with(&here.muster(&["pane", "float", &first]), 1);
+    assert!(refused.contains("already floats over its window"), "{refused}");
+    assert_eq!(stack(&mut control), [first_id.clone(), second_id.clone()]);
+
+    ok(&here.muster(&["pane", "float", &first, "--scope", "tab"]));
+    assert_eq!(stack(&mut control), [second_id]);
+    assert!(floats_in(&mut control, &first_id).is_some(), "{first} floats in no tab");
+}
+
 /// A split nobody has selected, in a tab nobody is looking at: the pane an agent runs in.
 #[test]
 fn a_float_made_from_a_background_split_stays_with_that_split() {
@@ -2353,4 +2381,32 @@ fn a_float_made_from_a_background_split_stays_with_that_split() {
         .find(|window| window.floating.iter().any(|entry| entry.pane_id == over))
         .map(|window| window.window_id);
     assert_eq!(window.as_deref(), Some("window-1"), "over the window holding the split");
+}
+
+/// An SSH machine's daemon keeps no windows, only that its pane floats over one elsewhere.
+#[test]
+fn a_float_over_another_machines_window_is_refused_where_its_window_is_not_kept() {
+    use proto::window_float_request::{Ask, Float};
+
+    let here = Here::new(Daemon::start_built());
+    let mut control = here.daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    let float = proto::WindowFloatRequest {
+        ask: Some(Ask::Float(Float {
+            pane: "p1".into(),
+            workstation_daemon: "the-laptop".into(),
+            window_id: "window-1".into(),
+            rev: 1,
+        })),
+    };
+    expect(
+        &mut control,
+        session(session_request::Request::WindowFloat(float)),
+        proto::Outcome::Done,
+    );
+
+    let floated = refused_with(&here.muster(&["pane", "float", "p1"]), 1);
+    assert!(floated.contains("already floats over its window"), "{floated}");
+    let raised = refused_with(&here.muster(&["pane", "float", "p1", "--raise"]), 1);
+    assert!(raised.contains("the machine running Muster's app"), "{raised}");
 }

@@ -289,6 +289,45 @@ fn refuse_unknown_terminal(
     Ok(())
 }
 
+/// What an open window says to floating a pane that floats over it.
+pub(crate) const FLOATS_OVER_ITS_WINDOW: &str = "the pane already floats over its window";
+
+/// Raises or lowers a pane among the ones floating over its window.
+pub(crate) fn restack(
+    socket: &Path,
+    daemon: &str,
+    pane: &str,
+    position: i32,
+) -> Result<Response, Trouble> {
+    use daemon_proto::workspace_request::{Ask, SetFloat, set_float::Change};
+    let position = match muster_proto::StackPosition::try_from(position) {
+        Ok(muster_proto::StackPosition::Front) => daemon_proto::StackPosition::Front,
+        Ok(muster_proto::StackPosition::Back) => daemon_proto::StackPosition::Back,
+        _ => return Ok(failure(NO_STACK_POSITION.to_string())),
+    };
+    let ask = Ask::SetFloat(SetFloat {
+        daemon: daemon.to_string(),
+        pane_id: pane.to_string(),
+        change: Some(Change::StackPosition(position.into())),
+    });
+    let request =
+        daemon_proto::session_request::Request::Workspace(daemon_proto::WorkspaceRequest {
+            base_rev: None,
+            ask: Some(ask),
+        });
+    asked_of_one_since(
+        socket,
+        daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
+            request: Some(request),
+        }),
+        daemon_proto::version::WORKSPACE,
+        "arrange a pane floating over its window",
+    )
+    .map(changed)
+}
+
+const NO_STACK_POSITION: &str = "choose the front or back of the stack";
+
 fn set_floating(socket: &Path, set: &muster_proto::SetFloatingPane) -> Result<Response, Trouble> {
     use muster_core::floating::{Bounds, Change, StackPosition};
     use muster_proto::set_floating_pane::Change as Asked;
@@ -310,11 +349,23 @@ fn set_floating(socket: &Path, set: &muster_proto::SetFloatingPane) -> Result<Re
                     Change::StackPosition(StackPosition::Front)
                 }
                 Ok(muster_proto::StackPosition::Back) => Change::StackPosition(StackPosition::Back),
-                _ => return Ok(failure("choose the front or back of the stack".to_string())),
+                _ => return Ok(failure(NO_STACK_POSITION.to_string())),
             }
         }
         None => return Ok(failure("the request carries no floating change".to_string())),
     };
+    // A pane floating over a window has its place kept by the daemon of the machine the app runs
+    // on, so on this one there is nothing to arrange.
+    if snapshot(socket)?.panes.iter().any(|held| held.pane == pane && held.window_float.is_some()) {
+        return Ok(failure(if matches!(change, Change::Float(_)) {
+            FLOATS_OVER_ITS_WINDOW.to_string()
+        } else {
+            format!(
+                "pane {pane} floats over a window that the machine running Muster's app keeps, so \
+                 change where it floats from that machine"
+            )
+        }));
+    }
     let tab = (!set.tab_id.is_empty()).then(|| set.tab_id.clone());
     let request = daemon_proto::floating::floating_request(pane.to_string(), tab, change);
     asked_of_one_since(

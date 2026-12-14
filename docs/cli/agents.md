@@ -645,6 +645,8 @@ Create one directly with `muster pane new --floating --scope window` (optionally
 `muster pane float otter --scope window` or `muster pane move otter --floating --scope window`.
 Each floats over the window of the pane you name, or of the pane you run it in, unless `--window`
 says another.
+`muster pane float otter` refuses a pane that already floats over its window; add `--scope tab` to
+float it over a tab instead.
 Change its rectangle with `muster pane set-rect otter --x X --y Y --width W --height H`, minimize
 or restore it with `muster pane move otter --minimized` / `--restore` (or `muster pane float`), and
 tile it back with `muster pane tile otter` or `muster pane move otter --tiled`. Bounds are

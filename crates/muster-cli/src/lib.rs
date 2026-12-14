@@ -527,12 +527,10 @@ fn run_command<W: Write>(
     };
 
     if (no_window || named.is_none())
-        && let Some((name, verb)) = workspace::verb(&request, no_window)
-        && let Some(answer) = workspace::ask(
+        && let Some(answer) = workspace::answer(
             environment,
-            name,
-            verb,
-            &request.window,
+            &request,
+            no_window,
             !no_window || windowless::can_answer(&request),
         )
     {
@@ -794,21 +792,17 @@ fn after_window_missed(
     silent: &[String],
     environment: &BTreeMap<String, String>,
 ) -> Result<windowless::Answered, Trouble> {
-    if let Some((name, verb)) = workspace::verb(request, true) {
-        if !silent.is_empty() {
-            return Err(Trouble::Unanswered(format!(
-                "a window accepted the connection for {name} and did not answer. The request may have taken effect"
-            )));
-        }
-        if let Some(answer) = workspace::ask(
-            environment,
-            name,
-            verb,
-            &request.window,
-            windowless::can_answer(request),
-        ) {
-            return answer.map(|response| windowless::Answered::Response(Box::new(response)));
-        }
+    if !silent.is_empty()
+        && let Some((name, _)) = workspace::verb(request, true)
+    {
+        return Err(Trouble::Unanswered(format!(
+            "a window accepted the connection for {name} and did not answer. The request may have taken effect"
+        )));
+    }
+    if let Some(answer) =
+        workspace::answer(environment, request, true, windowless::can_answer(request))
+    {
+        return answer.map(|response| windowless::Answered::Response(Box::new(response)));
     }
     if let Some(reason) = windowless::canvas_needs_window(request) {
         return Err(Trouble::Refused(reason.into()));

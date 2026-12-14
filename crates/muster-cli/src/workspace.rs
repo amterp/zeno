@@ -6,7 +6,7 @@ use muster_api::{self as api, connection, workspace_request as wire};
 use muster_core::pane_address::{self, Address, Candidate};
 use muster_proto::{Request, Response, request::Payload, response};
 
-use crate::{Trouble, daemon, events};
+use crate::{Trouble, daemon, events, windowless};
 
 type Verb = wire::change::Request;
 
@@ -98,6 +98,49 @@ pub(crate) fn verb(request: &Request, headless: bool) -> Option<(&'static str, V
             return floating_verb(set, window);
         }
         _ => return None,
+    })
+}
+
+/// Answers `request` from the daemon that keeps the workspace, or `None` when that is not where
+/// it is answered. `fallback` says another door can answer it, so a daemon that cannot be asked
+/// is passed over rather than reported.
+pub(crate) fn answer(
+    environment: &BTreeMap<String, String>,
+    request: &Request,
+    headless: bool,
+    fallback: bool,
+) -> Option<Result<Response, Trouble>> {
+    if headless
+        && let Some(Payload::SetFloatingPane(set)) = &request.payload
+        && let Some(answer) = restack_window_float(environment, set)
+    {
+        return Some(answer);
+    }
+    let (name, verb) = verb(request, headless)?;
+    ask(environment, name, verb, &request.window, fallback)
+}
+
+/// Floats, raises or lowers a pane that already floats over a window, as that window would. `None`
+/// for any other pane and any other change, which `floating_verb` has a verb for.
+fn restack_window_float(
+    environment: &BTreeMap<String, String>,
+    set: &muster_proto::SetFloatingPane,
+) -> Option<Result<Response, Trouble>> {
+    use muster_proto::set_floating_pane::Change;
+    let position = match set.change.as_ref()? {
+        Change::Float(_) => None,
+        Change::StackPosition(position) => Some(*position),
+        _ => return None,
+    };
+    let socket = daemon::socket_or_refusal(environment).ok()?;
+    let (mut stream, _) = events::connect(&socket).ok()?;
+    let known = panes(&mut stream).ok()?;
+    let pane = pane_id(&known, &set.pane_id).ok()?;
+    let windows = snapshot(&mut stream).ok()?.windows;
+    let float = windows.iter().flat_map(|window| &window.floating).find(|f| f.pane_id == pane)?;
+    Some(match position {
+        None => Err(Trouble::Refused(windowless::FLOATS_OVER_ITS_WINDOW.into())),
+        Some(position) => windowless::restack(&socket, &float.daemon, &pane, position),
     })
 }
 
