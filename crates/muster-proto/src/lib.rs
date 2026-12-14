@@ -279,6 +279,11 @@ pub fn typed_panes(payload: &mut request::Payload) -> Vec<&mut String> {
         Payload::ShowConversation(show) => vec![&mut show.pane_id],
         Payload::CloseConversation(close) => vec![&mut close.pane_id],
         Payload::RunAction(run) => vec![&mut run.pane],
+        Payload::RunLua(run) => run
+            .pane
+            .iter_mut()
+            .chain(run.watch.iter_mut().flat_map(|watch| watch.owner_pane.iter_mut()))
+            .collect(),
         _ => Vec::new(),
     }
 }

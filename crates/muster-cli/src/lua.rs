@@ -167,6 +167,12 @@ fn ran(
     };
     let own = if on_own_daemon { own_pane(asked) } else { None };
     let timeout_ms = task.timeout_ms.unwrap_or(daemon_proto::LUA_TIMEOUT_DEFAULT_MS);
+    if timeout_ms == 0 {
+        return Err(Trouble::Refused(
+            "--timeout 0 gives the script no time at all: give it a time, as --timeout 30s"
+                .to_string(),
+        ));
+    }
     if timeout_ms > daemon_proto::LUA_TIMEOUT_MOST_MS {
         return Err(Trouble::Refused(format!(
             "--timeout is at most {}s: a script that takes longer belongs in a plugin, or in \

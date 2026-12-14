@@ -79,6 +79,9 @@ fn a_script_that_fails_or_times_out_says_so_and_exits_with_its_code() {
     assert_eq!(said(&failed), "before");
     assert!(complained(&failed).contains("broken.lua:2: no good"), "{}", complained(&failed));
 
+    let none = muster(&daemon, None, &["lua", "-e", "return 1", "--timeout", "0s"]);
+    assert_eq!(none.status.code(), Some(1), "{}", complained(&none));
+
     let slow = "print('started') muster.exec({'/bin/sleep', '30'})";
     let timed_out = muster(&daemon, None, &["lua", "-e", slow, "--timeout", "300ms"]);
     assert_eq!(timed_out.status.code(), Some(5), "{}", complained(&timed_out));
@@ -101,6 +104,12 @@ fn a_watcher_is_tied_to_its_pane_listed_and_stopped() {
     let listed = ok(&muster(&daemon, None, &["plugin", "list"]));
     assert!(listed.contains("mine") && listed.contains("ephemeral"), "{listed}");
     assert!(listed.contains("until pane work closes for good"), "{listed}");
+
+    let own =
+        ["lua", "--watch", "--detached", "--until-pane-closed", "--name", "own", "-e", watching];
+    let own = ok(&muster(&daemon, Some("work"), &own));
+    assert!(own.contains("until pane work closes for good"), "{own}");
+    ok(&muster(&daemon, None, &["plugin", "stop", "own"]));
 
     let nowhere = muster(&daemon, None, &["lua", "--watch", "-e", watching]);
     assert_eq!(nowhere.status.code(), Some(1));

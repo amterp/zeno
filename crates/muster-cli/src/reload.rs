@@ -57,8 +57,15 @@ pub(crate) fn headless(
     if let Some(only) = asked.only
         && !code.plugins.iter().any(|plugin| plugin.name == only)
     {
+        // A plugin that could not be read is in no list, and why is the answer.
+        let unread: Vec<&str> =
+            code.unread.iter().filter(|why| why.contains(only)).map(String::as_str).collect();
+        if !unread.is_empty() {
+            return Err(Trouble::Refused(unread.join("\n")));
+        }
         return Err(Trouble::Refused(format!(
-            "no plugin called `{only}` was found beside {}: `user` is the init.lua there, and              every other is a directory in its plugins/ or in an installed package",
+            "no plugin called `{only}` was found beside {}: `user` is the init.lua there, and \
+             every other is a directory in its plugins/ or in an installed package",
             path.display()
         )));
     }
@@ -72,7 +79,9 @@ pub(crate) fn headless(
     let read_at = read_at(&code, dir, home.as_deref());
     let mut reloaded = Vec::new();
     let mut refused = Vec::new();
-    let mut broken: Vec<String> = code.unread.clone();
+    // Asked about one plugin that was read, what else could not be read is not its failure.
+    let mut broken: Vec<String> =
+        if asked.only.is_some() { Vec::new() } else { code.unread.clone() };
     let mut note = |reports: Vec<proto::PluginReport>| {
         for line in not_loaded(&reports, asked.only, &read_at) {
             if !broken.contains(&line) {

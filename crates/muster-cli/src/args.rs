@@ -524,7 +524,7 @@ enum What {
               conflicts_with = "no_ttl")]
         ttl: Option<u64>,
         /// With --watch: stop it when this pane closes for good, or the one this is running in
-        #[arg(long, value_name = "REF", value_parser = reference, requires = "watch",
+        #[arg(long, value_name = "REF", value_parser = reference_or_own, requires = "watch",
               num_args = 0..=1, default_missing_value = "")]
         until_pane_closed: Option<String>,
         /// With --watch: keep it until it is stopped or its daemon ends
@@ -3546,6 +3546,11 @@ const SEND_NAMES_NO_PANE: &str = "nothing was sent: name the pane first, as `mus
      <REF> [TEXT]`, or give --pane <REF>, or --self for the pane this runs in";
 
 const SEND_HAS_NOTHING: &str = "nothing was sent: give the text, --file, --key or --enter";
+
+/// A pane's reference, or nothing for the pane the command runs in.
+fn reference_or_own(typed: &str) -> Result<String, String> {
+    if typed.is_empty() { Ok(String::new()) } else { reference(typed) }
+}
 
 /// A pane, tab, machine or addressee as typed, refusing an empty one.
 ///
