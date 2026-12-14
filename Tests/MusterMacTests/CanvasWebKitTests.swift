@@ -317,6 +317,93 @@ struct CanvasWebKitTests {
     #expect(canvas.seen.refused == ["about:blank"])
   }
 
+  /// An `<iframe>` with no `src` has a document from the start, with no navigation to refuse
+  /// and none of Muster's scripts in it. Each row is something a page does through that
+  /// document that must not cost it, or the frame, Muster's click handling.
+  @Test(
+    "an offline page gains nothing from an empty frame's window",
+    arguments: [
+      // The frame's own `submit`, which the page-hardening script never replaced.
+      """
+      const frame = document.body.appendChild(document.createElement("iframe"));
+      frame.contentWindow.HTMLFormElement.prototype.submit.call(document.getElementById("form"));
+      """,
+      // A form that lives in the frame, submitted there.
+      """
+      const frame = document.body.appendChild(document.createElement("iframe"));
+      const form = frame.contentDocument.body.appendChild(
+        frame.contentDocument.createElement("form"));
+      form.action = document.getElementById("form").action; form.method = "post";
+      form.submit();
+      """,
+    ])
+  func emptyFrameSubmitDoesNotBreakListeners(submit: String) async throws {
+    let tcp = try LoopbackListener(stream: true)
+    let host = "http://127.0.0.1:\(tcp.port)"
+    let html = """
+      <!doctype html><html><body>
+      <form id="form" action="\(host)/form" method="post"></form>
+      <input id="file" type="file">
+      <a id="link" href="\(host)/link">Link</a>
+      <script>
+      \(submit)
+      </script>
+      </body></html>
+      """
+    let canvas = try await LoadedCanvas(html: html, scripts: true)
+    defer { canvas.close() }
+    _ = try await canvas.asPage(
+      """
+      window.addEventListener("click", event => {
+        document.documentElement.dataset.prevented = String(event.defaultPrevented);
+      });
+      document.getElementById("link").click();
+      """)
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(try await canvas.read("document.documentElement.dataset.prevented") == "true")
+    #expect(try await canvas.read("String(document.getElementById('file').disabled)") == "true")
+    #expect(tcp.count() == 0)
+    #expect(canvas.seen.opened.isEmpty)
+  }
+
+  @Test(
+    "a link in an empty frame of an offline page has its clicks intercepted",
+    arguments: [
+      """
+      const link = inner.body.appendChild(inner.createElement("a"));
+      link.id = "link"; link.href = url;
+      """,
+      "inner.write(html); inner.close();",
+      "inner.open(); inner.write(html); inner.close();",
+    ])
+  func emptyFrameLinksAreIntercepted(build: String) async throws {
+    let tcp = try LoopbackListener(stream: true)
+    let url = "http://127.0.0.1:\(tcp.port)/link"
+    let canvas = try await LoadedCanvas(html: "<p>Before</p>", scripts: true)
+    defer { canvas.close() }
+    _ = try await canvas.webView.callAsyncJavaScript(
+      """
+      const frame = document.body.appendChild(document.createElement("iframe"));
+      const inner = frame.contentDocument;
+      \(build)
+      """, arguments: ["url": url, "html": #"<a id="link" href="\#(url)">Link</a>"#],
+      in: nil, contentWorld: .page)
+    // A person clicks some time after the page built the frame, never in the same task.
+    try await Task.sleep(for: .milliseconds(100))
+    _ = try await canvas.asPage(
+      """
+      const frame = document.querySelector("iframe");
+      frame.contentWindow.addEventListener("click", event => {
+        document.documentElement.dataset.prevented = String(event.defaultPrevented);
+      });
+      frame.contentDocument.getElementById("link").click();
+      """)
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(try await canvas.read("document.documentElement.dataset.prevented") == "true")
+    #expect(tcp.count() == 0)
+    #expect(canvas.seen.opened.isEmpty)
+  }
+
   @Test("only an unrestricted page routes links within its own origin itself")
   func ownLinksAreThePagesOnlyWhenUnrestricted() async throws {
     let html = """

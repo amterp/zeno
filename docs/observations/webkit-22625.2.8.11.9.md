@@ -173,6 +173,27 @@ arrive twice.
 nothing on its second run, which is how the re-run was told apart from the shell's own signal on
 `visualViewport` (section 5): a borrowed `open` never sends that signal.
 
+## 10. A frame with no address
+
+`<iframe>` with no `src` and no `srcdoc`, appended by a script, on a page kept off the network
+with scripts on.
+
+| Question | Measured | Test |
+|---|---|---|
+| Whether the frame has a document at once | yes, at `about:blank`, in the same task that appended it | `emptyFrameLinksAreIntercepted` |
+| What the navigation delegate sees | one action for `about:blank` in the frame; canceling it leaves the frame its document | `documentReopenedThroughAFrameKeepsItsListeners` |
+| User scripts added with `forMainFrameOnly: false` | run in that document before the appending script goes on: the frame's `HTMLFormElement.prototype.submit` is already the shell's replacement, and a click on a link in the frame is already canceled by the shell's listener | `emptyFrameSubmitDoesNotBreakListeners`, `emptyFrameLinksAreIntercepted` |
+| The same after the page writes into the frame's document, with or without `open()` first | the same | `emptyFrameLinksAreIntercepted` |
+| `submit` taken from the frame's window and called on a form of the page while the page loads | does nothing; the page's click handling and its `DOMContentLoaded` listener stay | `emptyFrameSubmitDoesNotBreakListeners` |
+
+Each of these tests fails when the shell's two scripts are added with `forMainFrameOnly: true`.
+An earlier note in the project's board said an empty frame gets no user script. That was not
+reproduced on this WebKit with the scripts added for every frame.
+
+WebKit's Cocoa classes offer no switch to inject into a frame's first empty document: none of
+`WKPreferences`, `WKWebViewConfiguration`, `WKUserContentController` or `WKUserScript` has a
+selector naming one. `forMainFrameOnly: false` is what decides it.
+
 ## 11. Script failures as a page's window sees them
 
 | Question | Measured | Test |
