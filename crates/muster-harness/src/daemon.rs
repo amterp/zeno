@@ -14,6 +14,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use muster_daemon_launch::responsibility::AsOwn;
 use muster_daemon_proto::{self as proto, request::Service, session_request};
 
 use crate::agents::Layout;
@@ -200,6 +201,9 @@ pub struct Daemon {
     arguments: Vec<String>,
     /// What `--data` names, here and to a successor.
     data: PathBuf,
+    /// Whether macOS charges it to the app its binary is in, rather than to whatever the test run
+    /// is charged to.
+    as_own_app: bool,
     process: Option<Child>,
     /// The daemon a handoff started, which serves the socket once `process` has exited. Not the
     /// harness's child, so it is known by its pid.
@@ -398,6 +402,16 @@ impl Daemon {
         daemon
     }
 
+    /// The daemon at `binary`, charged by macOS to the app bundle it is in, as Launch Services
+    /// charges an installed one, with no logged-in session needed to ask it.
+    pub fn start_as_own_app(binary: impl AsRef<Path>, environment: &[(&str, &str)]) -> Daemon {
+        let mut daemon = Daemon::prepare(binary, environment, &[], &|_| {});
+        daemon.data = PathBuf::from(daemon_data());
+        daemon.as_own_app = true;
+        daemon.spawn_and_wait(None);
+        daemon
+    }
+
     /// The data directory the daemon was started with.
     pub fn data(&self) -> &Path {
         &self.data
@@ -454,6 +468,7 @@ impl Daemon {
             environment,
             arguments: arguments.iter().map(ToString::to_string).collect(),
             data: PathBuf::from(STAGED_DATA),
+            as_own_app: false,
             process: None,
             successor: None,
             paused: None,
@@ -564,16 +579,18 @@ impl Daemon {
             // Out of the test's process group, so a group kill of the test leaves the daemon to
             // end its panes rather than killing it first: each pane leads a session of its
             // own, and one that ignores SIGHUP outlives a daemon killed under it.
-            .process_group(0)
-            .spawn()
-            .unwrap_or_else(|error| {
-                panic!(
-                    "could not run muster-daemon at {}: {error}\n  Impact: this test has no \
+            .process_group(0);
+        if self.as_own_app {
+            run_as_own_app(&mut command);
+        }
+        command.spawn().unwrap_or_else(|error| {
+            panic!(
+                "could not run muster-daemon at {}: {error}\n  Impact: this test has no \
                      daemon.\n  Fix: pass env!(\"CARGO_BIN_EXE_muster-daemon\") from a test in \
                      the muster-daemon package, or built_daemon() from any other.",
-                    self.binary.display()
-                )
-            })
+                self.binary.display()
+            )
+        })
     }
 
     /// Dials until the daemon answers a snapshot, and says how long that took from the spawn, with
@@ -1008,6 +1025,25 @@ impl Drop for Daemon {
         self.clock = None;
         let _ = std::fs::remove_dir_all(&self.root);
     }
+}
+
+/// Copies the daemon at `binary` into an app bundle at `app`, and says where its executable is, as
+/// macOS names it.
+pub fn daemon_in_app(binary: impl AsRef<Path>, app: &Path) -> PathBuf {
+    let executables = app.join("Contents/MacOS");
+    std::fs::create_dir_all(&executables).expect("the app's parent is writable");
+    let executable = executables.canonicalize().expect("just made").join("muster-daemon");
+    std::fs::copy(binary, &executable).expect("the daemon can be copied");
+    executable
+}
+
+/// Makes `command`, complete but for this, start its program as that program's own app.
+fn run_as_own_app(command: &mut Command) {
+    let environment = command.get_envs().filter_map(|(name, value)| Some((name, value?)));
+    let own = AsOwn::prepare(Path::new(command.get_program()), command.get_args(), environment)
+        .expect("macOS starts a program as its own app");
+    // SAFETY: `exec` only spawns in place, with nothing left to allocate.
+    unsafe { command.pre_exec(move || Err(own.exec())) };
 }
 
 #[cfg(test)]

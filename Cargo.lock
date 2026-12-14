@@ -894,6 +894,7 @@ version = "0.33.0"
 dependencies = [
  "libc",
  "muster-api",
+ "muster-daemon-launch",
  "muster-daemon-proto",
  "muster-descriptors",
  "muster-frame",

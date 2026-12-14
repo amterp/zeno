@@ -18,7 +18,9 @@ pub mod records;
 pub mod remote;
 pub mod stream;
 
-pub use muster_daemon_launch::{config, dial, environment, latency, silence_sigpipe};
+pub use muster_daemon_launch::{
+    config, dial, environment, latency, responsibility, silence_sigpipe,
+};
 
 // The client's own connections dial the way a start does, so the two share the one bounded
 // handshake.

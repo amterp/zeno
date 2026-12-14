@@ -158,6 +158,16 @@ impl Session {
         })
     }
 
+    /// Every terminal's callsign and the pid of the process it was started with.
+    pub(crate) fn pane_shells(&self) -> Vec<(String, u32)> {
+        let shell = |pane: &crate::pane::Pane| {
+            let pid = pane.body.terminal()?.process_pid()?;
+            let record = &pane.record;
+            Some((record.callsign.as_ref().unwrap_or(&record.pane).clone(), pid))
+        };
+        self.panes.iter().filter_map(shell).collect()
+    }
+
     /// The pane whose process leads the session `pid` is in, which is the pane `pid` was started
     /// in, whatever has become of its parents since.
     pub(crate) fn pane_of_session(&self, pid: u32) -> Option<&str> {

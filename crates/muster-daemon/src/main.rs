@@ -37,6 +37,7 @@ mod input;
 mod machine_links;
 mod messages;
 mod operations;
+mod own_app;
 mod pane;
 mod pane_ports;
 mod persist;
@@ -150,6 +151,7 @@ fn main() -> ExitCode {
     let mut socket = None;
     let mut data = None;
     let mut handoff = None;
+    let mut app_was_gone = false;
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--socket" => match arguments.next() {
@@ -176,6 +178,8 @@ fn main() -> ExitCode {
                 Some(fd) => handoff = Some(fd),
                 None => return usage("--handoff needs a descriptor number"),
             },
+            // Given only by a daemon starting itself again (`own_app.rs`).
+            own_app::APP_WAS_GONE => app_was_gone = true,
             "--no-scripts" => {
                 plugins::NO_SCRIPTS.store(true, std::sync::atomic::Ordering::Relaxed);
             }
@@ -197,14 +201,17 @@ fn main() -> ExitCode {
         return usage("neither MUSTER_HOME nor HOME is set, so there is no default socket");
     };
 
+    // Before anything below, all of which starting again would throw away. Only with a handoff:
+    // any other daemon was started by a Muster that is there.
+    let own_app = handoff.map(|_| own_app::take(app_was_gone));
     // Before any thread exists, so every thread inherits the mask and only the one waiting for
     // these signals ever receives them.
     let signals = block_signals();
     // Before any pane exists, since each inherits it. A successor inherits it from the daemon
     // it takes over from.
     let descriptors = descriptors::raise_limit();
-    let ran = match handoff {
-        Some(link) => take_over(link, &socket, data.as_deref(), signals),
+    let ran = match handoff.zip(own_app) {
+        Some((link, own_app)) => take_over(link, &socket, data.as_deref(), signals, &own_app),
         None => run(&socket, data.as_deref(), signals, descriptors),
     };
     match ran {
@@ -353,12 +360,14 @@ fn take_over(
     socket: &Path,
     data: Option<&Path>,
     signals: libc::sigset_t,
+    own_app: &own_app::OwnApp,
 ) -> Result<(), Failure> {
     #[cfg(debug_assertions)]
     test_clock::hold_if_asked().map_err(Failure::Other)?;
     let taken = handoff::take_over(link, socket, data, signals).map_err(|why| {
         Failure::Other(format!("did not take over from the daemon on {}: {why}", socket.display()))
     })?;
+    own_app::say(&taken.shared, own_app);
     wait(&taken.shared, &taken.stop, &taken.persister);
     Ok(())
 }

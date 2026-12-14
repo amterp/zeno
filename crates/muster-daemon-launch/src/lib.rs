@@ -10,6 +10,7 @@ pub mod environment;
 pub mod latency;
 pub mod launch;
 pub mod records;
+pub mod responsibility;
 
 use std::os::unix::net::UnixStream;
 use std::path::Path;

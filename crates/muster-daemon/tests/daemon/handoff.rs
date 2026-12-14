@@ -9,7 +9,7 @@ use muster_harness::Input;
 use proto::input_event::{self, Input as Event};
 use proto::{pane_request, session_request, tab_request};
 
-fn type_line(input: &mut Input, pane: &str, text: &str) {
+pub(super) fn type_line(input: &mut Input, pane: &str, text: &str) {
     input.send(
         pane,
         Event::Send(input_event::Send {
@@ -44,7 +44,7 @@ fn two_panes(daemon: &Daemon) -> (Control, Input) {
 }
 
 /// What a pane's shell said to `echo <what>=$$.`, once it has said it: its pid.
-fn until_said(control: &mut Control, name: &str, what: &str) -> String {
+pub(super) fn until_said(control: &mut Control, name: &str, what: &str) -> String {
     until_some(&format!("{name}'s shell to say its {what}"), || {
         said(&read_text(control, name, 0, 0).text, what)
     })
@@ -544,7 +544,7 @@ fn what_changes_after_a_handoff_is_saved_by_the_new_daemon() {
 
 /// After a refused handoff the old daemon serves as before: the same instance, its panes
 /// echoing, and a new pane made.
-fn still_serving(daemon: &Daemon, instance: u64) {
+pub(super) fn still_serving(daemon: &Daemon, instance: u64) {
     let mut control = daemon.connect();
     assert_eq!(control.welcome().instance, instance, "the same daemon");
     let mut input = Input::connect(daemon.socket_path());
