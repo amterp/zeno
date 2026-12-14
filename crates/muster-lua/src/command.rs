@@ -646,6 +646,18 @@ impl CommandSpec {
         self.read_words(words).is_ok_and(|raw| raw.json)
     }
 
+    /// The flags `words` gives, by their declared names and without their values. None when the
+    /// words do not read as this command.
+    pub fn flags_named<'a>(&'a self, words: &'a [String]) -> Option<Vec<&'a str>> {
+        let raw = self.read_words(words).ok()?;
+        let declared = raw.command.flags.iter().map(|flag| flag.name.as_str());
+        let mut named: Vec<&str> = declared.filter(|name| raw.flags.contains_key(name)).collect();
+        if raw.json {
+            named.push("json");
+        }
+        Some(named)
+    }
+
     pub fn command_help(&self, words: &[String]) -> Result<Option<String>, String> {
         let raw = self.read_words(words)?;
         Ok(raw.help.then(|| raw.command.help(&self.usage(&raw.path))))
@@ -947,6 +959,18 @@ mod tests {
             Json::Object(flags),
             json!({ "in": 600_000, "prompt": "carry on", "loud": true, "pane": "p1", "mode": "once" })
         );
+    }
+
+    #[test]
+    fn flags_are_named_without_what_they_were_given() {
+        let named = |words: &[&str]| {
+            let words: Vec<String> = words.iter().map(|word| (*word).to_string()).collect();
+            wake().flags_named(&words).map(|names| names.join(" "))
+        };
+        let given = named(&["--prompt=carry on", "--in", "10m", "--in", "5m", "--json"]);
+        assert_eq!(given.as_deref(), Some("in prompt json"));
+        assert_eq!(named(&["cancel", "7", "--", "--prompt"]).as_deref(), Some(""));
+        assert_eq!(named(&["--prompt", "x", "--secret=abc"]), None);
     }
 
     #[test]

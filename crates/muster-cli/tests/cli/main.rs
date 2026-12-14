@@ -25,5 +25,6 @@ mod ssh_links;
 mod two_windows;
 mod unknown_harness;
 mod upgrading;
+mod usage;
 mod waiting_on_agents;
 mod without_a_window;

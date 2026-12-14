@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use crate::persistence::stop;
 use crate::support::*;
 use muster_core::telemetry::event::{
-    ActionRef, ActionSource, ConfigSnapshot, Outcome, SnapshotTrigger,
+    ActionRef, ActionSource, CommandRef, ConfigSnapshot, FlagName, MintedPaneId, Outcome,
+    SnapshotTrigger,
 };
 use muster_core::telemetry::{Contents, Role, Skipped, TelemetryEvent, read};
 use proto::CoreActionEnding as Ending;
@@ -92,6 +93,14 @@ muster.action("broken", {}, function() error("no") end)
 muster.action("waits", {}, function()
   return { json = muster.exec({"/bin/sh", "-c", "exit 0"}) }
 end)
+muster.command("greet", {
+  summary = "Say hello",
+  flags = { whom = { type = "string" }, loud = { type = "bool" } },
+  run = function()
+    muster.exec({"/bin/sh", "-c", "exit 0"})
+    return "hello"
+  end,
+})
 "#;
 
 /// A daemon running the fixture plugin, told to record.
@@ -270,4 +279,62 @@ fn a_programs_core_action_is_recorded_with_what_its_window_said() {
             ("core.zoom", ActionSource::Api, None),
         ],
     );
+}
+
+#[test]
+fn a_plugins_command_is_recorded_by_its_declared_names_and_only_for_the_command_line() {
+    const PANE: &str = "p1w3r07bsd";
+    let daemon = recording_with_the_fixture();
+    let mut control = daemon.connect();
+    make(&mut control, create(PANE, in_new_tab("t1")));
+    let mut run = |words: &[&str], pane: Option<&str>| {
+        control.ask(session(S::RunPluginCommand(proto::RunPluginCommand {
+            argv: words.iter().map(ToString::to_string).collect(),
+            cwd: "/".to_string(),
+            pane: pane.map(String::from),
+            json: false,
+        })))
+    };
+    run(&["hunter2"], None);
+    run(&["greet", "--whom=hunter2", "--loud"], Some(PANE));
+    run(&["greet", "--hunter2"], Some("p2zzzzzzzz"));
+    run(&["greet", "--loud", "--whom"], None);
+
+    let commands = until_some("the commands to be recorded", || {
+        let events = contents(&daemon).events.into_iter().map(|envelope| envelope.event);
+        let held: Vec<_> =
+            events.filter(|event| matches!(event, TelemetryEvent::CliCommand { .. })).collect();
+        (held.len() >= 3).then_some(held)
+    });
+    let said: Vec<_> = commands
+        .iter()
+        .map(|event| {
+            let TelemetryEvent::CliCommand {
+                command,
+                flag_names,
+                usage_error,
+                in_pane,
+                pane_id,
+                ..
+            } = event
+            else {
+                unreachable!("only commands were kept")
+            };
+            let CommandRef::Plugin { plugin, command } = command else { panic!("{command:?}") };
+            let flags: Vec<_> = flag_names.iter().map(FlagName::as_str).collect();
+            let pane = pane_id.as_ref().map(MintedPaneId::as_str);
+            (format!("{plugin} {command}"), flags.join(" "), *usage_error, *in_pane, pane)
+        })
+        .collect();
+    let greet = "fixture greet".to_string();
+    assert_eq!(
+        said,
+        [
+            (greet.clone(), "loud whom".to_string(), false, true, Some(PANE)),
+            (greet.clone(), String::new(), true, true, None),
+            (greet, String::new(), true, false, None),
+        ]
+    );
+    let text = fs::read_to_string(file(&daemon).unwrap()).unwrap();
+    assert!(!text.contains("hunter2"), "{text}");
 }

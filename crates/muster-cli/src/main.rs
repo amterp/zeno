@@ -28,6 +28,7 @@ fn effective_argv(args: impl IntoIterator<Item = String>) -> Vec<String> {
 fn main() {
     let argv = effective_argv(std::env::args());
     let environment = std::env::vars().collect();
+    let started = std::time::Instant::now();
     // The process's own answer rather than $PWD, which a parent that never updated it leaves
     // pointing at a directory this command is not in - the same silently-wrong-directory this
     // is here to resolve. `None` when there is no answer, which is a working directory that has
@@ -44,6 +45,7 @@ fn main() {
         &mut anstream::stdout(),
         &mut anstream::stderr(),
     );
+    muster_cli::usage::record(&argv, &environment, code, started.elapsed());
     std::process::exit(code);
 }
 

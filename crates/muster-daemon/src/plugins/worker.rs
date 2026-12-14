@@ -1100,6 +1100,9 @@ impl Worker {
             }
             Asked::RunCommand(asked) => {
                 let call = asked.call();
+                let used = Used::command(&self.runtime, &asked, |pane| {
+                    self.shared.upgrade().is_some_and(|shared| shared.lock().runs(pane))
+                });
                 *poison::lock(&self.cause, "daemon.plugin.command_cause") = asked.cause;
                 let ran = self.runtime.start_command(&asked.argv, &call);
                 *poison::lock(&self.cause, "daemon.plugin.command_cause") = None;
@@ -1110,7 +1113,7 @@ impl Worker {
                         waits_exec,
                         connection: None,
                         command: true,
-                        used: None,
+                        used,
                     },
                 )
             }

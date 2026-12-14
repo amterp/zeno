@@ -43,6 +43,7 @@ pub mod render;
 mod schedule;
 mod starting;
 mod themes;
+pub mod usage;
 pub mod windowless;
 
 /// Why a run ended without an answer.

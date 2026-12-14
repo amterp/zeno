@@ -2212,6 +2212,11 @@ impl WithTab {
     }
 }
 
+/// Every command and flag Muster itself declares, as clap reads them.
+pub(crate) fn grammar() -> clap::Command {
+    Cli::command()
+}
+
 /// Reads a command line, or says why it cannot be one.
 ///
 /// `here` is the directory the command was run in, which is what a relative path on it means.
