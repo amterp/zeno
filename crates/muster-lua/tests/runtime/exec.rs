@@ -164,3 +164,32 @@ fn exec_rejects_invalid_input_before_submission_and_honors_admission_refusal() {
     assert_eq!(done(finished.into_iter().next().unwrap().1).json.unwrap()["reason"], "cancelled");
     assert!(bench.host.take_exec().is_none());
 }
+
+#[test]
+fn exec_wait_is_reported_after_the_handler_first_awaits_a_verb() {
+    let mut bench = Bench::running(
+        r#"
+muster.action('mixed', {title = 'Mixed', pane = 'required'}, function(ctx)
+    ctx.pane:close{operation = 'shut', await = true}
+    return muster.exec({'example'}).stdout
+end)
+"#,
+    );
+    let pane = bench.pane("otter");
+    let call = Call { pane: Some(pane.id), ..Call::from(Caller::Cli) };
+    bench.host.expect_exec(
+        Duration::ZERO,
+        ExecResult { exit_code: Some(0), stdout: b"continued".to_vec(), ..ExecResult::default() },
+    );
+    let Ran::Waits(run) = bench.runtime.start_action("subject.mixed", &call) else {
+        panic!("the action should have awaited the verb");
+    };
+    assert_eq!(bench.runtime.waiting_exec_runs().next(), None);
+    bench.finish(1, muster_verbs::Ending::done());
+    assert_eq!(bench.runtime.waiting_exec_runs().collect::<Vec<_>>(), [run]);
+    let (id, result) = bench.host.take_exec().unwrap();
+    bench.runtime.exec_finished(id, &result);
+    let [(finished, ended)] = bench.runtime.take_finished().try_into().unwrap();
+    assert_eq!(finished, run);
+    assert_eq!(done(ended).stdout, "continued");
+}

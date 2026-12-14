@@ -36,16 +36,18 @@ pub(crate) fn register_exec(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
             let waits = callback.is_none();
             let callback =
                 callback.map(|function| ExecCallback { function, at: crate::plugin::caller(lua) });
-            let mut state = shared.state();
-            if callback.as_ref().is_some_and(|callback| {
-                state
+            let disabled = callback.as_ref().is_some_and(|callback| {
+                shared
+                    .state()
                     .exec_breakers
                     .get(&callback.at)
                     .is_some_and(crate::breaker::Breaker::is_disabled)
-            }) {
+            });
+            if disabled {
                 return Ok((failure_table(lua, &IoFailure::new("callback_disabled"))?, false));
             }
             if waits {
+                let state = shared.state();
                 let suspending = state.suspending.as_ref().filter(|suspending| {
                     suspending.thread == lua.current_thread().to_pointer().addr()
                 });
@@ -65,6 +67,7 @@ pub(crate) fn register_exec(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
             if let Err(failure) = shared.env.host().exec(shared.identity(), id, exec) {
                 return Ok((failure_table(lua, &failure)?, false));
             }
+            let mut state = shared.state();
             state.execs.insert(id, callback);
             if let Some(suspending) = state.suspending.as_mut().filter(|_| waits) {
                 suspending.exec = Some(id);

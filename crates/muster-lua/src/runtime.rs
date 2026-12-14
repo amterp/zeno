@@ -2849,12 +2849,11 @@ impl Runtime {
         finished
     }
 
-    pub fn waiting_on_exec(&self, run: u64) -> bool {
-        self.running().any(|loaded| {
-            loaded
-                .parked
-                .iter()
-                .any(|parked| parked.running.run == run && matches!(parked.waits, Waits::Exec(_)))
+    pub fn waiting_exec_runs(&self) -> impl Iterator<Item = u64> + '_ {
+        self.running().flat_map(|loaded| {
+            loaded.parked.iter().filter_map(|parked| {
+                matches!(parked.waits, Waits::Exec(_)).then_some(parked.running.run)
+            })
         })
     }
 
@@ -2927,9 +2926,11 @@ impl Runtime {
             .position(|parked| matches!(parked.waits, Waits::Exec(job) if job == id))
         {
             let running = loaded.parked.remove(at).running;
-            let result =
-                plugin_io::exec_table(&loaded.lua, result).map_err(|error| describe(&error));
-            self.resume_waiting(index, running, result);
+            let result = plugin_io::exec_table(&loaded.lua, result);
+            if let Err(error) = &result {
+                self.failed_outside_a_handler(index, error);
+            }
+            self.resume_waiting(index, running, result.map_err(|error| describe(&error)));
         }
         self.settle();
     }
@@ -3382,7 +3383,7 @@ impl Runtime {
         };
         let outcome = match (result, waits) {
             (Err(error), _) => Outcome::failed(1, error),
-            (Ok(_), _) if running.cpu > call_cpu => Outcome::failed(
+            (Ok(_), Some(_)) if running.cpu > call_cpu => Outcome::failed(
                 1,
                 format!(
                     "The handler used more than {} ms of CPU across its waits.",

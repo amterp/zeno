@@ -666,9 +666,10 @@ return synchronously.
 | `muster.fs.write(path, content, opts?)` | `{ ok, bytes }`. Writes at most 4 MiB per call. Defaults to a same-directory temporary file and rename. Set `atomic = false` to write in place, `append = true` to append in place, or `create_parents = true` to make missing parent directories. |
 | `muster.fs.stat(path)` | `{ ok, exists, kind, size_bytes, modified_at_ms }`. Kinds include `file`, `directory` and `symlink`. The latter three fields apply when the entry exists. The timestamp is Unix milliseconds when available. |
 
-Reads can follow symlinks to regular files. Writes accept regular files or a new path. A failed
-call returns `{ ok = false, reason, error? }`. Reads or writes over the byte limit return
-`reason = "too_large"`. Invalid arguments raise an error.
+Reads can follow symlinks to regular files. Writes accept regular files or a new path. An atomic
+write syncs the temporary file before the rename. After a crash, the directory can still name
+the previous file. A failed call returns `{ ok = false, reason, error? }`. Reads or writes over the
+byte limit return `reason = "too_large"`. Invalid arguments raise an error.
 
 ### 7.2 Budgets
 

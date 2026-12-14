@@ -2515,7 +2515,7 @@ muster.action("timeout", { title = "Timeout" }, function()
   local result = muster.exec({"/bin/sh", home .. "/long"}, {cwd = home, timeout_ms = 500})
   return { json = result }
 end)
-muster.action("long", { title = "Long" }, function()
+muster.action("long", { title = "Long", pane = "optional" }, function()
   return { json = muster.exec({"/bin/sh", home .. "/long"}, {cwd = home}) }
 end)
 muster.action("ping", { title = "Ping" }, function() return "pong" end)
@@ -2642,6 +2642,44 @@ fn exec_wait_leaves_control_responsive_and_disable_reaps_the_child() {
         let gone = unsafe { libc::kill(pid, 0) } == -1;
         gone.then_some(())
     });
+}
+
+#[test]
+fn exec_on_a_link_leaves_requests_from_another_api_connection_responsive() {
+    let far = with_exec_plugin();
+    make(&mut far.connect(), create("owned", in_new_tab("tab")));
+    let near = daemon();
+    let mut following = following(&near);
+    let mut client = near.api();
+    client.subscribe(&[api::Topic::Panes]);
+    let _link = crate::linked::link(&near, &far, &mut following, 1);
+    client.event_matching("owned pane", |event| {
+        matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "owned"))
+    });
+
+    let request = client.send(run_action("fixture.long", Some("owned"), None));
+    until_file(&far.root().join("home/child.pid"), "the linked subprocess to start");
+    let other = near.api().ask(read_pane("owned", None));
+    assert_eq!(other.outcome(), api::Outcome::Done, "{:?}", other.answer);
+
+    expect(
+        &mut far.connect(),
+        session(S::DisablePlugin(DisablePlugin { name: "fixture".into(), all_user: false })),
+        proto::Outcome::Done,
+    );
+    let reply = until_some("the linked exec reply", || {
+        match client.next_message(std::time::Duration::from_millis(50)) {
+            Some(api::daemon_message::Message::Answer(answer)) => Some(answer),
+            _ => None,
+        }
+    });
+    assert_eq!(reply.correlation, request);
+    let Some(api::answer::Detail::PluginActionOutcome(outcome)) = reply.detail else {
+        panic!("no action outcome: {reply:?}");
+    };
+    let result: Value = serde_json::from_str(outcome.json.as_deref().unwrap()).unwrap();
+    assert_eq!(result["reason"], "cancelled");
 }
 
 #[test]

@@ -722,7 +722,7 @@ impl Carrier for Follower {
             }
             pending.waiting.insert(correlation.clone(), Waiting { answer, cause });
         }
-        let patience = if carried.is_some() {
+        let patience = if super::runs_plugin(&request) {
             proto::PLUGIN_RUN_PATIENCE.saturating_sub(Duration::from_secs(5))
         } else {
             CARRYING

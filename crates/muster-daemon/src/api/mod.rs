@@ -30,6 +30,7 @@ use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::sync::Arc;
+use std::thread::JoinHandle;
 use std::time::Duration;
 
 use muster_api as api;
@@ -136,6 +137,9 @@ const BUDGET: Budget = Budget { messages: 4096, bytes: 2 * connection::LARGEST_M
 /// How long a client that fell behind has to read again before it is hung up on without being
 /// told why. The schema's header promises it.
 const FAREWELL_PATIENCE: Duration = Duration::from_secs(5);
+
+/// Plugin calls that can wait independently on a daemon's shared link channel.
+const MAX_CARRIED_PLUGIN_CALLS: usize = 64;
 
 /// The byte budget a debug build uses instead of [`BUDGET`]'s, when set: the one way a test
 /// gets a client past its budget without queueing 32 MiB. A shipped daemon never reads it.
@@ -263,15 +267,32 @@ fn serve_as(
     shared.api.open(outbox.clone(), reach);
     log::info("daemon.api.opened", fields! { "connection" => id, "client" => client });
     let caller = Caller { connection: id, client: name, outbox: outbox.clone(), reach, carried };
+    serve_requests(&mut stream, shared, &caller);
+    shared.api.close(id);
+    // A program that sent its requests and closed its end still reads their answers.
+    outbox.flush(FAREWELL_PATIENCE);
+    let _ = stream.shutdown(Shutdown::Both);
+    log::info("daemon.api.closed", fields! { "connection" => id });
+}
+
+fn serve_requests(stream: &mut UnixStream, shared: &Arc<Shared>, caller: &Caller) {
+    let mut plugin_calls = Vec::new();
     loop {
-        match connection::receive::<api::Request>(&mut stream) {
-            Ok(Some(request)) => handle(shared, &caller, request),
+        match connection::receive::<api::Request>(stream) {
+            Ok(Some(request))
+                if caller.reach == hub::Reach::OwnOnly
+                    && request.correlation.len() <= LONGEST_CORRELATION
+                    && runs_plugin(&request) =>
+            {
+                run_carried_plugin(shared, caller, request, &mut plugin_calls);
+            }
+            Ok(Some(request)) => handle(shared, caller, request),
             Ok(None) => break,
             Err(error) => {
                 log::warn(
                     "daemon.api.unreadable",
                     fields! {
-                        "connection" => id,
+                        "connection" => caller.connection,
                         "error" => error,
                         "impact" => "the connection is closed; its program has to reconnect",
                         "check" => "whether the program frames its requests as muster_api.proto \
@@ -282,14 +303,10 @@ fn serve_as(
             }
         }
     }
-    shared.api.close(id);
-    // A program that sent its requests and closed its end still reads their answers.
-    outbox.flush(FAREWELL_PATIENCE);
-    let _ = stream.shutdown(Shutdown::Both);
-    log::info("daemon.api.closed", fields! { "connection" => id });
 }
 
 /// The connection a request came in on.
+#[derive(Clone)]
 struct Caller {
     connection: u64,
     /// The client's name from its Hello, which scopes its operation ids.
@@ -298,6 +315,44 @@ struct Caller {
     reach: hub::Reach,
     /// On a channel another machine's daemon opened: who called what it carries here.
     carried: Option<Arc<over_link::CarriedCalls>>,
+}
+
+fn runs_plugin(request: &api::Request) -> bool {
+    use api::plugin_request::Request as Plugin;
+    matches!(
+        request.request,
+        Some(api::request::Request::Plugin(api::PluginRequest {
+            request: Some(Plugin::RunAction(_) | Plugin::RunCommand(_)),
+        }))
+    )
+}
+
+fn run_carried_plugin(
+    shared: &Arc<Shared>,
+    caller: &Caller,
+    request: api::Request,
+    calls: &mut Vec<JoinHandle<()>>,
+) {
+    // A link channel carries requests from many local connections. Public clients retain
+    // their in-order replies on each connection.
+    calls.retain(|call| !call.is_finished());
+    let correlation = request.correlation.clone();
+    let failed = if calls.len() == MAX_CARRIED_PLUGIN_CALLS {
+        "too many plugin calls are waiting on this link".to_string()
+    } else {
+        let started = std::thread::Builder::new().name("carried-plugin".to_string()).spawn({
+            let (shared, caller) = (Arc::clone(shared), caller.clone());
+            move || handle(&shared, &caller, request)
+        });
+        match started {
+            Ok(call) => {
+                calls.push(call);
+                return;
+            }
+            Err(error) => format!("could not run the plugin request: {error}"),
+        }
+    };
+    shared.api.answer(caller.connection, refused(correlation, api::Refusal::Unavailable, failed));
 }
 
 fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {

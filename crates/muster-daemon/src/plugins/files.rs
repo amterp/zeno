@@ -95,6 +95,7 @@ fn replace(path: &Path, directory: &Path, content: &[u8], mode: Option<u32>) -> 
         if let Some(mode) = mode {
             file.set_permissions(Permissions::from_mode(mode))?;
         }
+        file.sync_data()?;
         fs::rename(&temporary, path)
     })();
     if result.is_err() {

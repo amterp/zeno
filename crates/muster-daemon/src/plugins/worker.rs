@@ -767,6 +767,13 @@ impl Worker {
 
     /// Answers each caller whose handler waited on an intent and has gone on since.
     fn answer_waiting(&mut self) {
+        if !self.waiting.is_empty() {
+            for run in self.runtime.waiting_exec_runs() {
+                if let Some(asker) = self.waiting.get(&run) {
+                    asker.waits_exec.store(true, Ordering::Release);
+                }
+            }
+        }
         for (run, ran) in self.runtime.take_finished() {
             let Some(asker) = self.waiting.remove(&run) else { continue };
             let question = match &ran {
@@ -934,9 +941,6 @@ impl Worker {
                 return Some(Reply::refused("the action asked a caller that cannot be asked"));
             }
             (Ran::Waits(run), _) => {
-                if self.runtime.waiting_on_exec(run) {
-                    asker.waits_exec.store(true, Ordering::Release);
-                }
                 self.waiting.insert(run, asker);
                 return None;
             }

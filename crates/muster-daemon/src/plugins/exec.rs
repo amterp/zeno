@@ -96,8 +96,7 @@ impl Pool {
         }
         let environment = Arc::clone(&poison::lock(&self.environment, "plugin.exec.environment"));
         let mut state = poison::lock(&self.shared.state, "plugin.exec");
-        let active = state.active.values().filter(|job| &job.plugin == plugin).count();
-        if active >= request.concurrency || state.active.len() >= self.workers.len() {
+        if !state.has_room(plugin, request.concurrency, self.workers.len()) {
             return Err(IoFailure::new("exec_limit"));
         }
         let cancelled = Arc::new(AtomicBool::new(false));
@@ -124,6 +123,18 @@ impl Pool {
 
     pub(super) fn finished(&self, id: ExecId) {
         poison::lock(&self.shared.state, "plugin.exec").active.remove(&id);
+    }
+}
+
+impl State {
+    fn has_room(&self, plugin: &PluginIdentity, concurrency: usize, workers: usize) -> bool {
+        self.active.len() < workers
+            && self
+                .active
+                .values()
+                .filter(|job| &job.plugin == plugin && !job.cancelled.load(Ordering::Acquire))
+                .count()
+                < concurrency
     }
 }
 
@@ -400,5 +411,25 @@ impl Drop for Group {
             self.signal(libc::SIGKILL);
             let _ = self.wait();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use muster_lua::host::PluginId;
+
+    #[test]
+    fn exec_cancellation_releases_plugin_capacity_before_the_worker() {
+        let plugin = PluginIdentity::named(PluginId::new("subject").unwrap());
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let mut state = State::default();
+        state
+            .active
+            .insert(0, Active { plugin: plugin.clone(), cancelled: Arc::clone(&cancelled) });
+        assert!(!state.has_room(&plugin, 1, 2));
+        cancelled.store(true, Ordering::Release);
+        assert!(state.has_room(&plugin, 1, 2));
+        assert!(!state.has_room(&plugin, 1, 1));
     }
 }
