@@ -62,6 +62,22 @@ pub struct LoadReport {
     pub shadows: Option<Layer>,
 }
 
+/// A chunk of Lua to run once (`muster lua`), with what it prints and returns given back.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Eval {
+    pub source: String,
+    /// What the chunk is called in an error: a file's name, or what `-e` and stdin are called.
+    pub chunk_name: String,
+    pub call: Call,
+}
+
+/// A script that is running, and the plugin it runs as.
+struct Evaluating {
+    source: PluginSource,
+    /// Set while the script waits.
+    run: Option<u64>,
+}
+
 /// How many plugins of [`Layer::Ephemeral`] run at once.
 pub const MOST_EPHEMERAL: usize = 16;
 
@@ -358,6 +374,20 @@ impl Outcome {
         Outcome { stderr: message.into(), exit, ..Outcome::default() }
     }
 
+    /// What a script returned: its first value, whatever JSON can say, where a handler's
+    /// return is one of the shapes [`Outcome::from_lua`] takes.
+    fn of_script(values: &MultiValue) -> Outcome {
+        match values.front() {
+            None | Some(Value::Nil) => Outcome::default(),
+            Some(value) => match lua_to_json(value) {
+                Ok(json) => Outcome { json: Some(json), ..Outcome::default() },
+                Err(wrong) => {
+                    Outcome::failed(1, format!("The script returned what JSON cannot say: {wrong}"))
+                }
+            },
+        }
+    }
+
     fn exec_cancelled(reason: &'static str) -> Outcome {
         let (exit, stderr) = if reason == "handoff" {
             (75, HANDING_OVER)
@@ -507,11 +537,22 @@ impl Slot {
 enum Handler {
     Listener(usize, Option<Arc<muster_api::Pane>>, Option<String>),
     Watch(usize),
-    Ticker { label: String, at: String },
-    Exec { at: String },
-    Process { kind: ProcessCallbackKind, at: String, pane: Option<String> },
+    Ticker {
+        label: String,
+        at: String,
+    },
+    Exec {
+        at: String,
+    },
+    Process {
+        kind: ProcessCallbackKind,
+        at: String,
+        pane: Option<String>,
+    },
     Action(usize),
     Command(usize),
+    /// A chunk run once by [`Runtime::start_eval`].
+    Eval,
 }
 
 impl Handler {
@@ -526,6 +567,8 @@ impl Handler {
             Self::Process { kind, at, .. } => {
                 state.process_breakers.entry((*kind, at.clone())).or_default()
             }
+            // Run once, so there is nothing to stop running.
+            Self::Eval => return None,
         })
     }
 
@@ -550,6 +593,7 @@ impl Handler {
             Self::Ticker { label, at } => (label.clone(), at.clone()),
             Self::Exec { at } => ("muster.exec on_exit".to_owned(), at.clone()),
             Self::Process { kind, at, .. } => (kind.label().to_owned(), at.clone()),
+            Self::Eval => return None,
         })
     }
 
@@ -570,6 +614,7 @@ impl Handler {
             Self::Listener(..) | Self::Watch(_) => "a listener",
             Self::Action(_) => "an action",
             Self::Command(_) => "a command",
+            Self::Eval => "a script",
             Self::Ticker { .. } => "a timer",
             Self::Exec { .. } => "an exec callback",
             Self::Process { .. } => "a process callback",
@@ -580,6 +625,7 @@ impl Handler {
     fn logged_as(&self) -> (&'static str, &'static str) {
         match self {
             Handler::Command(_) => ("plugin.command", "command"),
+            Handler::Eval => ("plugin.eval", "script"),
             _ => ("plugin.action", "action"),
         }
     }
@@ -691,6 +737,10 @@ pub struct Runtime {
     sources: Vec<PluginSource>,
     /// The plugins [`Runtime::load_ephemeral`] loaded, which no load replaces or removes.
     ephemeral: Vec<Ephemeral>,
+    /// Scripts [`Runtime::start_eval`] started that have yet to end, each a plugin of its own.
+    evaluating: Vec<Evaluating>,
+    /// The number the last script's plugin was named with.
+    last_eval: u64,
     /// A plugin was unloaded outside a load, which the next load brings back.
     place_again: bool,
     /// The budgets in force at the last [`Runtime::load`].
@@ -811,6 +861,8 @@ impl Runtime {
             shadowed: Vec::new(),
             sources: Vec::new(),
             ephemeral: Vec::new(),
+            evaluating: Vec::new(),
+            last_eval: 0,
             place_again: false,
             settings: Settings::default(),
             quiesced: false,
@@ -889,11 +941,8 @@ impl Runtime {
             self.place_new(sources, settings, load_all);
         }
         self.configure(settings);
-        self.shadowed
-            .iter()
-            .cloned()
-            .chain(self.slots.iter().map(|slot| slot.report.clone()))
-            .collect()
+        let listed = self.slots.iter().filter(|slot| !self.evaluates(&slot.source));
+        self.shadowed.iter().cloned().chain(listed.map(|slot| slot.report.clone())).collect()
     }
 
     /// Loads what of `sources` does not run yet, or all of it, with `settings`. A plugin left
@@ -998,7 +1047,12 @@ impl Runtime {
         // A later layer's plugin takes the place of the one it replaced, so it is put where
         // its own layer runs.
         chosen.sort_by_key(|(source, _)| source.layer);
-        let ephemeral = self.ephemeral.iter().map(|ephemeral| (&ephemeral.source, None));
+        let ephemeral = self
+            .ephemeral
+            .iter()
+            .map(|ephemeral| &ephemeral.source)
+            .chain(self.evaluating.iter().map(|evaluating| &evaluating.source))
+            .map(|source| (source, None));
         let chosen = chosen
             .into_iter()
             .chain(ephemeral)
@@ -1095,6 +1149,107 @@ impl Runtime {
                 );
                 Err(EphemeralRefused::NotLoaded(outcome))
             }
+        }
+    }
+
+    /// Runs a chunk once, as a plugin of its own that no list shows and that is gone when the
+    /// chunk ends. The chunk may wait as an action's handler may: [`Ran::Waits`] names the run
+    /// [`Runtime::take_finished`] tells the end of, and [`Runtime::cancel_run`] ends it sooner.
+    /// What it printed is the outcome's `stdout`, and what it returned the outcome's `json`.
+    pub fn start_eval(&mut self, eval: &Eval) -> Ran {
+        if self.quiesced {
+            return Ran::failed(75, HANDING_OVER);
+        }
+        let Some(source) = self.eval_plugin() else {
+            return Ran::failed(1, "No plugin could be made to run the script as.");
+        };
+        let id = source.id().clone();
+        self.evaluating.push(Evaluating { source: source.clone(), run: None });
+        self.place();
+        let index = self.slots.iter().position(|slot| slot.source == source);
+        let chunk = index.and_then(|index| self.slots[index].loaded.as_ref()).map(|loaded| {
+            loaded.shared.collect_prints();
+            let name = format!("@{}", eval.chunk_name);
+            loaded.lua.load(&eval.source).set_name(name).into_function()
+        });
+        let mut ran = match (index, chunk) {
+            (Some(index), Some(Ok(chunk))) => {
+                let name = eval.chunk_name.clone();
+                let args = JsonMap::new();
+                let ran =
+                    self.start(index, Handler::Eval, &chunk, &name, &eval.call, &args, None, false);
+                self.settle();
+                ran
+            }
+            (_, Some(Err(error))) => Ran::failed(1, describe(&error)),
+            _ => Ran::failed(1, "The plugin the script runs as did not load."),
+        };
+        match &mut ran {
+            Ran::Waits(run) => {
+                if let Some(evaluating) =
+                    self.evaluating.iter_mut().find(|evaluating| evaluating.source.id() == &id)
+                {
+                    evaluating.run = Some(*run);
+                }
+            }
+            Ran::Done(outcome) => self.end_evaluating(&id, outcome),
+            Ran::Asks(_) => {}
+        }
+        ran
+    }
+
+    /// Ends a script that waits, killing the process it waits on. None when no script has the
+    /// run, as when it ended meanwhile.
+    pub fn cancel_run(&mut self, run: u64, why: &str) -> Option<Outcome> {
+        let evaluating = self.evaluating.iter().find(|evaluating| evaluating.run == Some(run))?;
+        let id = evaluating.source.id().clone();
+        self.drop_waiting(run);
+        self.finished.retain(|(finished, _)| *finished != run);
+        let mut outcome = Outcome::failed(1, why);
+        self.end_evaluating(&id, &mut outcome);
+        Some(outcome)
+    }
+
+    /// The plugin the next script runs as: of the ephemeral layer, with nothing in it.
+    fn eval_plugin(&mut self) -> Option<PluginSource> {
+        loop {
+            self.last_eval += 1;
+            let name = format!("lua_eval_{}", self.last_eval);
+            let taken = self.sources.iter().any(|source| source.id().as_str() == name)
+                || self.slots.iter().any(|slot| slot.source.id().as_str() == name);
+            if !taken {
+                let manifest = format!("name = \"{name}\"\napi = \"{PLUGIN_API}\"\n");
+                return PluginSource::in_memory(&manifest, &[("init.lua", "")], Layer::Ephemeral)
+                    .ok();
+            }
+        }
+    }
+
+    fn evaluates(&self, source: &PluginSource) -> bool {
+        self.evaluating.iter().any(|evaluating| evaluating.source == *source)
+    }
+
+    fn end_eval(&mut self, run: u64, outcome: &mut Outcome) {
+        let ended = self.evaluating.iter().find(|evaluating| evaluating.run == Some(run));
+        if let Some(id) = ended.map(|evaluating| evaluating.source.id().clone()) {
+            self.end_evaluating(&id, outcome);
+        }
+    }
+
+    /// Gives a script's outcome what it printed, and unloads the plugin it ran as.
+    fn end_evaluating(&mut self, plugin: &PluginId, outcome: &mut Outcome) {
+        let Some(at) = self.evaluating.iter().position(|kept| kept.source.id() == plugin) else {
+            return;
+        };
+        let source = self.evaluating.remove(at).source;
+        if let Some(index) = self.slots.iter().position(|slot| slot.source == source) {
+            if let Some(loaded) = &self.slots[index].loaded {
+                outcome.stdout = loaded.shared.take_printed();
+            }
+            self.unload(index);
+            self.slots.remove(index);
+            let order: Vec<_> = self.slots.iter().map(|slot| slot.source.id().clone()).collect();
+            self.env.host().set_plugin_order(&order);
         }
     }
 
@@ -3203,6 +3358,11 @@ impl Runtime {
                 Ran::failed(1, "The plugin was reloaded or stopped while its handler waited."),
             ));
         }
+        for (run, ran) in &mut finished {
+            if let Ran::Done(outcome) = ran {
+                self.end_eval(*run, outcome);
+            }
+        }
         finished
     }
 
@@ -3890,6 +4050,9 @@ impl Runtime {
             (Ok(_), None) if suspended => {
                 Outcome::failed(1, "The handler yielded outside a coroutine of its own.")
             }
+            (Ok(values), None) if matches!(running.handler, Handler::Eval) => {
+                Outcome::of_script(&values)
+            }
             (Ok(values), None) => Outcome::from_lua(&values).unwrap_or_else(|wrong| {
                 Outcome::failed(1, format!("The handler returned {wrong}."))
             }),
@@ -4069,7 +4232,7 @@ impl Runtime {
 
     pub fn status(&self) -> Vec<PluginStatus> {
         let mut statuses: Vec<PluginStatus> = self.shadowed.iter().map(not_running).collect();
-        for slot in &self.slots {
+        for slot in self.slots.iter().filter(|slot| !self.evaluates(&slot.source)) {
             let Some(loaded) = &slot.loaded else {
                 statuses.push(not_running(&slot.report));
                 continue;

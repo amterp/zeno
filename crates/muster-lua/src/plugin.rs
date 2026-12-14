@@ -474,7 +474,12 @@ pub(crate) struct Shared {
     pub(crate) source: PluginSource,
     identity: PluginIdentity,
     state: Mutex<State>,
+    /// What the plugin printed, when its prints are collected for a caller and not logged.
+    printed: Mutex<Option<String>>,
 }
+
+/// How much of what a script printed is kept for its caller.
+pub(crate) const PRINTED_BYTES: usize = 1024 * 1024;
 
 impl Shared {
     pub(crate) fn new(
@@ -528,11 +533,43 @@ impl Shared {
             emitted: Vec::new(),
         };
         let identity = source.identity();
-        Shared { env, source, identity, state: Mutex::new(state) }
+        Shared { env, source, identity, state: Mutex::new(state), printed: Mutex::new(None) }
     }
 
     pub(crate) fn id(&self) -> &PluginId {
         self.source.id()
+    }
+
+    /// Has what the plugin prints from now on kept for [`Shared::take_printed`].
+    pub(crate) fn collect_prints(&self) {
+        *self.printed.lock().unwrap_or_else(std::sync::PoisonError::into_inner) =
+            Some(String::new());
+    }
+
+    pub(crate) fn take_printed(&self) -> String {
+        let mut printed = self.printed.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        printed.as_mut().map(std::mem::take).unwrap_or_default()
+    }
+
+    /// Keeps a printed line for the caller. False when prints are not collected.
+    fn collect_print(&self, line: &str) -> bool {
+        let mut printed = self.printed.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let Some(text) = printed.as_mut() else { return false };
+        if text.len() < PRINTED_BYTES {
+            let room = PRINTED_BYTES - text.len();
+            if line.len() < room {
+                text.push_str(line);
+                text.push('\n');
+            } else {
+                let mut cut = room.min(line.len());
+                while !line.is_char_boundary(cut) {
+                    cut -= 1;
+                }
+                text.push_str(&line[..cut]);
+                text.push_str("\n[the rest of what was printed is cut: it passed 1 MiB]\n");
+            }
+        }
+        true
     }
 
     pub(crate) fn identity(&self) -> &PluginIdentity {
@@ -1759,7 +1796,13 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 .map(|value| value.to_string().unwrap_or_else(|_| value.type_name().to_string()))
                 .collect::<Vec<_>>()
                 .join("\t");
-            this.log(LogLevel::Info, "plugin.print", BTreeMap::from([("text".to_string(), text)]));
+            if !this.collect_print(&text) {
+                this.log(
+                    LogLevel::Info,
+                    "plugin.print",
+                    BTreeMap::from([("text".to_string(), text)]),
+                );
+            }
             Ok(())
         })?,
     )?;
