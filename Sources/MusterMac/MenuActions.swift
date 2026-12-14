@@ -216,6 +216,8 @@ public enum MenuActions {
       title: "Find Next", selector: #selector(MusterWindow.findNext(_:)), group: .pane),
     "find_previous": Described(
       title: "Find Previous", selector: #selector(MusterWindow.findPrevious(_:)), group: .pane),
+    "copy_mode": Described(
+      title: "Copy Mode", selector: #selector(MusterWindow.copyMode(_:)), group: .pane),
     "send_message": Described(
       title: "Send Message", selector: #selector(MusterWindow.sendMessage(_:)), group: .pane),
     "close_conversation": Described(

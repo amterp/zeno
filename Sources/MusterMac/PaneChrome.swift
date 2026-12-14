@@ -260,7 +260,10 @@ public final class PaneChrome: NSView {
   /// The pane this view is showing, with its machine: what a drag of it carries, and what a
   /// drop on it names. Nil for the renderer check, which has no pane to drag.
   public var key: PaneKey? {
-    didSet { header.pane = key }
+    didSet {
+      header.pane = key
+      terminal?.copyModePane = key
+    }
   }
 
   /// Called when a pane is dropped on one of this pane's sides, meaning it should go there.
@@ -299,11 +302,14 @@ public final class PaneChrome: NSView {
   /// What lights the side a dragged pane would land on.
   private let dropOverlay = PaneDropOverlay(frame: .zero)
 
+  /// The keyboard copy-mode cursor and mode indicator, above the surface and below FindBar.
+  let copyModeOverlay = CopyModeOverlay(frame: .zero)
+
   /// A view laid out over the pane's content, below the header.
   var overlay: NSView? {
     didSet {
       oldValue?.removeFromSuperview()
-      if let overlay { addSubview(overlay, positioned: .above, relativeTo: content.view) }
+      if let overlay { addSubview(overlay, positioned: .above, relativeTo: copyModeOverlay) }
       needsLayout = true
     }
   }
@@ -339,6 +345,9 @@ public final class PaneChrome: NSView {
     terminal?.onHoverLink = { [weak self] url in
       self?.showLink(url)
     }
+    terminal?.onCopyModeChanged = { [weak self] effect in
+      self?.applyCopyMode(effect)
+    }
     if let canvas = content as? CanvasView {
       header.showCanvas(title: canvas.title, fromPage: canvas.titleIsFromPage)
       canvas.onTitleChanged = { [weak self, weak canvas] title in
@@ -348,6 +357,7 @@ public final class PaneChrome: NSView {
       header.showConversation(title: conversation.group.group)
     }
     // After the surface, so it composites over libghostty's own layer rather than under it.
+    addSubview(copyModeOverlay)
     addSubview(badge)
     badge.isHidden = true
     addSubview(linkBanner)
@@ -442,7 +452,15 @@ public final class PaneChrome: NSView {
   /// changes, and saving a config file is not one.
   public func recolor() {
     header.recolor()
+    copyModeOverlay.recolor()
     applyAppearance()
+  }
+
+  private func applyCopyMode(_ effect: CopyModeEffect?) {
+    let cell = terminal?.cellPointSize.map { (CGFloat($0.width), CGFloat($0.height)) }
+    let padding = CGFloat(terminal?.copyModePadding ?? 2)
+    let rows = terminal?.copyModeRows ?? 0
+    copyModeOverlay.update(effect: effect, cellSize: cell, padding: padding, rows: rows)
   }
 
   public func apply(focused: Bool) {
@@ -559,6 +577,7 @@ public final class PaneChrome: NSView {
     let view = content.view
     view.frame = CGRect(
       x: area.minX, y: area.minY, width: area.width, height: max(0, area.height - headerHeight))
+    copyModeOverlay.frame = view.frame
     overlay?.frame = view.frame
     badge.frame = view.frame
     linkBanner.frame = linkBanner.frame(in: view.frame)

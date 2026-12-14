@@ -28,6 +28,7 @@ private func rendererWakeup(_ userdata: UnsafeMutableRawPointer?) {
 
 private let linkRulesRevision = OSAllocatedUnfairLock(initialState: UInt64(0))
 private let staleLinkClickToken = OSAllocatedUnfairLock<UInt?>(initialState: nil)
+private let copyModeScrollbarTokens = OSAllocatedUnfairLock<Set<UInt>>(initialState: [])
 
 /// Takes the actions Muster's find bar, links and pointer are built on, and declines the rest.
 ///
@@ -96,6 +97,12 @@ private func rendererAction(
     else { return false }
     let visible = visibility == GHOSTTY_MOUSE_VISIBLE
     Task { @MainActor in Surface.reportPointerVisibility(visible, token: token) }
+    return true
+  case GHOSTTY_ACTION_SCROLLBAR:
+    guard let token = token(of: target),
+      copyModeScrollbarTokens.withLock({ $0.contains(token) })
+    else { return false }
+    Task { @MainActor in Surface.reportCopyModeScrollbar(token: token) }
     return true
   default:
     return false
@@ -519,6 +526,17 @@ public final class Surface {
   /// should show again. Only sent with `hidePointerWhileTyping` on.
   public var onPointerVisibility: (@MainActor (Bool) -> Void)?
 
+  /// Called when the surface's viewport or scrollback row count moves while copy mode is active.
+  /// Setting nil unregisters the surface so scrollbar events cost no main-actor hop outside copy mode.
+  public var onCopyModeScrollbar: (@MainActor () -> Void)? {
+    didSet {
+      let subscribed = onCopyModeScrollbar != nil
+      copyModeScrollbarTokens.withLock { tokens in
+        if subscribed { tokens.insert(token) } else { tokens.remove(token) }
+      }
+    }
+  }
+
   /// The offset this surface is already drawn at.
   ///
   /// Not a second home for the answer - the core owns it - but a memo of what was last pushed
@@ -545,6 +563,7 @@ public final class Surface {
   /// section 15). They stop on a thread of their own while this one goes back to ticking, and
   /// the rest of the free comes back to this thread once they have.
   isolated deinit {
+    copyModeScrollbarTokens.withLock { _ = $0.remove(token) }
     Surface.living.removeValue(forKey: token)
     frees.began()
     ghostty_surface_free_detached(
@@ -622,6 +641,10 @@ public final class Surface {
 
   static func reportPointerVisibility(_ visible: Bool, token: UInt) {
     living[token]?.surface?.onPointerVisibility?(visible)
+  }
+
+  static func reportCopyModeScrollbar(token: UInt) {
+    living[token]?.surface?.onCopyModeScrollbar?()
   }
 
   public func setSize(width: UInt32, height: UInt32) {
@@ -887,6 +910,80 @@ public final class Surface {
     guard let bytes = text.text, text.text_len > 0 else { return nil }
     return String(
       decoding: UnsafeRawBufferPointer(start: bytes, count: Int(text.text_len)), as: UTF8.self)
+  }
+
+  public func copyGridInfo() -> CopyGridInfo? {
+    var info = ghostty_copy_grid_info_s()
+    guard ghostty_surface_copy_grid_info(surface, &info) else { return nil }
+    return CopyGridInfo(
+      cols: info.cols,
+      rows: info.rows,
+      totalRows: info.total_rows,
+      viewportTopRow: info.viewport_top_row,
+      rowsTrimmed: info.rows_trimmed,
+      cursorCol: info.cursor_col,
+      cursorRow: info.cursor_row,
+      isAlternateScreen: info.is_alternate_screen)
+  }
+
+  public func readRowCells(screenRow: UInt64, maxCols: Int) -> (
+    codepoints: [UInt32], flags: [UInt8]
+  ) {
+    guard maxCols > 0 else { return ([], []) }
+    var codepoints = [UInt32](repeating: 0, count: maxCols)
+    var flags = [UInt8](repeating: 0, count: maxCols)
+    let count = codepoints.withUnsafeMutableBufferPointer { cpBuf in
+      flags.withUnsafeMutableBufferPointer { flBuf in
+        ghostty_surface_read_row_cells(
+          surface, screenRow, cpBuf.baseAddress, flBuf.baseAddress, maxCols)
+      }
+    }
+    if count < maxCols {
+      codepoints.removeSubrange(count..<maxCols)
+      flags.removeSubrange(count..<maxCols)
+    }
+    return (codepoints, flags)
+  }
+
+  @discardableResult
+  public func setSelection(
+    startRow: UInt64, startCol: UInt16, endRow: UInt64, endCol: UInt16, rectangle: Bool
+  ) -> Bool {
+    ghostty_surface_set_selection(surface, startRow, startCol, endRow, endCol, rectangle)
+  }
+
+  public func clearSelection() {
+    ghostty_surface_clear_selection(surface)
+  }
+
+  public func scrollToRow(_ row: UInt64) {
+    _ = act("scroll_to_row:\(row)", [])
+  }
+}
+
+/// Active-screen dimensions, scrollback counters, and cursor position for keyboard copy mode.
+public struct CopyGridInfo: Equatable, Sendable {
+  public var cols: UInt16
+  public var rows: UInt16
+  public var totalRows: UInt64
+  public var viewportTopRow: UInt64
+  public var rowsTrimmed: UInt64
+  public var cursorCol: UInt16
+  public var cursorRow: UInt64
+  public var isAlternateScreen: Bool
+
+  public init(
+    cols: UInt16, rows: UInt16, totalRows: UInt64, viewportTopRow: UInt64, rowsTrimmed: UInt64,
+    cursorCol: UInt16, cursorRow: UInt64, isAlternateScreen: Bool
+  ) {
+    self.cols = cols
+    self.rows = rows
+    self.totalRows = totalRows
+    self.viewportTopRow = viewportTopRow
+    self.rowsTrimmed = rowsTrimmed
+    self.cursorCol = cursorCol
+    self.cursorRow = cursorRow
+    self.isAlternateScreen = isAlternateScreen
   }
 }
 

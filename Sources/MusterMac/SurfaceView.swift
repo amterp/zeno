@@ -92,6 +92,14 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   /// Called with the link under the pointer as it arrives over one, and nil as it leaves.
   public var onHoverLink: (@MainActor (String?) -> Void)?
 
+  /// The pane key this view displays, used to key copy-mode state in the core.
+  public var copyModePane: PaneKey?
+  public private(set) var isCopyModeActive = false
+  /// Called whenever copy mode enters, moves, changes selection label, or exits (`nil`).
+  public var onCopyModeChanged: (@MainActor (CopyModeEffect?) -> Void)?
+  /// Called when `/` is pressed in copy mode to open the pane's FindBar.
+  public var onCopyModeOpenFind: (@MainActor () -> Void)?
+
   private var surfacePointerShape: PointerShape = .text
   private var surfaceHoverLink: String?
   private var hoveringCustomLink = false
@@ -190,6 +198,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   public var onProcessExited: (@MainActor (Bool) -> Void)?
 
   public func attach(_ surface: any PaneSurface, typeable: Bool) {
+    if isCopyModeActive { exitCopyMode() }
     pressedLink = nil
     pointerPosition = nil
     surfacePointerShape = .text
@@ -322,6 +331,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   }
 
   public func tearDown() {
+    if isCopyModeActive { exitCopyMode() }
     isTypeable = false
     surface = nil
   }
@@ -334,6 +344,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   ///
   /// Once, and only from typeable: a surface that was never a pane has nothing to stop.
   private func paneEnded(processAlive: Bool) {
+    if isCopyModeActive { exitCopyMode() }
     guard isTypeable else { return }
     isTypeable = false
     Core.warn(
@@ -358,6 +369,10 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   // ghostty_surface_draw is a second painter racing the first.
 
   public override func keyDown(with event: NSEvent) {
+    if isCopyModeActive {
+      handleCopyModeKey(event)
+      return
+    }
     if event.isARepeat && Self.imageKeys.contains(event.keyCode) { return }
     // A release outside Muster never reaches a surface.
     if !event.isARepeat { Self.imageKeys.remove(event.keyCode) }
@@ -435,6 +450,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   }
 
   public override func keyUp(with event: NSEvent) {
+    if isCopyModeActive { return }
     if Self.imageKeys.remove(event.keyCode) != nil { return }
     // Only reported when the pane asked for release events, which the encoder decides from
     // the mode profile. Sending it unconditionally is how a program that never asked ends
@@ -749,6 +765,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   /// Not an override: `paste(_:)` is an action `NSResponder` dispatches by selector rather
   /// than a method `NSView` declares, so this declares it.
   @objc public func paste(_ sender: Any?) {
+    if isCopyModeActive { exitCopyMode() }
     if let text = pasteboard.string(forType: .string) {
       if let quickTerminal {
         Core.quickTerminalInput(.paste(text), presentation: quickTerminal.presentation)
@@ -809,6 +826,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     pasteboard.clearContents()
     pasteboard.setString(selected, forType: .string)
     Core.debug("selection.copied", ["bytes": String(selected.utf8.count)])
+    if isCopyModeActive { exitCopyMode() }
   }
 
   public var hasSelection: Bool { surface?.selectedText?.isEmpty == false }
@@ -910,6 +928,8 @@ extension SurfaceView: @preconcurrency NSTextInputClient {
       }
     guard !text.isEmpty else { return }
     guard interpretingKeyEvent else {
+      // Non-key text (dictation, character picker, macOS Services) leaves copy mode first.
+      if isCopyModeActive { exitCopyMode() }
       // Not from a keystroke at all - a menu, a service, a character picker. Nothing else
       // is going to send this, so it goes now.
       if let quickTerminal {
@@ -931,7 +951,10 @@ extension SurfaceView: @preconcurrency NSTextInputClient {
     }
     // Inside a keystroke `keyDown` shows it once the keystroke is done. Outside one - a layout
     // switched mid-composition - nothing else will.
-    if !interpretingKeyEvent { showComposition() }
+    if !interpretingKeyEvent {
+      if isCopyModeActive { exitCopyMode() }
+      showComposition()
+    }
   }
 
   public func unmarkText() {
@@ -1022,11 +1045,110 @@ extension SurfaceView {
   public override func performDragOperation(_ info: NSDraggingInfo) -> Bool {
     let paths = Self.droppedPaths(info.draggingPasteboard)
     guard isTypeable, !paths.isEmpty, let onFilesDropped else { return false }
+    if isCopyModeActive { exitCopyMode() }
     onFilesDropped(paths)
     return true
   }
 
   private func acceptsDrop(_ info: NSDraggingInfo) -> Bool {
     isTypeable && onFilesDropped != nil && !Self.droppedPaths(info.draggingPasteboard).isEmpty
+  }
+}
+
+// Keyboard copy mode: intercepts keys while active and drives the core state machine.
+extension SurfaceView {
+  var copyModePadding: Double { surface?.padding ?? 2 }
+  var copyModeRows: UInt16 { surface?.copyGridInfo()?.rows ?? 0 }
+
+  private func copyStep(
+    pane: PaneKey, grid: CopyGridInfo, kind: Muster_CopyModeStep.OneOf_Kind
+  ) -> CopyModeStepResult? {
+    Core.speaking(for: shellWindowName) { Core.copyModeStep(pane: pane, grid: grid, kind: kind) }
+  }
+
+  public func toggleCopyMode() {
+    if isCopyModeActive { exitCopyMode() } else { enterCopyMode() }
+  }
+
+  public func enterCopyMode() {
+    guard !isCopyModeActive, let surface, let pane = copyModePane,
+      let grid = surface.copyGridInfo(), grid.cols > 0, grid.rows > 0
+    else { return }
+    unmarkText()
+    guard case .effect(let effect) = copyStep(pane: pane, grid: grid, kind: .enter(true)),
+      effect.active
+    else { return }
+    isCopyModeActive = true
+    surface.onCopyModeScrollbar = { [weak self] in self?.syncCopyMode(clampToViewport: false) }
+    applyCopyModeEffect(effect, on: surface)
+  }
+
+  public func exitCopyMode() {
+    guard isCopyModeActive else { return }
+    isCopyModeActive = false
+    let currentSurface = surface
+    currentSurface?.onCopyModeScrollbar = nil
+    currentSurface?.clearSelection()
+    if let pane = copyModePane {
+      let empty = CopyGridInfo(
+        cols: 0, rows: 0, totalRows: 0, viewportTopRow: 0, rowsTrimmed: 0,
+        cursorCol: 0, cursorRow: 0, isAlternateScreen: false)
+      _ = copyStep(pane: pane, grid: currentSurface?.copyGridInfo() ?? empty, kind: .exit(true))
+    }
+    onCopyModeChanged?(nil)
+  }
+
+  public func syncCopyMode(clampToViewport: Bool) {
+    guard isCopyModeActive, let surface, let pane = copyModePane,
+      let grid = surface.copyGridInfo(),
+      case .effect(let effect) = copyStep(
+        pane: pane, grid: grid, kind: .syncClampToViewport(clampToViewport))
+    else { return }
+    applyCopyModeEffect(effect, on: surface)
+  }
+
+  private func handleCopyModeKey(_ event: NSEvent) {
+    guard let surface, let pane = copyModePane, let grid = surface.copyGridInfo() else {
+      exitCopyMode()
+      return
+    }
+    let key = event.musterKeyEvent(
+      action: event.isARepeat ? "repeated" : "press", isComposing: false)
+    var step = copyStep(pane: pane, grid: grid, kind: .key(key))
+    var reads = 0
+    while case .needRow(let rowIndex) = step, reads < 70 {
+      reads += 1
+      let (codepoints, flags) = surface.readRowCells(screenRow: rowIndex, maxCols: Int(grid.cols))
+      var wireRow = Muster_CopyModeRow()
+      wireRow.screenRow = rowIndex
+      wireRow.codepoints = codepoints
+      wireRow.flags = Data(flags)
+      step = copyStep(pane: pane, grid: grid, kind: .row(wireRow))
+    }
+    if case .effect(let effect) = step { applyCopyModeEffect(effect, on: surface) }
+  }
+
+  private func applyCopyModeEffect(_ effect: CopyModeEffect, on surface: any PaneSurface) {
+    if let row = effect.scrollToRow { surface.scrollToRow(row) }
+    if effect.copySelection, let selected = surface.selectedText, !selected.isEmpty {
+      pasteboard.clearContents()
+      pasteboard.setString(selected, forType: .string)
+      Core.debug("selection.copied", ["bytes": String(selected.utf8.count)])
+    }
+    if let sel = effect.selection {
+      surface.setSelection(
+        startRow: sel.startRow, startCol: sel.startCol, endRow: sel.endRow, endCol: sel.endCol,
+        rectangle: sel.rectangle)
+    } else if effect.clearSelection {
+      surface.clearSelection()
+    }
+    if !effect.active {
+      isCopyModeActive = false
+      surface.onCopyModeScrollbar = nil
+      onCopyModeChanged?(nil)
+      return
+    }
+    onCopyModeChanged?(effect)
+    if effect.openFind { onCopyModeOpenFind?() }
   }
 }

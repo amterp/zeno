@@ -133,6 +133,37 @@ public protocol PaneSurface: AnyObject {
   /// The space between the pane's text and the surface's top and left edges, in points, as it
   /// was when the surface was made: a reloaded `pane_padding` reaches new surfaces only.
   var padding: Double { get }
+
+  /// Copy-mode grid inspection, tracked selection mutation, synchronous row scroll, and
+  /// scrollbar change subscription.
+  var onCopyModeScrollbar: (@MainActor () -> Void)? { get set }
+  func copyGridInfo() -> CopyGridInfo?
+  func readRowCells(screenRow: UInt64, maxCols: Int) -> (codepoints: [UInt32], flags: [UInt8])
+  @discardableResult
+  func setSelection(
+    startRow: UInt64, startCol: UInt16, endRow: UInt64, endCol: UInt16, rectangle: Bool
+  ) -> Bool
+  func clearSelection()
+  func scrollToRow(_ row: UInt64)
+}
+
+extension PaneSurface {
+  public var onCopyModeScrollbar: (@MainActor () -> Void)? {
+    get { nil }
+    set {}
+  }
+  public func copyGridInfo() -> CopyGridInfo? { nil }
+  public func readRowCells(screenRow: UInt64, maxCols: Int) -> (
+    codepoints: [UInt32], flags: [UInt8]
+  ) {
+    ([], [])
+  }
+  @discardableResult
+  public func setSelection(
+    startRow: UInt64, startCol: UInt16, endRow: UInt64, endCol: UInt16, rectangle: Bool
+  ) -> Bool { false }
+  public func clearSelection() {}
+  public func scrollToRow(_ row: UInt64) {}
 }
 
 extension Surface: PaneSurface {}

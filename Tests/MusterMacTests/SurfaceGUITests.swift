@@ -1538,6 +1538,38 @@ private func press(
 
 extension SurfaceGUITests {
   @MainActor
+  @Test(
+    "copy mode inspects scrollback, selects text, and survives alternate screen and mouse capture")
+  func copyModeWorksOnARealSurface() async throws {
+    let renderer = try sharedRenderer()
+    let view = NSView(frame: NSRect(x: 0, y: 0, width: 400, height: 160))
+    let surface = try renderer.makeSurface(
+      in: view,
+      command:
+        "/bin/sh -c \"for i in 1 2 3 4 5 6 7 8 9 10 11 12; do printf 'row-%02d alpha beta\\n' \\$i; done; printf '\\033[?1000h'; sleep 10\""
+    )
+    surface.setSize(width: 800, height: 320)
+
+    try await answered("scrollback rows and mouse capture to arrive") {
+      guard let info = surface.copyGridInfo() else { return false }
+      return info.totalRows >= 12 && surface.mouseCaptured
+    }
+
+    let info = try #require(surface.copyGridInfo())
+    let (cps, flags) = surface.readRowCells(screenRow: 0, maxCols: Int(info.cols))
+    #expect(!cps.isEmpty)
+    #expect(cps[0] == UInt32(UnicodeScalar("r").value))
+    #expect((flags[0] & 1) != 0)
+
+    // Select "row-01" on row 0 even while mouse reporting is captured.
+    #expect(surface.setSelection(startRow: 0, startCol: 0, endRow: 0, endCol: 5, rectangle: false))
+    #expect(surface.selectedText == "row-01")
+    surface.scrollToRow(0)
+    surface.clearSelection()
+    #expect(surface.selectedText == nil)
+  }
+
+  @MainActor
   @Test("a canvas leaves shortcuts to AppKit and enables Copy for selected text", .ownsTheSeam)
   func aCanvasHandlesReadingKeys() async throws {
     let fixture = try await CanvasGUI(

@@ -1,0 +1,15 @@
+id = "keyboard-copy-mode"
+question = "How does Muster implement keyboard copy mode across local, SSH, floating, and alternate-screen panes?"
+tags = ["renderer", "input", "copy-mode"]
+paths = ["deps/ghostty-patches/0006-surface-copy-mode.patch", "crates/muster-core/src/copy_mode.rs", "crates/muster-seam/src/session/copy_mode.rs", "Sources/MusterRenderer/Renderer.swift", "Sources/MusterMac/CopyModeOverlay.swift", "Sources/MusterMac/SurfaceView.swift"]
+
+[[revisions]]
+id = "1wkk6whl"
+date = 2026-12-14
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+reversal = "Replace the four additive C API calls in patch 0006 or change the default entry chord and in-mode keybindings."
+answer = "Drive keyboard copy mode against each pane's local libghostty Surface through four additive C API functions (patch 0006) for grid info, row cell reads, and tracked selections, with all mode state and Vim/tmux motions in headless Rust (muster-core::copy_mode), a thin cursor/pill overlay in PaneChrome, entry via core.copy_mode on cmd+shift+c, and zero screen contents logged."
+why = "Every pane's Surface already holds its live stream, scrollback, and alternate screen locally on the Mac, avoiding SSH round-trips per keystroke while using Ghostty's own tracked PageList.Pin selections so incoming output never shifts selected text and Cmd+C/wide-char/rectangle rendering stay native. Keeping motion logic in muster-core makes every motion testable without a window, and gating SurfaceView.keyDown on a local boolean keeps plain typing overhead at zero outside copy mode."

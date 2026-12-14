@@ -211,6 +211,7 @@ public final class FindBar {
   /// because it fails the same way: the action is named by a string libghostty parses, so a
   /// version that renamed it is a find that quietly counts nothing.
   public var onRefused: (@MainActor ([String]) -> Void)?
+  public var onClose: (@MainActor (PaneChrome) -> Void)?
 
   /// How long a needle shorter than `shortNeedle` waits before it is searched for.
   ///
@@ -243,6 +244,15 @@ public final class FindBar {
       return
     }
     show(over: chrome)
+    focusField()
+  }
+
+  /// Opens the bar over `chrome` and focuses its field without closing if already open there.
+  public func open(over chrome: PaneChrome) {
+    guard chrome.terminal != nil else { return }
+    if self.chrome !== chrome {
+      show(over: chrome)
+    }
     focusField()
   }
 
@@ -298,11 +308,13 @@ public final class FindBar {
   /// leaves it with the window itself, where typing goes nowhere until somebody clicks. If it is
   /// somewhere else - another pane, clicked into before the bar was closed - it stays there.
   public func close() {
+    let closed = chrome
     if holdsKeyboard, let content = chrome?.content, let window = content.view.window {
       content.focus(in: window)
     }
     chrome?.overlay = nil
     leave()
+    if let closed { onClose?(closed) }
   }
 
   /// Puts the keyboard in the bar's field, selecting what is already typed there so that typing

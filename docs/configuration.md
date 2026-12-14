@@ -153,7 +153,7 @@ direction, `numbered_chord_1` to
 `numbered_chord_9`, `focus_asking`, `focus_back`, `focus_forward`, `omni_bar`, `omni_bar_actions`,
 `rename_pane`, `compact_pane`, `clear_pane`, `restart_agent`, `mark_unread`, `hide_pane`, `quiet_pane`,
 `rename_tab`, `close_tab`, `hide_tab`, `move_pane_to_new_tab`, `find`,
-`find_next`, `find_previous`, `send_message`, `close_conversation`, `zoom`, `equalize_panes`, `scroll_to_top`, `scroll_to_bottom`, `scroll_page_up`,
+`find_next`, `find_previous`, `copy_mode`, `send_message`, `close_conversation`, `zoom`, `equalize_panes`, `scroll_to_top`, `scroll_to_bottom`, `scroll_page_up`,
 `scroll_page_down`, `jump_to_previous_prompt`, `jump_to_next_prompt`, `select_all`,
 `clear_screen`, `reset_terminal`, `increase_font_size`, `decrease_font_size`, `reset_font_size`, `canvas_focus_url`,
 `canvas_reload`, `canvas_back`, `canvas_forward`, `toggle_sidebar`,
@@ -397,6 +397,20 @@ it. `cmd+f` again, or `escape`, closes the bar and gives the pane the keyboard b
 whose program has taken the whole terminal - an agent harness, an editor, anything on the
 alternate screen - is searched as that one screen, and its history is searchable again once
 the program gives the terminal back.
+
+**`copy_mode` moves a cursor through a pane's screen and scrollback and copies text without the
+mouse.** `cmd+shift+c` (or **Pane → Copy Mode**, the omni bar, or `muster action run
+core.copy_mode`) enters or leaves copy mode on the focused terminal pane, whether local, SSH,
+floating, on the alternate screen, or running a program that captures the mouse. Inside copy
+mode, `hjkl` and the arrow keys move a cell at a time, `w`/`b`/`e` move by word, `0`/`^`/`$`
+jump within a line, `ctrl+u`/`ctrl+d` and `ctrl+b`/`ctrl+f` (or Page Up/Down) scroll by half and
+whole pages, `g` and `G` jump to the top and bottom of scrollback, `/` opens the find bar and
+returns to copy mode when closed, `v` (or Space), `V`, and `ctrl+v` toggle character, line, and
+block selection, `o` swaps selection ends, `y` (or Return, or `cmd+c`) copies the selection and
+exits, and `escape`, `q`, or `ctrl+c` always exits without copying. No keystroke in copy mode
+reaches the pane's program, and incoming program output keeps arriving without moving what is
+selected. Text delivered without a key - pasting, dictation or non-key input method commits, and
+dropped files - leaves copy mode first and then goes to the pane as usual.
 
 **`cmd`-click a link in a pane to open it**, whether it is an address on the screen or an OSC 8
 hyperlink a program printed. Web links open even while a program has captured the mouse; ordinary

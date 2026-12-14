@@ -2323,6 +2323,42 @@ public enum Core {
     act("Canvas step", request) { then(refusal($0)) }
   }
 
+  /// Sends one copy-mode step to the core. Row cells cross the seam here and are never logged.
+  @MainActor
+  static func copyModeStep(
+    pane: PaneKey, grid: CopyGridInfo, kind: Muster_CopyModeStep.OneOf_Kind
+  ) -> CopyModeStepResult? {
+    var step = Muster_CopyModeStep()
+    step.daemonID = pane.daemon
+    step.paneID = pane.pane
+    step.grid = protoGrid(grid)
+    step.kind = kind
+    var request = Muster_Request()
+    request.copyModeStep = step
+    guard case .copyModeResult(let result) = send(request) else { return nil }
+    switch result.outcome {
+    case .needRow(let row):
+      return .needRow(row)
+    case .effect(let effect):
+      return .effect(CopyModeEffect(effect))
+    case nil:
+      return nil
+    }
+  }
+
+  private static func protoGrid(_ grid: CopyGridInfo) -> Muster_CopyGridInfo {
+    var wire = Muster_CopyGridInfo()
+    wire.cols = UInt32(grid.cols)
+    wire.rows = UInt32(grid.rows)
+    wire.totalRows = grid.totalRows
+    wire.viewportTopRow = grid.viewportTopRow
+    wire.rowsTrimmed = grid.rowsTrimmed
+    wire.cursorCol = UInt32(grid.cursorCol)
+    wire.cursorRow = grid.cursorRow
+    wire.isAlternateScreen = grid.isAlternateScreen
+    return wire
+  }
+
   /// Upgrades the app, as `muster upgrade` does: nil once the upgrade's tab is open, or the
   /// core's reason when there is nothing here to upgrade with.
   @MainActor
@@ -3161,6 +3197,8 @@ public enum Core {
     case .reportCanvasScriptErrors: return "report_canvas_script_errors"
     case .canvasNavigate: return "canvas_navigate"
     case .canvasForward: return "canvas_forward"
+    case .copyMode: return "copy_mode"
+    case .copyModeStep: return "copy_mode_step"
     case .setTabColor: return "set_tab_color"
     case .setPaneColor: return "set_pane_color"
     case .endNumberedChord: return "end_numbered_chord"
@@ -3504,6 +3542,11 @@ public enum Core {
       let pane = PaneKey(daemon: asked.daemonID, pane: asked.paneID)
       for window in Windows.all {
         (window as? CanvasWindow)?.step(canvas: pane, step)
+      }
+    case .copyModeRequested(let asked):
+      let pane = PaneKey(daemon: asked.daemonID, pane: asked.paneID)
+      for window in Windows.all {
+        (window as? CopyModeWindow)?.toggleCopyMode(pane: pane)
       }
     case .canvasForwarded(let forwarded):
       let pane = PaneKey(daemon: forwarded.daemonID, pane: forwarded.paneID)

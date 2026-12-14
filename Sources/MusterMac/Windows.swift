@@ -66,6 +66,11 @@ protocol WorkspaceRefusalWindow: AnyObject {
   func workspaceChangeRefused(request: String, reason: String)
 }
 
+@MainActor
+protocol CopyModeWindow: AnyObject {
+  func toggleCopyMode(pane: PaneKey)
+}
+
 /// Every window this process has open, by the name the core gave each (mip/0006-one-process.md).
 ///
 /// Holds them, rather than only knowing of them: a window is closed by taking it out of here,

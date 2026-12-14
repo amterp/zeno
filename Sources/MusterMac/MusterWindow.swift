@@ -503,6 +503,9 @@ public final class MusterWindow: NSObject {
     // A pane this view just made has no header yet; one that has its row ignores it.
     headers.refreshAll()
 
+    if let previous = keyboardKey, previous != contents.keyboard {
+      surfaces.chrome(for: previous)?.terminal?.exitCopyMode()
+    }
     keyboardPane = contents.keyboard?.pane
     keyboardKey = contents.keyboard
     sidebar.activeZoom = contents.tab.map { ($0, contents.zoomedPaneIDs) }
@@ -1125,6 +1128,17 @@ extension MusterWindow: ConversationWindow {
 
   func apply(messageBox changed: Muster_MessageBoxChanged) {
     conversationHost(daemon: changed.daemonID, group: changed.group)?.box.apply(changed)
+  }
+}
+
+extension MusterWindow: CopyModeWindow {
+  func toggleCopyMode(pane: PaneKey) {
+    guard let chrome = surfaces.chrome(for: pane), let terminal = chrome.terminal else { return }
+    terminal.onCopyModeOpenFind = { [weak self, weak chrome] in
+      guard let self, let chrome else { return }
+      (self.findBar ?? self.makeFindBar()).open(over: chrome)
+    }
+    terminal.toggleCopyMode()
   }
 }
 
@@ -1799,9 +1813,18 @@ extension MusterWindow {
     findBar?.step(forward: false)
   }
 
+  @objc public func copyMode(_ sender: Any?) {
+    speaking {
+      Core.runCoreAction("core.copy_mode", title: "Copy Mode") { [weak self] why in
+        self?.beepUnless(why == nil)
+      }
+    }
+  }
+
   private func makeFindBar() -> FindBar {
     let bar = FindBar()
     bar.onRefused = { [weak self] refused in self?.reportUnsearched(refused) }
+    bar.onClose = { chrome in chrome.terminal?.syncCopyMode(clampToViewport: true) }
     findBar = bar
     return bar
   }
