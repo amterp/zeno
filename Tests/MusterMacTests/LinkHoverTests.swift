@@ -15,6 +15,9 @@ import Testing
 struct LinkHoverTests {
   @Test("each shape gets the cursor Ghostty draws for it, and a link gets the hand")
   func theCursors() {
+    // AppKit has no I-beam or arrow until there is an application: both are nil, and a nil
+    // `NSCursor` traps in `#expect`.
+    _ = NSApplication.shared
     #expect(SurfaceView.cursor(for: .link) == .pointingHand)
     #expect(SurfaceView.cursor(for: .text) == .iBeam)
     #expect(SurfaceView.cursor(for: .arrow) == .arrow)
