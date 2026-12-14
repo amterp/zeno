@@ -1858,6 +1858,31 @@ mod tests {
         assert!(encoded.get("quick_terminal").is_none());
     }
 
+    #[test]
+    fn quick_terminal_and_multi_pane_zoom_survive_in_the_same_file() {
+        let Loaded::State(mut state) = load(&fixture("state-v7-multi-pane-zoom.json")) else {
+            panic!("the version 7 fixture did not load");
+        };
+        let quick = std::fs::read_to_string(fixture("state-v8-quick-terminal.json")).unwrap();
+        let quick = quick.replace("\"p1\"", "\"p4\"").replace("\"t1\"", "\"t2\"");
+        let Loaded::State(mut quick) = parse(quick.as_bytes()) else {
+            panic!("the version 8 fixture did not parse");
+        };
+        state.tabs.append(&mut quick.tabs);
+        state.panes.append(&mut quick.panes);
+        state.version = state.version_for_contents();
+        assert_eq!(state.version, 8);
+        let encoded = serde_json::to_vec(&state).unwrap();
+        let Loaded::State(mut restored) = parse(&encoded) else {
+            panic!("the combined version 8 state did not parse");
+        };
+        assert!(restored.panes[3].quick_terminal);
+        assert_eq!(restored.tabs[0].zoomed(), ["p2", "p1"]);
+        restored.panes.pop();
+        restored.tabs.pop();
+        assert_eq!(restored.version_for_contents(), 7);
+    }
+
     fn fixture(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
     }

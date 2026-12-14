@@ -169,6 +169,9 @@ fn handle(mut request: Request, origin: Origin) -> Response {
     {
         return Response::failure("only the shell reports quick terminal hotkey registration");
     }
+    if origin == Origin::Socket && matches!(payload, request::Payload::QuickTerminalInput(_)) {
+        return Response::failure("quick terminal input comes from its panel");
+    }
     if origin == Origin::Socket && matches!(payload, request::Payload::CanvasPage(_)) {
         return Response::failure("canvas pages are for the shell. Use `muster canvas read`");
     }
@@ -314,6 +317,7 @@ fn about_the_whole_app(payload: &request::Payload) -> bool {
             | request::Payload::ReloadConfig(_)
             | request::Payload::SetQuickTerminal(_)
             | request::Payload::ReportQuickTerminalHotkey(_)
+            | request::Payload::QuickTerminalInput(_)
             | request::Payload::ReadDaemons(_)
             | request::Payload::Quitting(_)
             | request::Payload::BridgeExited(_)
@@ -418,6 +422,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
             Response::ok()
         }),
         request::Payload::Paste(paste) => paste_into(window, &paste),
+        request::Payload::QuickTerminalInput(input) => quick_terminal_input(input),
         request::Payload::ReadImagePasteTarget(ask) => crate::image_paste::target(window, &ask),
         request::Payload::PrepareImagePaste(ask) => crate::image_paste::prepare(window, ask),
         request::Payload::PasteImage(image) => crate::image_paste::paste(window, image),
@@ -1649,6 +1654,26 @@ fn key_up(pane: &AttachedPane, up: &proto::KeyUp) -> Response {
     match send_key(pane, up.key.as_ref()) {
         Ok(_) => Response::ok(),
         Err(refusal) => *refusal,
+    }
+}
+
+fn quick_terminal_input(request: proto::QuickTerminalInput) -> Response {
+    use proto::quick_terminal_input::Input;
+    let Some(pane) = session::quick_terminal::input_pane(request.presentation) else {
+        return Response::failure("the quick terminal presentation has ended");
+    };
+    match request.input {
+        Some(Input::KeyDown(down)) => key_down(&pane, &down),
+        Some(Input::KeyUp(up)) => key_up(&pane, &up),
+        Some(Input::Text(text)) => {
+            pane.input.send_text(&text);
+            Response::ok()
+        }
+        Some(Input::Paste(text)) => {
+            pane.input.paste(&text, false);
+            Response::ok()
+        }
+        None => Response::failure("the quick terminal input was empty"),
     }
 }
 

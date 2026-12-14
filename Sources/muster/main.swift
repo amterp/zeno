@@ -153,6 +153,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       }
       Renderer.current = renderer
       self.renderer = renderer
+      QuickTerminalController.start(renderer: renderer, executable: CommandLine.arguments[0])
       // After the renderer exists, because a terminal color the file left out is read back from it.
       adoptChrome(appearance)
 
@@ -270,6 +271,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     guard Windows.all.isEmpty else { return true }
     windows?.comeForward()
     return false
+  }
+
+  func applicationWillTerminate(_ notification: Notification) {
+    QuickTerminalController.stop()
   }
 
   /// No: the last window's close is turned into a quit before it happens

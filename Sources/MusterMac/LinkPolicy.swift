@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 import MusterRenderer
 import UniformTypeIdentifiers
 
@@ -256,4 +256,38 @@ public enum LinkPolicy {
 
   /// Types that cover files with a missing or misleading extension.
   private static let unsafeTypes: [UTType] = [.application, .executable, .script]
+}
+
+@MainActor
+extension LinkPolicy {
+  static func open(
+    _ decision: Decision, on window: NSWindow, daemon: String,
+    opening: (URL) -> Bool = { NSWorkspace.shared.open($0) }, saying why: String
+  ) {
+    switch decision {
+    case .open(let url):
+      _ = opening(url)
+    case .confirm(let url):
+      let handler =
+        NSWorkspace.shared.urlForApplication(toOpen: url)
+        .map { FileManager.default.displayName(atPath: $0.path) } ?? "whichever app handles it"
+      ConfirmSheet.ask(
+        on: window, question: "Open this link?",
+        body: "\(why) It opens in \(handler).",
+        confirm: "Open Link", preview: url.absoluteString,
+        then: { NSWorkspace.shared.open(url) })
+    case .refuse(let reason):
+      NSSound.beep()
+      // The link itself is left out: it is text a program printed, and may carry a token.
+      Core.warn(
+        "link.refused",
+        [
+          "daemon": daemon,
+          "reason": reason,
+          "impact": "a link did not open",
+          "check": "whether the link is a path on another machine, or a file that would run "
+            + "code; copy it and open it by hand if it is what you meant",
+        ])
+    }
+  }
 }

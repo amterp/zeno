@@ -40,6 +40,8 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   /// refusals for a state that is expected.
   private var isTypeable = false
 
+  var quickTerminal: (pane: PaneKey, presentation: UInt64)?
+
   /// The composition in progress, if any. Its length is the whole of "is the input method
   /// still working", which is what `NSTextInputClient` asks about constantly.
   private var markedText = NSMutableAttributedString()
@@ -359,7 +361,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     if event.isARepeat && Self.imageKeys.contains(event.keyCode) { return }
     // A release outside Muster never reaches a surface.
     if !event.isARepeat { Self.imageKeys.remove(event.keyCode) }
-    if isTypeable, !hasMarkedText(), event.keyCode == 0x09,
+    if quickTerminal == nil, isTypeable, !hasMarkedText(), event.keyCode == 0x09,
       event.modifierFlags.intersection([.control, .option, .command, .shift]) == .control,
       ClipboardImage.containsImage(pasteboard),
       let target = Core.imagePasteTarget(
@@ -388,7 +390,8 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     // committed text and the encoded key - is the bug that made `hello` arrive as
     // `hheelllloo`.
     let toPane = routeKeyDown(
-      event, wasComposing: wasComposing, committed: committedText, stillComposing: hasMarkedText())
+      event, wasComposing: wasComposing, committed: committedText, stillComposing: hasMarkedText(),
+      quickTerminal: quickTerminal?.presentation)
     // Only keys the program got (SurfaceKeys.swift says why the surface gets them at all), so
     // a chord Muster kept moves nothing in the pane.
     guard toPane else { return }
@@ -437,7 +440,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     // the mode profile. Sending it unconditionally is how a program that never asked ends
     // up with every keystroke twice.
     guard isTypeable else { return }
-    routeKeyUp(event, isComposing: hasMarkedText())
+    routeKeyUp(event, isComposing: hasMarkedText(), quickTerminal: quickTerminal?.presentation)
     surface?.releaseKey(event)
   }
 
@@ -747,9 +750,13 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   /// than a method `NSView` declares, so this declares it.
   @objc public func paste(_ sender: Any?) {
     if let text = pasteboard.string(forType: .string) {
-      Core.paste(text: text)
+      if let quickTerminal {
+        Core.quickTerminalInput(.paste(text), presentation: quickTerminal.presentation)
+      } else {
+        Core.paste(text: text)
+      }
     } else if ClipboardImage.containsImage(pasteboard) {
-      pasteImage()
+      pasteImage(target: quickTerminal?.pane)
     } else {
       Core.debug(
         "input.paste.empty", ["impact": "nothing was sent; the clipboard has no text or image"])
@@ -905,7 +912,11 @@ extension SurfaceView: @preconcurrency NSTextInputClient {
     guard interpretingKeyEvent else {
       // Not from a keystroke at all - a menu, a service, a character picker. Nothing else
       // is going to send this, so it goes now.
-      Core.send(text: text)
+      if let quickTerminal {
+        Core.quickTerminalInput(.text(text), presentation: quickTerminal.presentation)
+      } else {
+        Core.send(text: text)
+      }
       return
     }
     committedText = (committedText ?? "") + text

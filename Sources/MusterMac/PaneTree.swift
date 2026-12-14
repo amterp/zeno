@@ -113,7 +113,8 @@ extension Roster {
           color: machine.color, restarted: machine.restarted)
       },
       numbering: Roster.Numbering(changed.counting),
-      hidden: changed.hidden.map(Roster.Tab.init))
+      hidden: changed.hidden.map(Roster.Tab.init),
+      quickTerminal: changed.hasQuickTerminal ? Roster.Pane(changed.quickTerminal) : nil)
   }
 }
 

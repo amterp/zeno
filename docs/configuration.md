@@ -1444,6 +1444,35 @@ the renderer", which is the first question when a colour does not take.
 The daemon has no such file: what it is told arrives over its connection, and nothing is
 downloaded, so Muster keeps no cache directory either.
 
+## Quick Terminal
+
+**Toggle Quick Terminal** in the View menu or omni bar opens a shell in a panel on the display
+under the pointer. Press the shortcut again to hide the panel. Muster keeps the shell running
+while the panel is hidden or the app is closed. Exiting the shell closes the pane, and the next
+show starts a new shell. The workstation has one Quick Terminal with a single pane. Splits and
+SSH Quick Terminals are unavailable.
+
+```toml
+[quick_terminal]
+global_hotkey = "ctrl+opt+space"
+height_fraction = 0.5
+hide_on_focus_loss = true
+show_in_agent_list = false
+```
+
+Muster ships with `global_hotkey` unset. Set a chord with Command, Control, or Option using the
+same syntax as `[keymap]`. The shortcut works from other apps while Muster is running. If macOS
+refuses a new shortcut, Muster reports it in Problems and keeps the previous shortcut active.
+Remove `global_hotkey` to release it. To bind a foreground-only shortcut, set
+`toggle_quick_terminal` under `[keymap]`.
+
+`height_fraction` sets the share of the display's usable height, greater than zero and at most
+one. The panel takes the usable width. `hide_on_focus_loss` hides the panel when you click away.
+Set `show_in_agent_list = true` to show an unnumbered row once the pane exists. Click the row to
+open the panel. All four settings reload when you save the file.
+
+Run `muster action run core.toggle_quick_terminal` to toggle the same panel from the CLI.
+
 ## Schedules
 
 Use `[[schedule]]` for a recurring command you want to keep in config. You can put the blocks in

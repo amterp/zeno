@@ -80,7 +80,13 @@ helper with a place in one of the window's tabs stays there, where its place and
 mean something, and so does a hidden one whose parent is not listed, closed or on a machine not
 attached; each says `(helper of <parent>)`.
 
-`--json` answers the same thing as one flat list of panes, which is what filtering wants. It holds
+When the workstation has a Quick Terminal, it appears on its own line in the window report.
+With `--json`, `quick_terminal` holds its `daemon`, `pane`, `callsign`, and whether the panel
+is `visible`. The pane lives outside the tab and Hidden lists. Address it by ID or callsign with
+`muster pane send`, `muster pane capture`, or `muster pane close`. While the app is running,
+`muster action run core.toggle_quick_terminal` opens or hides the panel.
+
+`--json` lists the workspace panes in one flat array for filtering. It holds
 every pane the plain answer lists: this window's, then each other window's, then the hidden ones.
 
     muster window --json | jq -r '.panes[] | select(.state == "blocked") | .pane'

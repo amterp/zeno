@@ -70,6 +70,9 @@ public enum MenuActions {
   }()
 
   private static let fixed: [String: Described] = [
+    "toggle_quick_terminal": Described(
+      title: "Toggle Quick Terminal", selector: #selector(MusterWindow.toggleQuickTerminal(_:)),
+      group: .view),
     "new_window": Described(
       title: "New Window", selector: #selector(MusterWindow.newWindow(_:)), group: .window),
     // No chord: ⌘⇧T is what a browser puts on reopening what ⌘W closed, which in Muster is a

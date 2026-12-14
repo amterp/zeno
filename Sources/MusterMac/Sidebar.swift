@@ -264,14 +264,17 @@ public struct Roster: Equatable {
 
   /// The tabs no window shows, which hiding a pane makes. Nothing numbers or draws them.
   public let hidden: [Tab]
+  public let quickTerminal: Pane?
 
   public init(
-    tabs: [Tab], machines: [Machine] = [], numbering: Numbering = .panes, hidden: [Tab] = []
+    tabs: [Tab], machines: [Machine] = [], numbering: Numbering = .panes, hidden: [Tab] = [],
+    quickTerminal: Pane? = nil
   ) {
     self.tabs = tabs
     self.machines = machines
     self.numbering = numbering
     self.hidden = hidden
+    self.quickTerminal = quickTerminal
   }
 
   /// Every pane in the window, in the order they are listed. Not the hidden ones, which the
@@ -522,6 +525,7 @@ public enum SidebarModel {
     public var hasKeyboard: Bool
     public var zoomSelected = false
     public var coveredByZoom = false
+    public var quickTerminal = false
 
     /// How many presses this row leaves room for, whether or not it carries them.
     ///
@@ -604,6 +608,7 @@ public enum SidebarModel {
     /// (Fencil `agent-list-rows`). The other of the two is in the hover text. A pane with no
     /// callsign already draws its name on line one, so its task line is the title.
     public var taskLine: String {
+      if quickTerminal { return callsign.isEmpty ? "" : label }
       let task = givenName.isEmpty || callsign.isEmpty ? title : givenName
       if let subtitle = agent?.pluginSubtitle?.text {
         return task.isEmpty ? subtitle : "\(task) · \(subtitle)"
@@ -880,6 +885,13 @@ public enum SidebarModel {
         continue
       }
       rows[index].conversation = Conversation(group)
+    }
+    if let pane = roster.quickTerminal {
+      var row = paneRow(
+        pane, in: "", agent: agents[pane.key] ?? "unknown", now: now, presses: (0, 0),
+        onScreen: pane.onScreen, machine: mark(pane.key.daemon))
+      row.quickTerminal = true
+      rows.append(row)
     }
     return rows
   }
@@ -1256,7 +1268,7 @@ public enum SidebarModel {
     if row.isTab {
       return true
     }
-    return row.pane != nil && !row.hidden
+    return row.pane != nil && !row.hidden && !row.quickTerminal
   }
 
   /// Whether a tab dragged from somewhere may be dropped on this window's list.
@@ -1601,7 +1613,9 @@ public final class SidebarView: NSView {
     table.modifiedRowClick = { [weak self] in self?.modifiedRowClick($0, $1) ?? false }
     table.registerForDraggedTypes([SidebarView.draggedPane, SidebarView.draggedTab])
     table.rowMenu = { [weak self] row in
-      guard let self, self.rows.indices.contains(row) else { return nil }
+      guard let self, self.rows.indices.contains(row), !self.rows[row].quickTerminal else {
+        return nil
+      }
       return self.onRowMenu?(self.rows[row])
     }
     // A move rather than a copy: there is no second copy of an agent to make. Offered outside
@@ -1823,6 +1837,10 @@ public final class SidebarView: NSView {
   @objc private func rowClicked() {
     let clicked = table.clickedRow
     guard rows.indices.contains(clicked) else { return }
+    if rows[clicked].quickTerminal {
+      Core.setQuickTerminal(visible: true)
+      return
+    }
     switch rows[clicked].kind {
     case .pane:
       guard let pane = rows[clicked].pane else { return }
@@ -1860,7 +1878,9 @@ public final class SidebarView: NSView {
   /// name is the config file's, and a group's is everyone's in it.
   @objc private func rowDoubleClicked() {
     let clicked = table.clickedRow
-    guard rows.indices.contains(clicked), rows[clicked].isPane || rows[clicked].isTab else {
+    guard rows.indices.contains(clicked), !rows[clicked].quickTerminal,
+      rows[clicked].isPane || rows[clicked].isTab
+    else {
       return
     }
     onRowRenamed?(rows[clicked])
@@ -1948,7 +1968,7 @@ extension SidebarView: NSTableViewDataSource, NSTableViewDelegate {
   public func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int)
     -> NSPasteboardWriting?
   {
-    guard rows.indices.contains(row) else { return nil }
+    guard rows.indices.contains(row), !rows[row].quickTerminal else { return nil }
     let item = NSPasteboardItem()
     if let tab = SidebarModel.draggedTab(of: rows[row]) {
       item.setString(tab, forType: SidebarView.draggedTab)

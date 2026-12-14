@@ -1,11 +1,31 @@
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use muster::proto::{
-    CloseWindow, FocusPane, OpenWindow, ReadWindow, ReloadConfig, Request, Response, RunAction,
-    SetQuickTerminal, ShowPane, Startup, Window, request, response,
+    CloseWindow, Event, FocusPane, KeyDown, KeyEvent, OpenWindow, QuickTerminalInput, ReadWindow,
+    ReloadConfig, Request, Response, RunAction, SetQuickTerminal, ShowPane, Startup, Window, event,
+    quick_terminal_input::Input, request, response,
 };
 use muster::testing::assert_ok;
 use muster_harness::requests::{create, in_new_tab, make, snapshot, until_text};
 use muster_harness::{Daemon, until};
 use prost::Message;
+
+static PRESENTATION: AtomicU64 = AtomicU64::new(0);
+
+extern "C" fn note(bytes: *const u8, len: usize) {
+    // SAFETY: The core keeps the event bytes alive for the duration of this callback.
+    let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+    if let Some(event::Payload::QuickTerminalChanged(changed)) =
+        Event::decode(bytes).unwrap().payload
+        && changed.visible
+    {
+        PRESENTATION.store(changed.presentation, Ordering::Relaxed);
+    }
+}
+
+fn input(presentation: u64, input: Input) -> request::Payload {
+    request::Payload::QuickTerminalInput(QuickTerminalInput { presentation, input: Some(input) })
+}
 
 fn answer(payload: request::Payload) -> Response {
     Response::decode(muster::dispatch(&Request::new(payload).encode_to_vec()).as_slice()).unwrap()
@@ -30,6 +50,8 @@ fn toggle() {
 #[test]
 fn the_quick_terminal_is_a_separate_local_pane_and_only_opted_in_rosters_list_it() {
     let _turn = muster::testing::fresh_session();
+    PRESENTATION.store(0, Ordering::Relaxed);
+    muster::ffi::muster_set_event_callback(Some(note));
     let daemon = Daemon::start_built();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
@@ -57,7 +79,32 @@ fn the_quick_terminal_is_a_separate_local_pane_and_only_opted_in_rosters_list_it
     assert_eq!(roster.tabs.len(), 1);
     assert!(roster.hidden.is_empty() && roster.quick_terminal.is_none());
 
-    daemon.type_into(&quick.pane_id, "quick_terminal_test=kept; echo ready-$((7*6))");
+    let presentation = PRESENTATION.load(Ordering::Relaxed);
+    assert_ne!(presentation, 0);
+    let command = "quick_terminal_test=kept; echo ready-$((7*6))";
+    let pasted = input(presentation, Input::Paste(command.to_string()));
+    let encoded = Request::new(pasted.clone()).encode_to_vec();
+    let refused = muster::dispatch_from_socket(&encoded);
+    assert!(matches!(
+        Response::decode(refused.as_slice()).unwrap().payload,
+        Some(response::Payload::Failure(_))
+    ));
+    assert_ok(&answer(pasted));
+    let enter = answer(input(
+        presentation,
+        Input::KeyDown(KeyDown {
+            key: Some(KeyEvent {
+                action: "press".to_string(),
+                key: "Enter".to_string(),
+                ..KeyEvent::default()
+            }),
+            ..KeyDown::default()
+        }),
+    ));
+    assert!(matches!(
+        enter.payload,
+        Some(response::Payload::KeyHandled(handled)) if handled.to_pane
+    ));
     until_text(&mut control, &quick.pane_id, "ready-42");
     toggle();
     let hidden = window().quick_terminal.unwrap();
@@ -83,6 +130,8 @@ fn the_quick_terminal_is_a_separate_local_pane_and_only_opted_in_rosters_list_it
         ..SetQuickTerminal::default()
     })));
     assert!(window().roster.unwrap().quick_terminal.unwrap().on_screen);
+    let stale = answer(input(presentation, Input::Text("stale".to_string())));
+    assert!(matches!(stale.payload, Some(response::Payload::Failure(_))));
     daemon.type_into(&quick.pane_id, "echo shown-$quick_terminal_test");
     until_text(&mut control, &quick.pane_id, "shown-kept");
     assert_eq!(window().view.unwrap().keyboard_pane_id, "p1");

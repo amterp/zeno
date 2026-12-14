@@ -185,9 +185,15 @@ public final class KeyWindowActions: NSObject, NSMenuItemValidation {
     return MainActor.assumeIsolated { Self.window }
   }
 
+  @MainActor @objc public func toggleQuickTerminal(_ sender: Any?) {
+    Core.setQuickTerminal()
+  }
+
   /// An item is off while there is no window for it to act on, so it is never sent to nobody.
   public func validateMenuItem(_ item: NSMenuItem) -> Bool {
     MainActor.assumeIsolated {
+      if item.action == #selector(toggleQuickTerminal(_:)) { return true }
+      if NSApp?.keyWindow is QuickTerminalPanel { return false }
       guard let window = Self.window else { return false }
       return window.validateMenuItem(item)
     }

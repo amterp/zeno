@@ -792,8 +792,9 @@ public final class MusterWindow: NSObject {
     tabView.addSubview(chrome)
     chrome.autoresizingMask = [.width, .height]
     tabView.layoutSubtreeIfNeeded()
-    attachSurface(
-      to: terminal, paneID: nil, command: ProcessInfo.processInfo.environment["SHELL"],
+    TerminalBridge.attachSurface(
+      to: terminal, renderer: renderer, paneID: nil,
+      command: ProcessInfo.processInfo.environment["SHELL"],
       typeable: false)
     applyTitle()
   }
@@ -819,8 +820,8 @@ public final class MusterWindow: NSObject {
         return
       }
     }
-    open(
-      decision, daemon: pane.daemon,
+    LinkPolicy.open(
+      decision, on: window, daemon: pane.daemon, opening: openExternalURL,
       saying: "A program in this pane linked some text to this address, which the screen does "
         + "not show.")
   }
@@ -846,81 +847,20 @@ public final class MusterWindow: NSObject {
 
   /// Opens a link in a message, in a banner or a conversation, if `LinkPolicy` allows it.
   func open(messageLink url: URL, daemon: String, group: String) {
-    open(
-      LinkPolicy.decide(messageLink: url, group: group), daemon: daemon,
+    LinkPolicy.open(
+      LinkPolicy.decide(messageLink: url, group: group), on: window, daemon: daemon,
+      opening: openExternalURL,
       saying: "A message in \(group) linked some text to this address, which the message does "
         + "not show.")
-  }
-
-  private func open(_ decision: LinkPolicy.Decision, daemon: String, saying why: String) {
-    switch decision {
-    case .open(let url):
-      _ = openExternalURL(url)
-    case .confirm(let url):
-      let handler =
-        NSWorkspace.shared.urlForApplication(toOpen: url)
-        .map { FileManager.default.displayName(atPath: $0.path) } ?? "whichever app handles it"
-      ConfirmSheet.ask(
-        on: window, question: "Open this link?",
-        body: "\(why) It opens in \(handler).",
-        confirm: "Open Link", preview: url.absoluteString,
-        then: { NSWorkspace.shared.open(url) })
-    case .refuse(let reason):
-      NSSound.beep()
-      // The link itself is left out: it is text a program printed, and may carry a token.
-      Core.warn(
-        "link.refused",
-        [
-          "daemon": daemon,
-          "reason": reason,
-          "impact": "a link did not open",
-          "check": "whether the link is a path on another machine, or a file that would run "
-            + "code; copy it and open it by hand if it is what you meant",
-        ])
-    }
   }
 
   /// Gives a terminal its surface and starts the bridge that paints it.
   private func startTerminal(
     _ terminal: SurfaceView, on machine: WindowContents.Machine?, pane: PaneTree.Leaf
   ) {
-    let paneID = pane.paneID
-    let daemonID = pane.daemon
     headers.refresh(pane.key)
-    guard let linkSocketPath = pane.linkSocketPath else {
-      // No link is bound for this pane yet, and a bridge the window cannot hear from is one
-      // whose death nobody notices. The core binds one and republishes, and the surface is
-      // built on that pass instead.
-      Core.warn(
-        "pane.surface.deferred",
-        [
-          "daemon": daemonID,
-          "pane": paneID,
-          "impact": "this pane is blank until the core binds its link and republishes",
-          "check": "a record above this saying why the pane's link socket could not be bound",
-        ])
-      return
-    }
-    guard let machine, let daemonSocket = machine.socket else {
-      // Rebuilt once the view names one: a surface that was never given a bridge for want of a
-      // socket is not reused (PaneSurfaces.borrow).
-      Core.warn(
-        "pane.surface.deferred",
-        [
-          "daemon": daemonID,
-          "pane": paneID,
-          "impact": "this pane is blank until the core reaches its daemon and republishes",
-          "check": "the daemon's attach records above this, which say why it was not reached",
-        ])
-      return
-    }
-    // Reported rather than acted on here: the core is what can find out whether a bridge
-    // ending means the daemon has dropped the pane, which is the commonest reason.
-    terminal.onProcessExited = { processAlive in
-      Core.bridgeExited(daemonID: daemonID, paneID: paneID, processAlive: processAlive)
-    }
-    let onThisMachine = !machine.remote
-    let key = PaneKey(daemon: daemonID, pane: paneID)
+    let onThisMachine = machine?.remote != true
+    let key = pane.key
     terminal.onOpenLink = { [weak self] link in
       self?.open(link, onThisMachine: onThisMachine, pane: key)
     }
@@ -936,35 +876,8 @@ public final class MusterWindow: NSObject {
       failure.show(
         title: "Dropped files were not pasted", in: self?.window, loggedAs: "file_drop.refused")
     }
-    attachSurface(
-      to: terminal, paneID: paneID,
-      command: PaneCommand.bridge(
-        executable: executable, paneID: paneID, daemonSocket: daemonSocket,
-        linkSocketPath: linkSocketPath, remote: machine.remote,
-        reattaching: pane.bridgeRestarts > 0),
-      typeable: true)
-    Core.bridgeStarted(daemonID: daemonID, paneID: paneID, bridgeRestarts: pane.bridgeRestarts)
-  }
-
-  private func attachSurface(
-    to terminal: SurfaceView, paneID: String?, command: String?, typeable: Bool
-  ) {
-    Core.info(
-      "surface.create",
-      ["pane": paneID ?? "(none)", "command": command ?? "(none)"])
-    do {
-      terminal.attach(try renderer.makeSurface(in: terminal, command: command), typeable: typeable)
-    } catch {
-      // One pane, not the window: the rest keep rendering, and a bug report needs to say
-      // which one went missing rather than that something failed.
-      Core.error(
-        "pane.surface.failed",
-        [
-          "pane": paneID ?? "(none)",
-          "error": "\(error)",
-          "impact": "this pane renders nothing; every other pane in the window is unaffected",
-        ])
-    }
+    TerminalBridge.start(
+      terminal, on: machine, pane: pane, renderer: renderer, executable: executable)
   }
 
   /// Says why this window is showing nothing, when it was asked to show something.
@@ -2274,6 +2187,10 @@ extension MusterWindow {
         self?.beepUnless(refused == nil)
       }
     }
+  }
+
+  @objc public func toggleQuickTerminal(_ sender: Any?) {
+    Core.setQuickTerminal()
   }
 
   @objc public func toggleSidebar(_ sender: Any?) {

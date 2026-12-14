@@ -159,6 +159,7 @@ message Request {
     TerminalLinkClick terminal_link_click = 270;
     SetQuickTerminal set_quick_terminal = 260;
     ReportQuickTerminalHotkey report_quick_terminal_hotkey = 261;
+    QuickTerminalInput quick_terminal_input = 262;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -1429,6 +1430,18 @@ message SetQuickTerminal {
 
 message ReportQuickTerminalHotkey {
   string problem = 1;
+}
+
+// Input originating in the panel belongs to that presentation even when another pane has the
+// workspace keyboard. Only the shell sends this request.
+message QuickTerminalInput {
+  uint64 presentation = 1;
+  oneof input {
+    KeyDown key_down = 2;
+    KeyUp key_up = 3;
+    string text = 4;
+    string paste = 5;
+  }
 }
 
 // Changes which tiles a tab is zoomed on.

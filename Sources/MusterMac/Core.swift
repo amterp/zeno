@@ -342,7 +342,8 @@ public enum Core {
     keyDown key: Muster_KeyEvent,
     wasComposing: Bool,
     committed: String?,
-    stillComposing: Bool
+    stillComposing: Bool,
+    quickTerminal: UInt64? = nil
   ) -> Bool {
     var down = Muster_KeyDown()
     down.key = key
@@ -350,17 +351,39 @@ public enum Core {
     if let committed { down.committed = committed }
     down.stillComposing = stillComposing
     var request = Muster_Request()
-    request.keyDown = down
-    guard case .keyHandled(let handled) = send(request) else { return false }
+    let answer: Muster_Response.OneOf_Payload?
+    if let quickTerminal {
+      answer = quickTerminalInput(.keyDown(down), presentation: quickTerminal)
+    } else {
+      request.keyDown = down
+      answer = send(request)
+    }
+    guard case .keyHandled(let handled) = answer else { return false }
     return handled.toPane
   }
 
-  static func send(keyUp key: Muster_KeyEvent) {
+  static func send(keyUp key: Muster_KeyEvent, quickTerminal: UInt64? = nil) {
     var up = Muster_KeyUp()
     up.key = key
+    if let quickTerminal {
+      quickTerminalInput(.keyUp(up), presentation: quickTerminal)
+    } else {
+      var request = Muster_Request()
+      request.keyUp = up
+      send(request)
+    }
+  }
+
+  @discardableResult
+  static func quickTerminalInput(
+    _ input: Muster_QuickTerminalInput.OneOf_Input, presentation: UInt64
+  ) -> Muster_Response.OneOf_Payload? {
     var request = Muster_Request()
-    request.keyUp = up
-    send(request)
+    request.quickTerminalInput = .with {
+      $0.presentation = presentation
+      $0.input = input
+    }
+    return send(request)
   }
 
   static func sendCanvasKey(_ event: NSEvent, to pane: PaneKey) -> Bool {
@@ -1445,6 +1468,30 @@ public enum Core {
         } : nil,
       movesKeyboard: movesKeyboard
     ) { then(refusal($0)) }
+  }
+
+  private static let quickTerminalActions = DispatchQueue(
+    label: "muster.quick-terminal", qos: .userInitiated)
+
+  @MainActor
+  static func setQuickTerminal(visible: Bool? = nil, presentation: UInt64? = nil) {
+    var request = Muster_Request()
+    request.setQuickTerminal = .with {
+      if let visible { $0.visible = visible }
+      if let presentation { $0.presentation = presentation }
+    }
+    sendLater(request, queue: quickTerminalActions) { answer in
+      if let why = refusal(answer) {
+        warn("quick_terminal.refused", ["reason": why])
+        NSSound.beep()
+      }
+    }
+  }
+
+  static func reportQuickTerminalHotkey(_ problem: String) {
+    var request = Muster_Request()
+    request.reportQuickTerminalHotkey.problem = problem
+    send(request)
   }
 
   /// Gives every pane in the keyboard's tab the same area, the request `muster pane resize
@@ -3028,6 +3075,7 @@ public enum Core {
     case .toggleSidebar: return "toggle_sidebar"
     case .setQuickTerminal: return "set_quick_terminal"
     case .reportQuickTerminalHotkey: return "report_quick_terminal_hotkey"
+    case .quickTerminalInput: return "quick_terminal_input"
     case .focusTabRelative: return "focus_tab_relative"
     case .focusRosterRelative: return "focus_roster_relative"
     case .focusPaneAt: return "focus_pane_at"
@@ -3164,8 +3212,10 @@ public enum Core {
     switch event.payload {
     case .configRead(let read):
       configRead?(read.watchedConfigPaths)
-    case .quickTerminalChanged, .quickTerminalSettings:
-      break
+    case .quickTerminalChanged(let changed):
+      QuickTerminalController.current?.apply(changed)
+    case .quickTerminalSettings(let settings):
+      QuickTerminalController.current?.apply(settings)
     case .paneTypeable(let typeable):
       info("pane.typeable", ["daemon": typeable.daemonID, "pane": typeable.paneID])
     case .paneStateChanged(let changed):
@@ -3306,6 +3356,8 @@ public enum Core {
         ["daemon": held.daemonID, "pane": held.paneID, "bytes": String(held.text.utf8.count)])
       // Asked in the window listing the pane, which is the one it was pasted in.
       let pane = PaneKey(daemon: held.daemonID, pane: held.paneID)
+      let paste = HeldPaste(pane: pane, text: held.text)
+      if QuickTerminalController.current?.hold(paste) == true { break }
       guard
         let window = Windows.all.first(where: { $0.lists(pane) }) ?? Windows.inFront
           ?? Windows.all.last
@@ -3320,8 +3372,7 @@ public enum Core {
           ])
         break
       }
-      window.hold(
-        HeldPaste(pane: PaneKey(daemon: held.daemonID, pane: held.paneID), text: held.text))
+      window.hold(paste)
     case .clipboardWrite(let write):
       // No check here: the core sends this only when `clipboard_write` allows it.
       pasteboard.clearContents()

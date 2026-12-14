@@ -25,17 +25,19 @@ extension PaneContent {
 
   func routeKeyDown(
     _ event: NSEvent, wasComposing: Bool = false, committed: String? = nil,
-    stillComposing: Bool = false
+    stillComposing: Bool = false, quickTerminal: UInt64? = nil
   ) -> Bool {
     Core.send(
       keyDown: event.musterKeyEvent(
         action: event.isARepeat ? "repeated" : "press", isComposing: stillComposing),
-      wasComposing: wasComposing, committed: committed, stillComposing: stillComposing)
+      wasComposing: wasComposing, committed: committed, stillComposing: stillComposing,
+      quickTerminal: quickTerminal)
   }
 
-  func routeKeyUp(_ event: NSEvent, isComposing: Bool) {
+  func routeKeyUp(_ event: NSEvent, isComposing: Bool, quickTerminal: UInt64? = nil) {
     Core.send(
       keyUp: event.musterKeyEvent(
-        action: event.isARepeat ? "repeated" : "release", isComposing: isComposing))
+        action: event.isARepeat ? "repeated" : "release", isComposing: isComposing),
+      quickTerminal: quickTerminal)
   }
 }

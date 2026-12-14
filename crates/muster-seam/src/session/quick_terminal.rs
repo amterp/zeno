@@ -1,4 +1,5 @@
 use std::path::Path;
+use std::sync::Arc;
 
 use muster_core::composition::{DaemonId, PaneKey};
 use muster_core::config::QuickTerminal as Settings;
@@ -9,7 +10,7 @@ use muster_core::problems::Severity;
 
 use crate::{command, ffi, proto};
 
-use super::{SESSION, Session, machine_links, problems, publish::publish};
+use super::{AttachedPane, SESSION, Session, machine_links, problems, publish::publish};
 
 #[derive(Debug, Default)]
 pub(super) struct QuickTerminal {
@@ -54,6 +55,16 @@ pub(crate) fn hotkey_problem(problem: &str) {
     } else {
         problems::raise_problem(KEY, Severity::Warning, problem);
     }
+}
+
+pub(crate) fn input_pane(presentation: u64) -> Option<Arc<AttachedPane>> {
+    let session = poison::lock(&SESSION, "session");
+    let quick = &session.quick_terminal;
+    if presentation != quick.presentation || !quick.wanted {
+        return None;
+    }
+    let key = quick.showing()?;
+    session.panes.get(&key.daemon)?.get(&key.pane).map(Arc::clone)
 }
 
 pub(crate) fn set(asked: &proto::SetQuickTerminal) -> Result<(), String> {
