@@ -375,7 +375,13 @@ fn guard_pane(state: &WorkspaceState, change: &Change) -> Option<String> {
         Change::TabNew { window, .. } => active(window.as_deref())?,
         Change::WindowClose { window }
         | Change::WindowFocus { window }
-        | Change::WindowSetFrame { window, .. } => active(Some(window))?,
+        | Change::WindowSetFrame { window, .. } => {
+            let held = state.window(&WindowName::new(window))?;
+            if let Some(pane) = &held.focused_float {
+                return Some(pane.to_string());
+            }
+            held.active_tab.clone()?
+        }
         _ => TabId::new(change.target()),
     };
     selected_pane(state.tab(&tab)?).map(ToString::to_string)

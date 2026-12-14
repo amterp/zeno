@@ -395,6 +395,50 @@ fn a_refused_move_to_a_stale_tree_keeps_the_window_float() {
 }
 
 #[test]
+fn a_guarded_window_close_checks_the_focused_window_float() {
+    let daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    expect(
+        &mut control,
+        session(S::SetMachineLinks(proto::SetMachineLinks::default())),
+        proto::Outcome::Done,
+    );
+    make(&mut control, create("pane-of-work", in_new_tab("work")));
+    make(&mut control, create("b", beside("pane-of-work", proto::Side::Right)));
+    put(&mut control, "window-1", &["work"]);
+    put(&mut control, "window-2", &[]);
+    daemon.run_agent("pane-of-work");
+    daemon.run_agent("b");
+    daemon.set_agent_state("b", proto::AgentState::Working);
+    expect(&mut control, put_float("local", "b", "window-1", 0), proto::Outcome::Done);
+    expect(
+        &mut control,
+        asking(W::SetFocusedFloat(workspace_request::SetFocusedFloat {
+            window_id: "window-1".into(),
+            pane_id: Some("b".into()),
+        })),
+        proto::Outcome::Done,
+    );
+
+    let before = get(&mut control);
+    let idle = api::Guards {
+        expect: Some(api::Expect { state: Some("idle".into()), ..Default::default() }),
+        ..Default::default()
+    };
+    let refused = close_workspace_window(&daemon, "window-1", Some(idle));
+    assert_eq!(refused.outcome(), api::Outcome::Refused, "{:?}", refused.answer);
+    assert_eq!(refused.answer.reason, "guard state");
+    assert_eq!(get(&mut control), before);
+
+    let working = api::Guards {
+        expect: Some(api::Expect { state: Some("working".into()), ..Default::default() }),
+        ..Default::default()
+    };
+    let closed = close_workspace_window(&daemon, "window-1", Some(working));
+    assert_eq!(closed.outcome(), api::Outcome::Done, "{:?}", closed.answer);
+}
+
+#[test]
 fn a_float_that_closes_or_is_placed_on_its_daemon_gives_up_its_place() {
     let (_daemon, mut control) = a_workstation();
     expect(&mut control, put_float("local", "a", "window-1", 0), proto::Outcome::Done);
