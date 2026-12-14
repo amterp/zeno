@@ -215,7 +215,8 @@ fn claude_code_reads_working_then_idle_through_its_hooks_and_through_its_screen(
 const PLAN_DIALOGS: [&str; 2] = ["proceed?", "Exit plan mode?"];
 
 /// A session at plan mode's dialog asking whether to go ahead with its plan is waiting on a
-/// person. The panes are narrow, so the dialog's question wraps, which is where it was read idle.
+/// person, whichever of its two dialogs the model's plan gets. The panes are narrow because a
+/// question long enough to wrap was once read idle there.
 #[test]
 #[ignore = "reaches the network with the real Claude Code; run through ./dev --claude-code"]
 fn claude_code_at_its_plan_approval_dialog_reads_blocked_through_both_paths() {
@@ -365,14 +366,6 @@ fn a_narrow_claude_prompt_under_a_clipped_name_and_over_a_drawn_rule_is_still_re
     until_ready(&mut control, &mut input, "alone");
 
     until_renamed(&mut control, "First");
-    until_screen(&mut control, "the clipped name and the drawn rule", |screen| {
-        let lines: Vec<&str> = screen.lines().collect();
-        let caret = lines.iter().rposition(|line| line.starts_with('❯'));
-        let clipped = caret.and_then(|caret| lines.get(caret.checked_sub(1)?)).is_some_and(|top| {
-            top.starts_with(' ') && top.contains("First") && top.trim_end().ends_with(" ─")
-        });
-        clipped && lines.iter().any(|line| line.starts_with("  ─────"))
-    });
 
     let mut press = |text: &str, key: Option<&str>| {
         let keys = key.into_iter().map(str::to_string).collect();
@@ -452,15 +445,22 @@ fn claude_code_in_shell_mode_still_reads_as_waiting_on_its_background_shell() {
     assert_eq!(waiting(&mut control), shells, "shell mode hid the wait: {screen}");
 }
 
-/// Waits until the session in `alone` has taken a rename to a name starting `name`, and its
-/// prompt is empty of it.
+/// Waits until the session in `alone` has taken a rename to a name starting `name`, which its box
+/// shows clipped above an empty prompt, with the status line's rule below.
 fn until_renamed(control: &mut Control, name: &str) {
     until_screen(control, &format!("the session to be renamed {name}"), |screen| {
-        let carets: Vec<&str> = screen.lines().filter(|line| line.starts_with('❯')).collect();
-        carets.split_last().is_some_and(|(prompt, taken)| {
-            !prompt.contains("/rename")
-                && taken.iter().any(|line| line.contains(&format!("/rename {name}")))
-        })
+        let lines: Vec<&str> = screen.lines().collect();
+        let Some(prompt) = lines.iter().rposition(|line| line.starts_with('❯')) else {
+            return false;
+        };
+        let (above, below) = (&lines[..prompt], &lines[prompt + 1..]);
+        let taken = above.iter().any(|line| line.starts_with(&format!("❯ /rename {name}")));
+        let clipped = above.last().is_some_and(|top| {
+            top.starts_with(&format!(" {name}")) && top.trim_end().ends_with(" ─")
+        });
+        let ruled = below.first().is_some_and(|bottom| bottom.starts_with("───"))
+            && below.iter().any(|line| line.starts_with("  ─────"));
+        taken && clipped && ruled && !lines[prompt].contains("/rename")
     });
 }
 

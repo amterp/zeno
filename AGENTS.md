@@ -370,16 +370,15 @@ through the daemon. It restarts a hooked one in its pane, checking it ends when 
 then restarts the daemon under it, checking each time that it comes back as `claude <its flags> --resume <id>` on the
 same conversation. It also has two sessions message each other through the daemon, and holds how Claude Code treats
 a message from outside the session to the newest recording in `corpus/claude-code-*/`. It checks that the prompt is
-found in a 24-column pane and in shell mode. It needs
-`ANTHROPIC_API_KEY` or `claude`'s own login, and fails saying which is missing when it has neither, since a tier
-that checked nothing has not passed.
+found in a 24-column pane and in shell mode. It needs `ANTHROPIC_API_KEY` or `claude`'s own login, and fails saying
+which is missing when it has neither, since a tier that checked nothing has not passed.
 
 `./dev --codex` is the same for the Codex installed here, and reaches OpenAI: a pane with `extras/harnesses/codex`'s
 hooks and one without read working and then idle, the hooked one reporting its context, Esc mid-turn and the end of a
-typed `/compact` read idle from Codex's own reports, a message posted to an idle Codex rings it in its pane and is answered, a draft holds its wake
-until cleared, a post after `/new` reaches the new conversation without a stale wake on resume, a post reaches it at
-work, and its plugin's hooks hand a sandboxed Codex what it was sent. Each harness with an adapter gets a tier
-of its own (MIP-5), since each reaches a different vendor with a different login.
+typed `/compact` read idle from Codex's own reports, a message posted to an idle Codex rings it in its pane and is
+answered, a draft holds its wake until cleared, a post after `/new` reaches the new conversation without a stale wake
+on resume, a post reaches it at work, and its plugin's hooks hand a sandboxed Codex what it was sent. Each harness
+with an adapter gets a tier of its own (MIP-5), since each reaches a different vendor with a different login.
 
 `./dev --opencode` is the same for OpenCode, on a free model, `opencode/big-pickle`, with each pane's data and
 config in scratch and no credential in reach: a pane with `extras/harnesses/opencode`'s plugin and one without read

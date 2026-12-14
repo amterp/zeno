@@ -36,9 +36,10 @@ menu. The shell screens in the prompt corpus were captured without submitting a 
 
 Asked to call ExitPlanMode having written no plan, Haiku 5.5 got a dialog headed `Exit plan mode?`
 with `Claude wants to exit plan mode` over a `Yes` and a `No`, and the footer
-`enter to confirm · esc to cancel`. With a plan written, the dialog still asks
-`Would you like to proceed?`, as at 2.1.288. Both were drawn in the same version, so the question says
-whether there is a plan and not which Claude Code drew it.
+`enter to confirm · esc to cancel`. With a plan written, the dialog asks `Would you like to proceed?`.
+Both were drawn in the same version, so the question says whether there is a plan and not which Claude
+Code drew it. At 2.1.288 the second one began `Claude has written up a plan and is ready to execute.`,
+which wrapped in a 66-column pane; without it the question fits on one line there.
 
 ## 6. SIGTERM ends a session in about a second, and can take ten
 
@@ -71,5 +72,5 @@ approval dialog draws its rules indented by two columns (the "claude 2.1.288" pl
 The dialog with no plan is read blocked by the rule for any dialog that ends in
 `enter to confirm · esc to cancel`, so it needs no rule of its own.
 
-A restart waits 15 seconds for the agent to end before killing it. It waited 5, which killed sessions
-that were still saving.
+A restart waits 15 seconds for the agent to end before killing it. It waited 5, which would have killed
+three of those twenty sessions while they were still shutting down.

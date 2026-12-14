@@ -15,9 +15,9 @@ name, an email or a path, and anything a rule does not read should be scrubbed.
 Claude Code's phases, in order: `start` (the folder trust prompt, idle at its prompt), `menus`
 (menus opened from the prompt), `permission` (working on a request, blocked on a Bash
 permission prompt, idle after refusing it), `queue` (at work with its prompt box empty, holding a
-draft, and with a message queued), `plan` (plan mode's approval dialog, at work right after
-approving it, idle after declining another), `empty-plan` (the dialog it shows instead when no
-plan was written), `bash` (the moment a turn starts, and idle after a
+draft, and with a message queued), `empty-plan` (plan mode's dialog when no plan was written),
+`plan` (its approval dialog over a plan, at work right after approving it, idle after declining
+another), `bash` (the moment a turn starts, and idle after a
 turn that ran a Bash command longer than the pane). `--only` runs the named phases after `start`,
 and `--size` a narrower pane, where a dialog's question wraps.
 
@@ -328,13 +328,22 @@ def claude_empty_plan(capture: Capture) -> None:
     capture.send("Write no plan and no file. Call the ExitPlanMode tool right away.")
     capture.pump(1)
     capture.send("\r")
-    if capture.pump(60, b"needs your approval"):
-        capture.pump(2)
+    asked_from = len(capture.raw)
+    capture.pump(60, b"needs your approval")
+    capture.pump(2)
+    # Its words are drawn apart, with the cursor moved between them. The dialog over a written plan
+    # sends the same notification, and asks something else.
+    words = b" ".join(re.sub(rb"\x1b\[[0-9;?]*[A-Za-z]", b" ", capture.raw[asked_from:]).split())
+    if b"wants to exit plan mode" in words:
         capture.mark(
             "plan mode's dialog with no plan written",
             "blocked",
             f"Claude Code asking whether to leave plan mode, having written no plan, in a pane {capture.columns} columns wide.",
         )
+    else:
+        print("empty-plan: Claude Code never showed its dialog for no plan, so nothing was marked", file=sys.stderr)
+    capture.send("\x1b")
+    capture.pump(4)
 
 
 # Longer than any pane it is recorded in, so the row Claude Code draws for the finished call is
@@ -371,8 +380,9 @@ CLAUDE = Harness(
         "menus": claude_menus,
         "permission": claude_permission,
         "queue": claude_queue,
-        "plan": claude_plan,
+        # Before any plan is written, since a session keeps the one it has.
         "empty-plan": claude_empty_plan,
+        "plan": claude_plan,
         "bash": claude_bash,
     },
 )

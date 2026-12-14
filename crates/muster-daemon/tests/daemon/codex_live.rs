@@ -212,7 +212,8 @@ enum Watched {
     HookedTurn,
     HooklessTurn,
     /// A typed `/compact`, which runs no `UserPromptSubmit` or `Stop`. Its idle has to be the one
-    /// `PostCompact` reports: one read off the screen only says an earlier working report lapsed.
+    /// `PostCompact` reports, with the compaction already on the record: one read off the screen
+    /// only says an earlier working report lapsed, and one before that says it ended too soon.
     Compaction,
 }
 
@@ -222,12 +223,24 @@ fn codex_turn_settled(seen: &[proto::Pane], watched: Watched) -> bool {
         Watched::HooklessTurn => (Some(false), false),
         Watched::Compaction => (None, true),
     };
-    seen.last().is_some_and(|record| {
+    let idle = |record: &proto::Pane| {
         record.agent_state() == proto::AgentState::Idle && record.state_reported == idle_reported
-    }) && seen.iter().any(|record| {
+    };
+    let working = seen.iter().position(|record| {
         record.agent_state() == proto::AgentState::Working
             && working_reported.is_none_or(|reported| record.state_reported == reported)
-    })
+    });
+    let compacted = |record: &proto::Pane| {
+        record
+            .context_change
+            .as_ref()
+            .is_some_and(|change| change.kind() == proto::ContextChangeKind::Compacted)
+    };
+    let too_soon = |working: usize| {
+        matches!(watched, Watched::Compaction)
+            && seen[working..].iter().any(|record| idle(record) && !compacted(record))
+    };
+    seen.last().is_some_and(idle) && working.is_some_and(|working| !too_soon(working))
 }
 
 fn until_settled<const N: usize>(
@@ -279,13 +292,18 @@ fn an_earlier_idle_frame_does_not_finish_a_codex_turn_that_is_still_working() {
     assert!(codex_turn_settled(&hookless, Watched::HooklessTurn));
     hookless.push(record(proto::AgentState::Working, false));
     assert!(!codex_turn_settled(&hookless, Watched::HooklessTurn));
-    let compacting =
-        vec![record(proto::AgentState::Working, false), record(proto::AgentState::Idle, true)];
+    let mut ended = record(proto::AgentState::Idle, true);
+    let mut change = proto::ContextChange::default();
+    change.set_kind(proto::ContextChangeKind::Compacted);
+    ended.context_change = Some(change);
+    let mut compacting = vec![record(proto::AgentState::Working, false), ended];
     assert!(!codex_turn_settled(&compacting, Watched::HookedTurn));
     assert!(codex_turn_settled(&compacting, Watched::Compaction));
     let lapsed =
         vec![record(proto::AgentState::Working, true), record(proto::AgentState::Idle, false)];
     assert!(!codex_turn_settled(&lapsed, Watched::Compaction));
+    compacting.insert(1, record(proto::AgentState::Idle, true));
+    assert!(!codex_turn_settled(&compacting, Watched::Compaction));
 }
 
 #[test]
