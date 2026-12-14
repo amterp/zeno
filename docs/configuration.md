@@ -550,6 +550,38 @@ sit with the pane colours even though Muster rather than the renderer paints the
 pick colours all at once and which piece of code holds the brush is not something you should
 have to know.
 
+### Custom terminal links
+
+`[[links]]` matches terminal text with an Oniguruma regular expression and builds a URL from
+the match. Hold Command over a match to see the preview at the bottom left of the pane.
+
+```toml
+[[links]]
+pattern = 'PROJ-([0-9]+)'
+url = 'https://tracker.example/issues/$0'
+preview = 'Issue $1'
+```
+
+`$0` is the whole match. `$1` through `$9` name capture groups, with an empty value for a group
+that did not match. URL substitutions percent-encode the original capture bytes. A URL needs a
+literal HTTP or HTTPS scheme and a literal host. Use ASCII or punycode for the host. A literal
+port is allowed, and userinfo is refused.
+
+`${1:raw}` inserts a capture into the URL path as written. Use it for nested paths with literal
+slashes. A raw capture must be UTF-8 and cannot contain dot segments, encoded separators,
+escaped percent signs, or characters that end the path. A preview is plain text. Muster strips
+control and invisible formatting characters from it and truncates long previews. Omit
+`preview` to see the expanded URL.
+
+An OSC 8 hyperlink wins first, then `[[links]]` rules in file order, then workstation plugin
+rules, then the built-in URL matcher. An included `[[links]]` list is replaced as a whole by a
+later one. Muster accepts up to 64 custom rules across both sources and up to 4,096 bytes per
+pattern. It bounds templates and expansion at 8,192 bytes. A refused edit leaves the last
+accepted rules active and tells you which declaration needs fixing.
+
+Workstation plugins declare rules with `muster.link_rule`. One list applies to local and SSH
+panes. See [Terminal link rules in the Lua contract](contracts.md#516-terminal-link-rules).
+
 ### Themes
 
 Set `theme = "tokyo-night"` at the top level of `config.toml`. Muster ships

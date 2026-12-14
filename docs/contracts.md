@@ -1498,6 +1498,30 @@ default and can append or create missing parent directories when asked. The host
 process and file fixtures to the offline runtime. See section 7.1 of `docs/lua-plugins.md`
 for options and result fields.
 
+### 5.16 Terminal link rules
+
+`muster.link_rule(spec)` registers a rule during plugin load. The ID must match
+`[a-z0-9_-]+` and be unique within the plugin. Supply an Oniguruma `pattern` and exactly one
+of `url` or `action`. `action` names a handler the same plugin registers with `muster.action`.
+Pass either the registered name or its qualified `plugin.name` ID. Muster resolves the
+reference when initialization finishes. `priority` is an integer and defaults to 100.
+
+The workstation daemon gathers rules from package plugins, local plugins, and the user's
+`init.lua`. A daemon reached over SSH refuses these declarations at load. The window orders
+plugin rules by ascending priority, then layer (package, local, user), plugin name, and rule ID.
+OSC 8 hyperlinks are first, followed by `[[links]]` in declaration order, the ordered plugin
+rules, and the default URL matcher. The combined custom list is capped at 64.
+
+The config and Lua loaders validate the pattern length and template syntax.
+`muster plugin check` uses the same Lua load checks. libghostty compiles the patterns as one
+list. A refused registration names the config declaration or the plugin and rule ID. The
+renderer keeps the last successful list, including the template paired with each rule index.
+
+Hover passes the winning rule's original match and capture bytes to the core in the app process.
+The core expands `preview`, or `url` when there is no preview. An action rule without a preview
+has no banner text. The pane draws bounded plain text at the bottom left. The hover path makes
+no daemon request.
+
 ## 6. The API for programs
 
 ### 6.1 Requests
