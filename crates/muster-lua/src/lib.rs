@@ -6,6 +6,7 @@ pub mod command;
 mod convert;
 mod diagnostics;
 pub mod duration;
+mod exec_check;
 mod filter;
 mod group_defaults;
 pub mod host;

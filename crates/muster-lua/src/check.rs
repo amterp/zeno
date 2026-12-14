@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use mlua::chunk::ChunkMode;
 
+use crate::exec_check;
 use crate::host::{Clock, FakeClock};
 use crate::loader::PluginSource;
 use crate::plugin::Limits;
@@ -20,6 +21,7 @@ pub struct Checked {
     /// What the plugin registered, when `init.lua` ran to its end.
     pub status: Option<PluginStatus>,
     pub errors: Vec<String>,
+    pub warnings: Vec<String>,
 }
 
 impl Checked {
@@ -42,6 +44,7 @@ impl Checked {
             list("commands", &status.commands);
         }
         lines.extend(self.errors.iter().map(|error| format!("error: {error}")));
+        lines.extend(self.warnings.iter().map(|warning| format!("warning: {warning}")));
         lines.push(if self.ok() { "ok".to_string() } else { "failed".to_string() });
         lines.join("\n") + "\n"
     }
@@ -61,6 +64,7 @@ impl Checked {
             "version": self.version,
             "ok": self.ok(),
             "errors": self.errors,
+            "warnings": self.warnings,
             "listeners": status.map(|status| list(&status.listeners)),
             "timers": status.map(|status| list(&status.timers)),
             "actions": status.map(|status| list(&status.actions)),
@@ -71,6 +75,7 @@ impl Checked {
 
 pub fn check(source: &PluginSource) -> Checked {
     let mut errors = Vec::new();
+    let mut warnings = Vec::new();
     match sandbox::new_state(Limits::default().memory_bytes) {
         Ok(lua) => {
             for (file, text) in &source.files {
@@ -79,8 +84,16 @@ pub fn check(source: &PluginSource) -> Checked {
                     .set_name(format!("@{file}"))
                     .set_mode(ChunkMode::Text)
                     .into_function();
-                if let Err(error) = compiled {
-                    errors.push(describe(&error));
+                match compiled {
+                    Ok(_) => {
+                        warnings
+                            .extend(exec_check::missing_callbacks(text).into_iter().map(|line| {
+                            format!(
+                                "{file}:{line}: pass on_exit to muster.exec in a muster.on listener"
+                            )
+                        }))
+                    }
+                    Err(error) => errors.push(describe(&error)),
                 }
             }
         }
@@ -120,5 +133,59 @@ pub fn check(source: &PluginSource) -> Checked {
         version: source.manifest.version.clone(),
         status: runtime.status().into_iter().find(|status| loaded && status.plugin == *source.id()),
         errors,
+        warnings,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::check;
+    use crate::loader::PluginSource;
+
+    #[test]
+    fn a_listener_exec_without_on_exit_warns_at_its_file_and_line() {
+        let source = PluginSource::user(&[
+            ("init.lua", "require('listeners')"),
+            (
+                "listeners.lua",
+                r#"
+muster.on("resync", { name = "probe" }, function()
+    if true then
+        muster.exec(
+            {"tool"}
+        )
+    end
+    muster.exec({"tool"}, nil)
+    muster.exec {"tool"}
+    muster.exec({"tool"}, { env = { on_exit = "an environment variable" }; cwd = "/" })
+    muster.exec({"tool"}, { on_exit = nil })
+    muster.exec({"tool"}, { ["on_exit"] = function() end, timeout_ms = 1 })
+    muster.exec({"tool"}, { on_exit = function() end })
+    local options = { on_exit = function() end }
+    muster.exec({"tool"}, options)
+    local key = "on_exit"
+    muster.exec({"tool"}, {[key] = function() end})
+    local code = [==[ muster.exec({"in a string"}) ]==]
+    local more_code = "muster.exec({'in a quoted string'})"
+    --[=[ muster.exec({"in a comment"}) ]=]
+    -- muster.exec({"in a line comment"})
+    local function later() muster.exec({"inside another function"}) end
+end)
+muster.action('runs', { title = 'Runs' }, function()
+    muster.exec({"tool"})
+end)
+"#,
+            ),
+        ])
+        .unwrap();
+        let checked = check(&source);
+        assert!(checked.ok(), "{checked:?}");
+        let expected = [4, 8, 9, 10, 11].map(|line| {
+            format!("listeners.lua:{line}: pass on_exit to muster.exec in a muster.on listener")
+        });
+        assert_eq!(checked.warnings, expected);
+        assert_eq!(checked.to_json()["warnings"], serde_json::json!(expected));
+        assert!(checked.render().contains("warning: listeners.lua:4:"));
+        assert!(checked.render().ends_with("\nok\n"));
     }
 }
