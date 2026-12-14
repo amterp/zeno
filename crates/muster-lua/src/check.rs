@@ -188,4 +188,29 @@ end)
         assert!(checked.render().contains("warning: listeners.lua:4:"));
         assert!(checked.render().ends_with("\nok\n"));
     }
+
+    #[test]
+    fn a_single_expression_can_supply_both_exec_arguments() {
+        let source = PluginSource::user(&[(
+            "init.lua",
+            r#"
+local function job(_) return {"tool"}, { on_exit = function() end } end
+muster.on("resync", function(...)
+    muster.exec(job())
+    muster.exec(...)
+    muster.exec(table.unpack({job()}))
+    muster.exec(job "tool")
+    muster.exec(job {})
+    muster.exec((job()))
+end)
+"#,
+        )])
+        .unwrap();
+        let checked = check(&source);
+        assert!(checked.ok(), "{checked:?}");
+        assert_eq!(
+            checked.warnings,
+            ["init.lua:9: pass on_exit to muster.exec in a muster.on listener"]
+        );
+    }
 }

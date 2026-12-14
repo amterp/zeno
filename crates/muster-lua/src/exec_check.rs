@@ -57,7 +57,9 @@ fn certainly_missing(tokens: &[Token<'_>], open: usize) -> bool {
     if tokens[open].text == "{" {
         return true;
     }
-    let Some(options) = fields(tokens, open).nth(1) else { return true };
+    let mut arguments = fields(tokens, open);
+    let Some(argv) = arguments.next() else { return false };
+    let Some(options) = arguments.next() else { return one_value(tokens, argv) };
     let first = &tokens[options.start];
     if first.text != "{" || first.close != Some(options.end - 1) {
         return only(tokens, options, "nil");
@@ -81,6 +83,18 @@ fn certainly_missing(tokens: &[Token<'_>], open: usize) -> bool {
         }
     }
     missing
+}
+
+fn one_value(tokens: &[Token<'_>], expression: Range<usize>) -> bool {
+    let first = &tokens[expression.start];
+    let last = expression.end - 1;
+    if matches!(first.text, "(" | "{") && first.close == Some(last) {
+        return true;
+    }
+    // A final function call or vararg can supply both arguments to exec.
+    let last = tokens[last].text;
+    !matches!(last, "..." | ")" | "}")
+        && (expression.len() == 1 || !last.starts_with(['\'', '"', '[']))
 }
 
 fn only(tokens: &[Token<'_>], range: Range<usize>, text: &str) -> bool {
