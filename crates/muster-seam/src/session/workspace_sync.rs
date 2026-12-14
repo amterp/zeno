@@ -863,9 +863,19 @@ fn shared(sync: &Sync, font_sizes: &muster_core::composition::FontSizes) -> Work
         configured.iter().any(|daemon| daemon.id == held.id)
             || ssh().all(|daemon| daemon.endpoint != held.endpoint)
     });
-    for daemon in window_daemons.chain(ssh()) {
+    // An SSH name reused for a local daemon is still in use while that daemon connects.
+    let previously_listed =
+        sync.shared_sent.iter().chain(sync.confirmed.iter().map(|it| &it.shared));
+    let reused_by_local = previously_listed.flat_map(|part| &part.daemons).filter(|old| {
+        matches!(old.endpoint, Endpoint::Ssh { .. })
+            && configured.iter().any(|daemon| {
+                daemon.id == old.id && matches!(daemon.endpoint, Endpoint::Local { .. })
+            })
+    });
+    for daemon in window_daemons.chain(reused_by_local).chain(ssh()) {
         if shared.daemons.iter().all(|kept| kept.id != daemon.id) {
-            shared.daemons.push(daemon.clone());
+            let current = ssh().find(|configured| configured.id == daemon.id).unwrap_or(daemon);
+            shared.daemons.push(current.clone());
         }
     }
     for part in sync.parts.values() {
