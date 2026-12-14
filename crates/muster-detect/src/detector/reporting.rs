@@ -10,6 +10,7 @@ use std::collections::VecDeque;
 use std::time::Duration;
 
 use crate::detector::{CarriedReport, UnreadableReason, UnreadableScreen};
+use crate::manifest::Prompt;
 use crate::{Agent, Moment, State};
 
 /// A working report stops counting after this long without a byte of output. A working agent
@@ -94,6 +95,15 @@ pub struct Drift {
     pub active_ago: Vec<Duration>,
 }
 
+/// The rules have read the agent idle at its prompt `since`, with the same rows `above` it and
+/// the same text `shown` in it.
+#[derive(Debug)]
+struct PromptWait {
+    since: Moment,
+    above: String,
+    shown: Option<Prompt>,
+}
+
 #[derive(Debug, Default)]
 pub(crate) struct Reporting {
     report: Option<SelfReport>,
@@ -118,8 +128,7 @@ pub(crate) struct Reporting {
     unmatched_since: Option<Moment>,
     /// Whether the rules have read this agent as working.
     read_working: bool,
-    /// Since when the rules have read the agent idle at its prompt with these rows above it.
-    at_prompt: Option<(Moment, String)>,
+    at_prompt: Option<PromptWait>,
     /// Since when a working report has counted without a break.
     working_since: Option<Moment>,
     unreadable: Option<UnreadableReason>,
@@ -200,20 +209,21 @@ impl Reporting {
         }
     }
 
-    /// Takes the rows above the agent's prompt each time the rules read it idle there, and
-    /// answers whether nothing but the prompt and the status lines below it has changed for
-    /// [`QUIET`] since the last report.
+    /// Takes the rows above the agent's prompt, and the text shown in it, each time the rules read
+    /// it idle there, and answers whether nothing but the status lines below has changed for
+    /// [`QUIET`] since the last report. The text counts because a draft just cleared may have been
+    /// what hid the work.
     ///
     /// The rows above the prompt hold the turn, and a harness at work moves something there or
     /// draws what a rule reads as working. An update to the harness can break that rule, so this
     /// is never so in a pane where the rules have not read the agent as working.
-    pub(crate) fn at_prompt(&mut self, above: &str, now: Moment) -> bool {
+    pub(crate) fn at_prompt(&mut self, above: &str, shown: Option<Prompt>, now: Moment) -> bool {
         match &self.at_prompt {
-            Some((since, rows)) if rows == above => {
-                self.read_working && now.saturating_duration_since(*since) >= QUIET
+            Some(wait) if wait.above == above && wait.shown == shown => {
+                self.read_working && now.saturating_duration_since(wait.since) >= QUIET
             }
             _ => {
-                self.at_prompt = Some((now, above.to_string()));
+                self.at_prompt = Some(PromptWait { since: now, above: above.to_string(), shown });
                 false
             }
         }

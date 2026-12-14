@@ -47,8 +47,8 @@ reads idle: at 2.1.288 the title said it was working.
 ## 4. The spinner's row has two more shapes
 
 - `✻ Perusing… (7s)`: the timer with nothing after it. It is all a 24-column pane has room for, and was
-  drawn at 140 columns too. The footer is cut there before `esc to interrupt`, so this row is all that
-  says Claude is working.
+  drawn at 140 columns too. At 24 columns the footer is cut before `esc to interrupt`, so this row is
+  all that says Claude is working.
 - `· Bootstrapping… (running PostToolUse hook · 26s · ↓ 148 tokens)`: while a hook runs, its event
   comes before the timer.
 
@@ -57,5 +57,9 @@ reads idle: at 2.1.288 the title said it was working.
 Claude Code streaming text with a draft in its prompt still reads idle by the screen rules. The working
 report from Muster's hooks outranks them, so this shows only in a pane without the hooks. The draft
 itself keeps a message from being typed into the prompt.
+
+`4;3` does say that the turn may still be running. So while it is up, Muster does not take an empty
+prompt with nothing moving above it as the end of a working report. If no hook reported the end of a
+turn whose background agent goes on, the report stays until that agent is done.
 
 Both spinner shapes in section 4 read working.

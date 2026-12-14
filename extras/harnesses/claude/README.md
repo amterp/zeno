@@ -48,10 +48,10 @@ answer it.
 A working state with nothing moving on the screen for ten seconds is let go, since pressing Esc
 mid-turn fires no hook, and Muster reads the screen again. A status line that shows the time never
 sits still, so a working state is let go too once Claude Code has been at an empty prompt for ten
-seconds with nothing above it changing. A draft in the prompt holds that off until it is sent or
-cleared: with one typed, Claude Code streaming text looks idle
-(`docs/observations/claude-code-2.1.347.md`, section 2). In a pane where Muster's screen rules have
-never read it working, the state is kept. It is also set aside while Muster's
+seconds with nothing above it changing. Two things hold that off, since Claude Code streaming text can
+look idle (`docs/observations/claude-code-2.1.347.md`, section 2): a draft in the prompt, until it is
+sent or cleared, and the progress Claude Code reports to its terminal, until it is cleared. In a pane
+where Muster's screen rules have never read it working, the state is kept. It is also set aside while Muster's
 screen rules read a permission prompt that was up before it came, or has been for two seconds, since one sub-agent's tool calls go
 on reporting working while another's prompt waits on you. Waiting on you or idle is let go once
 Muster's screen rules, having read it the same way, read something else for two seconds: Esc or

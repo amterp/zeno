@@ -132,12 +132,24 @@ fn claude_at_work() -> Screen {
     named(&recorded(), "claude 2.1.283: working on a request")
 }
 
-fn claude_idle() -> Screen {
-    named(&prompts(), "claude 2.1.347: idle while its background agent works, its prompt empty")
+/// Streaming text with a draft typed, and nothing but its progress to say it is at work.
+fn claude_streaming() -> Screen {
+    named(
+        &prompts(),
+        "claude 2.1.347: streaming text with a draft in its prompt, the box holds the draft",
+    )
 }
 
-/// Whether a recorded screen is the agent idle at an empty prompt with some of its turn above it,
-/// which is all that may end a working report.
+fn without_the_draft(screen: &Screen) -> Screen {
+    screen.map(|text| text.replace("a draft I am typing", ""))
+}
+
+fn claude_idle() -> Screen {
+    named(&prompts(), "claude 2.1.347: idle after a turn in a 24-column pane")
+}
+
+/// Whether a recorded screen is the agent idle at an empty prompt with some of its turn above it
+/// and no progress running, which is all that may end a working report.
 fn turn_has_ended(case: &Value) -> bool {
     let screen = Screen::of(case);
     let expect = &case["expect"];
@@ -155,7 +167,7 @@ fn turn_has_ended(case: &Value) -> bool {
         expect["state"] == "idle"
             && shipped().prompt(&agent, input, &screen.typed) == Some(Prompt::Empty)
     };
-    at_empty_prompt && !only_the_prompt_box
+    at_empty_prompt && !only_the_prompt_box && !screen.progress.starts_with("4;3")
 }
 
 /// Replays every screen recorded from `harness` under a working report.
@@ -234,14 +246,37 @@ fn a_turn_that_moves_above_its_prompt_keeps_the_report() {
 #[test]
 fn a_draft_keeps_the_report_until_it_is_cleared() {
     let mut turn = Turn::begun("claude", &claude_at_work());
-    let streaming = named(
-        &prompts(),
-        "claude 2.1.347: streaming text with a draft in its prompt, the box holds the draft",
-    );
-    turn.sit(&streaming, Duration::from_secs(40));
-    assert!(turn.reads_working_by_report(), "the stream stalled for longer than QUIET");
-    turn.sit(&streaming.map(|text| text.replace("a draft I am typing", "")), LONGER_THAN_QUIET);
+    let drafting = Screen { progress: "4;0;".to_string(), ..claude_streaming() };
+    turn.sit(&drafting, Duration::from_secs(38));
+    assert!(turn.reads_working_by_report(), "with the draft");
+    turn.sit(&without_the_draft(&drafting), Duration::from_secs(8));
+    assert!(turn.reads_working_by_report(), "the wait starts once the draft is gone");
+    turn.sit(&without_the_draft(&drafting), Duration::from_secs(5));
     assert!(!turn.reads_working_by_report());
+}
+
+/// A narrow pane cuts the footer's `esc to interrupt`, which leaves a stream looking like this one
+/// without its draft.
+#[test]
+fn progress_still_running_keeps_the_report_of_a_stalled_stream() {
+    let stalled = without_the_draft(&claude_streaming());
+    let mut turn = Turn::begun("claude", &claude_at_work());
+    turn.sit(&stalled, Duration::from_secs(40));
+    assert!(turn.reads_working_by_report());
+    turn.sit(&Screen { progress: "4;0;".to_string(), ..stalled }, LONGER_THAN_QUIET);
+    assert!(!turn.reads_working_by_report());
+}
+
+#[test]
+fn a_turn_that_moves_as_its_prompt_is_read_keeps_the_report() {
+    let idle = claude_idle();
+    let mut turn = Turn::begun("claude", &claude_at_work());
+    turn.sit(&idle, Duration::from_secs(8));
+    let moved = idle.map(|text| format!("⏺ a new word\n{text}"));
+    turn.run.pane.drawn_before_cells = Some(moved.at(59).drawn);
+    turn.sit(&idle, Duration::from_secs(4));
+    assert!(turn.run.pane.drawn_before_cells.is_none(), "the cells were read");
+    assert!(turn.reads_working_by_report());
 }
 
 /// What QUIET was written for: a harness update changes its spinner, and the report is all that

@@ -412,6 +412,8 @@ struct FakePane {
     title_writes: u64,
     progress: String,
     screen_reads: usize,
+    /// What the pane draws between a read of its text and the next read of its cells.
+    drawn_before_cells: Option<String>,
 }
 
 impl FakePane {
@@ -436,6 +438,11 @@ impl Pane for FakePane {
         self.screen.clone()
     }
     fn drawn_and_typed(&mut self) -> (String, String) {
+        if let Some(screen) = self.drawn_before_cells.take() {
+            self.screen = screen;
+            self.typed = None;
+            self.content_seq += 1;
+        }
         let typed = self.typed.as_ref().unwrap_or(&self.screen);
         (self.screen.clone(), typed.clone())
     }

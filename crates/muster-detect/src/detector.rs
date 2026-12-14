@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use crate::identify::probe;
 use crate::manifest::{Detection, Prompt};
 use crate::process::{Processes, homebrew_upgrade};
-use crate::{Agent, Input, Manifests, Moment, State, screen_text, title};
+use crate::{Agent, Input, Manifests, Moment, State, osc, screen_text, title};
 
 pub(crate) mod reporting;
 
@@ -734,7 +734,8 @@ impl Detector {
             }
             if let Some(agent) = agent.as_ref() {
                 let idle = detection.state == State::Idle && detection.rule.is_some();
-                self.weigh_prompt(agent, idle.then_some(input), pane, manifests, now);
+                let idle = idle.then_some((input, content_seq));
+                self.weigh_prompt(agent, idle, pane, manifests, now);
             }
             detection
         };
@@ -806,33 +807,39 @@ impl Detector {
         detection
     }
 
-    /// Lets go of a working report once `idle`, a screen the rules read idle, has stayed at an
-    /// empty prompt for long enough ([`Reporting::at_prompt`]): the turn ended and no hook said
-    /// so.
+    /// Lets go of a working report once `idle`, a screen the rules read idle with the pane's
+    /// content count at it, has stayed at an empty prompt for long enough
+    /// ([`Reporting::at_prompt`]): the turn ended and no hook said so.
     ///
-    /// Typed text keeps the report. With a draft in its prompt, Claude Code draws nothing the
-    /// rules can read while it streams text, so a working agent looks idle there
-    /// (`docs/observations/claude-code-2.1.347.md`).
+    /// Typed text keeps the report, and so does a progress bar still running. While Claude Code
+    /// streams text, a draft in its prompt or a narrow pane hides all that the rules could read,
+    /// so a working agent looks idle there (`docs/observations/claude-code-2.1.347.md`).
     fn weigh_prompt(
         &mut self,
         agent: &Agent,
-        idle: Option<Input<'_>>,
+        idle: Option<(Input<'_>, Option<u64>)>,
         pane: &mut impl Pane,
         manifests: &Manifests,
         now: Moment,
     ) {
         let working = self.reporting.last().is_some_and(|(state, _)| state == State::Working);
         let at_prompt = idle
-            .filter(|_| working)
-            .and_then(|input| Some((input, manifests.above_prompt(agent, input)?)));
-        let Some((input, above)) = at_prompt else {
+            .filter(|(input, _)| working && !osc::in_progress(input.progress))
+            .and_then(|(input, seq)| Some((input, seq, manifests.above_prompt(agent, input)?)));
+        let Some((input, content_seq, above)) = at_prompt else {
             self.reporting.left_prompt();
             return;
         };
-        if !self.reporting.at_prompt(above, now) {
+        let shown = manifests.prompt(agent, input, input.screen);
+        if !self.reporting.at_prompt(above, shown, now) {
             return;
         }
         let (drawn, typed) = pane.drawn_and_typed();
+        if content_seq != Some(pane.content_seq()) {
+            // These cells may be a newer screen than the one the rules read. The next tick reads
+            // both again.
+            return;
+        }
         let input = Input { screen: &drawn, ..input };
         if manifests.prompt(agent, input, &typed) == Some(Prompt::Empty) {
             self.reporting.retire_working(agent);

@@ -19,6 +19,13 @@ pub fn title(raw: &str) -> String {
     raw.chars().filter(|ch| !ch.is_control()).take(MAX_CHARS).collect()
 }
 
+/// Whether an OSC 9 payload is a progress bar still running: `4;1`, at a percentage, or `4;3`,
+/// without one.
+pub(crate) fn in_progress(payload: &str) -> bool {
+    let mut fields = payload.split(';');
+    fields.next() == Some("4") && matches!(fields.next(), Some("1" | "3"))
+}
+
 /// The OSC a pane's run script writes, with no payload, just before it starts the pane's own
 /// command. The login profile and rc files run before it, and what they start is the shell
 /// getting ready rather than the command somebody asked for; this says where one ends and the
