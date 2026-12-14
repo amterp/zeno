@@ -556,6 +556,21 @@ impl Session {
             .map(|closed| closed.until_ms)
     }
 
+    pub(crate) fn api_reopenable_panes(&self) -> muster_api::ReopenablePanes {
+        let now_ms = clock::now_ms();
+        let panes = self
+            .closed
+            .iter()
+            .filter(|closed| closed.reopening || closed.until_ms > now_ms)
+            .map(|closed| muster_api::ReopenablePane {
+                pane: closed.pane.name.clone(),
+                harness: closed.agent.clone(),
+                directory: closed.pane.cwd.display().to_string(),
+            })
+            .collect();
+        muster_api::ReopenablePanes { panes }
+    }
+
     /// The closed panes a reopen can still bring back at `now_ms`, oldest first.
     pub(super) fn remembered(
         &self,

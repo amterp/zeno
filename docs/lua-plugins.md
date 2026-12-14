@@ -394,7 +394,13 @@ session and can guard an intent.
 
 `pane.closed` carries the last published pane record under `last`. A local close reports
 `reason` as `exited` or `requested`, and gives `by` when the closer is known. A pane on a
-linked machine can close with `reason` and `by` absent because its daemon sends only the pane ID.
+linked machine can close with `reason` and `by` absent.
+
+`pane.forgotten` means the pane cannot be reopened. Listen with `scope = "all"` to include
+linked panes. The feed also delivers this event if a refreshed snapshot shows that the owner
+no longer holds a pane the feed remembered. Use `muster.pane.lifecycle(id)` after a resync or
+handoff. It returns `open`, `closed` while the pane is reopenable, and `unknown` when the
+snapshot holds neither. A disconnected machine's panes reflect the last state its daemon sent.
 
 **A full queue.** `try_send` fails when the worker is 4096 observations behind. `observe` then sets
 an atomic `gap` flag, drops the observation and logs `plugin.observations.dropped`, because the

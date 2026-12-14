@@ -209,8 +209,8 @@ local function on_pane(name, reference, opts, set)
   return call(name, named and named.pane or id, opts)
 end
 
--- `muster.pane(reference)` reads a pane, and the functions under it act on one.
 local pane_verbs = setmetatable_({
+  lifecycle = raw.pane_lifecycle,
   rename = function(reference, name, opts)
     return on_pane("rename", reference, opts, function(given) given.name = name end)
   end,

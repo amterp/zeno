@@ -859,7 +859,10 @@ mod tests {
             epoch: 1,
             number: 5,
             source: source.clone(),
-            event: Some(api::event::Event::PaneClosed(api::PaneClosed { pane: "p1".to_string() })),
+            event: Some(api::event::Event::PaneClosed(api::PaneClosed {
+                pane: "p1".to_string(),
+                reopenable: None,
+            })),
             ..api::Event::default()
         };
         let value = event_json(&closed).unwrap();

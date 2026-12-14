@@ -1159,6 +1159,20 @@ message Snapshot {
   repeated MachineLink machine_links = 16;
   // TOPIC_PLUGINS, since 0.8. The current records, without past events.
   repeated PluginRecord plugin_records = 17;
+  // Since 1.23. TOPIC_PANES, API 0.11: this daemon's reopenable panes. An older daemon omits it.
+  ReopenablePanes reopenable_panes = 18;
+}
+
+// Since 1.23.
+message ReopenablePanes {
+  repeated ReopenablePane panes = 1;
+}
+
+// Since 1.23.
+message ReopenablePane {
+  string pane = 1;
+  optional string harness = 2;
+  string directory = 3;
 }
 
 message SourceStatus {
@@ -1201,6 +1215,8 @@ message Event {
     PaneAppeared pane_appeared = 20;
     PaneChanged pane_changed = 21;
     PaneClosed pane_closed = 22;
+    // Since 1.23. TOPIC_PANES, API 0.11.
+    PaneForgotten pane_forgotten = 23;
     // TOPIC_MESSAGES.
     GroupMade group_made = 30;
     GroupChanged group_changed = 31;
@@ -1347,6 +1363,13 @@ message PaneChanged {
 }
 
 message PaneClosed {
+  string pane = 1;
+  // Since 1.23. Absent when the daemon is stopping or does not report reopenability.
+  optional bool reopenable = 2;
+}
+
+// Since 1.23. The pane can no longer be reopened on its daemon.
+message PaneForgotten {
   string pane = 1;
 }
 

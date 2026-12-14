@@ -107,7 +107,7 @@ struct Taken {
 
 /// How many closed panes are remembered for each machine. Its own daemon remembers 64 for an
 /// hour, and a reopen of one forgotten here is refused NOT_FOUND by this daemon.
-const CLOSED_REMEMBERED: usize = 64;
+const CLOSED_REMEMBERED: usize = muster_daemon_proto::CLOSED_PANES_KEPT;
 
 impl Known {
     fn status(&self) -> api::SourceStatus {
@@ -283,7 +283,13 @@ impl Known {
         }
     }
 
-    fn drop_pane(&mut self, hub: &Api, pane: &str, cause: Option<&Cause>) {
+    fn drop_pane(
+        &mut self,
+        hub: &Api,
+        pane: &str,
+        reopenable: Option<bool>,
+        cause: Option<&Cause>,
+    ) {
         if let Some(gone) = self.panes.remove(pane) {
             if let Some(feed) = hub.plugin_feed()
                 && feed.wants(muster_lua::host::Kind::PaneClosed)
@@ -295,19 +301,37 @@ impl Known {
                     None,
                 ));
             }
-            if self.closed.len() == CLOSED_REMEMBERED {
-                self.closed.pop_front();
-                if let Some(feed) = hub.plugin_feed() {
-                    feed.settings_changed();
+            if reopenable != Some(false) {
+                if self.closed.len() == CLOSED_REMEMBERED {
+                    self.closed.pop_front();
+                    if let Some(feed) = hub.plugin_feed() {
+                        feed.settings_changed();
+                    }
                 }
+                self.closed.push_back(PanePlacement::from(&gone));
             }
-            self.closed.push_back(PanePlacement::from(&gone));
             let source = gone.source.unwrap_or_else(|| self.source());
             let pane = pane.to_string();
             hub.publish_from(&source, Feed::Linked, cause, || {
-                api::event::Event::PaneClosed(api::PaneClosed { pane })
+                api::event::Event::PaneClosed(api::PaneClosed { pane, reopenable })
             });
         }
+    }
+
+    fn report_forgotten(&self, hub: &Api, pane: String, now_ms: u64, cause: Option<&Cause>) {
+        use muster_lua::host::{Kind, Observation, Subject};
+
+        if let Some(feed) = hub.plugin_feed() {
+            feed.settings_changed();
+            if feed.wants(Kind::PaneForgotten) {
+                let observation =
+                    Observation::new(Kind::PaneForgotten, Subject::Pane(pane.clone()), now_ms);
+                feed.push(Observation { owned: false, ..observation });
+            }
+        }
+        hub.publish_from(&self.source(), Feed::Linked, cause, || {
+            api::event::Event::PaneForgotten(api::PaneForgotten { pane })
+        });
     }
 }
 
@@ -439,8 +463,7 @@ impl Linked {
         &self,
         hub: &Api,
         feeding: &Feeding,
-        panes: Vec<api::Pane>,
-        groups: Option<Vec<api::Group>>,
+        snapshot: api::Snapshot,
         state: api::SourceState,
         now_ms: u64,
     ) {
@@ -448,19 +471,56 @@ impl Linked {
         let View { machines, replicated, .. } = &mut *view;
         let Some(held) = Self::fed(machines, feeding) else { return };
         // Read without its groups, it is followed for its panes alone, and shows none.
-        held.caught_up_groups(hub, replicated, groups.unwrap_or_default());
-        let panes: BTreeMap<String, api::Pane> = panes
+        held.caught_up_groups(hub, replicated, snapshot.groups);
+        let panes: BTreeMap<String, api::Pane> = snapshot
+            .panes
             .into_iter()
             .filter(|pane| pane.source.as_ref().is_some_and(|s| s.daemon == feeding.machine))
             .map(|pane| (pane.pane.clone(), pane))
             .collect();
         let gone: Vec<String> =
             held.panes.keys().filter(|pane| !panes.contains_key(*pane)).cloned().collect();
-        for pane in gone {
-            held.drop_pane(hub, &pane, None);
+        let reopenable = snapshot.reopenable_panes.map(|list| {
+            let excess = list.panes.len().saturating_sub(CLOSED_REMEMBERED);
+            list.panes
+                .into_iter()
+                .skip(excess)
+                .filter(|closed| !panes.contains_key(&closed.pane))
+                .map(|closed| PanePlacement {
+                    pane: closed.pane,
+                    harness: closed.harness,
+                    directory: closed.directory,
+                })
+                .collect::<VecDeque<_>>()
+        });
+        let previously_closed = reopenable.as_ref().map(|_| std::mem::take(&mut held.closed));
+        for pane in &gone {
+            let can_reopen = reopenable
+                .as_ref()
+                .map(|closed| closed.iter().any(|placement| placement.pane == *pane));
+            held.drop_pane(hub, pane, can_reopen, None);
         }
         for pane in panes.into_values() {
             held.take(hub, pane, None);
+        }
+        if let (Some(reopenable), Some(previously_closed)) = (reopenable, previously_closed) {
+            held.closed = reopenable;
+            if previously_closed != held.closed
+                && let Some(feed) = hub.plugin_feed()
+            {
+                feed.settings_changed();
+            }
+            let lost_open_panes =
+                (state == api::SourceState::Current).then_some(gone).into_iter().flatten();
+            for pane in
+                previously_closed.into_iter().map(|closed| closed.pane).chain(lost_open_panes)
+            {
+                if !held.panes.contains_key(&pane)
+                    && !held.closed.iter().any(|closed| closed.pane == pane)
+                {
+                    held.report_forgotten(hub, pane, now_ms, None);
+                }
+            }
         }
         held.set_state(hub, state, now_ms);
         if let Some(taken) = held.feed.as_mut() {
@@ -494,7 +554,13 @@ impl Linked {
                     held.take(hub, *pane, cause);
                 }
             }
-            Some(api::event::Event::PaneClosed(closed)) => held.drop_pane(hub, &closed.pane, cause),
+            Some(api::event::Event::PaneClosed(closed)) => {
+                held.drop_pane(hub, &closed.pane, closed.reopenable, cause);
+            }
+            Some(api::event::Event::PaneForgotten(forgotten)) => {
+                held.closed.retain(|closed| closed.pane != forgotten.pane);
+                held.report_forgotten(hub, forgotten.pane, now_ms, cause);
+            }
             Some(api::event::Event::SourceChanged(api::SourceChanged { status: Some(status) }))
                 if status.source.as_ref().is_some_and(|s| s.daemon == feeding.machine) =>
             {
@@ -875,6 +941,20 @@ mod tests {
         Peer { name: "devenv".to_string(), calls_us: "laptop".to_string() }
     }
 
+    fn caught_up(
+        linked: &Linked,
+        hub: &Api,
+        feeding: &Feeding,
+        panes: Vec<api::Pane>,
+        groups: Option<Vec<api::Group>>,
+        state: api::SourceState,
+        now_ms: u64,
+    ) {
+        let snapshot =
+            api::Snapshot { panes, groups: groups.unwrap_or_default(), ..api::Snapshot::default() };
+        linked.caught_up(hub, feeding, snapshot, state, now_ms);
+    }
+
     fn far_source(instance: u64) -> api::Source {
         api::Source { daemon: "dfar".to_string(), instance }
     }
@@ -974,7 +1054,7 @@ mod tests {
         let mut client = following(&hub, &linked);
         let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
         let groups = vec![kept("busy", 0, 2), kept("redo", 0, 4), kept("quiet", 0, 1)];
-        linked.caught_up(&hub, &feeding, vec![], Some(groups), api::SourceState::Current, 6);
+        caught_up(&linked, &hub, &feeding, vec![], Some(groups), api::SourceState::Current, 6);
         for name in ["busy@devenv", "quiet@devenv", "redo@devenv"] {
             assert_eq!(named_in(&next_about_groups(&mut client)).1, name);
         }
@@ -982,7 +1062,7 @@ mod tests {
 
         let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 8, None).unwrap();
         let groups = vec![kept("busy", 0, 5), kept("redo", 4, 6), kept("quiet", 0, 1)];
-        linked.caught_up(&hub, &feeding, vec![], Some(groups), api::SourceState::Current, 9);
+        caught_up(&linked, &hub, &feeding, vec![], Some(groups), api::SourceState::Current, 9);
         let told: Vec<_> = (0..3).map(|_| named_in(&next_about_groups(&mut client))).collect();
         assert_eq!(
             told,
@@ -1001,13 +1081,13 @@ mod tests {
         let mut client = following(&hub, &linked);
         let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
         let groups = || Some(vec![kept("pair", 0, 2)]);
-        linked.caught_up(&hub, &feeding, vec![], groups(), api::SourceState::Current, 6);
+        caught_up(&linked, &hub, &feeding, vec![], groups(), api::SourceState::Current, 6);
         assert_eq!(named_in(&next_about_groups(&mut client)).1, "pair@devenv");
         linked.lost(&hub, &feeding, 7);
 
         let renamed = Peer { name: "box".to_string(), calls_us: "laptop".to_string() };
         let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), renamed, 8, None).unwrap();
-        linked.caught_up(&hub, &feeding, vec![], groups(), api::SourceState::Current, 9);
+        caught_up(&linked, &hub, &feeding, vec![], groups(), api::SourceState::Current, 9);
         assert_eq!(named_in(&next_about_groups(&mut client)), ("deleted", "pair@devenv".into(), 0));
         assert_eq!(named_in(&next_about_groups(&mut client)), ("made", "pair@box".into(), 2));
         assert!(linked.group("pair@devenv").is_none());
@@ -1020,11 +1100,11 @@ mod tests {
         let mut client = following(&hub, &linked);
         let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
         let groups = Some(vec![kept("pair", 0, 2)]);
-        linked.caught_up(&hub, &feeding, vec![], groups, api::SourceState::Current, 6);
+        caught_up(&linked, &hub, &feeding, vec![], groups, api::SourceState::Current, 6);
         assert_eq!(named_in(&next_about_groups(&mut client)).1, "pair@devenv");
         linked.lost(&hub, &feeding, 7);
         let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 8, None).unwrap();
-        linked.caught_up(&hub, &feeding, vec![], None, api::SourceState::Current, 9);
+        caught_up(&linked, &hub, &feeding, vec![], None, api::SourceState::Current, 9);
         assert_eq!(named_in(&next_about_groups(&mut client)), ("deleted", "pair@devenv".into(), 0));
         assert!(linked.group("pair@devenv").is_none());
     }
@@ -1059,7 +1139,7 @@ mod tests {
         linked.too_old(&hub, "devenv", 4);
         let (mut client, _) = subscribed(&hub, &linked, &[api::Topic::Machines]);
         let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
-        linked.caught_up(&hub, &feeding, vec![], None, api::SourceState::Current, 6);
+        caught_up(&linked, &hub, &feeding, vec![], None, api::SourceState::Current, 6);
         linked.lost(&hub, &feeding, 7);
         linked.too_old(&hub, "devenv", 8);
         let last = std::iter::from_fn(|| match next_event(&mut client) {
@@ -1093,7 +1173,7 @@ mod tests {
         assert!(!first.owned);
 
         let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 6, None).unwrap();
-        linked.caught_up(&hub, &feeding, vec![], None, api::SourceState::Current, 7);
+        caught_up(&linked, &hub, &feeding, vec![], None, api::SourceState::Current, 7);
         linked.too_old(&hub, "devenv", 8);
         let events = feed.take(8);
         assert_eq!(events.last().unwrap().body["state"], "too_old");
@@ -1109,7 +1189,7 @@ mod tests {
         assert!(matches!(next_event(&mut client), api::event::Event::SourceChanged(_)));
 
         let working = pane("p1", api::PaneState::Working);
-        linked.caught_up(&hub, &feeding, vec![working], None, api::SourceState::Current, 6);
+        caught_up(&linked, &hub, &feeding, vec![working], None, api::SourceState::Current, 6);
         match next_event(&mut client) {
             api::event::Event::PaneAppeared(appeared) => {
                 let shown = appeared.pane.unwrap();
@@ -1150,7 +1230,7 @@ mod tests {
         hub.set_plugin_feed(Arc::clone(&feed));
         let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
         let initial = pane("p1", api::PaneState::Idle);
-        linked.caught_up(&hub, &feeding, vec![initial], None, api::SourceState::Current, 6);
+        caught_up(&linked, &hub, &feeding, vec![initial], None, api::SourceState::Current, 6);
         assert_eq!(feed.take(1)[0].kind, Kind::PaneOpened);
 
         for (revision, state) in [(7, api::PaneState::Working), (8, api::PaneState::Blocked)] {
@@ -1183,7 +1263,7 @@ mod tests {
         let (hub, linked) = (hub(), Linked::default());
         let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
         let panes = vec![pane("p1", api::PaneState::Working), pane("p2", api::PaneState::Blocked)];
-        linked.caught_up(&hub, &feeding, panes, None, api::SourceState::Current, 6);
+        caught_up(&linked, &hub, &feeding, panes, None, api::SourceState::Current, 6);
 
         linked.lost(&hub, &feeding, 7_000);
         let (_, snapshot) = subscribed(&hub, &linked, &[api::Topic::Panes]);
@@ -1216,7 +1296,8 @@ mod tests {
             linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).is_none(),
             "a second link to the same machine waits while the first feeds it"
         );
-        linked.caught_up(
+        caught_up(
+            &linked,
             &hub,
             &first,
             vec![pane("p1", api::PaneState::Idle)],
@@ -1232,7 +1313,7 @@ mod tests {
         linked.heard(&hub, &first, appeared(pane("old", api::PaneState::Working)), None, 9);
         let mut replaced = pane("p1", api::PaneState::Working);
         replaced.source = Some(far_source(2));
-        linked.caught_up(&hub, &second, vec![replaced], None, api::SourceState::Current, 10);
+        caught_up(&linked, &hub, &second, vec![replaced], None, api::SourceState::Current, 10);
 
         match next_event(&mut client) {
             api::event::Event::PaneChanged(changed) => {
@@ -1250,13 +1331,14 @@ mod tests {
         let (hub, linked) = (hub(), Linked::default());
         let first = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
         let panes = vec![pane("p1", api::PaneState::Idle), pane("p2", api::PaneState::Idle)];
-        linked.caught_up(&hub, &first, panes, None, api::SourceState::Current, 6);
+        caught_up(&linked, &hub, &first, panes, None, api::SourceState::Current, 6);
         linked.lost(&hub, &first, 7);
         let (mut client, _) = subscribed(&hub, &linked, &[api::Topic::Panes]);
 
         let second = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 8, None).unwrap();
         let _ = next_event(&mut client);
-        linked.caught_up(
+        caught_up(
+            &linked,
             &hub,
             &second,
             vec![pane("p2", api::PaneState::Idle)],
@@ -1281,7 +1363,8 @@ mod tests {
     fn a_connection_from_a_peer_hears_this_daemon_alone() {
         let (hub, linked) = (hub(), Linked::default());
         let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
-        linked.caught_up(
+        caught_up(
+            &linked,
             &hub,
             &feeding,
             vec![pane("p1", api::PaneState::Idle)],
@@ -1317,11 +1400,14 @@ mod tests {
         let mut opening = pane("p1", api::PaneState::Idle);
         opening.harness = Some("claude".into());
         opening.directory = "/first".into();
-        linked.caught_up(&hub, &feeding, vec![opening], None, api::SourceState::Current, 6);
+        caught_up(&linked, &hub, &feeding, vec![opening], None, api::SourceState::Current, 6);
         assert!(linked.owner("p9").is_none(), "a pane no machine knows stays here");
         let closed = api::Event {
             source: Some(far_source(1)),
-            event: Some(api::event::Event::PaneClosed(api::PaneClosed { pane: "p1".to_string() })),
+            event: Some(api::event::Event::PaneClosed(api::PaneClosed {
+                pane: "p1".to_string(),
+                reopenable: None,
+            })),
             ..api::Event::default()
         };
         linked.heard(&hub, &feeding, closed, None, 7);
@@ -1356,10 +1442,66 @@ mod tests {
     }
 
     #[test]
+    fn pane_lifecycle_forgets_linked_panes_from_events_and_fresh_snapshots() {
+        use api::event::Event;
+
+        let (hub, linked) = (hub(), Linked::default());
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
+        let open = pane("open", api::PaneState::Idle);
+        let closed = |id: &str| api::ReopenablePane {
+            pane: id.to_string(),
+            ..api::ReopenablePane::default()
+        };
+        let snapshot = api::Snapshot {
+            panes: vec![open.clone()],
+            reopenable_panes: Some(api::ReopenablePanes {
+                panes: vec![closed("expires"), closed("reopens"), closed("forgotten")],
+            }),
+            ..api::Snapshot::default()
+        };
+        linked.caught_up(&hub, &feeding, snapshot, api::SourceState::Current, 6);
+        let (mut client, _) = subscribed(&hub, &linked, &[api::Topic::Panes]);
+        for id in ["open", "expires", "reopens", "forgotten"] {
+            assert!(linked.owner(id).is_some(), "{id}");
+        }
+
+        linked.heard(
+            &hub,
+            &feeding,
+            api::Event {
+                source: Some(far_source(1)),
+                event: Some(Event::PaneForgotten(api::PaneForgotten { pane: "forgotten".into() })),
+                ..api::Event::default()
+            },
+            None,
+            7,
+        );
+        assert!(matches!(next_event(&mut client),
+            Event::PaneForgotten(event) if event.pane == "forgotten"));
+        assert!(linked.owner("forgotten").is_none());
+
+        let refresh = api::Snapshot {
+            panes: vec![open, pane("reopens", api::PaneState::Idle)],
+            reopenable_panes: Some(api::ReopenablePanes { panes: vec![] }),
+            ..api::Snapshot::default()
+        };
+        linked.caught_up(&hub, &feeding, refresh, api::SourceState::Current, 8);
+        assert!(matches!(next_event(&mut client),
+            Event::PaneAppeared(event) if event.pane.as_ref().is_some_and(|pane| pane.pane == "reopens")));
+        assert!(matches!(next_event(&mut client),
+            Event::PaneForgotten(event) if event.pane == "expires"));
+        let mut world = muster_lua::host::World::default();
+        linked.extend_plugin_world(&mut world);
+        assert!(world.pane("reopens").is_some());
+        assert!(world.closed.is_empty());
+    }
+
+    #[test]
     fn no_request_is_carried_to_a_machine_until_its_snapshot_is_taken_in() {
         let (hub, linked) = (hub(), Linked::default());
         let first = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
-        linked.caught_up(
+        caught_up(
+            &linked,
             &hub,
             &first,
             vec![pane("p1", api::PaneState::Idle)],
@@ -1376,7 +1518,8 @@ mod tests {
             "the far daemon would answer before this one heard what the request did there"
         );
         assert!(linked.machine("dfar").unwrap().carrier.is_none());
-        linked.caught_up(
+        caught_up(
+            &linked,
             &hub,
             &second,
             vec![pane("p1", api::PaneState::Idle)],
@@ -1400,7 +1543,7 @@ mod tests {
         let joining = hub.begin(connection).unwrap();
 
         let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
-        linked.caught_up(&hub, &feeding, Vec::new(), None, api::SourceState::Current, 6);
+        caught_up(&linked, &hub, &feeding, Vec::new(), None, api::SourceState::Current, 6);
         let mut snapshot = api::Snapshot::default();
         linked.join(&hub, &joining, Reach::Linked, &BTreeSet::new(), &mut snapshot);
         hub.go_live(&joining, String::new(), snapshot);

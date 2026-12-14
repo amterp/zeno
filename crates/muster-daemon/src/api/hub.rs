@@ -789,7 +789,7 @@ mod tests {
     }
 
     fn closed(pane: &str) -> api::event::Event {
-        api::event::Event::PaneClosed(api::PaneClosed { pane: pane.to_string() })
+        api::event::Event::PaneClosed(api::PaneClosed { pane: pane.to_string(), reopenable: None })
     }
 
     fn ended(hub: &Api, connection: u64) -> bool {

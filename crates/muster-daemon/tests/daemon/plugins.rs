@@ -1800,6 +1800,42 @@ fn an_action_for_a_linked_pane_runs_on_its_owner() {
 }
 
 #[test]
+fn pane_lifecycle_reports_a_linked_forget_to_scope_all_listeners() {
+    let observer = r#"
+      muster.on("pane.forgotten", function(ev) muster.store:set("local", ev.pane) end)
+      muster.on("pane.forgotten", { scope = "all" }, function(ev)
+        muster.store:set("linked", { pane = ev.pane, lifecycle = muster.pane.lifecycle(ev.pane) })
+      end)
+    "#;
+    let files = &[("plugin.toml", MANIFEST), ("init.lua", observer)];
+    let near =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    let far = daemon();
+    let mut control = far.connect();
+    expect(
+        &mut control,
+        session(S::SetReopenClosed(proto::SetReopenClosed { minutes: 0 })),
+        proto::Outcome::Done,
+    );
+    make(&mut control, create("cannot-reopen", in_new_tab("t")));
+    let mut api = near.api();
+    api.subscribe(&[api::Topic::Panes]);
+    let _link = crate::linked::link(&near, &far, &mut following(&near), 1);
+    api.event_matching("linked pane opens", |event| {
+        matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "cannot-reopen"))
+    });
+
+    expect(&mut control, close_request("cannot-reopen"), proto::Outcome::Done);
+    let saved = saved_once(
+        &near,
+        "linked",
+        &serde_json::json!({ "pane": "cannot-reopen", "lifecycle": "unknown" }),
+    );
+    assert!(saved["global"].get("local").is_none());
+}
+
+#[test]
 fn closing_a_pane_hides_its_durable_record_and_reopening_publishes_it() {
     let files = &[("plugin.toml", MANIFEST), ("init.lua", PUBLISHER_INIT)];
     let daemon =

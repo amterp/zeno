@@ -2275,6 +2275,21 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
 
     let this = Arc::clone(shared);
     raw.set(
+        "pane_lifecycle",
+        located(lua, move |_, id: String| {
+            let world = this.world();
+            if world.panes.iter().any(|pane| pane.record.pane == id) {
+                Ok("open")
+            } else if world.closed.contains(&id) {
+                Ok("closed")
+            } else {
+                Ok("unknown")
+            }
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
         "groups",
         located(lua, move |lua, ()| {
             let groups =

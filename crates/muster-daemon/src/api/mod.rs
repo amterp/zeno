@@ -555,7 +555,10 @@ fn subscribe(shared: &Shared, caller: &Caller, correlation: String, asked: &api:
         ..api::Snapshot::default()
     };
     let joining = {
-        let session = shared.lock();
+        let mut session = shared.lock();
+        if topics.contains(&api::Topic::Panes) {
+            session.forget_expired_closed();
+        }
         let state = if session.restoring() {
             api::SourceState::Restoring
         } else {

@@ -332,7 +332,7 @@ impl Session {
         let closed = self
             .closed
             .iter()
-            .filter(|closed| closed.until_ms > now_ms)
+            .filter(|closed| closed.reopening || closed.until_ms > now_ms)
             .map(|closed| closed.pane.name.clone())
             .collect();
         muster_lua::host::World { panes, closed, ..muster_lua::host::World::default() }

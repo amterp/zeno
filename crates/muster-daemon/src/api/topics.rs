@@ -33,6 +33,7 @@ pub(super) fn join_under_session(
     }
     if topics.contains(&api::Topic::Panes) {
         snapshot.panes = session.api_panes();
+        snapshot.reopenable_panes = Some(session.api_reopenable_panes());
         shared.api.join(joining, api::Topic::Panes);
     }
 }

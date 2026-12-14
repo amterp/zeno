@@ -54,6 +54,7 @@ const FUNCTIONS: &[Item] = items![
     V02 "muster.group_defaults" "({ default, named })" "Declare a default policy and policies for named groups, applied when a group is made.";
     V02 "muster.panes" "([filter])" "Read local and linked panes. Filters are owned, harness, state, kind, directory, parent and helper.";
     V01 "muster.pane" "(ref)" "Read one pane by ID, callsign or name. Returns nil when absent.";
+    V05 "muster.pane.lifecycle" "(id)" "Read a local or linked pane by ID. Returns `open`, `closed` while it can be reopened, or `unknown`. Linked panes reflect the last known state while the link is down.";
     V05 "muster.pane.rename" "(pane, name, [opts])" "Name a pane, or take its name away with nil. `pane` is a pane, its ID or its callsign. Returns an intent, as every function under `muster.pane` does.";
     V05 "muster.pane.color" "(pane, color, [opts])" "Color a pane with a terminal hue or #rrggbb, or take its color away with nil.";
     V05 "muster.pane.quiet" "(pane, quiet, [opts])" "Make a pane quiet, so that nothing about it interrupts the person, or end that with false.";

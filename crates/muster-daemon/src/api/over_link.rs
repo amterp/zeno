@@ -640,15 +640,22 @@ fn feed(
     }
 }
 
-fn received_snapshot(shared: &Shared, feeding: &Feeding, snapshot: api::Snapshot, groups: bool) {
+fn received_snapshot(
+    shared: &Shared,
+    feeding: &Feeding,
+    mut snapshot: api::Snapshot,
+    groups: bool,
+) {
     let own = snapshot
         .sources
         .iter()
         .find(|status| status.source.as_ref().is_some_and(|s| s.daemon == feeding.machine))
         .map_or(api::SourceState::Current, api::SourceStatus::state);
-    let kept = groups.then_some(snapshot.groups);
+    if !groups {
+        snapshot.groups.clear();
+    }
     let reopened = snapshot.panes.iter().any(|pane| pane.reopened_after.is_some());
-    shared.api.linked.caught_up(&shared.api, feeding, snapshot.panes, kept, own, now_ms());
+    shared.api.linked.caught_up(&shared.api, feeding, snapshot, own, now_ms());
     if reopened {
         shared.doorbell.nudge();
     }

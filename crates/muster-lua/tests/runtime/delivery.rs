@@ -9,6 +9,24 @@ use serde_json::json;
 use crate::bench::{Bench, plugin, plugin_in};
 
 #[test]
+fn pane_lifecycle_reads_open_reopenable_and_unknown_panes_by_id() {
+    let mut bench = Bench::running(
+        "muster.on('resync', function()\n\
+             print(muster.pane.lifecycle('id-local'), muster.pane.lifecycle('id-linked'))\n\
+         end)",
+    );
+    bench.pane("local");
+    let linked =
+        bench.pane_like(Pane { callsign: "linked".into(), owned: false, ..Pane::default() });
+    bench.tell(Kind::Resync);
+    bench.close(&linked);
+    bench.tell(Kind::Resync);
+    bench.forget(&linked);
+    bench.tell(Kind::Resync);
+    assert_eq!(bench.printed(), ["open\topen", "open\tclosed", "open\tunknown"]);
+}
+
+#[test]
 fn listeners_run_in_layering_order_then_in_the_order_they_registered() {
     let mut bench = Bench::new();
     let says = |word: &str| {

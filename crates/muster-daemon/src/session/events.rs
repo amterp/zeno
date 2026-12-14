@@ -398,8 +398,12 @@ impl Session {
                     };
                     self.plugins.closed(&last, reason, closed_by);
                     let pane = closed.pane.clone();
+                    let reopenable = closed.at_ms.map(|_| closed.remembered.is_some());
                     self.publish(muster_api::Topic::Panes, || {
-                        muster_api::event::Event::PaneClosed(muster_api::PaneClosed { pane })
+                        muster_api::event::Event::PaneClosed(muster_api::PaneClosed {
+                            pane,
+                            reopenable,
+                        })
                     });
                 }
             }

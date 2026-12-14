@@ -129,5 +129,10 @@ impl Session {
     pub(super) fn forget_pane(&mut self, pane: &str) {
         self.plugins.forgotten(pane);
         self.schedules.forgotten(pane);
+        self.publish(muster_api::Topic::Panes, || {
+            muster_api::event::Event::PaneForgotten(muster_api::PaneForgotten {
+                pane: pane.to_string(),
+            })
+        });
     }
 }
