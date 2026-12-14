@@ -694,6 +694,52 @@
       },
       "name": "claude 2.1.346: at work with a rule drawn in its status line, its prompt holding a draft",
       "why": "The same turn with a draft in the prompt, which an urgent message must not join."
+    },
+    {
+      "name": "claude 2.1.346: a clipped session title above an empty prompt",
+      "why": "At 24 columns the title takes all but one rule character. The caret still marks an empty prompt.",
+      "given": {
+        "agent": "claude",
+        "screen": " Example session has … ─\n❯ \n────────────────────────\n  ⏵⏵ auto mode on"
+      },
+      "expect": {
+        "atPrompt": true
+      }
+    },
+    {
+      "name": "claude 2.1.346: a clipped session title above a wrapped draft",
+      "why": "The clipped top border locates the composer and the wrapped rows are part of the draft.",
+      "given": {
+        "agent": "claude",
+        "screen": " Example session has … ─\n❯ A draft wraps here\n  and keeps its\n  characters here\n────────────────────────\n  ⏵⏵ auto mode on"
+      },
+      "expect": {
+        "atPrompt": true,
+        "holds": "A draft wraps here and keeps its characters here"
+      }
+    },
+    {
+      "name": "claude: a draft ends in a line shaped like a clipped session title",
+      "why": "A line below the caret cannot be the top border, even if it has the same shape as the clipped title.",
+      "given": {
+        "agent": "claude",
+        "screen": " Example session has … ─\n❯ A draft wraps here\n  and keeps its\n Draft ends in a rule ─\n────────────────────────\n  ⏵⏵ auto mode on"
+      },
+      "expect": {
+        "atPrompt": true,
+        "holds": "A draft wraps here and keeps its Draft ends in a rule ─"
+      }
+    },
+    {
+      "name": "claude: a transcript line shaped like a clipped session title",
+      "why": "The line is separated from the caret by another row. Without a top border the prompt is unreadable.",
+      "given": {
+        "agent": "claude",
+        "screen": " Output ends in a rule ─\n\n❯ \n────────────────────────\n  ⏵⏵ auto mode on"
+      },
+      "expect": {
+        "atPrompt": false
+      }
     }
   ]
 }
