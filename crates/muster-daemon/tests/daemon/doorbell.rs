@@ -2252,7 +2252,8 @@ fn a_wake_waiting_across_a_pane_restart_reaches_the_resumed_agent() {
 /// nobody heard.
 #[test]
 fn a_post_while_its_agent_restarts_waits_for_the_resumed_agent() {
-    let mut agent = Agent::in_a_pane_with(&[("MUSTER_DAEMON_RESTART_GRACE_MS", "2000")]);
+    // Longer than the test has, which ends the agent itself once it has posted.
+    let mut agent = Agent::in_a_pane_with(&[("MUSTER_DAEMON_RESTART_GRACE_MS", "60000")]);
     agent.reports_session("s-1");
     until_saved(&agent.daemon, "s-1");
     agent.daemon.type_into("p1", "stubborn");
@@ -2278,6 +2279,8 @@ fn a_post_while_its_agent_restarts_waits_for_the_resumed_agent() {
     assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Deferred, "{posted:?}");
     assert_eq!(posted.reached[0].until(), msg_answer::Until::Agent, "{posted:?}");
 
+    // SAFETY: signals the fake agent's process group.
+    assert_eq!(unsafe { libc::kill(-fake_agent_pgid(&agent.daemon), libc::SIGKILL) }, 0);
     restart.join().expect("the restart answered");
     // Told from the agent before it, whose screen says "tick 1".
     agent.until_shows("tick 0");
