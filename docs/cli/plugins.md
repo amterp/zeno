@@ -413,8 +413,8 @@ a tab of its own.
 `muster.canvas.read(pane)` returns a canvas's document as it was last written: `revision`, `kind`,
 `body`, `title`, and `image_type` for an image. It is a read, so it takes no operation and no
 guards. For a pane with no canvas to read it returns nil and a reason: `no_pane`, `cannot` for a
-pane that holds no canvas, or `unreachable` for a canvas on another machine, which a plugin cannot
-read.
+pane that holds no canvas, `unreachable` when its machine's link is down, or `peer_too_old` when
+the machine's daemon is too old to serve it.
 
 `pane:close{ with_parent = true }` closes a helper as part of its parent's closing, so reopening the
 parent reopens it. The helper must be an orphan, at rest, with no agent starting or restarting.

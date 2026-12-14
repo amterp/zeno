@@ -213,6 +213,7 @@ fn main() {
     config.boxed(".muster.daemon.PluginActions.link_rules");
     config.boxed(".muster.daemon.Snapshot.settings");
     config.boxed(".muster.daemon.TabPartRequest.request.create");
+    config.boxed(".muster.daemon.PeerReply.reply.canvas_read");
     config.skip_debug([".muster.daemon.Handoff.ProgramResume"]);
     config.enum_attribute(".muster.daemon.Handoff.ProgramResume.Framing.State", "#[derive(Debug)]");
     // Mirrors the detector's own flags, which are herdr's.

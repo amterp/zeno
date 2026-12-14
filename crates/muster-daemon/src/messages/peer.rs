@@ -1325,6 +1325,9 @@ fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Rep
                 Callsigns::new(),
             );
         }
+        Called::ReadCanvas(asked) => {
+            return (crate::verbs::canvas::read_for(shared, asked), Callsigns::new());
+        }
         Called::BannerAnswers(ask) => {
             return (super::banner_answers::page_for(shared, link, &ask), Callsigns::new());
         }
@@ -1413,6 +1416,31 @@ fn carried(shared: &Arc<Shared>, link: &Arc<Link>, id: u64, request: proto::MsgR
     let reply = super::carried(shared, &link.peer, asked, agent.as_deref(), &hung_up);
     poison::lock(&link.cancelled, "daemon.peer.cancelled").remove(&id);
     Replied::Carried(super::carry::reply_to(reply))
+}
+
+pub(crate) fn read_canvas(
+    shared: &Shared,
+    machine: &str,
+    pane: &str,
+) -> Result<proto::CanvasRead, muster_verbs::Reason> {
+    use muster_verbs::Reason;
+
+    let Some(link) = shared.peers.to(machine) else {
+        return Err(Reason::Unreachable);
+    };
+    if link.speaks.minor < proto::version::PEER_CANVAS_READ {
+        return Err(Reason::PeerTooOld);
+    }
+    let asked = proto::peer_call::ReadCanvas { pane: pane.to_string() };
+    match link.call(Called::ReadCanvas(asked), Callsigns::new(), CALLING) {
+        Ok((Replied::CanvasRead(read), _)) => Ok(*read),
+        Ok((Replied::Refused(refused), _)) => Err(match refused.code.as_str() {
+            "no_pane" => Reason::NoPane,
+            _ => Reason::Cannot,
+        }),
+        Ok(_) => Err(Reason::Cannot),
+        Err(_) => Err(Reason::Unreachable),
+    }
 }
 
 pub(super) fn post_from_canvas(

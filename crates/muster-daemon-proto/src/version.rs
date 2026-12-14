@@ -93,6 +93,10 @@ pub const VERBS: u32 = 20;
 /// owner-side tab part requests.
 pub const WORKSPACE_VERBS: u32 = 23;
 
+/// The first minor whose daemon answers `PeerCall.read_canvas` for a plugin reading a canvas on
+/// another machine. An older one drops the unknown oneof unread, so none is sent to it.
+pub const PEER_CANVAS_READ: u32 = 23;
+
 /// The first minor whose daemon tells the machine a plugin runs on how the person answered that
 /// plugin's banner in a group this daemon keeps (`PeerFrame.banner_answered`), and answers
 /// `PeerCall.banner_answers`. An older one drops both unread, so neither is sent to it.

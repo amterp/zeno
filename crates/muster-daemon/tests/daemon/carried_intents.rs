@@ -134,9 +134,18 @@ muster.on("msg.posted", function(ev)
   elseif verb == "canvas" then
     at_call(op, muster.canvas.open{ operation = op, kind = "markdown", body = "far",
       beside = pane, data = { made = true } })
+  elseif verb == "write-canvas" then
+    at_call(op, muster.canvas.write(pane, { operation = op, kind = "markdown",
+      title = words[4], body = words[5] }))
   elseif verb == "read" then
-    local _, why = muster.canvas.read(pane)
-    muster.store:set("read", { why })
+    local doc, why = muster.canvas.read(pane)
+    local reads = muster.store:get("read") or {}
+    if doc then
+      reads[#reads + 1] = "ok:" .. doc.revision .. ":" .. doc.kind .. ":" .. doc.title .. ":" .. doc.body
+    else
+      reads[#reads + 1] = "err:" .. why
+    end
+    muster.store:set("read", reads)
   end
 end)
 muster.on("msg.holding", function()
@@ -664,10 +673,12 @@ fn a_plugin_makes_a_pane_on_the_linked_machine() {
 }
 
 /// A canvas opened beside a pane on the linked machine is made there, by that machine's daemon,
-/// and the plugin hears which pane it is. A plugin reads only the canvases its own daemon runs.
+/// and the plugin hears which pane it is. Reading it returns its document across the link, and
+/// reflects later writes; a non-canvas far pane returns `cannot`, and a cut link returns
+/// `unreachable`.
 #[test]
-fn a_plugin_opens_a_canvas_beside_a_pane_on_the_linked_machine() {
-    let Linked { near, far, mut near_control, holding: _holding, .. } = linked();
+fn a_plugin_opens_and_reads_a_canvas_on_the_linked_machine() {
+    let Linked { near, far, mut near_control, mut near_log, mut far_log, holding } = linked();
     tell(&mut near_control, "canvas f1 c1");
     assert_eq!(heard(&near, 1), ["c1:line:done:"]);
     let made = written(&near, "made", "the canvas it made", |made| made.len() == 2);
@@ -678,10 +689,66 @@ fn a_plugin_opens_a_canvas_beside_a_pane_on_the_linked_machine() {
     assert_eq!(held.tabs.len(), 1, "it split the pane it was opened beside");
     assert!(snapshot(&mut near_control).panes.iter().all(|pane| pane.pane != made[0]));
 
-    tell(&mut near_control, "read f1 r1");
+    tell(&mut near_control, &format!("read {} r1", made[0]));
     assert_eq!(
-        written(&near, "read", "the read's reason", |read| !read.is_empty()),
-        ["unreachable"]
+        written(&near, "read", "initial far canvas read", |read| !read.is_empty()),
+        ["ok:1:markdown::far"]
+    );
+
+    tell(&mut near_control, &format!("write-canvas {} w1 Report updated", made[0]));
+    assert_eq!(heard(&near, 2)[1], "w1:line:done:");
+    tell(&mut near_control, &format!("read {} r2", made[0]));
+    assert_eq!(
+        written(&near, "read", "updated far canvas read", |read| read.len() == 2)[1],
+        "ok:2:markdown:Report:updated"
+    );
+
+    tell(&mut near_control, "read f1 r3");
+    assert_eq!(
+        written(&near, "read", "non-canvas far pane read", |read| read.len() == 3)[2],
+        "err:cannot"
+    );
+
+    cut(holding, &mut near_log, &mut far_log, 1);
+    tell(&mut near_control, &format!("read {} r4", made[0]));
+    assert_eq!(
+        written(&near, "read", "disconnected far canvas read", |read| read.len() == 4)[3],
+        "err:unreachable"
+    );
+}
+
+/// Reading a canvas on a linked daemon speaking a protocol before `PEER_CANVAS_READ` returns
+/// `peer_too_old` without sending the call.
+#[test]
+fn reading_a_canvas_on_an_older_linked_daemon_returns_peer_too_old() {
+    let Linked { near, far, mut near_control, holding: _holding, .. } =
+        linked_with(&[("MUSTER_DAEMON_PEERS_SPEAK", "1.22")]);
+    let mut far_control = far.connect();
+    let create = proto::pane_request::CreateCanvas {
+        pane: "c1".into(),
+        placement: Some(in_new_tab("tc")),
+        document: Some(proto::CanvasDocument {
+            kind: proto::CanvasKind::Markdown.into(),
+            body: b"older".to_vec(),
+            image_type: String::new(),
+            title: "Note".into(),
+        }),
+        opened_by: None,
+        ..Default::default()
+    };
+    expect(
+        &mut far_control,
+        pane(proto::pane_request::Request::CreateCanvas(create)),
+        proto::Outcome::Done,
+    );
+    until_some("c1 mirrored on near", || {
+        let subscribed = near.api().subscribe(&[api::Topic::Panes]);
+        subscribed.snapshot().panes.iter().any(|pane| pane.pane == "c1").then_some(())
+    });
+    tell(&mut near_control, "read c1 r1");
+    assert_eq!(
+        written(&near, "read", "peer_too_old read", |read| !read.is_empty()),
+        ["err:peer_too_old"]
     );
 }
 

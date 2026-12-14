@@ -133,7 +133,7 @@ pub(crate) fn declare_human_home(shared: &Shared, peer: Option<&muster_msg::Peer
 pub(crate) use banner_answers::{
     ask_every_home as ask_banner_answers, carry as carry_banner_answer,
 };
-pub(crate) use peer::Peers;
+pub(crate) use peer::{Peers, read_canvas};
 pub(crate) use plugin_posts::{
     Also, Answered, Carriers, Ended as PostEnded, Holds, Post as PluginPost, Said, TellBetween,
     TellPerson, addressed_within, out_of_reach, post as plugin_post, tell_between, tell_person,
