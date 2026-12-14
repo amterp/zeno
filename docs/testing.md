@@ -418,6 +418,10 @@ Muster's principles, adapted to that evidence:
   take too long. It checks a merge or a cherry-pick whose conflict somebody resolved, but git does not run it for
   `git rebase --continue`, so run `./dev -l` after one.
 
+  **Run `./dev -l` after cherry-picking more than one branch, before `./dev --changed`.** Branches that each pass clippy
+  can fail it together: one makes another's `#[expect]` unnecessary, or several lengthen the same function past clippy's
+  limit.
+
   **The gate's own tools have tests too**, which `tools/gate-tests.py` runs side by side in the test step. They used
   to run one after another in the style step, which grew from 7 seconds to 45. Its table says which files each one
   reads, and `--changed` runs a test when one of those changed, or all of them for a tool no row names.
