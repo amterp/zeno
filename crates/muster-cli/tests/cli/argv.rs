@@ -639,6 +639,9 @@ fn answers_here(asking: &Asking) -> Option<Value> {
         Asking::CloseWindow(Some(name)) => {
             Some(json!(format!("asking the running app to close {name}")))
         }
+        Asking::ChangeWindow { name, window, .. } => {
+            Some(json!({ "verb": name, "window": window }))
+        }
         Asking::Message(_) => Some(json!("asking this machine's daemon")),
         Asking::Events => Some(json!("streaming pane events from this machine's daemon API")),
         Asking::Install { harness, dry_run: false } => {

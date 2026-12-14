@@ -40,6 +40,21 @@ pub struct Tab {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "verb", rename_all = "snake_case")]
 pub enum Change {
+    WindowNew {
+        tab: Option<String>,
+        machine: Option<String>,
+    },
+    WindowClose {
+        window: String,
+    },
+    WindowFocus {
+        window: String,
+    },
+    WindowSetFrame {
+        window: String,
+        frame: Frame,
+        display: Option<String>,
+    },
     TabNew {
         window: Option<String>,
         machine: Option<String>,
@@ -91,6 +106,10 @@ pub enum Change {
 impl Change {
     pub fn verb(&self) -> Verb {
         match self {
+            Self::WindowNew { .. } => Verb::WindowNew,
+            Self::WindowClose { .. } => Verb::WindowClose,
+            Self::WindowFocus { .. } => Verb::WindowFocus,
+            Self::WindowSetFrame { .. } => Verb::WindowSetFrame,
             Self::TabNew { .. } => Verb::TabNew,
             Self::TabFocus { .. } => Verb::TabFocus,
             Self::TabReorder { .. } => Verb::TabReorder,
@@ -113,6 +132,14 @@ impl Change {
 
     pub fn target(&self) -> String {
         match self {
+            Self::WindowNew { tab, machine } => format!(
+                "{}\n{}",
+                tab.as_deref().unwrap_or_default(),
+                machine.as_deref().unwrap_or_default()
+            ),
+            Self::WindowClose { window }
+            | Self::WindowFocus { window }
+            | Self::WindowSetFrame { window, .. } => window.clone(),
             Self::TabNew { window, machine, .. } => format!(
                 "{}\n{}",
                 window.as_deref().unwrap_or_default(),
@@ -130,7 +157,8 @@ impl Change {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Frame {
     #[serde(rename = "x")]
     pub x_points: f64,

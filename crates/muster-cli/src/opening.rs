@@ -163,6 +163,14 @@ fn ask_a_running_app(
     Ok(None)
 }
 
+/// An app the caller can reach, if one of this install is already running.
+pub(crate) fn live_socket(environment: &BTreeMap<String, String>) -> Option<String> {
+    apps(environment).into_iter().find(|socket| {
+        windows_open(socket, environment)
+            .is_ok_and(|(_, _, window)| window.install == install::INSTALL)
+    })
+}
+
 /// The apps to ask, the one this command is running in first.
 fn apps(environment: &BTreeMap<String, String>) -> Vec<String> {
     let mut apps: Vec<String> = environment

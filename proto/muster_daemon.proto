@@ -2270,6 +2270,9 @@ message RunCoreAction {
   // The pane acted on, by its id here. Absent for an action that takes none, which runs in the
   // window in front.
   optional string pane = 4;
+  // Since 1.23. For workspace window.close, the named window to close and acknowledge.
+  // Only sent to the app attending the local workstation.
+  optional string close_window = 5;
 }
 
 // What came of a `RunCoreAction`.
@@ -5175,6 +5178,10 @@ message WorkspaceVerb {
     TabTarget tab_unzoom = 17;
     PaneFocus pane_focus = 18;
     PaneMove pane_move = 19;
+    WindowNew window_new = 20;
+    WindowTarget window_close = 21;
+    WindowTarget window_focus = 22;
+    WindowSetFrame window_set_frame = 23;
   }
 
   message TabNew {
@@ -5224,6 +5231,24 @@ message WorkspaceVerb {
     optional string tab = 2;
     optional string window = 3;
     optional string split = 4;
+  }
+
+  message WindowNew {
+    optional string tab = 1;
+    optional string machine = 2;
+  }
+
+  message WindowTarget {
+    string window = 1;
+  }
+
+  message WindowSetFrame {
+    string window = 1;
+    double x_points = 2;
+    double y_points = 3;
+    double width_points = 4;
+    double height_points = 5;
+    optional string display = 6;
   }
 }
 
@@ -5481,6 +5506,10 @@ message VerbEnded {
     uint64 revision = 1;
   }
 
+  message MadeWindow {
+    string window = 1;
+  }
+
   message MadeTab {
     string tab = 1;
     string pane = 2;
@@ -5506,6 +5535,8 @@ message VerbEnded {
     MadeTab made_tab = 12;
     // Since 1.23.
     Explanation explanation = 13;
+    // Since 1.23.
+    MadeWindow made_window = 14;
   }
 }
 

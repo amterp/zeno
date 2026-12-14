@@ -908,3 +908,140 @@ fn a_hidden_tab_closes_with_the_same_reopen_record() {
     assert_eq!(held.closed[0].pane, "hidden-pane");
     assert_eq!(held.closed[0].tab, "hidden-tab");
 }
+
+#[test]
+fn window_verbs_adopt_keep_and_reopen_tabs_without_a_shell() {
+    use api::workspace_request::{self as request, change::Request as Verb};
+
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    let mut client = daemon.api();
+    make(&mut control, create("pane-of-main", in_new_tab("main")));
+    make(&mut control, create("pane-of-spare", in_new_tab("spare")));
+    let before = put(&mut control, "window-1", &["main", "spare"]);
+    let target = |window: &str| request::WindowTarget { window: window.into() };
+
+    let refused = workspace_verb(&mut client, "last", Verb::WindowClose(target("window-1")));
+    assert_eq!(refused.outcome(), api::Outcome::Refused);
+    assert!(refused.answer.reason.contains("only window"));
+    assert_eq!(get(&mut control), before);
+
+    let new = Verb::WindowNew(request::WindowNew { tab: Some("spare".into()), machine: None });
+    let made = workspace_verb(&mut client, "adopt", new.clone());
+    assert_eq!(made.outcome(), api::Outcome::Done, "{:?}", made.answer);
+    let adopted = get(&mut control);
+    let replay = workspace_verb(&mut client, "adopt", new);
+    assert_eq!(replay.outcome(), api::Outcome::AlreadySo);
+    assert_eq!(made.answer.detail, replay.answer.detail);
+    assert_eq!(adopted.workspace_rev, before.workspace_rev + 1);
+    assert_eq!(get(&mut control), adopted);
+    let Some(api::answer::Detail::MadeWindow(made)) = made.answer.detail else {
+        panic!("missing created window")
+    };
+    assert_eq!(made.window, "window-2");
+    assert_eq!(tabs_of(&adopted, "window-1"), ["main"]);
+    assert_eq!(tabs_of(&adopted, &made.window), ["spare"]);
+    assert_eq!(adopted.focused_window.as_deref(), Some(made.window.as_str()));
+
+    let closed = workspace_verb(&mut client, "close", Verb::WindowClose(target(&made.window)));
+    assert_eq!(closed.outcome(), api::Outcome::Done, "{:?}", closed.answer);
+    let after = get(&mut control);
+    assert!(after.focused_window.is_none());
+    assert!(!after.windows[1].open);
+    assert_eq!(tabs_of(&after, &made.window), ["spare"]);
+    assert_eq!(snapshot(&mut control).panes.len(), 2);
+
+    let focused = workspace_verb(&mut client, "focus", Verb::WindowFocus(target(&made.window)));
+    assert_eq!(focused.outcome(), api::Outcome::Done, "{:?}", focused.answer);
+    let reopened = get(&mut control);
+    assert!(reopened.windows[1].open);
+    assert_eq!(reopened.focused_window, Some(made.window));
+}
+
+#[test]
+fn a_linked_window_request_changes_only_its_workstation() {
+    use api::workspace_request::{self as request, change::Request as Verb};
+
+    let local = workstation();
+    let remote = daemon();
+    let mut home = local.connect();
+    let mut remote_control = remote.connect();
+    put(&mut home, "window-1", &[]);
+    let mut near_log = following(&local);
+    let _link = crate::linked::link(&local, &remote, &mut near_log, 1);
+    let mut client = remote.api();
+    let created = workspace_verb(
+        &mut client,
+        "remote-window",
+        Verb::WindowNew(request::WindowNew { tab: None, machine: Some("far".into()) }),
+    );
+    assert_eq!(created.outcome(), api::Outcome::Done, "{:?}", created.answer);
+    let now = get(&mut home);
+    assert_eq!(now.focused_window.as_deref(), Some("window-2"));
+    assert_eq!(now.windows[1].tabs[0].regions[0].daemon, "far");
+    assert_eq!(snapshot(&mut remote_control).panes.len(), 1);
+    assert!(snapshot(&mut home).panes.is_empty());
+    assert!(snapshot(&mut remote_control).workspace.is_none());
+}
+
+#[test]
+fn window_frame_validates_before_changing_presentation() {
+    use api::workspace_request::{self as request, change::Request as Verb};
+
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    let mut initial = window("window-1", &[]);
+    initial.presentation.as_mut().unwrap().full_screen = true;
+    expect(
+        &mut control,
+        asking(Ask::PutWindow(workspace_request::PutWindow { window: Some(initial) })),
+        proto::Outcome::Done,
+    );
+    let old = get(&mut control);
+    let mut client = daemon.api();
+    let frame = |width_points| {
+        Verb::WindowSetFrame(request::WindowSetFrame {
+            window: "window-1".into(),
+            x_points: -30.0,
+            y_points: 12.0,
+            width_points,
+            height_points: 500.0,
+            display: Some("side-screen".into()),
+        })
+    };
+    let invalid = workspace_verb(&mut client, "invalid-frame", frame(-1.0));
+    assert_eq!(invalid.outcome(), api::Outcome::Refused);
+    assert_eq!(get(&mut control), old);
+    let valid = workspace_verb(&mut client, "valid-frame", frame(800.0));
+    let now = get(&mut control);
+    if cfg!(target_os = "macos") {
+        assert_eq!(valid.outcome(), api::Outcome::Done, "{:?}", valid.answer);
+        let record = &now.windows[0];
+        let chrome = record.presentation.as_ref().unwrap();
+        assert!(chrome.full_screen && chrome.sidebar);
+        assert_eq!(record.display_id.as_deref(), Some("side-screen"));
+        assert_eq!(chrome.frame.unwrap().x_points, -30.0);
+    } else {
+        assert_eq!(valid.answer.refusal(), api::Refusal::Unsupported);
+        assert_eq!(now, old);
+    }
+}
+
+#[test]
+fn window_verbs_refuse_an_older_workstation_link() {
+    use api::workspace_request::{self as request, change::Request as Verb};
+
+    let local = workstation();
+    let remote = daemon_with(&[("MUSTER_DAEMON_PEERS_SPEAK", "1.22")]);
+    let mut control = local.connect();
+    let before = put(&mut control, "window-1", &[]);
+    let _link = crate::linked::link(&local, &remote, &mut following(&local), 1);
+    let refused = workspace_verb(
+        &mut remote.api(),
+        "old-link",
+        Verb::WindowFocus(request::WindowTarget { window: "window-1".into() }),
+    );
+    assert_eq!(refused.outcome(), api::Outcome::Refused);
+    assert!(refused.answer.reason.contains("peer_too_old"), "{:?}", refused.answer);
+    assert_eq!(get(&mut control), before);
+}

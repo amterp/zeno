@@ -79,6 +79,31 @@ fn new_tab(shared: &Shared, state: &WorkspaceState, change: &Change) -> Result<E
             .and_then(|region| region.pane.as_ref())
             .map(ToString::to_string)
     });
+    let (saved, pane, callsign) = create_tab(shared, owner, source, run, directory, name)?;
+    let tab = saved.id.clone();
+    update(shared, |_, state| state.add_tab(&window, saved, *focus, now_ms())).map_err(
+        |ending| {
+            uncertain(format!(
+                "created tab {tab} and pane {pane}, then could not place the tab: {}",
+                explanation(&ending),
+            ))
+        },
+    )?;
+    Ok(Ending::done().with(Detail::MadeTab {
+        tab: tab.to_string(),
+        pane: pane.to_string(),
+        callsign,
+    }))
+}
+
+pub(super) fn create_tab(
+    shared: &Shared,
+    owner: Owner,
+    source: Option<String>,
+    run: &Option<String>,
+    directory: &Option<String>,
+    name: &Option<String>,
+) -> Result<(SavedTab, PaneId, String), Ending> {
     let mut mint = Minter::new(Mint::Drawn);
     let (tab, pane) = (mint.tab(), mint.pane());
     let create = pane_request::Create {
@@ -110,19 +135,7 @@ fn new_tab(shared: &Shared, state: &WorkspaceState, change: &Change) -> Result<E
             weight: None,
         }],
     };
-    update(shared, |_, state| state.add_tab(&window, saved, *focus, now_ms())).map_err(
-        |ending| {
-            uncertain(format!(
-                "created tab {tab} and pane {pane}, then could not place the tab: {}",
-                explanation(&ending),
-            ))
-        },
-    )?;
-    Ok(Ending::done().with(Detail::MadeTab {
-        tab: tab.to_string(),
-        pane: pane.to_string(),
-        callsign,
-    }))
+    Ok((saved, pane, callsign))
 }
 
 struct Copy {

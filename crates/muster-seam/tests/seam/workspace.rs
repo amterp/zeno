@@ -1167,3 +1167,118 @@ fn changes_the_workspace(request: &daemon_proto::Request) -> bool {
         })) if !matches!(asked.ask, Some(Ask::Get(_)))
     )
 }
+
+#[test]
+fn a_workspace_close_waits_for_the_shell_to_accept_it() {
+    use muster::proto::StillOpen;
+    use muster_api::{self as api, workspace_request as wire};
+
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let (_first, second) = two_windows(&daemon, &daemon.muster_config());
+    let mut control = daemon.connect();
+    let before = quiet(&mut control);
+    assert!(window(&before, "window-2").open);
+
+    for accept in [false, true] {
+        let mut client = daemon.api();
+        let asked = api::request::Request::Workspace(api::WorkspaceRequest {
+            request: Some(wire::Request::Change(wire::Change {
+                guards: None,
+                request: Some(wire::change::Request::WindowClose(wire::WindowTarget {
+                    window: "window-2".into(),
+                })),
+            })),
+        });
+        let old = window_events("window-2", |event| matches!(event, event::Payload::ShutWindow(_)));
+        let answered = std::thread::scope(|scope| {
+            let closing = scope.spawn(move || client.ask(asked));
+            until(
+                "the shell to receive the close",
+                || {
+                    window_events("window-2", |event| {
+                        matches!(event, event::Payload::ShutWindow(_))
+                    }) > old
+                },
+                String::new,
+            );
+            assert_eq!(get(&mut control), before, "a close pending in the shell changed the state");
+            let report = if accept {
+                request::Payload::CloseWindow(CloseWindow {})
+            } else {
+                request::Payload::StillOpen(StillOpen {})
+            };
+            assert_ok(&answer(&in_window("window-2", report)));
+            closing.join().unwrap()
+        });
+        if accept {
+            assert!(matches!(answered.outcome(), api::Outcome::Done | api::Outcome::AlreadySo));
+            let closed = quiet(&mut control);
+            assert!(!window(&closed, "window-2").open);
+            assert_eq!(tabs_of(&closed, "window-2"), [second.clone()]);
+        } else {
+            assert_eq!(answered.outcome(), api::Outcome::Refused);
+            assert!(answered.answer.reason.contains("sheet"), "{:?}", answered.answer);
+            assert_eq!(quiet(&mut control), before);
+        }
+    }
+}
+
+#[test]
+fn an_inbound_close_and_raise_wait_for_the_shell_without_an_echo() {
+    use muster::proto::WindowFocus;
+    use muster_api::{self as api, workspace_request as wire};
+
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let (_first, second) = two_windows(&daemon, &daemon.muster_config());
+    let mut control = daemon.connect();
+    quiet(&mut control);
+    change(&mut control, Ask::SetOpen(ask::SetOpen { window_id: "window-2".into(), open: false }));
+    let shut = |event: &event::Payload| matches!(event, event::Payload::ShutWindow(_));
+    let raise = |event: &event::Payload| matches!(event, event::Payload::RaiseWindow(_));
+    until("the shell to be asked to close", || window_events("window-2", shut) == 1, String::new);
+    assert!(!window(&quiet(&mut control), "window-2").open);
+    assert_ok(&answer(&in_window("window-2", request::Payload::CloseWindow(CloseWindow {}))));
+    let closed = quiet(&mut control);
+    assert!(!window(&closed, "window-2").open);
+    assert_eq!(tabs_of(&closed, "window-2"), [second]);
+
+    let focused = daemon.api().ask(api::request::Request::Workspace(api::WorkspaceRequest {
+        request: Some(wire::Request::Change(wire::Change {
+            guards: None,
+            request: Some(wire::change::Request::WindowFocus(wire::WindowTarget {
+                window: "window-2".into(),
+            })),
+        })),
+    }));
+    assert_eq!(focused.outcome(), api::Outcome::Done, "{:?}", focused.answer);
+    until("the shell to reopen it", || asked_to_open("window-2"), String::new);
+    assert_eq!(window_events("window-2", raise), 0);
+    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
+        state_path: arrangement(&daemon, "window-2").to_string_lossy().into_owned(),
+        ..Default::default()
+    }))));
+    until("the shell to raise it", || window_events("window-2", raise) == 1, String::new);
+    let before_ack = quiet(&mut control);
+    for name in ["window-1", "window-2"] {
+        assert_ok(&answer(&in_window(
+            name,
+            request::Payload::WindowFocus(WindowFocus { focused: true }),
+        )));
+    }
+    let raised = quiet(&mut control);
+    assert_eq!(raised, before_ack);
+    assert_eq!(raised.focused_window.as_deref(), Some("window-2"));
+    assert!(window(&raised, "window-2").open);
+    assert_eq!(window_events("window-2", raise), 1);
+}
+
+fn window_events(window: &str, is: impl Fn(&event::Payload) -> bool) -> usize {
+    EVENTS
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .iter()
+        .filter(|event| event.window == window && event.payload.as_ref().is_some_and(&is))
+        .count()
+}

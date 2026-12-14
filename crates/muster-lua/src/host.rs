@@ -693,7 +693,7 @@ kinds!(
     PersonReach => "person.reach" ["in_reach"] "The person came into or went out of reach.",
     MachineChanged => "machine.changed" ["daemon", "state"] "Link state changed. A first too_old contact can have no daemon ID.",
     BannerAnswered => "banner.answered" ["operation", "data", "answer", "reply", "question", "entry"] "The person answered a banner this plugin raised. Answer is the option picked and reply the text typed. Group is the conversation, and question and entry the numbers of the banner and of its answer there.",
-    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data", "program", "killed", "typed", "callsign", "revision", "tab", "message"] "An intent this plugin submitted ended.",
+    IntentEnded => "intent.ended" ["operation", "submission", "intent", "outcome", "step", "reason", "guard", "already", "attempt", "retry_at_ms", "data", "program", "killed", "typed", "callsign", "revision", "tab", "window", "message"] "An intent this plugin submitted ended.",
     Timer => "timer" ["key", "data", "late_ms", "attempt"] "A durable timer came due.",
     Resync => "resync" ["dropped"] "Events were dropped or a plugin was enabled.",
     ConfigChanged => "config.changed" [] "This plugin's settings changed.",
@@ -1376,6 +1376,10 @@ impl Bound {
                 | Verb::Ring
                 | Verb::New
                 | Verb::CanvasOpen
+                | Verb::WindowNew
+                | Verb::WindowClose
+                | Verb::WindowFocus
+                | Verb::WindowSetFrame
                 | Verb::TabNew
                 | Verb::TabFocus
                 | Verb::TabReorder

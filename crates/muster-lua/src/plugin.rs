@@ -1531,10 +1531,15 @@ fn intent_from(
             document: opts.canvas_document()?,
             guards: opts.guards(now_ms)?,
         },
-        name if name.starts_with("tab.") || name.starts_with("pane.") => Intent::Workspace {
-            change: workspace_change(name, pane, opts)?,
-            guards: opts.guards(now_ms)?,
-        },
+        name if name.starts_with("tab.")
+            || name.starts_with("pane.")
+            || name.starts_with("window.") =>
+        {
+            Intent::Workspace {
+                change: workspace_change(name, pane, opts)?,
+                guards: opts.guards(now_ms)?,
+            }
+        }
         other => return Err(wrong(format!("`{other}` is not an intent"))),
     };
     let guards = intent.guards();
@@ -1573,6 +1578,17 @@ fn workspace_change(
             .ok_or_else(|| wrong(format!("{what}: a target ID is required")))
     };
     Ok(match name {
+        "window.new" => {
+            Change::WindowNew { tab: opts.string("tab")?, machine: opts.string("machine")? }
+        }
+        "window.close" => Change::WindowClose { window: target()? },
+        "window.focus" => Change::WindowFocus { window: target()? },
+        "window.set_frame" => Change::WindowSetFrame {
+            window: target()?,
+            frame: serde_json::from_value(opts.take("frame").unwrap_or(Json::Null))
+                .map_err(|error| wrong(format!("{what}: invalid frame ({error})")))?,
+            display: opts.string("display")?,
+        },
         "tab.new" => Change::TabNew {
             window: opts.string("window")?,
             machine: opts.string("machine")?,
@@ -2529,7 +2545,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 return Err(wrong(format!("{what}: `operation` is a name, and is empty")));
             }
             // An unnamed call is a new use each time, so a reload would make a second one.
-            let makes = matches!(intent.verb(), Verb::New | Verb::CanvasOpen | Verb::TabNew);
+            let makes = matches!(intent.verb(), Verb::New | Verb::CanvasOpen | Verb::TabNew | Verb::WindowNew);
             if operation.is_none() && makes {
                 return Err(wrong(format!(
                     "{what}: `operation` is required, so that calling again after a reload \

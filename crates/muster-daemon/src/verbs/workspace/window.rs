@@ -1,0 +1,143 @@
+use muster_core::composition::{Frame, WindowName};
+use muster_core::mirror::backend::TabId;
+use muster_daemon_proto::{CoreActionEnding, RunCoreAction};
+use muster_lua::workspace::Change;
+use muster_verbs::{Detail, Ending, Reason};
+
+use super::{
+    Owner, Refused, Shared, WorkspaceState, layout, now_ms, refused, state_refusal, uncertain,
+    update,
+};
+use crate::core_actions::{CoreActions, Heard};
+
+pub(super) fn perform(
+    shared: &Shared,
+    state: &WorkspaceState,
+    change: &Change,
+    guard: impl Fn(&WorkspaceState) -> Result<(), Refused>,
+) -> Result<Ending, Ending> {
+    guard(state).map_err(state_refusal)?;
+    match change {
+        Change::WindowNew { tab, machine } => {
+            new(shared, state, tab.as_deref(), machine.as_deref(), guard)
+        }
+        Change::WindowClose { window } => {
+            let window = WindowName::new(window);
+            if !state.can_close(&window).map_err(state_refusal)? {
+                return Ok(Ending::done().again());
+            }
+            let shell_closed = close_in_shell(shared, &window)?;
+            // After the shell accepts the close it can report the change before this update.
+            update(shared, |_, state| {
+                if !shell_closed {
+                    guard(state)?;
+                }
+                state.close_window(&window)
+            })
+        }
+        Change::WindowFocus { window } => update(shared, |_, state| {
+            guard(state)?;
+            state.raise_window(&WindowName::new(window), now_ms())
+        }),
+        Change::WindowSetFrame { window, frame, display } => {
+            let frame = Frame {
+                x: frame.x_points,
+                y: frame.y_points,
+                width: frame.width_points,
+                height: frame.height_points,
+            };
+            update(shared, |_, state| {
+                guard(state)?;
+                state.move_window_frame(
+                    &WindowName::new(window),
+                    frame,
+                    display.clone(),
+                    cfg!(target_os = "macos"),
+                )
+            })
+        }
+        _ => unreachable!("only window changes reach this worker"),
+    }
+}
+
+fn new(
+    shared: &Shared,
+    state: &WorkspaceState,
+    tab: Option<&str>,
+    machine: Option<&str>,
+    guard: impl Fn(&WorkspaceState) -> Result<(), Refused>,
+) -> Result<Ending, Ending> {
+    let tab = tab.map(TabId::new);
+    let created = if tab.is_none() {
+        let owner = match machine {
+            Some(name) => Owner::named(shared, state, name)?,
+            None => Owner::local(state),
+        };
+        let (tab, _, _) = layout::create_tab(shared, owner, None, &None, &None, &None)?;
+        Some(tab)
+    } else {
+        None
+    };
+    let created_id = created.as_ref().map(|tab| tab.id.clone());
+    let mut opened = None;
+    update(shared, |_, state| {
+        guard(state)?;
+        opened = Some(state.open_new_window(tab.as_ref(), created, now_ms())?);
+        Ok(true)
+    })
+    .map_err(|ending| match created_id {
+        Some(tab) => {
+            uncertain(format!("created tab {tab}, then could not place it in a window: {ending:?}"))
+        }
+        None => ending,
+    })?;
+    let window = opened.expect("creating a window records its name").to_string();
+    Ok(Ending::done().with(Detail::MadeWindow { window }))
+}
+
+fn close_in_shell(shared: &Shared, window: &WindowName) -> Result<bool, Ending> {
+    let (runner, actions) = {
+        let session = shared.lock();
+        let Some(runner) = session.workstation_runner() else { return Ok(false) };
+        (runner, session.core_actions.clone())
+    };
+    let ask = RunCoreAction { close_window: Some(window.to_string()), ..Default::default() };
+    let Some(handed) = CoreActions::hand(&actions, &runner, ask) else {
+        return Err(refused(
+            Reason::Unreachable,
+            "the workstation app could not take the close request",
+        ));
+    };
+    match handed.wait() {
+        Heard::Ran(ran) => match ran.ending() {
+            CoreActionEnding::Ran => Ok(true),
+            CoreActionEnding::NoWindow => Ok(false),
+            CoreActionEnding::Refused => Err(refused(Reason::Cannot, ran.reason)),
+            _ => Err(uncertain(ran.reason)),
+        },
+        Heard::TimedOut | Heard::RunnerLeft => {
+            Err(uncertain(format!("the workstation app did not confirm whether {window} closed")))
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unsupported_positioning_refuses_before_mutation() {
+        let mut state = WorkspaceState::default();
+        let window = WindowName::new("window-1");
+        let tab = muster_core::composition::SavedTab { id: TabId::new("t1"), regions: Vec::new() };
+        let created = state.open_new_window(None, Some(tab), 0).unwrap();
+        assert_eq!(created, window);
+        let before = state.clone();
+        let frame = Frame { x: 10.0, y: 20.0, width: 300.0, height: 400.0 };
+        assert_eq!(
+            state.move_window_frame(&window, frame, None, false),
+            Err(Refused::UnsupportedPositioning),
+        );
+        assert_eq!(state, before);
+    }
+}

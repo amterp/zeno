@@ -126,12 +126,17 @@ pub enum Asking {
     Survey {
         closed: bool,
     },
-    /// Another window, asked of the running app or, with none running, by starting it.
+    /// Another window, with a tab on a chosen machine or a tab already open.
     MakeWindow(crate::opening::Onto),
     /// A closed window by name, or the one closed last, asked for the same way.
     ReopenWindow(Option<String>),
-    /// A window closed by name, or the one this command is about, asked of the running app.
+    /// A window closed by name, or the one this command is about.
     CloseWindow(Option<String>),
+    ChangeWindow {
+        name: &'static str,
+        request: muster_api::workspace_request::change::Request,
+        window: String,
+    },
     /// A message for this machine's daemon rather than a window.
     Message(Box<crate::messaging::Messaging>),
     /// Stream pane updates from this machine's daemon API (`api.subscribe`).
@@ -1112,9 +1117,6 @@ enum AboutWindows {
     },
 
     /// Open another window, and print its name
-    //
-    // Asked of the running app, which opens it beside the windows it has; with none running,
-    // this starts the app (mip/0006-one-process.md).
     New {
         /// Ask this machine for the window's first tab, by its id as `muster window` prints it,
         /// rather than the first one on this machine
@@ -1144,6 +1146,33 @@ enum AboutWindows {
         /// The window, as `muster window list` names it: window-2. Omit for the window this
         /// command is about
         name: Option<String>,
+    },
+
+    /// Bring a window forward, reopening it if closed, and print its name
+    Focus {
+        #[arg(value_name = "WINDOW", value_parser = reference)]
+        name: String,
+    },
+
+    /// Move and resize a window in logical points from the primary display's top left
+    SetFrame {
+        #[arg(value_name = "WINDOW", value_parser = reference)]
+        name: String,
+
+        #[arg(long, allow_negative_numbers = true)]
+        x: f64,
+
+        #[arg(long, allow_negative_numbers = true)]
+        y: f64,
+
+        #[arg(long)]
+        width: f64,
+
+        #[arg(long)]
+        height: f64,
+
+        #[arg(long, value_parser = reference)]
+        display: Option<String>,
     },
 }
 
@@ -2512,6 +2541,30 @@ pub fn parse(
         What::Window { doing: Some(AboutWindows::Close { name }), .. } => {
             Asking::CloseWindow(closing(name.as_deref(), cli.window.as_deref())?)
         }
+        What::Window { doing: Some(AboutWindows::Focus { name }), .. } => Asking::ChangeWindow {
+            name: "window.focus",
+            request: muster_api::workspace_request::change::Request::WindowFocus(
+                muster_api::workspace_request::WindowTarget { window: name.clone() },
+            ),
+            window: name.clone(),
+        },
+        What::Window {
+            doing: Some(AboutWindows::SetFrame { name, x, y, width, height, display }),
+            ..
+        } => Asking::ChangeWindow {
+            name: "window.set_frame",
+            request: muster_api::workspace_request::change::Request::WindowSetFrame(
+                muster_api::workspace_request::WindowSetFrame {
+                    window: name.clone(),
+                    x_points: *x,
+                    y_points: *y,
+                    width_points: *width,
+                    height_points: *height,
+                    display: display.clone(),
+                },
+            ),
+            window: name.clone(),
+        },
         What::Pane { doing } => pane(doing, environment, here)?,
         What::Canvas { doing } => canvas(doing, environment, here)?,
         What::Open { url } => {
@@ -2885,6 +2938,7 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
         | Asking::Links(_)
         | Asking::Copy { .. }
         | Asking::CloseWindow(_)
+        | Asking::ChangeWindow { .. }
         | Asking::Install { .. }
         | Asking::RefreshAdapter { .. }
         | Asking::CopyReminders

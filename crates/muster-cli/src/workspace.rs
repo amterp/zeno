@@ -109,6 +109,10 @@ pub(crate) fn ask(
     }
     Some((|| {
         resolve(&mut stream, &mut verb, window)?;
+        let closing = match &verb {
+            Verb::WindowClose(close) => Some(close.window.clone()),
+            _ => None,
+        };
         let change = wire::Change { request: Some(verb), guards: None };
         let request = api::request::Request::Workspace(api::WorkspaceRequest {
             request: Some(wire::Request::Change(change)),
@@ -124,8 +128,10 @@ pub(crate) fn ask(
                             note: String::new(),
                         })),
                     })
+                } else if let Some(api::answer::Detail::MadeWindow(made)) = reply.detail {
+                    Ok(named_window(made.window))
                 } else {
-                    Ok(Response::ok())
+                    Ok(closing.map_or_else(Response::ok, named_window))
                 }
             }
             api::Outcome::Unknown => Err(Trouble::Unanswered(reply.reason)),
@@ -134,7 +140,23 @@ pub(crate) fn ask(
     })())
 }
 
+fn named_window(name: String) -> Response {
+    Response {
+        payload: Some(response::Payload::Window(muster_proto::Window {
+            name,
+            ..Default::default()
+        })),
+    }
+}
+
 fn resolve(stream: &mut UnixStream, verb: &mut Verb, window: &str) -> Result<(), Trouble> {
+    if let Verb::WindowClose(close) = verb
+        && close.window.is_empty()
+    {
+        close.window = snapshot(stream)?.focused_window.ok_or_else(|| {
+            Trouble::Refused("no window is focused. Name a window explicitly".into())
+        })?;
+    }
     let target = match verb {
         Verb::TabClose(tab) => Some(&mut tab.tab),
         Verb::TabRename(tab) => Some(&mut tab.tab),
@@ -187,14 +209,21 @@ fn resolve(stream: &mut UnixStream, verb: &mut Verb, window: &str) -> Result<(),
     Ok(())
 }
 
-fn active_tab(stream: &mut UnixStream, window: &str) -> Result<String, Trouble> {
+fn snapshot(stream: &mut UnixStream) -> Result<api::WorkspaceSnapshot, Trouble> {
     let asked = api::request::Request::Workspace(api::WorkspaceRequest {
         request: Some(wire::Request::Get(wire::Get {})),
     });
     let got = exchange(stream, "workspace-read", asked, false)?;
     let Some(api::answer::Detail::Workspace(snapshot)) = got.detail else {
-        return Err(Trouble::Refused(format!("name the tab explicitly. {}", got.reason)));
+        return Err(Trouble::Refused(got.reason));
     };
+    Ok(snapshot)
+}
+
+fn active_tab(stream: &mut UnixStream, window: &str) -> Result<String, Trouble> {
+    let snapshot = snapshot(stream).map_err(|error| {
+        Trouble::Refused(format!("name the tab explicitly. {}", error.detail()))
+    })?;
     let window = if window.is_empty() {
         snapshot.focused_window.as_deref().unwrap_or_default()
     } else {

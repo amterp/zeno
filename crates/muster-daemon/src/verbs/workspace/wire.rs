@@ -5,6 +5,21 @@ use muster_lua::workspace::Change;
 pub(crate) fn from_api(request: api::change::Request) -> Change {
     use api::change::Request;
     match request {
+        Request::WindowNew(api::WindowNew { tab, machine }) => Change::WindowNew { tab, machine },
+        Request::WindowClose(api::WindowTarget { window }) => Change::WindowClose { window },
+        Request::WindowFocus(api::WindowTarget { window }) => Change::WindowFocus { window },
+        Request::WindowSetFrame(api::WindowSetFrame {
+            window,
+            x_points,
+            y_points,
+            width_points,
+            height_points,
+            display,
+        }) => Change::WindowSetFrame {
+            window,
+            frame: muster_lua::workspace::Frame { x_points, y_points, width_points, height_points },
+            display,
+        },
         Request::TabNew(api::TabNew { window, machine, run, directory, name, focus, pane }) => {
             Change::TabNew { window, machine, run, directory, name, focus, pane }
         }
@@ -27,6 +42,21 @@ pub(crate) fn from_api(request: api::change::Request) -> Change {
 pub(crate) fn from_peer(request: peer::Change) -> Change {
     use peer::Change as Request;
     match request {
+        Request::WindowNew(peer::WindowNew { tab, machine }) => Change::WindowNew { tab, machine },
+        Request::WindowClose(peer::WindowTarget { window }) => Change::WindowClose { window },
+        Request::WindowFocus(peer::WindowTarget { window }) => Change::WindowFocus { window },
+        Request::WindowSetFrame(peer::WindowSetFrame {
+            window,
+            x_points,
+            y_points,
+            width_points,
+            height_points,
+            display,
+        }) => Change::WindowSetFrame {
+            window,
+            frame: muster_lua::workspace::Frame { x_points, y_points, width_points, height_points },
+            display,
+        },
         Request::TabNew(peer::TabNew { window, machine, run, directory, name, focus, pane }) => {
             Change::TabNew { window, machine, run, directory, name, focus, pane }
         }
@@ -49,6 +79,19 @@ pub(crate) fn from_peer(request: peer::Change) -> Change {
 pub(crate) fn to_peer(change: &Change) -> peer::Change {
     use peer::Change as Request;
     match change.clone() {
+        Change::WindowNew { tab, machine } => Request::WindowNew(peer::WindowNew { tab, machine }),
+        Change::WindowClose { window } => Request::WindowClose(peer::WindowTarget { window }),
+        Change::WindowFocus { window } => Request::WindowFocus(peer::WindowTarget { window }),
+        Change::WindowSetFrame { window, frame, display } => {
+            Request::WindowSetFrame(peer::WindowSetFrame {
+                window,
+                x_points: frame.x_points,
+                y_points: frame.y_points,
+                width_points: frame.width_points,
+                height_points: frame.height_points,
+                display,
+            })
+        }
         Change::TabNew { window, machine, run, directory, name, focus, pane } => {
             Request::TabNew(peer::TabNew { window, machine, run, directory, name, focus, pane })
         }

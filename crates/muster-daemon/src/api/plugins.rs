@@ -489,7 +489,12 @@ pub(super) fn run_action(
     let answer = match reply {
         Err((refusal, reason)) => super::refused(correlation, refusal, reason),
         Ok(Run::Core { action, args_json, pane }) => {
-            let ask = muster_daemon_proto::RunCoreAction { asked: 0, action, args_json, pane };
+            let ask = muster_daemon_proto::RunCoreAction {
+                action,
+                args_json,
+                pane,
+                ..Default::default()
+            };
             let core = muster_core::input::Action::parse_catalog(&ask.action);
             let answer = run_in_window(shared, correlation, ask);
             if let (Some(core), Some(source)) = (core, crate::plugins::usage::source(who)) {

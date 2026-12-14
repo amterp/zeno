@@ -1,4 +1,5 @@
 mod layout;
+mod window;
 pub(crate) mod wire;
 
 use std::path::Path;
@@ -131,6 +132,15 @@ fn perform(
         return Err(Ending::gave_up(Reason::Late));
     }
     match change {
+        Change::WindowNew { .. }
+        | Change::WindowClose { .. }
+        | Change::WindowFocus { .. }
+        | Change::WindowSetFrame { .. } => {
+            let state = shared.workspace.now().map_err(|why| refused(Reason::Cannot, why))?;
+            window::perform(shared, &state, change, |state| {
+                revalidate_guard(state, change, &before, guarded)
+            })
+        }
         Change::TabFocus { tab } => update(shared, |_, state| {
             revalidate_guard(state, change, &before, guarded)?;
             state.focus_tab(&TabId::new(tab), None, now_ms())
@@ -186,6 +196,20 @@ fn validate(change: &Change) -> Result<(), Ending> {
         name.map_or(Ok(()), |id| named(kind, id))
     }
     match change {
+        Change::WindowNew { tab, machine } => {
+            optional("tab", tab.as_ref())?;
+            optional("machine", machine.as_ref())?;
+            if tab.is_some() && machine.is_some() {
+                return Err(refused(Reason::Invalid, "window.new takes either a tab or a machine"));
+            }
+        }
+        Change::WindowClose { window } | Change::WindowFocus { window } => {
+            named("window", window)?;
+        }
+        Change::WindowSetFrame { window, display, .. } => {
+            named("window", window)?;
+            optional("display", display.as_ref())?;
+        }
         Change::TabNew { window, machine, directory, pane, .. } => {
             optional("window", window.as_ref())?;
             optional("machine", machine.as_ref())?;
@@ -249,14 +273,19 @@ fn revalidate_guard(
 }
 
 fn guard_pane(state: &WorkspaceState, change: &Change) -> Option<String> {
-    let tab = if let Change::TabNew { window, .. } = change {
-        let window = window
-            .as_deref()
-            .map(WindowName::new)
-            .or_else(|| state.parts().focused_window.clone())?;
-        state.window(&window)?.active_tab.clone()?
-    } else {
-        TabId::new(change.target())
+    let active = |window: Option<&str>| {
+        let window =
+            window.map(WindowName::new).or_else(|| state.parts().focused_window.clone())?;
+        state.window(&window)?.active_tab.clone()
+    };
+    let tab = match change {
+        Change::WindowNew { tab: Some(tab), .. } => TabId::new(tab),
+        Change::WindowNew { tab: None, .. } => active(None)?,
+        Change::TabNew { window, .. } => active(window.as_deref())?,
+        Change::WindowClose { window }
+        | Change::WindowFocus { window }
+        | Change::WindowSetFrame { window, .. } => active(Some(window))?,
+        _ => TabId::new(change.target()),
     };
     selected_pane(state.tab(&tab)?).map(ToString::to_string)
 }
@@ -319,6 +348,8 @@ fn state_refusal(why: Refused) -> Ending {
         Refused::NoSuchPane(_) => Reason::NoPane,
         Refused::NoSuchTab(_) => Reason::NoTab,
         Refused::NoSuchWindow(_) => Reason::NoWindow,
+        Refused::LastOpenWindow(_) => Reason::Cannot,
+        Refused::UnsupportedPositioning => Reason::Unsupported,
         _ => Reason::Invalid,
     };
     refused(reason, why.to_string())

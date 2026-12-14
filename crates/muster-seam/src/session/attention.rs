@@ -1082,7 +1082,7 @@ pub(crate) fn window_focused(window: WindowId, focused: bool) {
             // Coming to the front is what makes this the window a tab nobody holds joins.
             let me = session.windows[window].name.clone();
             session.holding.focused(&me);
-            workspace_sync::focused(&session, &me);
+            workspace_sync::focused(&mut session, &me);
             // And the one whose panes count as seen, which attention and pane focus are told
             // before they hear it has focus, so what they notice is this window's panes.
             if session.front != window {

@@ -9,12 +9,13 @@
 use super::{
     ATTACHES, BTreeMap, BTreeSet, BackendIntent, Daemon, DaemonId, Event, Health, Implicitly,
     Keyboard, Lifecycle, NewPane, PaneId, PanePlacement, Refusal, SESSION, Sent, ShutWindow, TabId,
-    Window, WindowId, address, announce_presentation, arrangement_path, attaching::APPLIED_DAEMONS,
-    catch_up_tab_trees, daemon_holding, daemon_holding_tab, event, ffi, fields, focus, focus_tab,
-    follow_implicitly_if_nothing_else, has_spoken, local_daemon_to_fill_from, log, mint_tab,
-    move_tab, poison, publish, reconcile_sidebar_with_problems, save_all, saved_arrangement,
-    saved_arrangement_at, saved_presentation, settle_what_the_window_shows, submit,
-    tell_window_each_health, workspace_sync,
+    Window, WindowId, WindowName, address, announce_presentation, arrangement_path,
+    attaching::APPLIED_DAEMONS, catch_up_tab_trees, daemon_holding, daemon_holding_tab, event, ffi,
+    fields, focus, focus_tab, follow_implicitly_if_nothing_else, has_spoken,
+    local_daemon_to_fill_from, log, mint_tab, move_tab, poison, publish,
+    reconcile_sidebar_with_problems, save_all, saved_arrangement, saved_arrangement_at,
+    saved_presentation, settle_what_the_window_shows, submit, tell_window_each_health,
+    workspace_sync,
 };
 
 /// Takes the panes of every machine this window followed when it was last open, and its config no
@@ -95,6 +96,7 @@ pub(crate) fn open(window: WindowId) -> Result<(), String> {
     let brings = {
         let mut session = poison::lock(&SESSION, "session");
         session.windows[window].lifecycle = Lifecycle::Open;
+        workspace_sync::opened(&session);
         session.windows[window].brings.take()
     };
     // Before settling, so a window opened onto a tab is not empty and asks no machine for one.
@@ -167,30 +169,81 @@ pub(crate) fn close_window(window: WindowId) {
 /// asked for, because closing it is a quit (mip/0006-one-process.md, section 4): a script that
 /// meant to close one window should not end them all, and a person who means to quit has cmd+q.
 pub(crate) fn ask_to_close_window(window: WindowId) -> Result<(), String> {
-    let name = {
+    let (name, event) = {
         let mut session = poison::lock(&SESSION, "session");
-        let asked = &session.windows[window];
-        if asked.lifecycle != Lifecycle::Open {
-            return Ok(());
-        }
-        let staying =
-            session.windows.values().filter(|open| open.lifecycle == Lifecycle::Open).count();
-        if staying == 1 {
-            return Err(format!(
-                "{} is the only window open, and closing the last window quits Muster, so \
-                 nothing was closed. Quit with cmd+q if that is what you meant: the agents keep \
-                 running, and every window comes back on the next launch.",
-                asked.name
-            ));
-        }
-        let name = asked.name.to_string();
-        // Marked under the same lock as the count, so a second close asked at once counts this one.
-        session.windows[window].lifecycle = Lifecycle::Closing;
-        name
+        let Some(event) = closing(&mut session, window)? else { return Ok(()) };
+        (session.windows[window].name.clone(), event)
     };
-    log::info("window.close.asked", fields! { "window" => name.clone() });
-    ffi::emit(&Event::new(event::Payload::ShutWindow(ShutWindow {})).for_window(name));
+    log::info("window.close.asked", fields! { "window" => name.to_string() });
+    ffi::emit(&event);
     Ok(())
+}
+
+pub(super) fn closing(
+    session: &mut super::Session,
+    window: WindowId,
+) -> Result<Option<Event>, String> {
+    let asked = &session.windows[window];
+    if asked.lifecycle != Lifecycle::Open {
+        return Ok(None);
+    }
+    let staying = session.windows.values().filter(|open| open.lifecycle == Lifecycle::Open).count();
+    if staying == 1 {
+        return Err(format!(
+            "{} is the only window open, and closing the last window quits Muster. Quit with cmd+q: \
+             the agents keep running, and every window comes back on the next launch.",
+            asked.name
+        ));
+    }
+    let name = asked.name.to_string();
+    // Marked under the same lock as the count, so a second close asked at once counts this one.
+    session.windows[window].lifecycle = Lifecycle::Closing;
+    Ok(Some(Event::new(event::Payload::ShutWindow(ShutWindow {})).for_window(name)))
+}
+
+pub(crate) fn close_for_workspace(
+    daemon: &DaemonId,
+    name: &WindowName,
+    asked: muster_daemon_client::control::CoreActionAsked,
+) {
+    use muster_daemon_proto::CoreActionEnding as Ending;
+
+    let event = {
+        let mut session = poison::lock(&SESSION, "session");
+        if !workspace_sync::owns(&session, daemon) {
+            return asked.answer(
+                Ending::Refused,
+                "this app is not attached to that workspace".into(),
+                String::new(),
+            );
+        }
+        let id = session.windows.opened().into_iter().find(|&id| session.windows[id].name == *name);
+        let Some(id) = id else {
+            if session.holding.open_here().contains(name) {
+                return asked.answer(
+                    Ending::Refused,
+                    format!("{name} is still opening"),
+                    String::new(),
+                );
+            }
+            return asked.answer(Ending::NoWindow, String::new(), String::new());
+        };
+        match closing(&mut session, id) {
+            Ok(Some(event)) => {
+                workspace_sync::await_close(&mut session, name.clone(), asked);
+                event
+            }
+            Ok(None) => {
+                return asked.answer(
+                    Ending::Refused,
+                    format!("{name} is already closing"),
+                    String::new(),
+                );
+            }
+            Err(why) => return asked.answer(Ending::Refused, why, String::new()),
+        }
+    };
+    ffi::emit(&event);
 }
 
 /// The shell was asked to close a window and it is still open, so it is counted open again.
@@ -206,7 +259,9 @@ pub(crate) fn still_open(window: WindowId) {
             return;
         }
         kept.lifecycle = Lifecycle::Open;
-        kept.name.to_string()
+        let name = kept.name.clone();
+        workspace_sync::kept_open(&mut session, &name);
+        name.to_string()
     };
     log::warn(
         "window.close.kept",

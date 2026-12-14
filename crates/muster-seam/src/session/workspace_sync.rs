@@ -38,14 +38,15 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_core::mirror::Health;
 use muster_core::mirror::backend::TabId;
+use muster_daemon_client::control::CoreActionAsked;
 use muster_daemon_client::convert::workspace as wire;
 use muster_daemon_proto as daemon_proto;
 use muster_daemon_proto::install;
 
-use super::{SESSION, Session, WindowId, patience, publish, reconcile_every_daemon};
+use super::{SESSION, Session, WindowId, lifecycle, patience, publish, reconcile_every_daemon};
 use crate::ffi;
 use crate::holding::named_after_a_process;
-use crate::proto::{Event, ReopenWindow, WindowFrameChanged, WindowRect, event};
+use crate::proto::{Event, RaiseWindow, ReopenWindow, WindowFrameChanged, WindowRect, event};
 
 /// How long a window's frame must go unchanged before the daemon is told it, so that a drag is
 /// one request and one write of the daemon's file.
@@ -137,6 +138,12 @@ pub(super) struct Sync {
     /// `records` says nothing of the windows that are not open here, and a comparison with the
     /// daemon's account would read each of them as dropped.
     taken: bool,
+    // A workspace close may take a trip through the shell before it actually closes.
+    closing: BTreeSet<WindowName>,
+    close_answers: BTreeMap<WindowName, CoreActionAsked>,
+    applied_focus: Option<WindowName>,
+    raising: Option<WindowName>,
+    raise_sent: Option<WindowName>,
     displays: Vec<Display>,
     queue: Arc<Queue>,
 }
@@ -533,7 +540,14 @@ pub(super) fn note(session: &mut Session, window: WindowId, saved: &Saved) {
         saved,
         held.placed.frame,
         held.placed.display_id.clone(),
-        true,
+        session
+            .workspace
+            .closing
+            .get(&held.name)
+            .and_then(|name| {
+                session.workspace.confirmed.as_ref()?.window(name).map(|window| window.open)
+            })
+            .unwrap_or(true),
     );
     let part = WorkspaceShared {
         daemons: saved.daemons.clone(),
@@ -559,17 +573,71 @@ pub(super) fn note_chrome(session: &mut Session, window: WindowId, presentation:
 
 /// Says a window here closed. It keeps its tabs.
 pub(super) fn closed(session: &mut Session, window: &WindowName) {
-    if let Some(record) = session.workspace.records.get_mut(window) {
-        record.open = false;
-    }
+    finish_close(session, window, true);
     session.workspace.adopted.remove(window);
     session.workspace.parts.remove(window);
 }
 
-/// Says a window came to the front.
-pub(super) fn focused(session: &Session, window: &WindowName) {
+pub(super) fn kept_open(session: &mut Session, window: &WindowName) {
+    finish_close(session, window, false);
+    follow(session);
+}
+
+fn finish_close(session: &mut Session, window: &WindowName, closed: bool) {
+    use daemon_proto::CoreActionEnding as Ending;
+
+    let sync = &mut session.workspace;
+    let followed = sync.closing.remove(window);
+    let open = if followed && closed {
+        sync.confirmed
+            .as_ref()
+            .and_then(|state| state.window(window))
+            .is_some_and(|window| window.open)
+    } else {
+        !closed
+    };
+    if let Some(record) = sync.records.get_mut(window) {
+        record.open = open;
+    }
+    if let Some(asked) = sync.close_answers.remove(window) {
+        if closed {
+            asked.answer(Ending::Ran, String::new(), String::new());
+        } else {
+            asked.answer(
+                Ending::Refused,
+                format!("{window} stayed open. A modal sheet may be open."),
+                String::new(),
+            );
+        }
+    }
+    sync.queue.settle_later();
+}
+
+pub(super) fn owns(session: &Session, daemon: &DaemonId) -> bool {
+    session.workspace.daemon.as_ref() == Some(daemon)
+}
+
+pub(super) fn await_close(session: &mut Session, window: WindowName, asked: CoreActionAsked) {
+    session.workspace.close_answers.insert(window, asked);
+}
+
+pub(super) fn opened(session: &Session) {
     if session.workspace.active() {
-        session.workspace.queue.owe(Owed::Focus(window.clone()));
+        session.workspace.queue.settle_later();
+    }
+}
+
+/// Says a window came to the front, unless the workspace already asked the shell to raise it.
+pub(super) fn focused(session: &mut Session, window: &WindowName) {
+    let sync = &mut session.workspace;
+    if let Some(raising) = &sync.raising {
+        if raising == window
+            && session.windows.values().any(|held| held.name == *window && held.is_open())
+        {
+            sync.raising = None;
+        }
+    } else if sync.active() && sync.closing.is_empty() {
+        sync.queue.owe(Owed::Focus(window.clone()));
     }
 }
 
@@ -929,24 +997,60 @@ fn arrange(session: &mut Session) -> (bool, Vec<Event>) {
     }
 
     if !session.quitting {
-        for said in confirmed.windows.iter().filter(|said| said.open) {
-            let open_here = session.holding.open_here().contains(&said.name);
-            // A row with a process is a window this launch is already opening.
-            let closed = session
-                .holding
-                .holders()
-                .window(&said.name)
-                .is_some_and(|row| row.pid == 0 && row.install == install::INSTALL);
-            if closed && !open_here && session.holding.ask_to_reopen(&said.name) {
-                log::info("workspace.window_opened", fields! { "window" => said.name.to_string() });
-                events.push(Event::new(event::Payload::ReopenWindow(ReopenWindow {
-                    name: said.name.to_string(),
-                    ..ReopenWindow::default()
-                })));
-            }
-        }
+        window_events(session, &confirmed, &mut events);
     }
     (changed, events)
+}
+
+fn window_events(session: &mut Session, confirmed: &Workspace, events: &mut Vec<Event>) {
+    for id in session.windows.opened() {
+        let name = session.windows[id].name.clone();
+        if confirmed.window(&name).is_some_and(|window| !window.open)
+            && let Ok(Some(shut)) = lifecycle::closing(session, id)
+        {
+            session.workspace.closing.insert(name);
+            events.push(shut);
+        }
+    }
+    let focus = confirmed
+        .focused_window
+        .as_ref()
+        .filter(|name| confirmed.window(name).is_some_and(|window| window.open));
+    if session.workspace.applied_focus.as_ref() != focus {
+        session.workspace.applied_focus = focus.cloned();
+        session.workspace.raising = focus.cloned();
+        session.workspace.raise_sent = None;
+    }
+    for said in confirmed.windows.iter().filter(|said| said.open) {
+        let open_here = session.holding.open_here().contains(&said.name);
+        // A row with a process is a window this launch is already opening.
+        let closed = session
+            .holding
+            .holders()
+            .window(&said.name)
+            .is_some_and(|row| row.pid == 0 && row.install == install::INSTALL);
+        if closed && !open_here && session.holding.ask_to_reopen(&said.name) {
+            log::info("workspace.window_opened", fields! { "window" => said.name.to_string() });
+            events.push(Event::new(event::Payload::ReopenWindow(ReopenWindow {
+                name: said.name.to_string(),
+                ..ReopenWindow::default()
+            })));
+        }
+    }
+    if let Some(name) = &session.workspace.raising
+        && let Some(window) =
+            session.windows.opened().into_iter().find(|&id| session.windows[id].name == *name)
+    {
+        if session.front == window && session.attention.focused() {
+            session.workspace.raising = None;
+        } else if session.workspace.raise_sent.as_ref() != Some(name) {
+            events.push(
+                Event::new(event::Payload::RaiseWindow(RaiseWindow {}))
+                    .for_window(name.to_string()),
+            );
+            session.workspace.raise_sent = Some(name.clone());
+        }
+    }
 }
 
 /// The order of a window's tabs and of each tab's regions.

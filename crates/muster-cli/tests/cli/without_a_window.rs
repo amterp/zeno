@@ -2066,3 +2066,37 @@ fn a_pane_new_the_daemon_never_answers_names_the_pane_it_may_have_made() {
     );
     let _ = std::fs::remove_dir_all(&root);
 }
+
+#[test]
+fn window_new_focus_and_close_work_with_the_app_absent() {
+    let here = Here::new(Daemon::start_built());
+    let mut control = here.daemon.connect();
+    expect(
+        &mut control,
+        session(session_request::Request::SetMachineLinks(proto::SetMachineLinks::default())),
+        proto::Outcome::Done,
+    );
+    let first = ok(&here.muster(&["--no-window", "window", "new"]));
+    let second = ok(&here.muster(&["window", "new"]));
+    assert_eq!(first.trim(), "window-1");
+    assert_eq!(second.trim(), "window-2");
+    assert_eq!(ok(&here.muster(&["window", "close", "window-2"])).trim(), "window-2");
+    assert_eq!(ok(&here.muster(&["window", "focus", "window-2"])).trim(), "window-2");
+    assert_eq!(snapshot(&mut control).panes.len(), 2);
+
+    if cfg!(target_os = "macos") {
+        ok(&here.muster(&[
+            "window",
+            "set-frame",
+            "window-2",
+            "--x",
+            "-120",
+            "--y",
+            "0",
+            "--width",
+            "800",
+            "--height",
+            "600",
+        ]));
+    }
+}

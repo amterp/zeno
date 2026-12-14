@@ -13,7 +13,7 @@ use muster_core::fields;
 use muster_core::attention::Asker;
 use muster_core::canvas::{self, CanvasDocument, CanvasDocumentKind, CanvasKind};
 use muster_core::composition::workspace::Display;
-use muster_core::composition::{DaemonId, FontSizeChange, Frame, Step, View};
+use muster_core::composition::{DaemonId, FontSizeChange, Frame, Step, View, WindowName};
 use muster_core::config::{self, CursorStyle};
 use muster_core::daemon_settings::{DEFAULT_SCROLLBACK_BYTES, DaemonSettings};
 use muster_core::daemons::Holding;
@@ -3080,6 +3080,9 @@ pub(crate) fn run_for_program(
 ) {
     use muster_daemon_proto::CoreActionEnding as Ending;
 
+    if let Some(window) = asked.ask.close_window.clone() {
+        return session::lifecycle::close_for_workspace(daemon, &WindowName::new(window), asked);
+    }
     let action = asked.ask.action.clone();
     if !action.starts_with("core.") {
         let reason = format!("{action} is not one of Muster's own actions; nothing was run");

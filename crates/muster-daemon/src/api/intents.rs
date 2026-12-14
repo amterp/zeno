@@ -384,6 +384,9 @@ fn ended(correlation: String, (calling, _): &(Calling, String), wait: Duration) 
         api::Refusal::Unspecified
     };
     let detail = match ending.detail.as_ref() {
+        Some(muster_verbs::Detail::MadeWindow { window }) => {
+            Some(api::answer::Detail::MadeWindow(api::MadeWindow { window: window.clone() }))
+        }
         Some(muster_verbs::Detail::MadeTab { tab, pane, callsign }) => {
             Some(api::answer::Detail::MadeTab(api::MadeTab {
                 tab: tab.clone(),
@@ -418,6 +421,7 @@ fn answer(correlation: String, outcome: api::Outcome, standing: api::VerbStandin
 
 pub(super) fn refusal_for(ending: &Ending) -> api::Refusal {
     match ending.reason {
+        Some(Reason::Unsupported) => api::Refusal::Unsupported,
         Some(Reason::NoPane | Reason::NoTab | Reason::NoWindow) => api::Refusal::NotFound,
         Some(Reason::Invalid) => api::Refusal::Invalid,
         Some(Reason::OperationReused) => api::Refusal::OperationReused,

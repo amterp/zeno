@@ -58,6 +58,10 @@ const FUNCTIONS: &[Item] = items![
     V05 "muster.pane.focused" "()" "Read the pane with the workstation keyboard, or nil.";
     V05 "muster.windows" "()" "Read the workstation's saved windows, including closed ones. Each has an id, open flag, optional title, active_tab, frame and display, and a full_screen flag.";
     V05 "muster.window.focused" "()" "Read the focused workstation window, or nil.";
+    V05 "muster.window.new" "(opts)" "Open a window with a new terminal on opts.machine or move opts.tab into it. Requires operation. The result carries the window ID.";
+    V05 "muster.window.close" "(window_id, [opts])" "Close the window and keep its tabs. The last open window and a window held open by a sheet are refused.";
+    V05 "muster.window.focus" "(window_id, [opts])" "Bring a window forward, reopening it if closed.";
+    V05 "muster.window.set_frame" "(window_id, {x, y, w, h}, [opts])" "Move and resize a window in logical points. Set opts.display to name a display. Requires a platform that positions windows.";
     V05 "muster.tabs" "([window_id])" "Read a window's tabs in order. Each has an id and its window's id. Omit window_id to use the focused window.";
     V05 "muster.tab.active" "([window_id])" "Read the tab a window shows, or nil. Omit window_id to use the focused window.";
     V05 "muster.tab.new" "(opts)" "Make a tab and its first terminal in opts.window or the focused window. Takes pane, machine, directory, run, name and focus. Requires operation. The result carries tab, pane and callsign.";

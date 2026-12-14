@@ -460,3 +460,46 @@ end)
     assert_eq!(bench.runtime.take_finished(), [(run, Ran::Done(ending))]);
     assert_eq!(bench.printed(), ["p-new\tt-new"]);
 }
+
+#[test]
+fn window_calls_submit_intents_and_creation_returns_the_window_id() {
+    use muster_lua::runtime::{Outcome, Ran};
+    use muster_lua::workspace::Change;
+
+    let mut bench = Bench::running(
+        r#"
+muster.on('pane.opened', function()
+  muster.window.close('window-1')
+  muster.window.focus('window-2')
+  muster.window.set_frame('window-2', {x = -40, y = 60, w = 1200, h = 850}, {display = 'side'})
+end)
+muster.on('intent.ended', function(ev)
+  if ev.intent == 'window.new' then print(ev.window) end
+end)
+muster.action('make', {title = 'Make a window'}, function()
+  local made = muster.window.new{tab = 'second', operation = 'make', await = true}
+  return made.window
+end)
+"#,
+    );
+    bench.pane("otter");
+    assert_eq!(errors(&bench), Vec::<String>::new());
+    let Ran::Waits(run) = bench.runtime.start_action("subject.make", &Call::from(Caller::Cli))
+    else {
+        panic!("window creation did not wait");
+    };
+    let intents = asked(&bench);
+    let words: Vec<_> = intents.iter().map(Intent::name).collect();
+    assert_eq!(words, ["window.close", "window.focus", "window.set_frame", "window.new"]);
+    let Intent::Workspace { change: Change::WindowSetFrame { frame, display, .. }, .. } =
+        &intents[2]
+    else {
+        panic!("no typed frame");
+    };
+    assert_eq!(frame.x_points.to_bits(), (-40.0_f64).to_bits());
+    assert_eq!(display.as_deref(), Some("side"));
+    bench.finish(4, Ending::done().with(Detail::MadeWindow { window: "window-3".into() }));
+    let ending = Outcome { stdout: "window-3".into(), ..Outcome::default() };
+    assert_eq!(bench.runtime.take_finished(), [(run, Ran::Done(ending))]);
+    assert_eq!(bench.printed(), ["window-3"]);
+}

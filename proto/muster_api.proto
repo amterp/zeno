@@ -474,6 +474,10 @@ message WorkspaceRequest {
       TabTarget tab_unzoom = 17;
       PaneFocus pane_focus = 18;
       PaneMove pane_move = 19;
+      WindowNew window_new = 20;
+      WindowTarget window_close = 21;
+      WindowTarget window_focus = 22;
+      WindowSetFrame window_set_frame = 23;
     }
   }
 
@@ -526,10 +530,31 @@ message WorkspaceRequest {
     optional string split = 4;
   }
 
+  message WindowNew {
+    optional string tab = 1;
+    optional string machine = 2;
+  }
+
+  message WindowTarget {
+    string window = 1;
+  }
+
+  message WindowSetFrame {
+    string window = 1;
+    double x_points = 2;
+    double y_points = 3;
+    double width_points = 4;
+    double height_points = 5;
+    optional string display = 6;
+  }
 }
 
 // Since 0.11. The workspace after a change, whole. A client compares workspace_rev with the
 // one it holds and keeps the higher. Also sent when a daemon begins keeping a workspace.
+message MadeWindow {
+  string window = 1;
+}
+
 message MadeTab {
   string tab = 1;
   string pane = 2;
@@ -1341,6 +1366,8 @@ message Answer {
     WorkspaceSnapshot workspace = 64;
     // Since 0.11. "tab.new".
     MadeTab made_tab = 65;
+    // Since 0.11. "window.new".
+    MadeWindow made_window = 66;
   }
   // An unreleased answer to the verbs, which VerbStanding replaced.
   reserved 19;

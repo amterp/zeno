@@ -78,6 +78,10 @@ words! {
         CanvasWrite => "canvas_write",
         PaneFocus => "pane.focus",
         PaneMove => "pane.move",
+        WindowNew => "window.new",
+        WindowClose => "window.close",
+        WindowFocus => "window.focus",
+        WindowSetFrame => "window.set_frame",
         TabNew => "tab.new",
         TabFocus => "tab.focus",
         TabReorder => "tab.reorder",
@@ -117,6 +121,7 @@ words! {
         NoPane => "no_pane",
         NoTab => "no_tab",
         NoWindow => "no_window",
+        Unsupported => "unsupported",
         NoAgent => "no_agent",
         Cannot => "cannot",
         Pending => "pending",
@@ -211,6 +216,9 @@ pub enum Detail {
     CanvasWritten {
         revision: u64,
     },
+    MadeWindow {
+        window: String,
+    },
     MadeTab {
         tab: String,
         pane: String,
@@ -240,6 +248,7 @@ impl Detail {
                 ("revision", revision_field(*revision)),
             ],
             Detail::CanvasWritten { revision } => vec![("revision", revision_field(*revision))],
+            Detail::MadeWindow { window } => vec![("window", Scalar::Text(window.clone()))],
             Detail::MadeTab { tab, pane, callsign } => vec![
                 ("tab", Scalar::Text(tab.clone())),
                 ("pane", Scalar::Text(pane.clone())),
@@ -276,6 +285,7 @@ impl Detail {
                 revision: revision()?,
             }),
             Verb::CanvasWrite => Some(Detail::CanvasWritten { revision: revision()? }),
+            Verb::WindowNew => Some(Detail::MadeWindow { window: text("window")? }),
             Verb::TabNew => Some(Detail::MadeTab {
                 tab: text("tab")?,
                 pane: text("pane")?,

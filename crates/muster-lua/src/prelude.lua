@@ -371,6 +371,18 @@ muster = setmetatable_({
   windows = function() return readonly(raw.windows(), "workspace windows") end,
   window = {
     focused = function() return readonly(raw.focused_window(), "a window") end,
+    new = function(opts) return call("window.new", nil, copied(opts, "muster.window.new")) end,
+    close = function(window, opts)
+      return call("window.close", window, copied(opts, "muster.window.close"))
+    end,
+    focus = function(window, opts)
+      return call("window.focus", window, copied(opts, "muster.window.focus"))
+    end,
+    set_frame = function(window, frame, opts)
+      opts = copied(opts, "muster.window.set_frame")
+      opts.frame = plain(frame)
+      return call("window.set_frame", window, opts)
+    end,
   },
   tabs = function(window) return readonly(raw.tabs(window), "workspace tabs") end,
   tab = {

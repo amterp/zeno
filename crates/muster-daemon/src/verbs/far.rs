@@ -425,6 +425,9 @@ fn ending_out(speaks: u32, use_id: &UseId, try_number: u32, ending: &Ending) -> 
             Detail::CanvasWritten { revision } => {
                 verb_ended::Detail::WroteCanvas(verb_ended::WroteCanvas { revision: *revision })
             }
+            Detail::MadeWindow { window } => {
+                verb_ended::Detail::MadeWindow(verb_ended::MadeWindow { window: window.clone() })
+            }
             Detail::MadeTab { tab, pane, callsign } => {
                 verb_ended::Detail::MadeTab(verb_ended::MadeTab {
                     tab: tab.clone(),
@@ -679,6 +682,7 @@ fn ending_in(ended: &proto::VerbEnded) -> Option<Ending> {
             verb_ended::Detail::WroteCanvas(written) => {
                 Detail::CanvasWritten { revision: written.revision }
             }
+            verb_ended::Detail::MadeWindow(made) => Detail::MadeWindow { window: made.window },
             verb_ended::Detail::MadeTab(made) => {
                 Detail::MadeTab { tab: made.tab, pane: made.pane, callsign: made.callsign }
             }

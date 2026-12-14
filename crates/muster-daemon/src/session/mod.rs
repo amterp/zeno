@@ -1123,6 +1123,14 @@ impl Session {
     /// The app to run a program's `core.` action: one on this machine, which attends, before
     /// one over ssh, and the latest to subscribe of either.
     pub(crate) fn core_action_runner(&self) -> Option<Outbox> {
+        self.core_action_runner_on(false)
+    }
+
+    pub(crate) fn workstation_runner(&self) -> Option<Outbox> {
+        self.core_action_runner_on(true)
+    }
+
+    fn core_action_runner_on(&self, local_only: bool) -> Option<Outbox> {
         let runner = |id: &u64| self.subscribers.iter().find(|subscriber| subscriber.id == *id);
         let latest = |attending: bool| {
             self.runs_core_actions
@@ -1131,7 +1139,7 @@ impl Session {
                 .filter(|id| self.attending.contains(id) == attending)
                 .find_map(runner)
         };
-        latest(true).or_else(|| latest(false)).cloned()
+        latest(true).or_else(|| (!local_only).then(|| latest(false)).flatten()).cloned()
     }
 
     /// Whether a restore is still bringing back the panes a previous run saved.

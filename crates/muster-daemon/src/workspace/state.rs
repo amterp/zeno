@@ -59,7 +59,6 @@ pub(crate) struct WindowRecord {
 }
 
 impl WindowRecord {
-    #[cfg(test)]
     pub(crate) fn new(window_id: WindowName) -> WindowRecord {
         WindowRecord {
             window_id,
@@ -162,6 +161,8 @@ pub(crate) struct DisplayInfo {
 pub(crate) enum Refused {
     NoSuchWindow(WindowName),
     NoWindows,
+    LastOpenWindow(WindowName),
+    UnsupportedPositioning,
     WindowListedTwice(WindowName),
     NoSuchTab(TabId),
     TabListedTwice(TabId),
@@ -191,6 +192,11 @@ impl fmt::Display for Refused {
         match self {
             Refused::NoSuchWindow(window) => write!(f, "no window is called {window}"),
             Refused::NoWindows => write!(f, "there is no window to take the tabs"),
+            Refused::LastOpenWindow(window) => write!(
+                f,
+                "{window} is the only window open. Closing it quits Muster. Use cmd+q to quit."
+            ),
+            Refused::UnsupportedPositioning => write!(f, "this platform does not position windows"),
             Refused::WindowListedTwice(window) => write!(f, "window {window} is listed twice"),
             Refused::NoSuchTab(tab) => write!(f, "no window holds tab {tab}"),
             Refused::TabListedTwice(tab) => write!(f, "tab {tab} is listed twice in one window"),
@@ -350,6 +356,102 @@ impl WorkspaceState {
             }
             Ok(())
         })
+    }
+
+    pub(crate) fn open_new_window(
+        &mut self,
+        existing: Option<&TabId>,
+        created: Option<SavedTab>,
+        at_ms: i64,
+    ) -> Result<WindowName, Refused> {
+        let name = (1..)
+            .map(|n| WindowName::new(format!("window-{n}")))
+            .find(|name| self.window(name).is_none())
+            .expect("the workspace has finitely many windows");
+        self.change(|parts| {
+            let tab = match existing {
+                Some(tab) => {
+                    let holder = parts.windows.iter_mut().find(|window| window.holds(tab))
+                        .ok_or_else(|| Refused::NoSuchTab(tab.clone()))?;
+                    if holder.open && holder.tabs.len() == 1 {
+                        return Err(Refused::InvalidPlacement(format!(
+                            "{tab} is the only tab {} holds. Taking it would leave the window empty.",
+                            holder.window_id
+                        )));
+                    }
+                    holder.release(tab).ok_or_else(|| Refused::NoSuchTab(tab.clone()))?
+                }
+                None => {
+                    let tab = created.ok_or(Refused::NoWindows)?;
+                    for window in &mut parts.windows {
+                        window.release(&tab.id);
+                    }
+                    tab
+                }
+            };
+            let mut window = WindowRecord::new(name.clone());
+            window.active_tab = Some(tab.id.clone());
+            window.tabs.push(tab);
+            window.last_focused_at_ms = at_ms;
+            parts.windows.push(window);
+            parts.focused_window = Some(name.clone());
+            Ok(())
+        })?;
+        Ok(name)
+    }
+
+    pub(crate) fn can_close(&self, window: &WindowName) -> Result<bool, Refused> {
+        let open = self.window(window).ok_or_else(|| Refused::NoSuchWindow(window.clone()))?.open;
+        if open && self.parts.windows.iter().filter(|record| record.open).count() == 1 {
+            return Err(Refused::LastOpenWindow(window.clone()));
+        }
+        Ok(open)
+    }
+
+    pub(crate) fn close_window(&mut self, window: &WindowName) -> Result<bool, Refused> {
+        self.can_close(window)?;
+        self.set_open(window, false)
+    }
+
+    pub(crate) fn raise_window(
+        &mut self,
+        window: &WindowName,
+        at_ms: i64,
+    ) -> Result<bool, Refused> {
+        self.change(|parts| {
+            let already = parts.focused_window.as_ref() == Some(window);
+            let record = Self::window_mut(parts, window)?;
+            if record.open && already {
+                return Ok(());
+            }
+            record.open = true;
+            record.last_focused_at_ms = at_ms;
+            parts.focused_window = Some(window.clone());
+            Ok(())
+        })
+    }
+
+    pub(crate) fn move_window_frame(
+        &mut self,
+        window: &WindowName,
+        frame: Frame,
+        display_id: Option<String>,
+        positioning_supported: bool,
+    ) -> Result<bool, Refused> {
+        if !positioning_supported {
+            return Err(Refused::UnsupportedPositioning);
+        }
+        if !is_finite(frame) || frame.width <= 0.0 || frame.height <= 0.0 {
+            return Err(Refused::InvalidPlacement(
+                "a window frame needs finite coordinates and positive width and height".into(),
+            ));
+        }
+        let full_screen = self
+            .window(window)
+            .ok_or_else(|| Refused::NoSuchWindow(window.clone()))?
+            .presentation
+            .full_screen;
+        self.set_frame(window, Some(frame), full_screen, display_id)
     }
 
     /// Forgets a window. Its tabs are held by nobody until a window claims them.
@@ -679,6 +781,9 @@ impl WorkspaceState {
     pub(crate) fn set_open(&mut self, window: &WindowName, open: bool) -> Result<bool, Refused> {
         self.change(|parts| {
             Self::window_mut(parts, window)?.open = open;
+            if !open && parts.focused_window.as_ref() == Some(window) {
+                parts.focused_window = None;
+            }
             Ok(())
         })
     }

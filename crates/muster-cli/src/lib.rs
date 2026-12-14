@@ -310,8 +310,9 @@ fn run_command<W: Write>(
         }
         asking @ (args::Asking::MakeWindow(_)
         | args::Asking::ReopenWindow(_)
-        | args::Asking::CloseWindow(_)) => {
-            return match about_a_window(&asking, named.as_deref(), environment) {
+        | args::Asking::CloseWindow(_)
+        | args::Asking::ChangeWindow { .. }) => {
+            return match about_a_window(asking, named.as_deref(), no_window, environment) {
                 Ok(answer) => {
                     // The name alone, with nothing around it, for the reason `pane new` prints a
                     // bare pane name: it is what the next command takes. The socket reaches the
@@ -548,19 +549,79 @@ fn run_command<W: Write>(
 
 /// Opens, reopens or closes a window, and answers what it printed under `--json`.
 fn about_a_window(
-    asking: &args::Asking,
+    asking: args::Asking,
     socket: Option<&str>,
+    no_window: bool,
     environment: &BTreeMap<String, String>,
 ) -> Result<serde_json::Value, Trouble> {
+    use muster_api::workspace_request as wire;
+    use wire::change::Request as Verb;
+
     let opened = match asking {
+        args::Asking::ChangeWindow { name, request, window } => {
+            workspace::ask(environment, name, request, &window, false)
+                .expect("this workspace verb requires an answer")?;
+            return Ok(serde_json::json!({ "window": window }));
+        }
         args::Asking::CloseWindow(name) => {
+            if no_window || socket.is_none() {
+                let window = name
+                    .clone()
+                    .or_else(|| {
+                        (!no_window)
+                            .then(|| dial::ask(&read_window(), socket, environment).ok())
+                            .flatten()
+                            .and_then(|reply| match reply.payload {
+                                Some(muster_proto::response::Payload::Window(window)) => {
+                                    Some(window.name)
+                                }
+                                _ => None,
+                            })
+                    })
+                    .unwrap_or_default();
+                let request = Verb::WindowClose(wire::WindowTarget { window: window.clone() });
+                if let Some(result) =
+                    workspace::ask(environment, "window.close", request, &window, !no_window)
+                {
+                    let response = result?;
+                    let Some(muster_proto::response::Payload::Window(closed)) = response.payload
+                    else {
+                        return Err(Trouble::Unanswered(
+                            "the daemon did not name the closed window".into(),
+                        ));
+                    };
+                    return Ok(serde_json::json!({ "window": closed.name }));
+                }
+            }
             let closed = opening::close_a_window(environment, socket, name.as_deref())?;
             return Ok(serde_json::json!({ "window": closed }));
         }
         args::Asking::ReopenWindow(name) => {
             opening::the_closed_window(environment, name.as_deref())
         }
-        args::Asking::MakeWindow(onto) => opening::another_window(environment, onto),
+        args::Asking::MakeWindow(onto) => {
+            if no_window || socket.is_none() {
+                let request = Verb::WindowNew(wire::WindowNew {
+                    tab: onto.tab.clone(),
+                    machine: onto.daemon.clone(),
+                });
+                if let Some(result) =
+                    workspace::ask(environment, "window.new", request, "", !no_window)
+                {
+                    let response = result?;
+                    let Some(muster_proto::response::Payload::Window(opened)) = response.payload
+                    else {
+                        return Err(Trouble::Unanswered(
+                            "the daemon did not name the new window".into(),
+                        ));
+                    };
+                    return Ok(
+                        serde_json::json!({ "window": opened.name, "socket": opening::live_socket(environment).unwrap_or_default() }),
+                    );
+                }
+            }
+            opening::another_window(environment, &onto)
+        }
         _ => unreachable!("only the window verbs reach here"),
     }?;
     Ok(serde_json::json!({ "window": opened.window, "socket": opened.socket }))
