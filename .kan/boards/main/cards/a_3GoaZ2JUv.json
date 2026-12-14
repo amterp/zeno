@@ -9,19 +9,28 @@
   "blocked_by": [
     "a_3GoaXmDqs"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3GuXvCnAs",
+      "body": "Landed on main (ten commits, feat(config): read declarative cron schedules ...). [[schedule]] blocks merge by id across includes; each daemon reconciles only the pushing install's config records and keeps history and running commands; muster schedule list/show say config or runtime; cancel refuses a config schedule; muster reload with no window pushes plugins and schedules, --all to reachable SSH daemons; tools/run-checkout skips config schedules unless --with-schedules. The source identity is a random id per Muster home and install at state/\u003cinstall\u003e.schedule-source, where the card says install: two Macs can share an install name. A finished one-time runtime job releases its id to a config schedule. The --contract bundle test was written and not run. To check: add a [[schedule]] with cron '* * * * *' to config.toml, save, and run muster schedule list.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797208566383
+    }
+  ],
   "created_at_millis": 1797194368494,
   "creator": "Alexander Terp",
   "description": "Add declarative `[[schedule]]` blocks in `config.toml` (and its includes) with install-scoped hot-reload reconciliation on each daemon, dev-checkout opt-out, and headless `muster reload` push (`composable-hot-reload-config@z1tecftu`, `muster-schedule@r2` / `y1mvvjdy`).\n\n## Scope\n- **Config schema (`crates/muster-core/src/config.rs`):**\n  - `[[schedule]]` array-of-tables (merged by `id` across `include` files):\n    - `id` (required, same grammar as CLI `1..64 [a-z0-9._-]`)\n    - `cron` (required five-field cron expression; declarative schedules are recurring cron)\n    - `command` (required non-empty argv array, no shell)\n    - `cwd` (optional string, `~/` expanded on the **target daemon** running the command)\n    - `catch_up` (optional duration, default `\"0s\"`)\n    - `daemon` (optional string, default `\"local\"`) or `daemons` (optional string array, mutually exclusive with `daemon`)\n    - `enabled` (optional bool, default `true`)\n- **Daemon storage \u0026 install-scoped reconciliation (`crates/muster-daemon/src/schedules/` \u0026 `proto/muster_daemon.proto`):**\n  - Add `SetConfigSchedules { source_install, schedules }` RPC and `Schedule.source` (`RUNTIME` | `CONFIG`) / `Schedule.source_install` fields (update `crates/muster-baseline`).\n  - Add `#[serde(default)] pub(crate) source: Source` (`Runtime` default | `Config`) and `#[serde(default)] pub(crate) source_install: Option\u003cString\u003e` to `schedules::Record` in `store.rs` (backwards-compatible with `schedules.json` v1).\n  - On app connect and config hot-reload, filter `config.schedules` per daemon and push `SetConfigSchedules` alongside settings/plugins (cached inside `\u003csocket stem\u003e.schedules.json` so reboots and headless starts keep running them).\n  - Reconcile ONLY `Config` records matching the pushing `source_install` (never touch `Runtime` CLI schedules or another machine/install's `Config` schedules on a shared remote daemon; key duplicates across installs cleanly by `(source_install, id)`):\n    - Unchanged `id` (`enabled = true`): preserve `next_due_at_ms`, `last_run`, `missed_count`, `consecutive_failures`, and in-flight `running`.\n    - Changed `id`: update definition and recompute `next_due_at_ms` without killing an in-flight run (`last_run` preserved).\n    - New `id` (`enabled = true`): create record and compute `next_due_at_ms`.\n    - Removed `id` or `enabled = false`: remove that install's `Config` record (leaving any in-flight runner to finish).\n    - Collision with a `Runtime` schedule of the same `id`: refuse/log cleanly with warning banner (never overwrite a runtime schedule); `muster schedule add --id \u003cconfig-id\u003e` refuses pointing to `config.toml`.\n- **Dev checkout protection (`tools/run-checkout`):**\n  - Set `MUSTER_DISABLE_CONFIG_SCHEDULES=1` by default in `tools/run-checkout` (with `--with-schedules` opt-in) so dev builds sharing `~/.muster/config.toml` via symlink never double-run production schedules.\n- **CLI \u0026 headless push:**\n  - `muster schedule list` and `show` display `source` (`config` vs `runtime`) in text and `--json`. `muster schedule run \u003cid\u003e` works on both. `muster schedule cancel \u003cid\u003e` refuses `config` schedules (`\"schedule '\u003cid\u003e' is declared in config.toml; disable or remove it there\"`).\n  - Extend existing `muster reload` verb: when no window is attached, read local `config.toml` (+ includes) and push plugins + `SetConfigSchedules` directly to the local daemon (and reachable configured remote daemons with `--all`).\n\n## Verification \u0026 Docs\n- Unit tests in `muster-core` for `[[schedule]]` validation and `include` merging by `id`.\n- Real daemon integration tests (and `./dev --contract` bundle test) for `SetConfigSchedules` reconciliation (add/edit/disable/remove preserving `last_run`, `source_install` isolation across two installs, `MUSTER_DISABLE_CONFIG_SCHEDULES`, `Runtime` collision guard, reboot persistence, `cancel` refusal, headless `muster reload`, and hot-reloading an included `schedules.toml` without restarting the daemon).\n- Update `docs/configuration.md` and `docs/cli/schedule.md`.",
   "id": "a_3GoaZ2JUv",
   "parent": "a_3Ej2zXYYL",
-  "position": "Zy",
+  "position": "ZV",
   "provenance": "approved",
   "title": "T2.6: Declarative [[schedule]] blocks with install-scoped hot-reload reconciliation",
   "type": "feature",
-  "updated_at_millis": 1797205320806,
+  "updated_at_millis": 1797208566644,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797194368494},
-    {"field":"column","value":"in-progress","at":1797205320806}
+    {"field":"column","value":"in-progress","at":1797205320806},
+    {"field":"column","value":"review","at":1797208566125}
   ]
 }
