@@ -40,6 +40,7 @@ fn a_pane_on_a_daemon_that_stops_answering_reads_unreachable_until_it_answers() 
         || format!("p1 reads {:?}, asking {:?}", pane("p1"), read_asking()),
     );
 
+    crate::workspace::until_pane_is_saved(&daemon, "p1");
     daemon.kill();
 
     until(

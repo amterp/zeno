@@ -451,6 +451,7 @@ fn a_watch_hears_a_daemon_stop_answering_and_come_back() {
     let mut watch = watching(&open.socket, WatchPanes::default());
     let daemon = state_frame(&mut watch).daemon_id;
 
+    crate::workspace::until_pane_is_saved(&open.daemon, &open.pane);
     open.daemon.kill();
     let gone = health_frame(&mut watch);
     assert_eq!(
@@ -466,6 +467,16 @@ fn a_watch_hears_a_daemon_stop_answering_and_come_back() {
         (daemon.as_str(), "connected"),
         "after `stale`, the next thing a watch says about the daemon has to be that it is back - \
          anything else is one change heard twice: {back:?}"
+    );
+    until(
+        "the window to list the restored pane",
+        || {
+            read_window(&open.socket)
+                .panes
+                .iter()
+                .any(|pane| pane.pane_id == open.pane && pane.state != "unreachable")
+        },
+        || format!("the window lists {:?}", read_window(&open.socket).panes),
     );
 }
 

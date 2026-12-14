@@ -1213,6 +1213,22 @@ pub(crate) fn configured(daemon: &Daemon) -> Control {
     control
 }
 
+pub(crate) fn until_pane_is_saved(daemon: &Daemon, pane: &str) {
+    let state = daemon.socket_path().with_extension("state.json");
+    let saved = || std::fs::read_to_string(&state).unwrap_or_default();
+    until(
+        &format!("the daemon to save pane {pane}"),
+        || {
+            serde_json::from_str::<serde_json::Value>(&saved()).is_ok_and(|state| {
+                state["panes"].as_array().is_some_and(|panes| {
+                    panes.iter().any(|entry| entry["pane"].as_str() == Some(pane))
+                })
+            })
+        },
+        saved,
+    );
+}
+
 fn frame_of(workspace: &WorkspaceSnapshot, name: &str) -> Option<wire::Frame> {
     window(workspace, name).presentation.as_ref().and_then(|chrome| chrome.frame)
 }
