@@ -405,7 +405,38 @@ public enum Core {
         loadSchemes: rendered.loadSchemes, scriptsEnabled: rendered.scriptsEnabled,
         externalLinkSchemes: rendered.externalLinkSchemes, allowNetwork: rendered.allowNetwork,
         lockdownMode: rendered.lockdownMode, bridgeEnabled: rendered.bridgeEnabled,
-        allowNavigation: rendered.allowNavigation, persistentStore: rendered.persistentStore))
+        allowNavigation: rendered.allowNavigation, persistentStore: rendered.persistentStore),
+      callsign: rendered.callsign, opener: rendered.opener)
+  }
+
+  /// Carries out what a canvas's page asked for through `window.muster`, off the main thread:
+  /// an action can wait on its daemon for as long as its handler runs.
+  @MainActor
+  static func canvasBridge(
+    _ call: CanvasBridgeCall, from pane: PaneKey, window: String,
+    then: @escaping @MainActor @Sendable (Muster_Response.OneOf_Payload?) -> Void
+  ) {
+    var asked = Muster_CanvasBridgeCall()
+    asked.daemonID = pane.daemon
+    asked.paneID = pane.pane
+    switch call {
+    case .post(let body, let group, let delivery):
+      var post = Muster_CanvasBridgeCall.Post()
+      post.body = body
+      if let group { post.group = group }
+      if let delivery { post.delivery = delivery }
+      asked.post = post
+    case .action(let id, let argsJSON, let target):
+      var action = Muster_CanvasBridgeCall.Action()
+      action.action = id
+      action.argsJson = argsJSON
+      if let target { action.pane = target }
+      asked.action = action
+    }
+    var request = Muster_Request()
+    request.window = window
+    request.canvasBridgeCall = asked
+    sendLater(request, then: then)
   }
 
   private struct CanvasPageUnavailable: Error {}
@@ -962,13 +993,14 @@ public enum Core {
 
   /// How a run of a plugin's action stands.
   enum PluginActionStep: Equatable, Sendable {
-    case done
+    /// What the action printed, and what its handler returned as data, as JSON text.
+    case done(text: String, json: String?)
     case asks(PluginPrompt)
     case failed(String)
 
     init(_ answer: Muster_Response.OneOf_Payload?) {
       switch answer {
-      case .ok: self = .done
+      case .ok(let ok): self = .done(text: ok.note, json: ok.hasResultJson ? ok.resultJson : nil)
       case .pluginPrompt(let prompt):
         let asks: PluginPrompt.Asks
         switch prompt.asks {

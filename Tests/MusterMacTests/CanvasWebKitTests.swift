@@ -187,8 +187,7 @@ struct CanvasWebKitTests {
     #expect(try await canvas.read("document.documentElement.dataset.wasm") == "object")
     #expect(try await canvas.read("document.documentElement.dataset.submit") == "true")
     #expect(try await canvas.read("String(document.getElementById('file').disabled)") == "false")
-    // The policy carries the bridge; nothing puts it in the page yet.
-    #expect(try await canvas.read("document.documentElement.dataset.bridge") == "undefined")
+    #expect(try await canvas.read("document.documentElement.dataset.bridge") == "object")
     let preferences = try #require(canvas.webView.configuration.defaultWebpagePreferences)
     #expect(preferences.allowsContentJavaScript)
     #expect(!preferences.isLockdownModeEnabled)
@@ -448,6 +447,333 @@ struct CanvasWebKitTests {
     #expect(canvas.seen.opened.isEmpty)
     #expect(canvas.seen.refused.isEmpty)
   }
+
+  @Test("an unrestricted page is told which canvas it is, in an object it cannot change")
+  func bridgeInfoIsFrozen() async throws {
+    let canvas = try await LoadedCanvas(
+      html: "<p>Page</p>", row: .unrestricted, title: "Test results", callsign: "sage",
+      opener: "otter")
+    defer { canvas.close() }
+    let info = try await canvas.asPage(
+      """
+      const muster = window.muster;
+      return JSON.stringify([
+        muster.info, Object.keys(muster), Object.isFrozen(muster), Object.isFrozen(muster.info),
+      ]);
+      """)
+    #expect(
+      info == """
+        [{"callsign":"sage","opener":"otter","pane":"\(LoadedCanvas.pane.pane)","revision":1,\
+        "title":"Test results"},["info","post","action"],true,true]
+        """)
+
+    let kept = try await canvas.asPage(
+      """
+      const muster = window.muster;
+      try { window.muster = {post() {}}; } catch {}
+      try { delete window.muster; } catch {}
+      let redefined = "redefined";
+      try {
+        Object.defineProperty(window, "muster", {value: 1});
+      } catch (error) {
+        redefined = error.name;
+      }
+      try { muster.post = 1; muster.info.pane = "another"; } catch {}
+      return [
+        window.muster === muster, redefined, typeof muster.post, muster.info.pane,
+        // The token that says a message is this document's is not the page's to read.
+        typeof globalThis.musterCanvasDocument,
+      ].join(" ");
+      """)
+    #expect(kept == "true TypeError function \(LoadedCanvas.pane.pane) undefined")
+    #expect(canvas.bridge.calls.isEmpty)
+  }
+
+  @Test("a canvas no pane opened tells its page so")
+  func bridgeInfoWithoutAnOpener() async throws {
+    let canvas = try await LoadedCanvas(html: "<p>Page</p>", row: .unrestricted, callsign: "sage")
+    defer { canvas.close() }
+    #expect(try await canvas.asPage("return String(window.muster.info.opener);") == "null")
+  }
+
+  @Test("a page's post and its action reach the shell and resolve with what it answers")
+  func bridgeCallsRoundTrip() async throws {
+    // The calls are made by the page's own script, while it loads.
+    let canvas = try await LoadedCanvas(
+      html: """
+        <script>
+        (async () => {
+          const result = document.documentElement.dataset;
+          // Nothing the page replaces afterwards changes what the bridge sends.
+          JSON.stringify = () => '{"forged":true}';
+          JSON.parse = () => "forged";
+          Object.freeze = value => value;
+          const posted = await window.muster.post(
+            "Tests pass.", {group: "team", delivery: "when_idle"});
+          const plain = await window.muster.post("Again.");
+          const ran = await window.muster.action(
+            "fixture.greet", {pane: "otter", args: {word: "hi"}});
+          const bare = await window.muster.action("fixture.greet");
+          result.answers = [
+            posted.group, posted.seq, plain.seq, ran.text, ran.json.heard[1], bare.text,
+            String(bare.json), Object.isFrozen(posted), Object.isFrozen(ran),
+          ].join("|");
+        })().catch(error => { document.documentElement.dataset.answers = String(error); });
+        </script>
+        """,
+      row: .unrestricted,
+      answering: { call in
+        switch call {
+        case .post(_, let group, _):
+          return .posted(group: group ?? "sage+otter", seq: group == nil ? 8 : 7)
+        case .action(_, let args, _):
+          return args.isEmpty
+            ? .ran(text: "", json: nil) : .ran(text: "hello", json: #"{"heard":[1,2]}"#)
+        }
+      })
+    defer { canvas.close() }
+    try await answered("the page's calls to settle") {
+      (try? await canvas.read("document.documentElement.dataset.answers")) != nil
+    }
+    #expect(
+      try await canvas.read("document.documentElement.dataset.answers")
+        == "team|7|8|hello|2||null|true|true")
+    #expect(
+      canvas.bridge.calls == [
+        .post(body: "Tests pass.", group: "team", delivery: "when_idle"),
+        .post(body: "Again.", group: nil, delivery: nil),
+        .action(id: "fixture.greet", argsJSON: #"{"word":"hi"}"#, pane: "otter"),
+        .action(id: "fixture.greet", argsJSON: "", pane: nil),
+      ])
+  }
+
+  @Test("a refusal rejects the page's Promise with an Error whose message is the sentence")
+  func bridgeRefusalRejects() async throws {
+    let canvas = try await LoadedCanvas(
+      html: "<p>Page</p>", row: .unrestricted,
+      answering: { _ in .refused("opening pane p9w3r07bsd is closed") })
+    defer { canvas.close() }
+    let rejected = try await canvas.asPage(
+      """
+      try {
+        await window.muster.post("Anybody there?");
+        return "posted";
+      } catch (error) {
+        return [error instanceof Error, error.name, error.message].join("|");
+      }
+      """)
+    #expect(rejected == "true|Error|opening pane p9w3r07bsd is closed")
+    #expect(canvas.bridge.calls.count == 1)
+  }
+
+  @Test(
+    "a call the page gets wrong, or that asks for more than a canvas may, never leaves the browser",
+    arguments: [
+      ("window.muster.post(5)", "TypeError|the message must be a string"),
+      ("window.muster.post('x', {group: 5})", "TypeError|group must be a string"),
+      ("window.muster.post('x', {delivery: {}})", "TypeError|delivery must be a string"),
+      (
+        "window.muster.post('x'.repeat(1048577))",
+        "Error|the message is 1048577 bytes, over the 1048576 a message may be"
+      ),
+      ("window.muster.action(7)", "TypeError|the action's id must be a string"),
+      ("window.muster.action('')", "Error|the action's id is empty"),
+      ("window.muster.action('fixture.greet', {pane: 3})", "TypeError|pane must be a string"),
+      (
+        "window.muster.action('fixture.greet', {args: () => 1})",
+        "TypeError|args must be a JSON object"
+      ),
+      ("window.muster.action('fixture.greet', {args: [1]})", "Error|args must be a JSON object"),
+      ("window.muster.action('fixture.greet', {args: 'word'})", "Error|args must be a JSON object"),
+      (
+        "window.muster.action('fixture.greet', {args: {filler: 'x'.repeat(65536)}})",
+        "Error|the action's arguments are 65549 bytes, over the 65536 a canvas may pass"
+      ),
+      (
+        "window.muster.action('core.split_right')",
+        "Error|core.split_right is one of Muster's own actions, and a canvas runs plugin actions only"
+      ),
+      // Straight to the handler, around `window.muster`.
+      (
+        "window.webkit.messageHandlers.musterCanvasBridge.postMessage({token: 'forged', call: 'post', body: 'x'})",
+        "Error|this document is no longer the canvas's page"
+      ),
+      (
+        "window.webkit.messageHandlers.musterCanvasBridge.postMessage('post')",
+        "Error|this document is no longer the canvas's page"
+      ),
+    ])
+  func bridgeMisuseIsRefused(call: String, refusal: String) async throws {
+    let canvas = try await LoadedCanvas(html: "<p>Page</p>", row: .unrestricted)
+    defer { canvas.close() }
+    let rejected = try await canvas.asPage(
+      """
+      try {
+        await \(call);
+        return "carried out";
+      } catch (error) {
+        return [error?.name, error?.message ?? error].join("|");
+      }
+      """)
+    #expect(rejected == refusal)
+    #expect(canvas.bridge.calls.isEmpty)
+  }
+
+  /// A frame at the page's own origin can use its parent's `window.muster`, as any script the
+  /// page runs can. What no frame can do is reach the handler as itself.
+  @Test("a frame has no window.muster, and its own message to the handler is refused")
+  func framesHaveNoBridge() async throws {
+    let probe = """
+      (async () => {
+        let direct = "carried out";
+        try {
+          await window.webkit.messageHandlers.musterCanvasBridge.postMessage(
+            {token: "forged", call: "post", body: "from a frame"});
+        } catch (error) {
+          direct = String(error?.message ?? error);
+        }
+        return [typeof window.muster, direct].join("|");
+      })()
+      """
+    let foreign = Data(
+      "<script>\(probe).then(found => parent.postMessage(found, '*'));</script>".utf8
+    )
+    .base64EncodedString()
+    let canvas = try await LoadedCanvas(
+      html: """
+        <script>
+        addEventListener("message", event => {
+          document.documentElement.dataset.foreign = String(event.data);
+        });
+        </script>
+        <iframe id="own" srcdoc="<p>Framed</p>"></iframe>
+        <iframe src="data:text/html;base64,\(foreign)"></iframe>
+        """,
+      row: .unrestricted, answering: { _ in .posted(group: "sage+otter", seq: 3) })
+    defer { canvas.close() }
+    let own = try await canvas.asPage(
+      """
+      const frame = document.getElementById("own").contentWindow;
+      const found = await frame.eval(probe);
+      const through = await frame.eval('parent.muster.post("through the page")');
+      return [found, through.seq].join("|");
+      """, ["probe": probe])
+    #expect(own == "undefined|window.muster is for the canvas's page, not a frame in it|3")
+    try await answered("the other frame's answer") {
+      (try? await canvas.read("document.documentElement.dataset.foreign")) != nil
+    }
+    #expect(
+      try await canvas.read("document.documentElement.dataset.foreign")
+        == "undefined|window.muster is for the canvas's own page")
+    #expect(canvas.bridge.calls == [.post(body: "through the page", group: nil, delivery: nil)])
+  }
+
+  @Test(
+    "a page without the unrestricted policy has neither window.muster nor its handler",
+    arguments: [true, false])
+  func bridgeIsAbsentUnlessUnrestricted(scripts: Bool) async throws {
+    let row = scripts ? LoadedCanvas.Row.offline : .nothing
+    let canvas = try await LoadedCanvas(
+      html: "<p>Page</p>", row: row, callsign: "sage", opener: "otter")
+    defer { canvas.close() }
+    let found = try await canvas.asPage(
+      """
+      return [
+        typeof window.muster, typeof window.webkit?.messageHandlers?.musterCanvasBridge,
+      ].join(" ");
+      """)
+    #expect(found == "undefined undefined", "\(row)")
+    #expect(canvas.bridge.calls.isEmpty)
+  }
+
+  @Test("a message to the bridge counts only from the shown page, within a canvas's limits")
+  func admitsOnlyThePagesOwnCalls() {
+    typealias Sender = WKCanvasBrowser.BridgeSender
+    let pane = LoadedCanvas.pane
+    func admit(
+      _ body: Any, from sender: Sender = Sender(host: LoadedCanvas.pane.pane),
+      pane shown: PaneKey? = LoadedCanvas.pane,
+      token: String? = "shown", bridgeEnabled: Bool = true
+    ) -> Result<CanvasBridgeCall, WKCanvasBrowser.BridgeRefusal> {
+      WKCanvasBrowser.admit(
+        body, from: sender, pane: shown, token: token, bridgeEnabled: bridgeEnabled)
+    }
+    func refusal(_ reason: String) -> Result<CanvasBridgeCall, WKCanvasBrowser.BridgeRefusal> {
+      .failure(.init(reason: reason))
+    }
+    let post: [String: Any] = ["token": "shown", "call": "post", "body": "Tests pass."]
+    func action(_ id: Any = "fixture.greet", args: Any = "") -> [String: Any] {
+      ["token": "shown", "call": "action", "id": id, "args": args, "pane": NSNull()]
+    }
+
+    #expect(admit(post) == .success(.post(body: "Tests pass.", group: nil, delivery: nil)))
+    #expect(
+      admit(post.merging(["group": "team", "delivery": "when_idle"]) { $1 })
+        == .success(.post(body: "Tests pass.", group: "team", delivery: "when_idle")))
+    #expect(
+      admit(action(args: #"{"word":"hi"}"#).merging(["pane": "otter"]) { $1 })
+        == .success(.action(id: "fixture.greet", argsJSON: #"{"word":"hi"}"#, pane: "otter")))
+    #expect(admit(action()) == .success(.action(id: "fixture.greet", argsJSON: "", pane: nil)))
+
+    // Where it came from.
+    let notThePage = refusal("window.muster is for the canvas's own page")
+    #expect(admit(post, bridgeEnabled: false) == refusal("this canvas has no window.muster"))
+    #expect(admit(post, from: Sender(isThisWebView: false, host: pane.pane)) == notThePage)
+    #expect(admit(post, from: Sender(scheme: "https", host: pane.pane)) == notThePage)
+    #expect(admit(post, from: Sender(scheme: "", host: "")) == notThePage)
+    #expect(admit(post, from: Sender(host: "p2another")) == notThePage)
+    #expect(admit(post, pane: nil) == notThePage)
+    #expect(
+      admit(post, from: Sender(isMainFrame: false, host: pane.pane))
+        == refusal("window.muster is for the canvas's page, not a frame in it"))
+
+    // Which document sent it.
+    let stale = refusal("this document is no longer the canvas's page")
+    #expect(admit(post, token: "newer") == stale)
+    #expect(admit(post, token: nil) == stale)
+    #expect(admit(post.filter { $0.key != "token" }) == stale)
+    #expect(admit(post.merging(["token": 5]) { $1 }) == stale)
+    #expect(admit("post") == stale)
+
+    // What it asks for.
+    #expect(
+      admit(post.merging(["call": "info"]) { $1 }) == refusal("window.muster has post and action"))
+    #expect(admit(post.merging(["body": 5]) { $1 }) == refusal("the message must be a string"))
+    #expect(admit(post.merging(["group": 5]) { $1 }) == refusal("group must be a string"))
+    #expect(admit(post.merging(["delivery": true]) { $1 }) == refusal("delivery must be a string"))
+    let most = String(repeating: "x", count: WKCanvasBrowser.largestPostBytes)
+    #expect(
+      admit(post.merging(["body": most]) { $1 })
+        == .success(.post(body: most, group: nil, delivery: nil)))
+    // Bytes, not characters: this is one character under the limit and one byte over it.
+    #expect(
+      admit(post.merging(["body": String(most.dropLast(2)) + "é"]) { $1 })
+        == .success(.post(body: String(most.dropLast(2)) + "é", group: nil, delivery: nil)))
+    #expect(
+      admit(post.merging(["body": String(most.dropLast()) + "é"]) { $1 })
+        == refusal("the message is 1048577 bytes, over the 1048576 a message may be"))
+
+    #expect(admit(action("")) == refusal("the action's id is empty"))
+    #expect(admit(action(7)) == refusal("the action's id must be a string"))
+    #expect(
+      admit(action("core.split_right"))
+        == refusal(
+          "core.split_right is one of Muster's own actions, and a canvas runs plugin actions only"))
+    for args in ["[1]", "{", "5", #""word""#] {
+      #expect(admit(action(args: args)) == refusal("args must be a JSON object"), "\(args)")
+    }
+    #expect(admit(action(args: ["word": "hi"])) == refusal("args must be a JSON object"))
+    #expect(
+      admit(action().merging(["pane": 3]) { $1 }) == refusal("pane must be a string"))
+    let filler = String(repeating: "x", count: WKCanvasBrowser.largestArgsBytes - 13)
+    let largest = #"{"filler":""# + filler + #""}"#
+    #expect(
+      admit(action(args: largest))
+        == .success(.action(id: "fixture.greet", argsJSON: largest, pane: nil)))
+    #expect(
+      admit(action(args: #"{"filler":"x"# + filler + #""}"#))
+        == refusal("the action's arguments are 65537 bytes, over the 65536 a canvas may pass"))
+  }
 }
 
 /// A page that tries each way out the canvas's rules and Lockdown Mode are meant to close, and
@@ -519,6 +845,12 @@ private struct LoadedCanvas {
   let browser: WKCanvasBrowser
   let webView: WKWebView
   let seen: Seen
+  let bridge: Bridge
+
+  /// The calls the page's `window.muster` made that the browser let through, in order.
+  final class Bridge {
+    var calls: [CanvasBridgeCall] = []
+  }
 
   /// The navigations the browser refused and the links it handed out to open, in order.
   final class Seen {
@@ -545,11 +877,22 @@ private struct LoadedCanvas {
     try await self.init(html: html, row: scripts ? .offline : .nothing)
   }
 
+  /// `answering` is what the shell answers each call the page's `window.muster` makes.
   init(
-    html: String, row: Row, dialogs: any CanvasDialogs = RecordingDialogs()
+    html: String, row: Row, dialogs: any CanvasDialogs = RecordingDialogs(),
+    title: String? = nil, callsign: String = "", opener: String = "",
+    answering: @escaping (CanvasBridgeCall) -> CanvasBridgeAnswer = { _ in
+      .refused("the test staged no answer")
+    }
   ) async throws {
     let browser = WKCanvasBrowser(dialogs: dialogs)
     let seen = Seen()
+    let bridge = Bridge()
+    browser.onBridgeCall = { call, reply in
+      bridge.calls.append(call)
+      reply(answering(call))
+    }
+    self.bridge = bridge
     browser.onBlockedNavigation = { seen.refused.append($0?.absoluteString ?? "nil") }
     browser.onLink = { _, url in seen.opened.append(url.absoluteString) }
     self.seen = seen
@@ -558,7 +901,9 @@ private struct LoadedCanvas {
     do {
       try await browser.prepare(policy)
       try await browser.load(
-        CanvasPage(revision: 1, kind: .html, title: nil, html: html, policy: policy),
+        CanvasPage(
+          revision: 1, kind: .html, title: title, html: html, policy: policy,
+          callsign: callsign, opener: opener),
         for: Self.pane, generation: 1)
       webView = try #require(browser.focusTarget as? WKWebView)
     } catch {
@@ -574,6 +919,12 @@ private struct LoadedCanvas {
     try await webView.callAsyncJavaScript(
       "return \(expression);", arguments: [:], in: nil,
       contentWorld: .world(name: "Muster Canvas WebKit Test")) as? String
+  }
+
+  /// The string a function body returns when run in the page's own world, as its scripts run.
+  func asPage(_ body: String, _ arguments: [String: Any] = [:]) async throws -> String? {
+    try await webView.callAsyncJavaScript(
+      body, arguments: arguments, in: nil, contentWorld: .page) as? String
   }
 
   /// Click an element from the page's own script world, as the page's scripts would.

@@ -190,6 +190,79 @@ struct PluginPromptTests {
     await until("the refusal") { !asking.refusals.isEmpty }
     #expect(asking.refusals == ["no such pane"])
   }
+
+  // An action something other than the person ran, as a canvas's page does: the person is still
+  // the one asked, and whoever ran it is the one told how it ended.
+
+  @Test(
+    "an action followed for somebody else asks the person, and tells them how it ended",
+    arguments: [true, false])
+  func aFollowedActionIsAskedAndTold(answered: Bool) async {
+    let asking = Asking(["fixture.limit": [.input(1, "Limit", "")]])
+    let ended = asking.follow(.input(1, "Limit", ""))
+    await until("the question") { asking.title == "Limit" }
+    #expect(ended.all.isEmpty)
+    asking.type("40")
+    asking.press(
+      answered
+        ? #selector(NSResponder.insertNewline(_:)) : #selector(NSResponder.cancelOperation(_:)))
+    await until("the action to end") { !ended.all.isEmpty }
+    #expect(asking.answers == [answered ? .given(1, "40") : .dismissed(1)])
+    // A dismissed question does not end its action: the handler runs on without an answer.
+    #expect(ended.all == [.done(text: "", json: nil)])
+    #expect(asking.refusals.isEmpty)
+  }
+
+  @Test("a followed action that fails tells whoever ran it, and not the person")
+  func aFollowedFailureIsNotShown() async {
+    let asking = Asking(["fixture.limit": [.input(1, "Limit", ""), .failure("no such pane")]])
+    let refused = Endings()
+    asking.prompts.follow(.failed("fixture.limit takes a pane")) { refused.all.append($0) }
+    #expect(refused.all == [.failed("fixture.limit takes a pane")])
+    #expect(!asking.panel.isShown)
+
+    let ended = asking.follow(.input(1, "Limit", ""))
+    await until("the question") { asking.panel.isShown }
+    asking.press(#selector(NSResponder.insertNewline(_:)))
+    await until("the action to end") { !ended.all.isEmpty }
+    #expect(ended.all == [.failed("no such pane")])
+    #expect(asking.refusals.isEmpty)
+  }
+
+  @Test("losing the connection tells whoever ran a followed action that it was lost")
+  func aFollowedActionLosesItsConnection() async {
+    let asking = Asking([:])
+    let shown = asking.follow(.input(1, "One", ""))
+    let waiting = asking.follow(.input(2, "Two", ""))
+    let far = asking.follow(.input(3, "Far", "", daemon: "devenv"))
+    #expect(asking.prompts.waiting.count == 2)
+
+    asking.prompts.connectionLost(to: "local")
+    let lost = Core.PluginActionStep.failed(
+      "the connection to local was lost while the action ran")
+    #expect(shown.all == [lost])
+    #expect(waiting.all == [lost])
+    #expect(far.all.isEmpty)
+    #expect(asking.title == "Far")
+    #expect(asking.answers.isEmpty, "the daemon has already ended them")
+  }
+
+  @Test("a followed action's question is ended by its window closing")
+  func aFollowedActionsWindowCloses() async {
+    let asking = Asking(["fixture.limit": [.input(1, "Limit", ""), .failure("the window closed")]])
+    let ended = asking.follow(.input(1, "Limit", ""))
+    asking.prompts.windowClosed()
+    await until("the action to end") { !ended.all.isEmpty }
+    #expect(asking.answers == [.closed(1)])
+    #expect(ended.all == [.failed("the window closed")])
+    #expect(asking.refusals.isEmpty)
+  }
+}
+
+/// How each action followed for somebody else ended.
+@MainActor
+private final class Endings {
+  var all: [Core.PluginActionStep] = []
 }
 
 /// A panel that is never put on screen.
@@ -317,6 +390,13 @@ private final class Asking {
 
   func run(_ action: String) {
     prompts.run(action, daemonID: "local", pane: nil)
+  }
+
+  /// Follows an action whose first answer was `step`, as something that ran it elsewhere does.
+  func follow(_ step: HandlerStep) -> Endings {
+    let ended = Endings()
+    prompts.follow(Core.PluginActionStep(step.payload)) { ended.all.append($0) }
+    return ended
   }
 
   func release() {

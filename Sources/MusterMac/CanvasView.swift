@@ -29,10 +29,31 @@ struct CanvasPage: Sendable {
 
   let revision: UInt64
   let kind: Kind
-  let title: String?
+  var title: String?
   let html: String
   let policy: CanvasPolicy
+  /// What `window.muster.info` says of the canvas, for a page that gets the bridge: its
+  /// callsign, and the pane that opened it, which is empty when no pane did.
+  var callsign = ""
+  var opener = ""
 }
+
+/// What a canvas's page asks for through `window.muster`.
+enum CanvasBridgeCall: Equatable, Sendable {
+  case post(body: String, group: String?, delivery: String?)
+  /// `argsJSON` is a JSON object as text, or empty for no arguments.
+  case action(id: String, argsJSON: String, pane: String?)
+}
+
+/// How a page's call ended, which settles the Promise the page holds.
+enum CanvasBridgeAnswer: Equatable, Sendable {
+  case posted(group: String, seq: UInt64)
+  /// What the action printed, and what its handler returned as data, as JSON text.
+  case ran(text: String, json: String?)
+  case refused(String)
+}
+
+typealias CanvasBridgeReply = @MainActor (CanvasBridgeAnswer) -> Void
 
 struct CanvasDocumentVersion {
   let revision: UInt64
@@ -102,6 +123,9 @@ protocol CanvasBrowser: AnyObject {
   var onLink: ((UInt64, URL) -> Void)? { get set }
   var onBlockedNavigation: ((URL?) -> Void)? { get set }
   var onContentLost: ((CanvasDocumentVersion) -> Void)? { get set }
+  /// A call the page made through `window.muster`, already checked to come from the page this
+  /// browser shows. The reply is called once.
+  var onBridgeCall: ((CanvasBridgeCall, @escaping CanvasBridgeReply) -> Void)? { get set }
 
   func prepare(_ policy: CanvasPolicy) async throws
   func load(_ page: CanvasPage, for pane: PaneKey, generation: UInt64) async throws
@@ -146,6 +170,8 @@ final class CanvasView: NSView, PaneContent {
   var onMenu: (@MainActor () -> NSMenu?)?
   var onTitleChanged: ((String) -> Void)?
   var sendKey: ((NSEvent) -> Bool)?
+  /// Carries out a call this canvas's page made through `window.muster`.
+  var onBridgeCall: ((PaneKey, CanvasBridgeCall, @escaping CanvasBridgeReply) -> Void)?
   private(set) var title: String
 
   init(
@@ -177,6 +203,13 @@ final class CanvasView: NSView, PaneContent {
     browser.onLink = { [weak self] revision, url in self?.activated(url, revision: revision) }
     browser.onBlockedNavigation = { [weak self] url in self?.blocked(url) }
     browser.onContentLost = { [weak self] lost in self?.recoverWebContent(lost) }
+    browser.onBridgeCall = { [weak self] call, reply in
+      guard let self, !self.closed, let carryOut = self.onBridgeCall else {
+        reply(.refused("this canvas has closed"))
+        return
+      }
+      carryOut(self.pane, call, reply)
+    }
 
     stopObserving = source.observeRevisions(for: pane) { [weak self] revision, reset in
       self?.request(revision, reset: reset)
@@ -286,6 +319,7 @@ final class CanvasView: NSView, PaneContent {
     work?.cancel()
     work = nil
     displayed = nil
+    onBridgeCall = nil
     browser.tearDown()
   }
 
@@ -376,7 +410,10 @@ final class CanvasView: NSView, PaneContent {
     guard isLatest(page.revision, generation: generation) else { return }
     updateZoom()
     do {
-      try await browser.load(page, for: pane, generation: generation)
+      // The page fetched carries no title, and `window.muster.info` tells the page its own.
+      var titled = page
+      titled.title = title(for: page)
+      try await browser.load(titled, for: pane, generation: generation)
     } catch {
       if isLatest(page.revision, generation: generation) {
         failed("Could not display the canvas page.")
@@ -397,11 +434,7 @@ final class CanvasView: NSView, PaneContent {
     errorLabel.isHidden = true
     browser.view.isHidden = false
     if let window, window.firstResponder === self { focus(in: window) }
-    if let metadata, metadata.revision <= page.revision {
-      updateTitle(metadata.title)
-    } else if let title = page.title {
-      updateTitle(title)
-    }
+    updateTitle(title(for: page))
     guard isLatest(page.revision, generation: generation) else { return }
     let duration = started.duration(to: .now).components
     Core.info(
@@ -425,6 +458,13 @@ final class CanvasView: NSView, PaneContent {
     if displayed.revision == info.revision || (!restored && displayed.revision > info.revision) {
       updateTitle(info.title)
     }
+  }
+
+  /// The title the canvas has once `page` is shown: the newest this view was told, unless that
+  /// is for a revision after the page's.
+  private func title(for page: CanvasPage) -> String {
+    if let metadata, metadata.revision <= page.revision { return metadata.title }
+    return page.title ?? title
   }
 
   private func updateTitle(_ title: String) {

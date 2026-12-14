@@ -219,6 +219,96 @@ struct CanvasViewTests {
           persistentStore: true))
   }
 
+  @Test("a call from the page is carried out for the canvas's pane, and refused once it closes")
+  func forwardsBridgeCalls() throws {
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(TestCanvasSource(), browser)
+    let heard = Heard<CanvasBridgeAnswer>()
+    let carried = Heard<PaneKey>()
+    let call = CanvasBridgeCall.action(id: "fixture.greet", argsJSON: "", pane: nil)
+    let fromPage = try #require(browser.onBridgeCall)
+
+    // Nothing carries a call out until the window says how.
+    fromPage(call) { heard.all.append($0) }
+    canvas.onBridgeCall = { pane, asked, reply in
+      #expect(asked == call)
+      carried.all.append(pane)
+      reply(.ran(text: "hello", json: nil))
+    }
+    fromPage(call) { heard.all.append($0) }
+    canvas.tearDown()
+    fromPage(call) { heard.all.append($0) }
+
+    #expect(carried.all == [canvasPane])
+    let closed = CanvasBridgeAnswer.refused("this canvas has closed")
+    #expect(heard.all == [closed, .ran(text: "hello", json: nil), closed])
+  }
+
+  @Test("the page a browser loads carries the canvas's title, for window.muster.info")
+  func loadsThePageWithItsTitle() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser)
+    defer { canvas.tearDown() }
+    await until("the initial page request") { source.requested == [1] }
+    // The page the core renders carries no title: the view knows it from the pane's metadata.
+    try source.answer(
+      1, with: CanvasPage(revision: 1, kind: .html, title: nil, html: "", policy: canvasPolicy))
+    await until("the page to load") { browser.loads.count == 1 }
+    #expect(browser.loads.first?.title == "Opening")
+  }
+
+  @Test("a page's call is sent for its pane and window, off the main thread")
+  func sendsBridgeCalls() async throws {
+    let dispatcher = seam(
+      RecordingDispatcher { request in
+        guard case .canvasBridgeCall(let asked) = request.payload else { return nil }
+        #expect(!Thread.isMainThread)
+        guard case .post = asked.call else { return nil }
+        var posted = Muster_CanvasBridgePosted()
+        posted.group = "sage+otter"
+        posted.seq = 4
+        return .canvasBridgePosted(posted)
+      })
+    let remote = PaneKey(daemon: "remote", pane: "canvas")
+    let heard = Heard<Muster_Response.OneOf_Payload?>()
+    Core.canvasBridge(
+      .post(body: "Tests pass.", group: "team", delivery: "when_idle"), from: remote,
+      window: "window-2"
+    ) { heard.all.append($0) }
+    Core.canvasBridge(
+      .action(id: "fixture.greet", argsJSON: #"{"word":"hi"}"#, pane: "otter"), from: remote,
+      window: "window-2"
+    ) { heard.all.append($0) }
+    Core.canvasBridge(
+      .action(id: "fixture.greet", argsJSON: "", pane: nil), from: canvasPane, window: "window-2"
+    ) { heard.all.append($0) }
+    await until("every answer") { heard.all.count == 3 }
+
+    // The three leave on a concurrent queue, so they are told apart by what they hold.
+    let sent = dispatcher.requests.filter { $0.window == "window-2" }.map(\.canvasBridgeCall)
+    #expect(sent.count == 3)
+    let post = try #require(sent.first { !$0.post.body.isEmpty })
+    #expect(post.daemonID == "remote")
+    #expect(post.paneID == "canvas")
+    #expect(post.post.body == "Tests pass.")
+    #expect(post.post.group == "team")
+    #expect(post.post.delivery == "when_idle")
+    let named = try #require(sent.first { $0.action.hasPane })
+    #expect(named.daemonID == "remote")
+    #expect(named.action.action == "fixture.greet")
+    #expect(named.action.argsJson == #"{"word":"hi"}"#)
+    #expect(named.action.pane == "otter")
+    let plain = try #require(sent.first { $0.daemonID == "local" })
+    #expect(plain.action.argsJson.isEmpty)
+    #expect(!plain.action.hasPane)
+    #expect(
+      heard.all.contains { answer in
+        guard case .canvasBridgePosted(let posted) = answer else { return false }
+        return posted.group == "sage+otter" && posted.seq == 4
+      })
+  }
+
   @Test("only a view inside a canvas counts as its page holding the keyboard")
   func findsThePageView() {
     let canvas = makeCanvas(TestCanvasSource(), TestCanvasBrowser())
@@ -653,6 +743,12 @@ struct CanvasViewTests {
   }
 }
 
+/// What a callback was told, in order.
+@MainActor
+private final class Heard<Told> {
+  var all: [Told] = []
+}
+
 private enum TestCanvasError: Error {
   case failed
 }
@@ -722,6 +818,7 @@ private final class TestCanvasBrowser: CanvasBrowser {
   var onLink: ((UInt64, URL) -> Void)?
   var onBlockedNavigation: ((URL?) -> Void)?
   var onContentLost: ((CanvasDocumentVersion) -> Void)?
+  var onBridgeCall: ((CanvasBridgeCall, @escaping CanvasBridgeReply) -> Void)?
   private var version: CanvasDocumentVersion?
 
   var holdRules = false

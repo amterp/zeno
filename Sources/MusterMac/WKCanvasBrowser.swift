@@ -136,6 +136,37 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     }
   }
 
+  /// Takes what a page sends through `window.muster` and answers it, which settles the
+  /// Promise the page holds.
+  private final class BridgeHandler: NSObject, WKScriptMessageHandlerWithReply {
+    weak var browser: WKCanvasBrowser?
+
+    init(browser: WKCanvasBrowser) {
+      self.browser = browser
+    }
+
+    func userContentController(
+      _ controller: WKUserContentController, didReceive message: WKScriptMessage,
+      replyHandler: @escaping @MainActor @Sendable (Any?, String?) -> Void
+    ) {
+      guard let browser else { return replyHandler(nil, "this canvas has closed") }
+      browser.receive(bridged: message, reply: replyHandler)
+    }
+  }
+
+  /// Where a message to the bridge came from, as WebKit reports it.
+  struct BridgeSender: Equatable {
+    var isMainFrame = true
+    var isThisWebView = true
+    var scheme = WKCanvasBrowser.scheme
+    var host: String
+  }
+
+  /// Why a message to the bridge is not carried out, in the words its page is told.
+  struct BridgeRefusal: Error, Equatable {
+    let reason: String
+  }
+
   let view = NSView(frame: .zero)
   private let dialogs: any CanvasDialogs
   private let world = WKContentWorld.world(name: "Muster Canvas")
@@ -146,6 +177,8 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   private var prepared: (policy: CanvasPolicy, rules: WKContentRuleList?)?
   private var pending: Load?
   private var displayed: Document?
+  /// The pane whose page this shows, which its origin names.
+  private var pane: PaneKey?
   /// The page `load` is navigating to and has not yet handed to the web view.
   private var unserved: (url: URL, html: String)?
   private var allowsDocumentLoad = false
@@ -156,13 +189,17 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   var onLink: ((UInt64, URL) -> Void)?
   var onBlockedNavigation: ((URL?) -> Void)?
   var onContentLost: ((CanvasDocumentVersion) -> Void)?
+  var onBridgeCall: ((CanvasBridgeCall, @escaping CanvasBridgeReply) -> Void)?
 
   init(dialogs: any CanvasDialogs = SheetCanvasDialogs()) {
     self.dialogs = dialogs
   }
 
   private static let linkMessage = "musterCanvasLink"
-  static let scheme = "muster-canvas"
+  static let bridgeMessage = "musterCanvasBridge"
+  static let largestPostBytes = 1024 * 1024
+  static let largestArgsBytes = 64 * 1024
+  nonisolated static let scheme = "muster-canvas"
 
   /// Where a pane's page is served: an origin of its own, so the page has storage and
   /// relative URLs, and a request from it names the pane it came from.
@@ -214,6 +251,12 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     let controller = configuration.userContentController
     if let rules { controller.add(rules) }
     controller.add(LinkHandler(browser: self), contentWorld: world, name: Self.linkMessage)
+    // In the page's own world, since the page is what calls it. Every frame of the page can
+    // reach a handler there, so each message is checked for where it came from.
+    if policy.bridgeEnabled {
+      controller.addScriptMessageHandler(
+        BridgeHandler(browser: self), contentWorld: .page, name: Self.bridgeMessage)
+    }
     configuration.setURLSchemeHandler(PageServer(browser: self), forURLScheme: Self.scheme)
 
     let webView = CanvasWebView(frame: view.bounds, configuration: configuration)
@@ -315,6 +358,13 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
           source: Self.pageHardeningScript, injectionTime: .atDocumentStart,
           forMainFrameOnly: false, in: .page))
     }
+    if page.policy.bridgeEnabled {
+      controller.addUserScript(
+        WKUserScript(
+          source: try Self.bridgeScript(token: document.token, pane: pane, page: page),
+          injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
+    }
+    self.pane = pane
     displayed = nil
     try await withCheckedThrowingContinuation {
       (continuation: CheckedContinuation<Void, any Error>) in
@@ -436,6 +486,181 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       listen();
       visualViewport.addEventListener("\(reopenedSignal)", listen);
       """
+  }
+
+  /// What gives a page `window.muster`, before its own scripts run. The object and everything
+  /// in it is frozen and the property cannot be redefined, so a script the page loads from
+  /// elsewhere cannot stand in for it. The document's token stays inside this closure.
+  static func bridgeScript(token: String, pane: PaneKey, page: CanvasPage) throws -> String {
+    let info: [String: Any] = [
+      "pane": pane.pane, "callsign": page.callsign,
+      "opener": page.opener.isEmpty ? NSNull() : page.opener as Any,
+      "title": page.title ?? "", "revision": page.revision,
+    ]
+    let literal = { (value: Any) in
+      String(
+        decoding: try JSONSerialization.data(
+          withJSONObject: value, options: [.fragmentsAllowed, .sortedKeys]), as: UTF8.self)
+    }
+    return """
+      (() => {
+        const token = \(try literal(token));
+        const handler = window.webkit.messageHandlers.\(bridgeMessage);
+        const send = handler.postMessage.bind(handler);
+        // Taken before the page's scripts can replace them.
+        const {stringify, parse} = JSON;
+        const {freeze, defineProperty} = Object;
+        const {apply} = Reflect;
+        const then = Promise.prototype.then;
+        const rejected = Promise.reject.bind(Promise);
+        const Failure = Error;
+        const Misuse = TypeError;
+
+        // A refusal arrives as WebKit's own rejection, whose message is the sentence.
+        function refused(why) {
+          throw new Failure(typeof why === "string" ? why : String(why?.message ?? why));
+        }
+
+        function asked(message, answered) {
+          return apply(then, send(message), [answered, refused]);
+        }
+
+        function optional(value, name) {
+          if (value === undefined || value === null) return null;
+          if (typeof value !== "string") throw new Misuse(name + " must be a string");
+          return value;
+        }
+
+        const muster = freeze({
+          info: freeze(\(try literal(info))),
+          post(body, options) {
+            try {
+              if (typeof body !== "string") throw new Misuse("the message must be a string");
+              const {group, delivery} = options ?? {};
+              return asked({
+                token, call: "post", body,
+                group: optional(group, "group"), delivery: optional(delivery, "delivery"),
+              }, posted => freeze({group: posted.group, seq: posted.seq}));
+            } catch (error) {
+              return rejected(error);
+            }
+          },
+          action(id, options) {
+            try {
+              if (typeof id !== "string") throw new Misuse("the action's id must be a string");
+              const {pane, args} = options ?? {};
+              const given = args === undefined || args === null ? "" : stringify(args);
+              if (typeof given !== "string") throw new Misuse("args must be a JSON object");
+              return asked({
+                token, call: "action", id, args: given, pane: optional(pane, "pane"),
+              }, ran => freeze({
+                text: ran.text, json: ran.json === null ? null : parse(ran.json),
+              }));
+            } catch (error) {
+              return rejected(error);
+            }
+          },
+        });
+        defineProperty(window, "muster", {
+          value: muster, writable: false, configurable: false, enumerable: true,
+        });
+      })();
+      """
+  }
+
+  /// Whether a message to the bridge is carried out, and as what call. A page is a document a
+  /// model wrote, and every frame in it can reach the handler, so a message counts only from
+  /// the main frame of this browser's own web view, at the origin of the pane it shows, holding
+  /// the token of the document shown now, while that page's policy gives it the bridge. What
+  /// it asks for is then held to the limits a canvas has, which the core and the daemon check
+  /// again.
+  static func admit(
+    _ body: Any, from sender: BridgeSender, pane: PaneKey?, token: String?, bridgeEnabled: Bool
+  ) -> Result<CanvasBridgeCall, BridgeRefusal> {
+    func refuse(_ reason: String) -> Result<CanvasBridgeCall, BridgeRefusal> {
+      .failure(BridgeRefusal(reason: reason))
+    }
+    guard bridgeEnabled else { return refuse("this canvas has no window.muster") }
+    guard sender.isThisWebView, let pane, sender.scheme == scheme, sender.host == pane.pane
+    else { return refuse("window.muster is for the canvas's own page") }
+    guard sender.isMainFrame else {
+      return refuse("window.muster is for the canvas's page, not a frame in it")
+    }
+    guard let body = body as? [String: Any], let token, body["token"] as? String == token else {
+      return refuse("this document is no longer the canvas's page")
+    }
+    /// A string, nothing, or a mistake: the page's script sends `null` for what was left out.
+    func optional(_ name: String) -> Result<String?, BridgeRefusal> {
+      switch body[name] {
+      case nil, is NSNull: return .success(nil)
+      case let text as String: return .success(text)
+      default: return .failure(BridgeRefusal(reason: "\(name) must be a string"))
+      }
+    }
+    switch body["call"] as? String {
+    case "post":
+      guard let text = body["body"] as? String else {
+        return refuse("the message must be a string")
+      }
+      guard text.utf8.count <= largestPostBytes else {
+        return refuse(
+          "the message is \(text.utf8.count) bytes, over the \(largestPostBytes) a message may be")
+      }
+      return optional("group").flatMap { group in
+        optional("delivery").map { .post(body: text, group: group, delivery: $0) }
+      }
+    case "action":
+      guard let id = body["id"] as? String else {
+        return refuse("the action's id must be a string")
+      }
+      guard !id.isEmpty else { return refuse("the action's id is empty") }
+      guard !id.hasPrefix("core.") else {
+        return refuse("\(id) is one of Muster's own actions, and a canvas runs plugin actions only")
+      }
+      guard let args = body["args"] as? String else { return refuse("args must be a JSON object") }
+      guard args.utf8.count <= largestArgsBytes else {
+        return refuse(
+          "the action's arguments are \(args.utf8.count) bytes, over the \(largestArgsBytes) a "
+            + "canvas may pass")
+      }
+      guard
+        args.isEmpty
+          || (try? JSONSerialization.jsonObject(with: Data(args.utf8))) is [String: Any]
+      else { return refuse("args must be a JSON object") }
+      return optional("pane").map { .action(id: id, argsJSON: args, pane: $0) }
+    default:
+      return refuse("window.muster has post and action")
+    }
+  }
+
+  private func receive(
+    bridged message: WKScriptMessage, reply: @escaping @MainActor @Sendable (Any?, String?) -> Void
+  ) {
+    let origin = message.frameInfo.securityOrigin
+    let sender = BridgeSender(
+      isMainFrame: message.frameInfo.isMainFrame,
+      isThisWebView: webView != nil && message.webView === webView,
+      scheme: origin.protocol, host: origin.host)
+    // A page's scripts run while its load is still pending, so that document's token counts.
+    let admitted = Self.admit(
+      message.body, from: sender, pane: pane, token: (pending?.document ?? displayed)?.token,
+      bridgeEnabled: policy?.bridgeEnabled == true)
+    switch admitted {
+    case .failure(let refusal):
+      reply(nil, refusal.reason)
+    case .success(let call):
+      guard let onBridgeCall else { return reply(nil, "this canvas has closed") }
+      onBridgeCall(call) { answer in
+        switch answer {
+        case .posted(let group, let seq):
+          reply(["group": group, "seq": NSNumber(value: seq)], nil)
+        case .ran(let text, let json):
+          reply(["text": text, "json": json as Any? ?? NSNull()], nil)
+        case .refused(let reason):
+          reply(nil, reason)
+        }
+      }
+    }
   }
 
   private func receive(_ message: WKScriptMessage) {
@@ -673,6 +898,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     onLink = nil
     onBlockedNavigation = nil
     onContentLost = nil
+    onBridgeCall = nil
   }
 
   private func discardWebView() {
@@ -683,8 +909,9 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     policy = nil
     guard let webView else { return }
     self.webView = nil
-    webView.configuration.userContentController.removeScriptMessageHandler(
-      forName: Self.linkMessage, contentWorld: world)
+    let controller = webView.configuration.userContentController
+    controller.removeScriptMessageHandler(forName: Self.linkMessage, contentWorld: world)
+    controller.removeScriptMessageHandler(forName: Self.bridgeMessage, contentWorld: .page)
     webView.navigationDelegate = nil
     webView.uiDelegate = nil
     webView.stopLoading()

@@ -7,6 +7,9 @@ import AppKit
 /// runs a plugin's action for a window. One question is shown at a time and the rest wait, since
 /// each holds its handler suspended until it is answered.
 ///
+/// An action something other than the person started, as a canvas's page does, joins the same
+/// queue with `follow`, and is told how it ended in place of the person.
+///
 /// A question ends when it is answered, when Escape dismisses it, when its window closes, or when
 /// its daemon's connection is lost. It outlasts losing the keyboard, so somebody can go and look up
 /// what it asks for.
@@ -16,8 +19,18 @@ final class PluginPrompts {
   private weak var window: NSWindow?
   private let willShow: () -> Void
   private let refused: (String) -> Void
-  private var shown: Core.PluginPrompt?
-  private(set) var waiting: [Core.PluginPrompt] = []
+  /// Told how an action ended: `.done` or `.failed`, never a question.
+  typealias Ended = @MainActor (Core.PluginActionStep) -> Void
+
+  /// A question, and who hears how its action ends when that is not the person.
+  private struct Question {
+    let prompt: Core.PluginPrompt
+    let ended: Ended?
+  }
+
+  private var shown: Question?
+  private var queued: [Question] = []
+  var waiting: [Core.PluginPrompt] { queued.map(\.prompt) }
   /// The options listed for what is typed, as positions in the pick's own.
   private var listed: [Int] = []
   private var windowHasClosed = false
@@ -41,7 +54,15 @@ final class PluginPrompts {
   func run(_ action: String, daemonID: String, pane: String?, tab: String? = nil) {
     // Held until the answer comes: a question that arrives after its window has closed still has
     // to be answered, or its handler waits until Muster quits.
-    Core.runPluginAction(action, daemonID: daemonID, pane: pane, tab: tab) { self.took($0) }
+    Core.runPluginAction(action, daemonID: daemonID, pane: pane, tab: tab) {
+      self.took($0, ended: nil)
+    }
+  }
+
+  /// Takes on an action already run, from the first answer to it: asks the person whatever it
+  /// asks, and tells `ended` how it ended, a refusal included, which the person is not shown.
+  func follow(_ step: Core.PluginActionStep, ended: @escaping Ended) {
+    took(step, ended: ended)
   }
 
   /// Gives an open question the keyboard. False when there is none.
@@ -55,39 +76,50 @@ final class PluginPrompts {
   func windowClosed() {
     windowHasClosed = true
     panel.close(returningKeyboard: false)
-    let open = [shown].compactMap { $0 } + waiting
+    let open = [shown].compactMap { $0 } + queued
     shown = nil
-    waiting = []
-    for prompt in open { send(.windowClosed, to: prompt) }
+    queued = []
+    for question in open { send(.windowClosed, to: question) }
   }
 
   /// The connection to a daemon ended, and the daemon ended its questions with it.
   func connectionLost(to daemonID: String) {
-    waiting.removeAll { $0.daemonID == daemonID }
-    guard shown?.daemonID == daemonID else { return }
-    shown = nil
-    panel.close(returningKeyboard: panel.holdsKeyboard)
-    showNext()
+    var lost = queued.filter { $0.prompt.daemonID == daemonID }
+    queued.removeAll { $0.prompt.daemonID == daemonID }
+    if let asked = shown, asked.prompt.daemonID == daemonID {
+      lost.append(asked)
+      shown = nil
+      panel.close(returningKeyboard: panel.holdsKeyboard)
+      showNext()
+    }
+    for question in lost {
+      question.ended?(.failed("the connection to \(daemonID) was lost while the action ran"))
+    }
   }
 
-  private func took(_ step: Core.PluginActionStep) {
+  private func took(_ step: Core.PluginActionStep, ended: Ended?) {
     switch step {
     case .done:
-      break
+      ended?(step)
     case .failed(let reason):
-      if !windowHasClosed { refused(reason) }
+      if let ended {
+        ended(step)
+      } else if !windowHasClosed {
+        refused(reason)
+      }
     case .asks(let prompt) where windowHasClosed:
-      send(.windowClosed, to: prompt)
+      send(.windowClosed, to: Question(prompt: prompt, ended: ended))
     case .asks(let prompt):
-      waiting.append(prompt)
+      queued.append(Question(prompt: prompt, ended: ended))
       showNext()
     }
   }
 
   private func showNext() {
-    guard shown == nil, !waiting.isEmpty, let window else { return }
-    let prompt = waiting.removeFirst()
-    shown = prompt
+    guard shown == nil, !queued.isEmpty, let window else { return }
+    let question = queued.removeFirst()
+    shown = question
+    let prompt = question.prompt
     willShow()
     let heading = PickerPanel.Heading(title: prompt.title, source: prompt.plugin)
     // Somebody typing in another window by now keeps their keyboard.
@@ -105,25 +137,27 @@ final class PluginPrompts {
   }
 
   private func list(_ query: String) -> [PickerRow] {
-    guard case .pick(let options)? = shown?.asks else { return [] }
+    guard case .pick(let options)? = shown?.prompt.asks else { return [] }
     listed = Core.searchPluginPrompt(query: query, options: options)
       .filter(options.indices.contains)
     return listed.map { PickerRow(title: options[$0]) }
   }
 
   private func pick(_ row: Int) {
-    guard case .pick(let options)? = shown?.asks, listed.indices.contains(row) else { return }
+    guard case .pick(let options)? = shown?.prompt.asks, listed.indices.contains(row) else {
+      return
+    }
     answer(.given(options[listed[row]]))
   }
 
   private func answer(_ answer: Core.PluginAnswer) {
-    guard let prompt = shown else { return }
+    guard let question = shown else { return }
     shown = nil
-    send(answer, to: prompt)
+    send(answer, to: question)
     showNext()
   }
 
-  private func send(_ answer: Core.PluginAnswer, to prompt: Core.PluginPrompt) {
-    Core.answerPluginPrompt(prompt, answer) { self.took($0) }
+  private func send(_ answer: Core.PluginAnswer, to question: Question) {
+    Core.answerPluginPrompt(question.prompt, answer) { self.took($0, ended: question.ended) }
   }
 }

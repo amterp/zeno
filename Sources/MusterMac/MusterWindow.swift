@@ -504,7 +504,34 @@ public final class MusterWindow: NSObject {
     canvas.sendKey = { [weak self] event in
       self?.speaking { Core.sendCanvasKey(event, to: pane.key) } ?? false
     }
+    canvas.onBridgeCall = { [weak self] pane, call, reply in
+      guard let self else { return reply(.refused("this canvas's window has closed")) }
+      self.carryOut(call, from: pane, reply: reply)
+    }
     return canvas
+  }
+
+  /// Carries out what a canvas's page asked for through `window.muster`. A question its action
+  /// asks is drawn over this window like any plugin's, and the page hears how the action
+  /// ended, whatever the answer was.
+  private func carryOut(
+    _ call: CanvasBridgeCall, from pane: PaneKey, reply: @escaping CanvasBridgeReply
+  ) {
+    // Held until the answer comes, as for an action the person ran: a question that arrives
+    // after this window has closed still has to be answered.
+    let prompts = pluginPrompts
+    Core.canvasBridge(call, from: pane, window: name) { answer in
+      if case .canvasBridgePosted(let posted) = answer {
+        return reply(.posted(group: posted.group, seq: posted.seq))
+      }
+      prompts.follow(Core.PluginActionStep(answer)) { ended in
+        switch ended {
+        case .done(let text, let json): reply(.ran(text: text, json: json))
+        case .failed(let reason): reply(.refused(reason))
+        case .asks: break
+        }
+      }
+    }
   }
 
   public func apply(pane: PaneKey, agent: PaneAgent) {
