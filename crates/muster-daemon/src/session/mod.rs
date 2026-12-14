@@ -1095,7 +1095,7 @@ impl Session {
             instance: self.instance,
             tabs: self.tabs.iter().map(Tab::record).collect(),
             panes: self.panes.iter().map(live_record).collect(),
-            settings: Some(self.settings.clone()),
+            settings: Some(Box::new(self.settings.clone())),
             restoring: self.restoring,
             restored_from_file: self.restored_from_file,
             plugin_actions: (!self.plugin_actions.actions.is_empty()
