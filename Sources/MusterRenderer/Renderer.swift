@@ -926,7 +926,7 @@ public final class Surface {
       isAlternateScreen: info.is_alternate_screen)
   }
 
-  public func readRowCells(screenRow: UInt64, maxCols: Int) -> (
+  public func readRowCells(historyRow: UInt64, maxCols: Int) -> (
     codepoints: [UInt32], flags: [UInt8]
   ) {
     guard maxCols > 0 else { return ([], []) }
@@ -935,7 +935,7 @@ public final class Surface {
     let count = codepoints.withUnsafeMutableBufferPointer { cpBuf in
       flags.withUnsafeMutableBufferPointer { flBuf in
         ghostty_surface_read_row_cells(
-          surface, screenRow, cpBuf.baseAddress, flBuf.baseAddress, maxCols)
+          surface, historyRow, cpBuf.baseAddress, flBuf.baseAddress, maxCols)
       }
     }
     if count < maxCols {
@@ -971,6 +971,10 @@ public struct CopyGridInfo: Equatable, Sendable {
   public var cursorCol: UInt16
   public var cursorRow: UInt64
   public var isAlternateScreen: Bool
+
+  /// A row counted from the first the screen ever held, which names the same text after output has
+  /// trimmed the scrollback.
+  public func historyRow(_ screenRow: UInt64) -> UInt64 { rowsTrimmed + screenRow }
 
   public init(
     cols: UInt16, rows: UInt16, totalRows: UInt64, viewportTopRow: UInt64, rowsTrimmed: UInt64,

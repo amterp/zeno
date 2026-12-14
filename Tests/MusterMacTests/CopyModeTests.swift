@@ -65,9 +65,10 @@ private final class CopyFakeSurface: PaneSurface {
 
   func copyGridInfo() -> CopyGridInfo? { grid }
 
-  func readRowCells(screenRow: UInt64, maxCols: Int) -> (codepoints: [UInt32], flags: [UInt8]) {
-    guard Int(screenRow) < lines.count else { return ([], []) }
-    let chars = Array(lines[Int(screenRow)])
+  func readRowCells(historyRow: UInt64, maxCols: Int) -> (codepoints: [UInt32], flags: [UInt8]) {
+    let screenRow = Int(historyRow - grid.rowsTrimmed)
+    guard screenRow < lines.count else { return ([], []) }
+    let chars = Array(lines[screenRow])
     var cps = [UInt32](repeating: 0, count: maxCols)
     var fl = [UInt8](repeating: 0, count: maxCols)
     for (i, ch) in chars.prefix(maxCols).enumerated() {
@@ -82,7 +83,8 @@ private final class CopyFakeSurface: PaneSurface {
     startRow: UInt64, startCol: UInt16, endRow: UInt64, endCol: UInt16, rectangle: Bool
   ) -> Bool {
     selection = CopyModeSelection(
-      startRow: startRow, startCol: startCol, endRow: endRow, endCol: endCol, rectangle: rectangle)
+      startRow: startRow - grid.rowsTrimmed, startCol: startCol,
+      endRow: endRow - grid.rowsTrimmed, endCol: endCol, rectangle: rectangle)
     return true
   }
 
@@ -215,6 +217,7 @@ struct CopyModeTests {
     let (chrome, view, dispatcher, board) = makePane(
       surface: surface, pane: PaneKey(daemon: "devenv", pane: "p-ssh"), floating: true)
     surface.mouseCaptured = true
+    surface.grid.rowsTrimmed = 400
 
     view.enterCopyMode()
     #expect(view.isCopyModeActive)

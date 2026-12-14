@@ -1556,7 +1556,7 @@ extension SurfaceGUITests {
     }
 
     let info = try #require(surface.copyGridInfo())
-    let (cps, flags) = surface.readRowCells(screenRow: 0, maxCols: Int(info.cols))
+    let (cps, flags) = surface.readRowCells(historyRow: 0, maxCols: Int(info.cols))
     #expect(!cps.isEmpty)
     #expect(cps[0] == UInt32(UnicodeScalar("r").value))
     #expect((flags[0] & 1) != 0)

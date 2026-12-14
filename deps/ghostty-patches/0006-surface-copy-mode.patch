@@ -7,15 +7,19 @@ selections without changing existing renderer or scrolling behavior:
 - ghostty_surface_copy_grid_info: reads dimensions, total rows, viewport top
   row, rows_trimmed, active cursor position, and alternate-screen flag.
 - ghostty_surface_read_row_cells: reads cell codepoints and wide-cell flags
-  for one screen row into caller-owned buffers with no heap allocation.
-- ghostty_surface_set_selection: sets a tracked selection by screen row and
-  column (normal or rectangular) without copying to the clipboard.
+  for one row into caller-owned buffers with no heap allocation.
+- ghostty_surface_set_selection: sets a tracked selection by row and column
+  (normal or rectangular) without copying to the clipboard.
 - ghostty_surface_clear_selection: clears the active selection.
+
+Rows passed in are rows_trimmed plus a screen row, and are resolved under the
+renderer lock, so output that trims the scrollback between two calls does not
+make a row name other text.
 
 Additive only; no existing behavior is changed.
 
 diff --git a/include/ghostty.h b/include/ghostty.h
-index ff043d72..c5b062dd 100644
+index ff043d72..26c072c5 100644
 --- a/include/ghostty.h
 +++ b/include/ghostty.h
 @@ -545,6 +545,24 @@ typedef struct {
@@ -43,11 +47,12 @@ index ff043d72..c5b062dd 100644
  // Config types
  
  // config.Path
-@@ -1302,6 +1320,21 @@ GHOSTTY_API bool ghostty_surface_read_text(ghostty_surface_t,
+@@ -1302,6 +1320,22 @@ GHOSTTY_API bool ghostty_surface_read_text(ghostty_surface_t,
                                                ghostty_selection_s,
                                                ghostty_text_s*);
  GHOSTTY_API void ghostty_surface_free_text(ghostty_surface_t, ghostty_text_s*);
-+// Main thread. Copy-mode grid inspection and tracked selection mutation.
++// Main thread. Copy-mode grid inspection and tracked selection mutation. Every row below is
++// rows_trimmed plus a screen row, so it names the same text after the scrollback is trimmed.
 +GHOSTTY_API bool ghostty_surface_copy_grid_info(ghostty_surface_t,
 +                                                ghostty_copy_grid_info_s*);
 +GHOSTTY_API size_t ghostty_surface_read_row_cells(ghostty_surface_t,
@@ -66,10 +71,10 @@ index ff043d72..c5b062dd 100644
  #ifdef __APPLE__
  GHOSTTY_API void ghostty_surface_set_display_id(ghostty_surface_t, uint32_t);
 diff --git a/src/Surface.zig b/src/Surface.zig
-index 4da0c6dd..f07d24d5 100644
+index 4da0c6dd..0a5cad08 100644
 --- a/src/Surface.zig
 +++ b/src/Surface.zig
-@@ -2178,6 +2178,143 @@ pub fn hasSelection(self: *const Surface) bool {
+@@ -2178,6 +2178,153 @@ pub fn hasSelection(self: *const Surface) bool {
      return self.io.terminal.screens.active.selection != null;
  }
  
@@ -89,17 +94,21 @@ index 4da0c6dd..f07d24d5 100644
 +pub const copy_cell_spacer_tail: u8 = 1 << 2;
 +pub const copy_cell_spacer_head: u8 = 1 << 3;
 +
++fn copyRowsTrimmed(screen: *const terminal.Screen) u64 {
++    const no_scrollback = screen.pages.limits.bytes.explicit == 0;
++    return if (no_scrollback) 0 else screen.pages.rows_trimmed;
++}
++
 +fn copyGridInfoFromTerminal(t: *terminal.Terminal) CopyGridInfo {
 +    const screen = t.screens.active;
 +    const sb = screen.pages.scrollbar();
-+    const no_scrollback = screen.pages.limits.bytes.explicit == 0;
 +    const active_top: u64 = sb.total -| sb.len;
 +    return .{
 +        .cols = @intCast(screen.pages.cols),
 +        .rows = @intCast(screen.pages.rows),
 +        .total_rows = sb.total,
 +        .viewport_top_row = sb.offset,
-+        .rows_trimmed = if (no_scrollback) 0 else screen.pages.rows_trimmed,
++        .rows_trimmed = copyRowsTrimmed(screen),
 +        .cursor_col = @intCast(screen.cursor.x),
 +        .cursor_row = active_top + @as(u64, screen.cursor.y),
 +        .is_alternate_screen = t.screens.active_key == .alternate,
@@ -119,12 +128,14 @@ index 4da0c6dd..f07d24d5 100644
 +
 +fn readRowCellsFromScreen(
 +    screen: *terminal.Screen,
-+    row: u64,
++    history_row: u64,
 +    codepoints: ?[*]u32,
 +    flags: ?[*]u8,
 +    max_cols: usize,
 +) usize {
-+    const pin = pinForScreenRow(screen, row, 0) orelse return 0;
++    const trimmed = copyRowsTrimmed(screen);
++    if (history_row < trimmed) return 0;
++    const pin = pinForScreenRow(screen, history_row - trimmed, 0) orelse return 0;
 +    const page = pin.node.page();
 +    const cells = page.getCells(pin.rowAndCell().row);
 +    const count = @min(cells.len, max_cols);
@@ -146,7 +157,8 @@ index 4da0c6dd..f07d24d5 100644
 +    return count;
 +}
 +
-+fn selectionForScreenPos(
++/// An end whose row was trimmed lands on the oldest row still held.
++fn selectionForHistoryPos(
 +    screen: *terminal.Screen,
 +    start_row: u64,
 +    start_col: u16,
@@ -154,8 +166,9 @@ index 4da0c6dd..f07d24d5 100644
 +    end_col: u16,
 +    rectangle: bool,
 +) ?terminal.Selection {
-+    const start_pin = pinForScreenRow(screen, start_row, start_col) orelse return null;
-+    const end_pin = pinForScreenRow(screen, end_row, end_col) orelse return null;
++    const trimmed = copyRowsTrimmed(screen);
++    const start_pin = pinForScreenRow(screen, start_row -| trimmed, start_col) orelse return null;
++    const end_pin = pinForScreenRow(screen, end_row -| trimmed, end_col) orelse return null;
 +    return terminal.Selection.init(start_pin, end_pin, rectangle);
 +}
 +
@@ -166,21 +179,23 @@ index 4da0c6dd..f07d24d5 100644
 +    return copyGridInfoFromTerminal(self.renderer_state.terminal);
 +}
 +
-+/// Reads codepoints and wide-cell flags for one screen row into caller-owned buffers.
++/// Reads codepoints and wide-cell flags for one row into caller-owned buffers. The row counts
++/// from the first the screen ever held (`rows_trimmed` + screen row), so that output trimming the
++/// scrollback between two calls does not make it name another row.
 +pub fn readRowCells(
 +    self: *Surface,
-+    row: u64,
++    history_row: u64,
 +    codepoints: ?[*]u32,
 +    flags: ?[*]u8,
 +    max_cols: usize,
 +) usize {
 +    self.renderer_state.mutex.lockUncancelable(global.io());
 +    defer self.renderer_state.mutex.unlock(global.io());
-+    return readRowCellsFromScreen(self.renderer_state.terminal.screens.active, row, codepoints, flags, max_cols);
++    return readRowCellsFromScreen(self.renderer_state.terminal.screens.active, history_row, codepoints, flags, max_cols);
 +}
 +
-+/// Sets the active selection from screen row/column coordinates without copying to clipboard.
-+pub fn setSelectionByScreenPos(
++/// Sets the active selection without copying to the clipboard. Rows count as `readRowCells`'s do.
++pub fn setSelectionByHistoryPos(
 +    self: *Surface,
 +    start_row: u64,
 +    start_col: u16,
@@ -191,7 +206,7 @@ index 4da0c6dd..f07d24d5 100644
 +    self.renderer_state.mutex.lockUncancelable(global.io());
 +    defer self.renderer_state.mutex.unlock(global.io());
 +    const screen = self.io.terminal.screens.active;
-+    const sel = selectionForScreenPos(screen, start_row, start_col, end_row, end_col, rectangle) orelse return false;
++    const sel = selectionForHistoryPos(screen, start_row, start_col, end_row, end_col, rectangle) orelse return false;
 +    try self.setSelection(sel);
 +    try self.queueRender();
 +    return true;
@@ -213,7 +228,7 @@ index 4da0c6dd..f07d24d5 100644
  /// Returns the selected text. This is allocated.
  pub fn selectionString(self: *Surface, alloc: Allocator) !?[:0]const u8 {
      self.renderer_state.mutex.lockUncancelable(global.io());
-@@ -6804,3 +6941,67 @@ test "promptClickRelativeRow" {
+@@ -6804,3 +6951,86 @@ test "promptClickRelativeRow" {
          try testing.expectEqual(case.expected, promptClickRelativeRow(&pages, prompt, click));
      }
  }
@@ -249,7 +264,7 @@ index 4da0c6dd..f07d24d5 100644
 +    try testing.expectEqual(@as(usize, 0), readRowCellsFromScreen(t.screens.active, 6, &cps, &flags, cps.len));
 +
 +    // Character selection across scrollback stays pinned while new output arrives.
-+    const sel = selectionForScreenPos(t.screens.active, 0, 0, 1, 4, false).?;
++    const sel = selectionForHistoryPos(t.screens.active, 0, 0, 1, 4, false).?;
 +    try t.screens.active.select(sel);
 +    stream.nextSlice("\r\nline6\r\nline7");
 +    const copied = try t.screens.active.selectionString(testing.allocator, .{
@@ -260,7 +275,7 @@ index 4da0c6dd..f07d24d5 100644
 +    try testing.expectEqualStrings("line0\nline1", copied);
 +
 +    // Rectangular selection extracts the exact column slice per row.
-+    const rect = selectionForScreenPos(t.screens.active, 0, 1, 2, 3, true).?;
++    const rect = selectionForHistoryPos(t.screens.active, 0, 1, 2, 3, true).?;
 +    try t.screens.active.select(rect);
 +    const rect_str = try t.screens.active.selectionString(testing.allocator, .{
 +        .sel = t.screens.active.selection.?,
@@ -268,6 +283,25 @@ index 4da0c6dd..f07d24d5 100644
 +    });
 +    defer testing.allocator.free(rect_str);
 +    try testing.expectEqualStrings("ine\nine\nine", rect_str);
++
++    // Rows keep their numbers when output trims the scrollback between two calls.
++    for (0..20_000) |_| {
++        if (copyRowsTrimmed(t.screens.active) > 0) break;
++        stream.nextSlice("\r\nfiller");
++    }
++    const before = copyGridInfoFromTerminal(&t);
++    try testing.expect(before.rows_trimmed > 0);
++    stream.nextSlice("\r\nmarked");
++    const marked = copyGridInfoFromTerminal(&t);
++    const marked_row = marked.rows_trimmed + marked.cursor_row;
++    while (copyRowsTrimmed(t.screens.active) == marked.rows_trimmed) stream.nextSlice("\r\nfiller");
++    const later = selectionForHistoryPos(t.screens.active, marked_row, 0, marked_row, 5, false).?;
++    const later_str = try t.screens.active.selectionString(testing.allocator, .{ .sel = later, .trim = true });
++    defer testing.allocator.free(later_str);
++    try testing.expectEqualStrings("marked", later_str);
++    _ = readRowCellsFromScreen(t.screens.active, marked_row, &cps, &flags, cps.len);
++    try testing.expectEqual(@as(u32, 'm'), cps[0]);
++    try testing.expectEqual(@as(usize, 0), readRowCellsFromScreen(t.screens.active, 0, &cps, &flags, cps.len));
 +
 +    // Alternate screen reports no scrollback and resolves active rows.
 +    stream.nextSlice("\x1b[?1049h\x1b[Halt-row0\r\nalt-row1");
@@ -282,10 +316,10 @@ index 4da0c6dd..f07d24d5 100644
 +    try testing.expectEqual(@as(u32, '1'), cps[7]);
 +}
 diff --git a/src/apprt/embedded.zig b/src/apprt/embedded.zig
-index 9a895aaf..46b20ab7 100644
+index 9a895aaf..0735d65c 100644
 --- a/src/apprt/embedded.zig
 +++ b/src/apprt/embedded.zig
-@@ -2067,6 +2067,52 @@ pub const CAPI = struct {
+@@ -2067,6 +2067,53 @@ pub const CAPI = struct {
          ptr.deinit();
      }
  
@@ -298,18 +332,19 @@ index 9a895aaf..46b20ab7 100644
 +        return true;
 +    }
 +
-+    /// Main thread. Reads one screen row's cell codepoints and flags into caller-owned buffers.
++    /// Main thread. Reads one row's cell codepoints and flags into caller-owned buffers. The row is
++    /// `rows_trimmed` + screen row, as ghostty_surface_set_selection's are.
 +    export fn ghostty_surface_read_row_cells(
 +        surface: *Surface,
-+        screen_row: u64,
++        history_row: u64,
 +        codepoints: ?[*]u32,
 +        flags: ?[*]u8,
 +        max_cols: usize,
 +    ) usize {
-+        return surface.core_surface.readRowCells(screen_row, codepoints, flags, max_cols);
++        return surface.core_surface.readRowCells(history_row, codepoints, flags, max_cols);
 +    }
 +
-+    /// Main thread. Sets a tracked selection by screen row/column without copying to clipboard.
++    /// Main thread. Sets a tracked selection by history row and column without copying to clipboard.
 +    export fn ghostty_surface_set_selection(
 +        surface: *Surface,
 +        start_row: u64,
@@ -318,7 +353,7 @@ index 9a895aaf..46b20ab7 100644
 +        end_col: u16,
 +        rectangle: bool,
 +    ) bool {
-+        return surface.core_surface.setSelectionByScreenPos(
++        return surface.core_surface.setSelectionByHistoryPos(
 +            start_row,
 +            start_col,
 +            end_row,

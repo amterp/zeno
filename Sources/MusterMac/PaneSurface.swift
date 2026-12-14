@@ -135,10 +135,10 @@ public protocol PaneSurface: AnyObject {
   var padding: Double { get }
 
   /// Copy-mode grid inspection, tracked selection mutation, synchronous row scroll, and
-  /// scrollbar change subscription.
+  /// scrollbar change subscription. Rows read and selected are `CopyGridInfo.historyRow`s.
   var onCopyModeScrollbar: (@MainActor () -> Void)? { get set }
   func copyGridInfo() -> CopyGridInfo?
-  func readRowCells(screenRow: UInt64, maxCols: Int) -> (codepoints: [UInt32], flags: [UInt8])
+  func readRowCells(historyRow: UInt64, maxCols: Int) -> (codepoints: [UInt32], flags: [UInt8])
   @discardableResult
   func setSelection(
     startRow: UInt64, startCol: UInt16, endRow: UInt64, endCol: UInt16, rectangle: Bool
@@ -153,7 +153,7 @@ extension PaneSurface {
     set {}
   }
   public func copyGridInfo() -> CopyGridInfo? { nil }
-  public func readRowCells(screenRow: UInt64, maxCols: Int) -> (
+  public func readRowCells(historyRow: UInt64, maxCols: Int) -> (
     codepoints: [UInt32], flags: [UInt8]
   ) {
     ([], [])

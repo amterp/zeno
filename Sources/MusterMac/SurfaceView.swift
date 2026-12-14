@@ -1093,7 +1093,7 @@ extension SurfaceView {
     else { return }
     isCopyModeActive = true
     surface.onCopyModeScrollbar = { [weak self] in self?.syncCopyMode(clampToViewport: false) }
-    applyCopyModeEffect(effect, on: surface)
+    applyCopyModeEffect(effect, in: grid, on: surface)
   }
 
   public func exitCopyMode() {
@@ -1117,7 +1117,7 @@ extension SurfaceView {
       case .effect(let effect) = copyStep(
         pane: pane, grid: grid, kind: .syncClampToViewport(clampToViewport))
     else { return }
-    applyCopyModeEffect(effect, on: surface)
+    applyCopyModeEffect(effect, in: grid, on: surface)
   }
 
   private func handleCopyModeKey(_ event: NSEvent) {
@@ -1131,17 +1131,21 @@ extension SurfaceView {
     var reads = 0
     while case .needRow(let rowIndex) = step, reads < 70 {
       reads += 1
-      let (codepoints, flags) = surface.readRowCells(screenRow: rowIndex, maxCols: Int(grid.cols))
+      let (codepoints, flags) = surface.readRowCells(
+        historyRow: grid.historyRow(rowIndex), maxCols: Int(grid.cols))
       var wireRow = Muster_CopyModeRow()
       wireRow.screenRow = rowIndex
       wireRow.codepoints = codepoints
       wireRow.flags = Data(flags)
       step = copyStep(pane: pane, grid: grid, kind: .row(wireRow))
     }
-    if case .effect(let effect) = step { applyCopyModeEffect(effect, on: surface) }
+    if case .effect(let effect) = step { applyCopyModeEffect(effect, in: grid, on: surface) }
   }
 
-  private func applyCopyModeEffect(_ effect: CopyModeEffect, on surface: any PaneSurface) {
+  /// `grid` is the one the effect was computed from, whose rows its selection counts in.
+  private func applyCopyModeEffect(
+    _ effect: CopyModeEffect, in grid: CopyGridInfo, on surface: any PaneSurface
+  ) {
     if let row = effect.scrollToRow { surface.scrollToRow(row) }
     if effect.copySelection, let selected = surface.selectedText, !selected.isEmpty {
       pasteboard.clearContents()
@@ -1150,7 +1154,8 @@ extension SurfaceView {
     }
     if let sel = effect.selection {
       surface.setSelection(
-        startRow: sel.startRow, startCol: sel.startCol, endRow: sel.endRow, endCol: sel.endCol,
+        startRow: grid.historyRow(sel.startRow), startCol: sel.startCol,
+        endRow: grid.historyRow(sel.endRow), endCol: sel.endCol,
         rectangle: sel.rectangle)
     } else if effect.clearSelection {
       surface.clearSelection()
