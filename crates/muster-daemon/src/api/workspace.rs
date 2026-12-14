@@ -45,14 +45,20 @@ fn get(shared: &Shared, caller: &Caller, correlation: String) {
         // Another machine's daemon is never told what this workstation's windows hold.
         Reach::OwnOnly => None,
     };
-    let answer = match workspace {
-        Some(workspace) => api::Answer {
+    let answer = if let Some(workspace) = workspace {
+        api::Answer {
             correlation,
             outcome: api::Outcome::Done.into(),
             detail: Some(api::answer::Detail::Workspace(workspace)),
             ..api::Answer::default()
-        },
-        None => super::refused(correlation, api::Refusal::Unavailable, KEEPS_NONE),
+        }
+    } else {
+        let why = match caller.reach {
+            Reach::Linked => shared.workspace.now().err(),
+            Reach::OwnOnly => None,
+        };
+        let why = why.unwrap_or_else(|| KEEPS_NONE.to_string());
+        super::refused(correlation, api::Refusal::Unavailable, why)
     };
     shared.api.answer(caller.connection, answer);
 }
