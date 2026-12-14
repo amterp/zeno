@@ -167,11 +167,8 @@ struct PaneActionTests {
   }
 
   @MainActor
-  @Test("a divider between two machines' panes is named by the tab's whole tree, with no daemon")
-  func aDragAcrossMachinesNamesTheTab() async {
-    // A tab spanning machines is one tree, so the line between a laptop pane and a devenv pane
-    // is a split like any other and belongs to neither machine. The core finds what it divides
-    // from the tab and the path; a daemon named here would be one machine's guess.
+  @Test("a divider in a zoomed split names the drawn path and the tab, with no daemon")
+  func aDragAcrossMachinesNamesTheTab() async throws {
     let recorder = recorder()
     let tab = TabView(frame: NSRect(x: 0, y: 0, width: 400, height: 300), surfaces: paneSurfaces())
     tab.apply(
@@ -181,12 +178,14 @@ struct PaneActionTests {
           axis: .columns, ratio: 0.5,
           first: .pane(.init(daemon: "local", paneID: "w1:p1", linkSocketPath: "/tmp/a.sock")),
           second: .pane(.init(daemon: "devenv", paneID: "w1:p2", linkSocketPath: "/tmp/b.sock"))),
-        keyboard: PaneKey(daemon: "local", pane: "w1:p1")))
+        keyboard: PaneKey(daemon: "local", pane: "w1:p1"), zoomedCount: 2, tabTileCount: 3,
+        zoomedPaneIDs: ["w1:p1", "w1:p2"]))
     let before = recorder.requests.count
 
     tab.layoutSubtreeIfNeeded()
-    let divider = tab.subviews.compactMap { $0 as? DividerView }.first
-    divider?.onDrag?(0.3)
+    #expect(tab.onScreen.map(\.pane).sorted() == ["w1:p1", "w1:p2"])
+    let divider = try #require(tab.subviews.compactMap { $0 as? DividerView }.first)
+    divider.onDrag?(0.3)
 
     // Awaited, because a divider position leaves on a background queue rather than inline -
     // that is what keeps a drag from stalling the main thread once per frame.

@@ -111,7 +111,8 @@ public final class MusterWindow: NSObject {
   /// devenv row for a laptop pane.
   private var keyboardKey: PaneKey?
 
-  private var zoomed = false
+  private var zoomedCount = 0
+  private var tabTileCount = 0
   private var problem: String?
 
   /// Everything the core says is wrong with this window. Held so the title can count them when
@@ -479,9 +480,11 @@ public final class MusterWindow: NSObject {
 
     keyboardPane = contents.keyboard?.pane
     keyboardKey = contents.keyboard
+    sidebar.activeZoom = contents.tab.map { ($0, contents.zoomedPaneIDs) }
+    zoomedCount = contents.zoomedCount
+    tabTileCount = contents.tabTileCount
     applyConversationMembers()
     sidebar.apply(roster: roster, agents: agents, keyboard: keyboardKey)
-    zoomed = contents.zoomed
     empty.apply(showing: contents.tab != nil && (contents.tree != nil || contents.floating.isEmpty))
     applyTitle()
   }
@@ -1017,7 +1020,8 @@ public final class MusterWindow: NSObject {
   private func applyTitle() {
     let (daemon, state, detail) = worstHealth
     window.title = PaneAppearance.title(
-      paneID: keyboardPane, zoomed: zoomed, health: state, detail: detail, daemon: daemon,
+      paneID: keyboardPane, zoomedCount: zoomedCount, tabTileCount: tabTileCount,
+      health: state, detail: detail, daemon: daemon,
       problem: problem, rendererCheck: rendererCheck,
       unseenProblems: split.sidebarVisible ? 0 : outstanding.count)
   }

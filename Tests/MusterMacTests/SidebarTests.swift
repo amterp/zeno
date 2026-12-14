@@ -92,6 +92,50 @@ struct SidebarTests {
     #expect(read.panes.first?.color == "#315864")
   }
 
+  @MainActor
+  @Test("zoom selection, keyboard focus and numbered chords have separate marks")
+  func zoomSelectionKeepsTheNumberedChord() throws {
+    let pane = Roster.Pane(
+      key: PaneKey(daemon: "local", pane: "p1"), press: 1, label: "otter", onScreen: true,
+      zoomSelected: true)
+    var row = SidebarModel.paneRow(
+      pane, in: "t1", agent: "idle", now: Date(), presses: (0, 1), onScreen: true,
+      hasKeyboard: true)
+    let view = SidebarRowView()
+    view.frame = CGRect(x: 0, y: 0, width: 200, height: 50)
+    view.show(row)
+    view.layoutSubtreeIfNeeded()
+    #expect(view.marksKeyboard)
+    #expect(view.marksZoomSelection)
+    #expect(view.shownKeys == [1])
+    let key = try #require(view.keyFrames.first)
+    #expect(!view.firstLineFrame.intersects(key))
+
+    row.zoomSelected = false
+    view.show(row)
+    #expect(view.marksKeyboard)
+    #expect(!view.marksZoomSelection)
+    #expect(view.shownKeys == [1])
+  }
+
+  @Test("only tiles covered by the drawn zoom are dimmed")
+  func coveredRowsFollowTheDrawnZoom() {
+    let panes = ["shown", "covered", "float"].map { id in
+      Roster.Pane(
+        key: PaneKey(daemon: "local", pane: id), label: id, onScreen: true,
+        floatingMinimized: id == "float" ? false : nil)
+    }
+    let active = Roster.Tab(
+      id: "t1", place: 1, label: "Active", onScreen: true, panes: panes,
+      zoomedPaneIDs: ["covered"], tabTileCount: 2)
+    let inactive = Roster.Tab(
+      id: "t2", place: 2, label: "Inactive", onScreen: false,
+      panes: [pane("local", "other")])
+    let rows = SidebarModel.rows(
+      roster: roster([active, inactive]), agents: [:], activeZoom: ("t1", ["shown"]))
+    #expect(rows.filter(\.coveredByZoom).compactMap { $0.pane?.pane } == ["covered"])
+  }
+
   @Test("the asking list keeps the core's entry")
   func readsAskingEntry() {
     var entry = Muster_AskingEntry()

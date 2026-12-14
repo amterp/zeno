@@ -178,7 +178,7 @@ struct PaneChromeTests {
   @Test("a stale backend is admitted in the title")
   func staleIsVisible() {
     let title = PaneAppearance.title(
-      paneID: "w1:p1", zoomed: false, health: "stale",
+      paneID: "w1:p1", health: "stale",
       detail: "the daemon closed the connection")
     #expect(title.contains("w1:p1"))
     // The failure this exists to prevent: a window rendering an hour-old session as though
@@ -192,7 +192,7 @@ struct PaneChromeTests {
     // "stale" leaves the reader to guess whether their local shell or their VPN is the
     // problem, and those are very different next actions.
     let title = PaneAppearance.title(
-      paneID: "w1:p1", zoomed: false, health: "stale", detail: "the connection dropped",
+      paneID: "w1:p1", health: "stale", detail: "the connection dropped",
       daemon: "devenv")
     #expect(title.contains("stale devenv"))
     #expect(title.contains("the connection dropped"))
@@ -201,7 +201,7 @@ struct PaneChromeTests {
   @Test("a healthy window says nothing about its health")
   func connectedIsQuiet() {
     let title = PaneAppearance.title(
-      paneID: "w1:p1", zoomed: false, health: "connected", detail: "")
+      paneID: "w1:p1", health: "connected", detail: "")
     #expect(title == "muster - w1:p1")
   }
 
@@ -211,11 +211,11 @@ struct PaneChromeTests {
     // too narrow for one used to report a broken config exactly the way Muster used to: not at
     // all. The title has no room for the sentence, so it says there is one.
     let one = PaneAppearance.title(
-      paneID: "w1:p1", zoomed: false, health: "connected", detail: "", unseenProblems: 1)
+      paneID: "w1:p1", health: "connected", detail: "", unseenProblems: 1)
     #expect(one == "muster - w1:p1 · 1 problem")
 
     let several = PaneAppearance.title(
-      paneID: "w1:p1", zoomed: false, health: "connected", detail: "", unseenProblems: 3)
+      paneID: "w1:p1", health: "connected", detail: "", unseenProblems: 3)
     #expect(several == "muster - w1:p1 · 3 problems")
   }
 
@@ -224,7 +224,7 @@ struct PaneChromeTests {
     // Zero rather than a count, because the window passes zero whenever the roster is on
     // screen. Saying it twice would spend the title's one line on something already readable.
     let title = PaneAppearance.title(
-      paneID: "w1:p1", zoomed: false, health: "connected", detail: "", unseenProblems: 0)
+      paneID: "w1:p1", health: "connected", detail: "", unseenProblems: 0)
     #expect(title == "muster - w1:p1")
   }
 
@@ -233,7 +233,7 @@ struct PaneChromeTests {
     // The launch case. A config refused before any pane exists is the worst moment to be
     // quiet, and that branch of the title is a different one.
     let title = PaneAppearance.title(
-      paneID: nil, zoomed: false, health: "connected", detail: "", unseenProblems: 1)
+      paneID: nil, health: "connected", detail: "", unseenProblems: 1)
     #expect(title.contains("1 problem"))
   }
 
@@ -241,8 +241,12 @@ struct PaneChromeTests {
   func zoomIsAdmitted() {
     // The other panes are still there and still running. Without this the user has no way to
     // learn why they vanished, and nothing to undo.
-    let title = PaneAppearance.title(paneID: "w1:p1", zoomed: true, health: "connected", detail: "")
-    #expect(title.contains("zoomed"))
+    let title = PaneAppearance.title(
+      paneID: "w1:p1", zoomedCount: 1, health: "connected", detail: "")
+    #expect(title == "muster - w1:p1 · zoomed")
+    let multiple = PaneAppearance.title(
+      paneID: "w1:p1", zoomedCount: 2, tabTileCount: 5, health: "connected", detail: "")
+    #expect(multiple == "muster - w1:p1 · zoomed (2 of 5)")
   }
 
   @MainActor
@@ -319,7 +323,7 @@ struct PaneChromeTests {
   func rendererCheckIsLabeled() {
     #expect(
       PaneAppearance.title(
-        paneID: nil, zoomed: false, health: "disconnected", detail: "", rendererCheck: true
+        paneID: nil, health: "disconnected", detail: "", rendererCheck: true
       ).contains("renderer check"))
   }
 
@@ -329,7 +333,7 @@ struct PaneChromeTests {
     // nobody asked for, the other is a window a keystroke refills. Titling the second as the
     // first told a user their ordinary window had turned into something else.
     let title = PaneAppearance.title(
-      paneID: nil, zoomed: false, health: "connected", detail: "", daemon: "local")
+      paneID: nil, health: "connected", detail: "", daemon: "local")
     #expect(title == "muster - no panes")
   }
 
@@ -338,7 +342,7 @@ struct PaneChromeTests {
     // The likeliest reason a window has no panes and nobody closed any. Without this the
     // window that lost its devenv and the window somebody emptied read the same.
     let title = PaneAppearance.title(
-      paneID: nil, zoomed: false, health: "disconnected", detail: "", daemon: "devenv")
+      paneID: nil, health: "disconnected", detail: "", daemon: "devenv")
     #expect(title.contains("no panes"))
     #expect(title.contains("disconnected devenv"))
   }

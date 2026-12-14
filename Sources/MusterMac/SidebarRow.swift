@@ -51,6 +51,7 @@ final class SidebarRowView: NSView {
   private let outlineLayer = CAShapeLayer()
   private let tintLayer = CALayer()
   private let highlight = CALayer()
+  private let zoomOutline = CALayer()
   private let edgeBar = CALayer()
   /// A state's small dot on a folded Hidden caption, where an icon would be too much.
   private let dot = CALayer()
@@ -131,6 +132,7 @@ final class SidebarRowView: NSView {
   /// Whether this row carries the keyboard marker.
   var marksKeyboard: Bool { highlight.superlayer != nil }
   var keyboardMarkFrame: CGRect? { marksKeyboard ? highlight.frame : nil }
+  var marksZoomSelection: Bool { zoomOutline.superlayer != nil }
 
   /// What a machine heading's second line says, or nil when the row has none.
   var shownSubtitle: String? { subtitle.superview == nil ? nil : subtitle.stringValue }
@@ -260,6 +262,8 @@ final class SidebarRowView: NSView {
     tintLayer.cornerRadius = 8
     highlight.cornerRadius = 8
     highlight.borderWidth = 1.5
+    zoomOutline.cornerRadius = 6
+    zoomOutline.borderWidth = 1
     edgeBar.cornerRadius = 1.5
     // A square rather than a circle, and at the far edge rather than beside the name: the dot
     // by the name is the agent's state, and a second round mark in a second color beside it
@@ -297,7 +301,9 @@ final class SidebarRowView: NSView {
     indent = (row.isPane ? 1 : 0) + row.depth
     isPaneRow = row.isPane
     layerColors = []
-    for layer in [panelLayer, outlineLayer, tintLayer, highlight, edgeBar, dot, swatch, icon] {
+    for layer in [
+      panelLayer, outlineLayer, tintLayer, highlight, zoomOutline, edgeBar, dot, swatch, icon,
+    ] {
       layer.removeFromSuperlayer()
     }
     callsignChip?.removeFromSuperview()
@@ -352,6 +358,10 @@ final class SidebarRowView: NSView {
       highlight.borderColor = palette.accent.color.cgColor
       backgrounds.append(highlight)
     }
+    if row.zoomSelected {
+      zoomOutline.borderColor = palette.accentText.color.cgColor
+      backgrounds.append(zoomOutline)
+    }
     if row.isTinted {
       paint(edgeBar, PaneAppearance.borderColor(state: row.state))
       backgrounds.append(edgeBar)
@@ -404,7 +414,7 @@ final class SidebarRowView: NSView {
       // rather than "gone", which is the difference between a row worth clicking and one that
       // looks broken.
       let color =
-        row.onScreen
+        row.onScreen && !row.coveredByZoom
         ? palette.text.pushed(
           toward: palette.text, until: ChromePalette.minimumContrast, on: [background]
         ).color
@@ -840,6 +850,7 @@ final class SidebarRowView: NSView {
     let side: CGFloat = shown?.tabBlock == nil ? 4 : 10
     let marked = bounds.insetBy(dx: side, dy: 1)
     highlight.frame = marked
+    zoomOutline.frame = marked.insetBy(dx: 2, dy: 2)
     if isPaneRow {
       layoutPaneRow(marked: marked)
     } else {

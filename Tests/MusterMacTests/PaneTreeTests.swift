@@ -281,7 +281,7 @@ struct WindowContentsTests {
     #expect(contents.machines["devenv"]?.socket == "/tmp/muster-devenv.sock")
     #expect(contents.machines["devenv"]?.remote == true)
     #expect(contents.machines["local"]?.remote == false)
-    #expect(!contents.zoomed)
+    #expect(contents.zoomedCount == 0)
     guard case .split(let axis, let ratio, _, _) = contents.tree else {
       Issue.record("expected a split")
       return
@@ -290,18 +290,18 @@ struct WindowContentsTests {
     #expect(abs(ratio - 0.25) < 0.001)
   }
 
-  @Test("a zoomed tab is drawn as the one pane filling it")
-  func aZoomIsResolvedToItsPane() {
-    // The core publishes the whole tree and names the zoomed pane beside it, so the tab's
-    // arrangement survives the zoom; what is drawn is the one pane, whichever machine runs it.
+  @Test("a singleton zoom uses the tree the core already restricted")
+  func aSingletonZoomKeepsItsTree() {
     var changed = Muster_ViewChanged()
-    changed.tree = treeSplit(
-      "columns", 0.5, treeLeaf(viewPane("w1:p1")), treeLeaf(viewPane("w1:p2"), on: "devenv"))
+    changed.tree = treeLeaf(viewPane("w1:p2"), on: "devenv")
     changed.zoomedPaneID = "w1:p2"
+    changed.zoomedPaneIds = ["w1:p2"]
+    changed.zoomedCount = 1
+    changed.tabTileCount = 2
 
     let contents = WindowContents(changed)
 
-    #expect(contents.zoomed)
+    #expect(contents.zoomedCount == 1)
     #expect(contents.panes == [PaneKey(daemon: "devenv", pane: "w1:p2")])
   }
 
@@ -331,16 +331,28 @@ struct WindowContentsTests {
     #expect(frames?.dividers.count == 1)
   }
 
-  @Test("a zoom on a pane the tree does not hold draws the whole tree")
-  func aZoomOnNoLeafFillsNothing() {
+  @Test("a multi-pane zoom preserves both drawn tiles and their divider")
+  func aMultiPaneZoomKeepsItsTree() {
     var changed = Muster_ViewChanged()
+    var selected = viewPane("w1:p2")
+    selected.zoomSelected = true
     changed.tree = treeSplit(
-      "columns", 0.5, treeLeaf(viewPane("w1:p1")), treeLeaf(viewPane("w1:p2")))
-    changed.zoomedPaneID = "w1:p9"
+      "columns", 0.5, treeLeaf(viewPane("w1:p1")),
+      treeLeaf(selected, on: "devenv"))
+    changed.zoomedCount = 2
+    changed.tabTileCount = 5
+    changed.zoomedPaneIds = ["w1:p1", "w1:p2"]
+    changed.keyboardPaneID = "w1:p2"
 
     let contents = WindowContents(changed)
 
-    #expect(!contents.zoomed)
-    #expect(contents.panes?.count == 2)
+    #expect(contents.zoomedCount == 2)
+    #expect(contents.tabTileCount == 5)
+    #expect(contents.zoomedPaneIDs == ["w1:p1", "w1:p2"])
+    #expect(contents.keyboard == PaneKey(daemon: "devenv", pane: "w1:p2"))
+    #expect(contents.leaves.filter(\.zoomSelected).map(\.paneID) == ["w1:p2"])
+    let frames = contents.tree?.frames(in: CGRect(x: 0, y: 0, width: 400, height: 300))
+    #expect(frames?.panes.map(\.paneID) == ["w1:p1", "w1:p2"])
+    #expect(frames?.dividers.map(\.path) == [[]])
   }
 }

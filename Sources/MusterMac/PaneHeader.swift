@@ -103,6 +103,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   // What a test reads, which is what somebody would see rather than what was meant.
   var shownRow: SidebarModel.Row? { shown }
   var shownKeys: [Int] { keys.map(\.value) }
+  var marksZoomSelection: Bool { (layer?.borderWidth ?? 0) > 0 }
   var shownIcon: String? {
     if canvasIcon.superview != nil { return "canvas" }
     return icon.superlayer == nil ? nil : icon.state
@@ -182,6 +183,18 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     if PaneAppearance.configured.colors.header.raised != nil { recolor() }
   }
 
+  var zoomSelected = false {
+    didSet {
+      guard zoomSelected != oldValue else { return }
+      updateZoomOutline(ChromePalette.current(for: effectiveAppearance).header)
+    }
+  }
+
+  private func updateZoomOutline(_ palette: ChromePalette.Surface) {
+    layer?.borderColor = zoomSelected ? palette.accentText.color.cgColor : nil
+    layer?.borderWidth = zoomSelected ? 1 : 0
+  }
+
   private func draw() {
     for layer in [tintLayer, edgeBar, icon] { layer.removeFromSuperlayer() }
     callsignChip?.removeFromSuperview()
@@ -202,6 +215,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     }
     let chrome = ChromePalette.current(for: effectiveAppearance)
     let palette = chrome.header
+    updateZoomOutline(palette)
     let overrides = PaneAppearance.configured.colors.header
     let usesRaised = focused && overrides.raised != nil
     let background = usesRaised ? palette.raised : palette.background

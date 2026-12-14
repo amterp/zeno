@@ -29,8 +29,7 @@ public struct WindowContents: Equatable {
   /// The tab on screen, or nil when this window holds none it may open onto.
   public let tab: String?
 
-  /// The tab as it is drawn: its whole tree over every machine it spans, or the one pane
-  /// filling it while it is zoomed.
+  /// The tree the core draws, restricted to the tiles visible in this window.
   ///
   /// Nil while no machine has said how the tab is arranged, which is an ordinary moment and a
   /// different answer from a tab with no panes: a window told nil leaves its surfaces alone,
@@ -38,9 +37,9 @@ public struct WindowContents: Equatable {
   public let tree: PaneTree?
   public let floating: [FloatingPane]
 
-  /// Whether `tree` is one pane filling the tab rather than its whole tree, which the chrome
-  /// says: a zoomed tab and a tab with one pane are otherwise the same on screen.
-  public let zoomed: Bool
+  public let zoomedCount: Int
+  public let tabTileCount: Int
+  public let zoomedPaneIDs: Set<String>
 
   /// The pane the keyboard feeds. Nil when none does, which is what a window with no daemon
   /// behind it looks like.
@@ -54,13 +53,16 @@ public struct WindowContents: Equatable {
   public let conversation: ConversationGroup?
 
   public init(
-    tab: String?, tree: PaneTree?, zoomed: Bool = false, keyboard: PaneKey?,
+    tab: String?, tree: PaneTree?, keyboard: PaneKey?,
     machines: [String: Machine] = [:], conversation: ConversationGroup? = nil,
-    floating: [FloatingPane] = []
+    floating: [FloatingPane] = [], zoomedCount: Int = 0, tabTileCount: Int = 0,
+    zoomedPaneIDs: Set<String> = []
   ) {
     self.tab = tab
     self.tree = tree
-    self.zoomed = zoomed
+    self.zoomedCount = zoomedCount
+    self.tabTileCount = tabTileCount
+    self.zoomedPaneIDs = zoomedPaneIDs
     self.keyboard = keyboard
     self.machines = machines
     self.conversation = conversation
@@ -129,7 +131,9 @@ extension Roster.Tab {
       folded: tab.folded,
       color: tab.color,
       nestedHelpers: tab.nestedHelpers,
-      panes: tab.panes.map(Roster.Pane.init))
+      panes: tab.panes.map(Roster.Pane.init),
+      zoomedPaneIDs: Set(tab.zoomedPaneIds),
+      tabTileCount: Int(tab.tabTileCount))
   }
 }
 
@@ -172,7 +176,8 @@ extension Roster.Pane {
       canvas: canvas,
       conversationBody: conversation,
       color: pane.color,
-      floatingMinimized: pane.hasFloating ? pane.floating.minimized : nil)
+      floatingMinimized: pane.hasFloating ? pane.floating.minimized : nil,
+      zoomSelected: pane.zoomSelected)
   }
 }
 
@@ -263,11 +268,12 @@ public indirect enum PaneTree: Equatable {
     public let bridgeRestarts: UInt32
     public let canvas: CanvasInfo?
     public let conversation: ConversationGroup?
+    public let zoomSelected: Bool
 
     public init(
       daemon: String = "local", paneID: String, linkSocketPath: String?,
       fontSizeOffset: Int32 = 0, bridgeRestarts: UInt32 = 0, canvas: CanvasInfo? = nil,
-      conversation: ConversationGroup? = nil
+      conversation: ConversationGroup? = nil, zoomSelected: Bool = false
     ) {
       // Defaulted so that a test describing a window on one machine does not have to say which.
       self.daemon = daemon
@@ -279,6 +285,7 @@ public indirect enum PaneTree: Equatable {
       self.bridgeRestarts = bridgeRestarts
       self.canvas = canvas
       self.conversation = conversation
+      self.zoomSelected = zoomSelected
     }
 
     public var key: PaneKey { PaneKey(daemon: daemon, pane: paneID) }
@@ -430,21 +437,15 @@ extension PaneTree {
 
 extension WindowContents {
   init(_ changed: Muster_ViewChanged) {
-    let whole = changed.hasTree ? PaneTree(changed.tree) : nil
+    let tree = changed.hasTree ? PaneTree(changed.tree) : nil
     let floating = changed.floating.compactMap(FloatingPane.init)
-    // Resolved here, so a window that draws `tree` paints the one pane filling a zoomed tab. A
-    // zoom on a pane the tree does not hold fills nothing, and the whole tree is drawn.
-    let filling =
-      changed.zoomedPaneID.isEmpty
-      ? nil : whole?.leaves.first { $0.paneID == changed.zoomedPaneID }
     // Pane ids are unique across machines, so the keyboard's machine is the leaf's.
     let keyboard =
-      ((whole?.leaves ?? []) + floating.filter { !$0.minimized }.flatMap { $0.leaf.leaves })
+      ((tree?.leaves ?? []) + floating.filter { !$0.minimized }.flatMap { $0.leaf.leaves })
       .first { $0.paneID == changed.keyboardPaneID }
     self.init(
       tab: changed.tabID.isEmpty ? nil : changed.tabID,
-      tree: filling.map(PaneTree.pane) ?? whole,
-      zoomed: filling != nil,
+      tree: tree,
       keyboard: keyboard?.key,
       machines: Dictionary(
         changed.machines.map { machine in
@@ -459,7 +460,10 @@ extension WindowContents {
       conversation: changed.conversationGroup.isEmpty
         ? nil
         : ConversationGroup(daemon: changed.conversationDaemonID, group: changed.conversationGroup),
-      floating: floating)
+      floating: floating,
+      zoomedCount: Int(changed.zoomedCount),
+      tabTileCount: Int(changed.tabTileCount),
+      zoomedPaneIDs: Set(changed.zoomedPaneIds))
   }
 }
 
@@ -500,7 +504,8 @@ extension PaneTree {
           fontSizeOffset: pane.fontSizeOffset,
           bridgeRestarts: pane.bridgeRestarts,
           canvas: pane.hasCanvas ? CanvasInfo(pane.canvas) : nil,
-          conversation: pane.hasConversation ? ConversationGroup(pane.conversation) : nil))
+          conversation: pane.hasConversation ? ConversationGroup(pane.conversation) : nil,
+          zoomSelected: pane.zoomSelected))
     case .unreachable(let placeholder):
       self = .unreachable(Placeholder(daemon: placeholder.daemonID, paneID: placeholder.paneID))
     case .split(let split):

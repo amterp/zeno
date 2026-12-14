@@ -179,7 +179,8 @@ public enum PaneAppearance {
   /// that there is something, and a window too narrow for a roster would otherwise be a window
   /// that says nothing at all.
   public static func title(
-    paneID: String?, zoomed: Bool, health: String, detail: String, daemon: String = "",
+    paneID: String?, zoomedCount: Int = 0, tabTileCount: Int = 0,
+    health: String, detail: String, daemon: String = "",
     problem: String? = nil, rendererCheck: Bool = false, unseenProblems: Int = 0
   ) -> String {
     guard let paneID, !paneID.isEmpty else {
@@ -191,8 +192,10 @@ public enum PaneAppearance {
         + counted(problems: unseenProblems)
     }
     var title = "muster - \(paneID)"
-    if zoomed {
+    if zoomedCount == 1 {
       title += " · zoomed"
+    } else if zoomedCount > 1 {
+      title += " · zoomed (\(zoomedCount) of \(tabTileCount))"
     }
     return title + reported(health: health, detail: detail, daemon: daemon)
       + counted(problems: unseenProblems)

@@ -172,6 +172,23 @@ private func header(
 @Suite("pane headers")
 @MainActor
 struct PaneHeaderTests {
+  @MainActor
+  @Test("a header can draw zoom selection alongside its numbered chord")
+  func zoomSelectionKeepsTheNumberedChord() {
+    let header = PaneHeaderView(frame: CGRect(x: 0, y: 0, width: 200, height: 24))
+    let pane = Roster.Pane(
+      key: PaneKey(daemon: "local", pane: "p1"), label: "otter", onScreen: true)
+    header.show(
+      SidebarModel.paneRow(
+        pane, in: "t1", agent: "idle", now: Date(), presses: (0, 1), onScreen: true))
+    header.zoomSelected = true
+    #expect(header.marksZoomSelection)
+    #expect(header.shownKeys == [1])
+
+    header.zoomSelected = false
+    #expect(!header.marksZoomSelection)
+    #expect(header.shownKeys == [1])
+  }
   @Test("a blocked pane's header carries its chord, a shape, who it is and how long it has waited")
   func aBlockedHeader() throws {
     let row = testHeaderRow("w1:p1", state: "blocked", since: 300, tabPress: 2, press: 3)

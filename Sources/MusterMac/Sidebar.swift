@@ -84,6 +84,7 @@ public struct Roster: Equatable {
     public let conversationBody: ConversationGroup?
     public let floatingMinimized: Bool?
     public let color: String
+    public let zoomSelected: Bool
 
     public init(
       key: PaneKey, place: Int = 0, tabPress: Int = 0, press: Int = 0, label: String,
@@ -94,7 +95,7 @@ public struct Roster: Equatable {
       parent: String = "", under: String = "", helperOrder: UInt32 = 0, helpersOpen: Bool = false,
       canvas: CanvasInfo? = nil,
       conversationBody: ConversationGroup? = nil, color: String = "",
-      floatingMinimized: Bool? = nil
+      floatingMinimized: Bool? = nil, zoomSelected: Bool = false
     ) {
       self.key = key
       self.place = place
@@ -120,6 +121,7 @@ public struct Roster: Equatable {
       self.conversationBody = conversationBody
       self.color = color
       self.floatingMinimized = floatingMinimized
+      self.zoomSelected = zoomSelected
     }
   }
 
@@ -153,7 +155,7 @@ public struct Roster: Equatable {
     public let label: String
 
     /// Whether a region is showing this tab right now. Not the same question as any of its
-    /// panes being on screen - a zoomed tab is on screen while all but one of them are not.
+    /// panes being on screen, since zoom can cover some of them.
     public let onScreen: Bool
 
     /// The name somebody gave this tab, empty when nobody has. What a rename starts from -
@@ -163,12 +165,14 @@ public struct Roster: Equatable {
     public let color: String
     public let nestedHelpers: Bool
     public let panes: [Pane]
+    public let zoomedPaneIDs: Set<String>
+    public let tabTileCount: Int
 
     public init(
       id: String, daemons: [String] = [], place: Int, press: Int = 0, armed: Bool = false,
       label: String, onScreen: Bool, givenName: String = "", folded: Bool = false,
       color: String = "", nestedHelpers: Bool = false,
-      panes: [Pane]
+      panes: [Pane], zoomedPaneIDs: Set<String> = [], tabTileCount: Int = 0
     ) {
       self.id = id
       self.daemons = daemons
@@ -182,6 +186,8 @@ public struct Roster: Equatable {
       self.color = color
       self.nestedHelpers = nestedHelpers
       self.panes = panes
+      self.zoomedPaneIDs = zoomedPaneIDs
+      self.tabTileCount = tabTileCount
     }
   }
 
@@ -514,6 +520,8 @@ public enum SidebarModel {
     /// Carries the keyboard highlight for the row's pane or a helper under its closed list.
     /// A folded tab caption carries it when its parent's row is folded away.
     public var hasKeyboard: Bool
+    public var zoomSelected = false
+    public var coveredByZoom = false
 
     /// How many presses this row leaves room for, whether or not it carries them.
     ///
@@ -709,7 +717,8 @@ public enum SidebarModel {
   public static func rows(
     roster: Roster, agents: [PaneKey: PaneAgent], keyboard: PaneKey? = nil,
     groups: [MessageGroup] = [], hiddenCollapsed: Bool = false, helpersOpen: Set<PaneKey> = [],
-    members: Set<PaneKey> = [], now: Date = Date()
+    members: Set<PaneKey> = [], now: Date = Date(),
+    activeZoom: (tab: String, paneIDs: Set<String>)? = nil
   ) -> [Row] {
     // Reserved from what a kind of row can carry in this window rather than from what each row
     // happens to carry, so the column is a property of the list - which is the whole point of
@@ -736,6 +745,12 @@ public enum SidebarModel {
     }
     func name(_ pane: Roster.Pane) -> String {
       pane.callsign.isEmpty ? pane.label : pane.callsign
+    }
+    func coveredByZoom(_ pane: Roster.Pane, in tab: String) -> Bool {
+      guard let activeZoom, activeZoom.tab == tab, pane.floatingMinimized == nil else {
+        return false
+      }
+      return !activeZoom.paneIDs.isEmpty && !activeZoom.paneIDs.contains(pane.key.pane)
     }
     func everyHelper(of parent: Roster.Pane) -> [(helper: Helper, madeBy: String)] {
       let ordered = (under[parent.key.pane] ?? []).sorted {
@@ -786,6 +801,7 @@ public enum SidebarModel {
           machine: mark(helper.pane.key.daemon), hidden: helper.hidden, depth: 1,
           member: members.contains(helper.pane.key))
         row.isHelper = true
+        row.coveredByZoom = !helper.hidden && coveredByZoom(helper.pane, in: helper.tab)
         rows.append(row)
       }
     }
@@ -817,6 +833,7 @@ public enum SidebarModel {
             hasKeyboard: pane.key == keyboard, reservedPresses: twoPress ? 2 : 0,
             machine: mark(pane.key.daemon), isSecondPress: tab.armed,
             member: members.contains(pane.key)))
+        rows[rows.count - 1].coveredByZoom = coveredByZoom(pane, in: tab.id)
         appendHelpers(of: pane)
       }
       let last = rows.count - 1
@@ -896,6 +913,7 @@ public enum SidebarModel {
       stateLine: group == nil ? stateLine(for: agent, now: now) : "")
     row.title = pane.subtitle
     row.paneColor = pane.color
+    row.zoomSelected = pane.zoomSelected
     return row
   }
 
@@ -1724,6 +1742,7 @@ public final class SidebarView: NSView {
 
   /// What the list was last given, kept so that a minute passing can draw it again.
   private var inputs: (roster: Roster, agents: [PaneKey: PaneAgent], keyboard: PaneKey?)?
+  var activeZoom: (tab: String, paneIDs: Set<String>)?
 
   /// The time rows measure how long a state has held against. Replaceable so that a test can let
   /// a minute pass without waiting for one.
@@ -1754,7 +1773,7 @@ public final class SidebarView: NSView {
     let fresh = SidebarModel.rows(
       roster: inputs.roster, agents: inputs.agents, keyboard: inputs.keyboard, groups: groups,
       hiddenCollapsed: hiddenCollapsed, helpersOpen: helpersOpen, members: conversationMembers,
-      now: clock())
+      now: clock(), activeZoom: activeZoom)
     let previous = rows
     rows = fresh
     defer { onShowsTimeChanged?() }
