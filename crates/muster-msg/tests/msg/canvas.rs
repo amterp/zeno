@@ -85,6 +85,14 @@ fn members(messaging: &Messaging<Memory>, group: &str) -> Vec<String> {
     found.map(|summary| summary.members).unwrap_or_default()
 }
 
+#[test]
+fn the_first_post_from_a_linked_canvas_rings_under_its_callsign() {
+    let mut messaging = Messaging::new(Memory::default());
+    let canvas = CanvasPost { canvas: "p7@devenv", callsign: Some("sage@devenv"), ..says("sent") };
+    let posted = from_canvas(&mut messaging, None, &canvas).unwrap();
+    assert_eq!(posted.wakes[0].notice.from, ["sage@devenv"]);
+}
+
 /// The groups holding the canvas's participant, which must be none.
 fn groups_of_the_canvas(messaging: &Messaging<Memory>) -> Vec<String> {
     let holds = |members: &[String]| members.iter().any(|member| member == "p7");
