@@ -681,7 +681,7 @@ final class CanvasView: NSView, PaneContent {
         "pane": pane.pane, "revision": String(collected.revision),
         "scripts": collected.errors == nil ? "off" : "on",
         "count": String(collected.errors?.errors.count ?? 0),
-        "truncated": String(collected.errors?.truncated ?? false),
+        "errors_truncated": String(collected.errors?.truncated ?? false),
       ])
   }
 
