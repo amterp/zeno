@@ -51,6 +51,8 @@ The program, saved as `~/bin/sprocket`:
     def serve_wake_socket():
         """Prints each message written to the session's socket, one JSON line apiece."""
         path = f"/tmp/sprocket-{os.getpid()}.sock"
+        if os.path.exists(path):
+            os.remove(path)  # a killed Sprocket that had this process id left it
         server = socket.socket(socket.AF_UNIX)
         server.bind(path)
         atexit.register(os.remove, path)

@@ -228,6 +228,14 @@ fn the_guide_s_harness_is_checked_installed_and_detected_as_it_says() {
     let detected = guide.shown(&guide.muster(&["pane", "detect", "--pane", "p1"]));
     let guide_s = as_shown(&answer_to("muster pane detect --pane otter")).replace("otter", "p1");
     assert_eq!(detected, guide_s);
+
+    // Ctrl-D, since one killed with its pane leaves its socket behind.
+    guide.daemon.type_into("p1", "\u{4}");
+    until(
+        "Sprocket to end",
+        || state(&mut control).is_some_and(|(harness, _)| harness.is_none()),
+        || screen_text(&mut guide.daemon.connect(), "p1"),
+    );
 }
 
 /// A message written to Sprocket's socket in the form its `[wake_socket]` declares is printed, so the
@@ -248,13 +256,16 @@ fn the_guide_s_wake_socket_declaration_reaches_its_program() {
     let wake = adapter["wake_socket"]["wake"].as_str().unwrap();
 
     let mut sprocket = Ended(
-        Command::new("python3")
+        // Started with a file at its socket's path, as a killed Sprocket leaves one for the next
+        // to be given its process id.
+        Command::new("sh")
+            .args(["-c", "touch /tmp/sprocket-$$.sock; exec python3 \"$0\" 2>&1"])
             .arg(&program)
             .env("SPROCKET_HOME", root.join("no-hooks"))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
-            .expect("python3 runs"),
+            .expect("sh runs"),
     );
     let printed = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
     let out = BufReader::new(sprocket.0.stdout.take().unwrap());
@@ -274,7 +285,10 @@ fn the_guide_s_wake_socket_declaration_reaches_its_program() {
             connection = std::os::unix::net::UnixStream::connect(&socket).ok();
             connection.is_some()
         },
-        || format!("Sprocket printed: {}", printed.lock().unwrap()),
+        || {
+            let ended = sprocket.0.try_wait();
+            format!("Sprocket has ended: {ended:?}. It printed: {}", printed.lock().unwrap())
+        },
     );
     let message = "hello from the guide's test";
     let line = wake.replace("{text:json}", &serde_json::to_string(message).unwrap());
@@ -288,7 +302,9 @@ fn the_guide_s_wake_socket_declaration_reaches_its_program() {
         || printed.lock().unwrap().contains(&wanted),
         || format!("Sprocket printed: {}", printed.lock().unwrap()),
     );
-    drop(sprocket);
+    drop(sprocket.0.stdin.take());
+    until("Sprocket to end with its input", || sprocket.0.try_wait().unwrap().is_some(), ());
+    assert!(!socket.exists(), "Sprocket takes its socket away");
     let _ = std::fs::remove_dir_all(&root);
 }
 
