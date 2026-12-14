@@ -235,7 +235,7 @@ fn a_pane_with_nothing_trimmed_keeps_its_row_numbers_across_a_handoff() {
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     daemon.type_into("p1", "seq 1 3");
-    until_text(&mut control, "p1", "2\n3\n");
+    until_text(&mut control, "p1", "2\n3\n$");
     let before = read_text(&mut control, "p1", 0, 0);
     assert_eq!(before.oldest_row, 0, "{before:?}");
 

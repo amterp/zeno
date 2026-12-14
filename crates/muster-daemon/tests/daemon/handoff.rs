@@ -122,14 +122,21 @@ fn every_pane_survives_a_handoff_with_its_process_screen_and_place() {
         ..helper("p3", "p1", among_helpers("t2", "p1's helpers"))
     };
     make(&mut control, quiet);
-    // Settled first: a shell's directory, as the kernel names it, can still be on its way, and
-    // detection's first pass has yet to say where each pane's state came from.
+    for name in ["p1", "p2", "p3"] {
+        until_some(&format!("{name}'s shell to be back at its prompt"), || {
+            read_text(&mut control, name, 0, 0).text.trim_end().ends_with('$').then_some(())
+        });
+    }
+    // Settled first: a shell's directory, as the kernel names it, can still be on its way,
+    // detection's first pass has yet to say where each pane's state came from, and a program the
+    // profile ran reads as a command until the pass after it ended.
     let before = until_some("the pane records to settle", || {
         let first = snapshot(&mut control);
         std::thread::sleep(std::time::Duration::from_millis(300));
         let detected =
             first.panes.iter().all(|pane| pane.state_source() != proto::StateSource::Unspecified);
-        (detected && snapshot(&mut control).panes == first.panes).then_some(first)
+        let at_rest = first.panes.iter().all(|pane| pane.program_status.is_empty());
+        (detected && at_rest && snapshot(&mut control).panes == first.panes).then_some(first)
     });
     let texts: Vec<String> =
         ["p1", "p2"].iter().map(|name| read_text(&mut control, name, 0, 0).text).collect();

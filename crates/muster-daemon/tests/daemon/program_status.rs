@@ -242,9 +242,8 @@ fn a_shells_command_reads_working_and_a_long_ones_end_asks_for_the_person() {
     until_text(&mut control, "p1", "ready");
 
     write(&daemon, "\\033]133;C;cmdline_url=cargo%%20test\\007");
-    let running = records(&mut control, &[(COMMAND, State::Working)]);
-    assert_eq!(running[0].title, "cargo test");
-    assert_eq!(running[0].source(), proto::StateSource::Osc133);
+    let command = running(&mut control, "cargo test");
+    assert_eq!(command.source(), proto::StateSource::Osc133);
     write(&daemon, "\\033]133;D;1\\007");
     records(&mut control, &[]);
     assert!(!finished_unseen(&mut control), "a failure quicker than the threshold");
@@ -361,8 +360,7 @@ fn a_command_named_to_be_ignored_is_not_shown_and_a_programs_report_still_is() {
     );
     records(&mut control, &[("sync", State::Working)]);
     write(&daemon, "\\033]133;D;0\\007\\033]133;C;cmdline_url=make\\007");
-    let shown = records(&mut control, &[(COMMAND, State::Working)]);
-    assert_eq!(shown[0].title, "make", "a program not named shows as before");
+    running(&mut control, "make");
 }
 
 #[test]
@@ -372,11 +370,8 @@ fn a_shell_without_integration_has_its_command_read_from_the_foreground() {
     until_text(&mut control, "p1", "ready>");
     done_after(&mut control, 0);
     daemon.type_into("p1", "sleep 1");
-    let running = records(&mut control, &[(COMMAND, State::Working)]);
-    assert_eq!(
-        (running[0].title.as_str(), running[0].source()),
-        ("sleep", proto::StateSource::Process)
-    );
+    let command = running(&mut control, "sleep");
+    assert_eq!(command.source(), proto::StateSource::Process);
     records(&mut control, &[(COMMAND, State::Done)]);
     assert!(finished_unseen(&mut control));
     daemon.type_into("p1", "true");
@@ -406,8 +401,7 @@ fn a_panes_own_command_is_read_from_the_shells_process_group() {
     until_text(&mut control, "p1", "ready");
     done_after(&mut control, 0);
     daemon.type_into("p1", "go");
-    let running = records(&mut control, &[(COMMAND, State::Working)]);
-    assert_eq!(running[0].title, "sleep");
+    running(&mut control, "sleep");
     records(&mut control, &[(COMMAND, State::Done)]);
 }
 
@@ -429,8 +423,7 @@ fn a_run_panes_profile_is_not_read_as_its_command() {
     });
     done_after(&mut control, 0);
     daemon.type_into("p1", "go");
-    let running = records(&mut control, &[(COMMAND, State::Working)]);
-    assert_eq!(running[0].title, "sleep");
+    running(&mut control, "sleep");
 }
 
 /// A profile that defines a `printf` of its own does not swallow the line that says the command
@@ -440,8 +433,7 @@ fn a_run_panes_command_is_read_whatever_its_profile_calls_printf() {
     let daemon = daemon();
     std::fs::write(daemon.root().join("home/.profile"), "PS1='$ '\nprintf() { :; }\n").unwrap();
     let mut control = terminal(&daemon, "sleep 5");
-    let running = records(&mut control, &[(COMMAND, State::Working)]);
-    assert_eq!(running[0].title, "sleep");
+    running(&mut control, "sleep");
 }
 
 /// A daemon that takes the pane over keeps the threshold its settings give, not the default.
