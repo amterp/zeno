@@ -306,6 +306,26 @@ struct Backend {
     latency: LinkLatency,
 }
 
+pub(crate) fn relay_socket(
+    target: &crate::proto::relay_daemon_control::Target,
+) -> Result<String, String> {
+    use crate::proto::relay_daemon_control::Target;
+
+    match target {
+        Target::SshForwards(_) => {
+            machine_links::coordinator().map(|socket| socket.to_string_lossy().into_owned())
+        }
+        Target::PluginDaemonId(daemon) => {
+            let session = poison::lock(&SESSION, "session");
+            session
+                .backends
+                .get(&DaemonId::new(daemon))
+                .map(|backend| backend.socket_path.clone())
+                .ok_or_else(|| format!("this window is attached to no daemon called {daemon}"))
+        }
+    }
+}
+
 /// Everything this process holds open, and the windows it holds it for.
 #[derive(Debug, Default)]
 pub(crate) struct Session {

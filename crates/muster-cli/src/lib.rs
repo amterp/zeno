@@ -39,6 +39,7 @@ pub mod opening;
 mod package;
 mod plugins;
 mod redraw;
+mod relay;
 mod reload;
 pub mod render;
 mod schedule;
@@ -503,8 +504,10 @@ fn run_command<W: Write>(
             let _ = writeln!(out, "{}", text.trim_end());
             return 0;
         }
-        if let Some((_, answer)) = answers.into_iter().next() {
-            return match answer.and_then(|response| answer_here(&response, json, environment)) {
+        if let Some((socket, answer)) = answers.into_iter().next() {
+            return match answer
+                .and_then(|response| answer_from(&response, json, environment, Some(&socket)))
+            {
                 Ok(text) => {
                     if !text.is_empty() {
                         let _ = writeln!(out, "{}", text.trim_end());
@@ -577,9 +580,18 @@ pub(crate) fn answer_here(
     json: bool,
     environment: &BTreeMap<String, String>,
 ) -> Result<String, Trouble> {
+    answer_from(response, json, environment, None)
+}
+
+fn answer_from(
+    response: &muster_proto::Response,
+    json: bool,
+    environment: &BTreeMap<String, String>,
+    socket: Option<&str>,
+) -> Result<String, Trouble> {
     let local = match &response.payload {
         Some(muster_proto::response::Payload::Window(window)) if !json => render::Local {
-            troubled_plugins: plugins::troubled(&window.daemons),
+            troubled_plugins: plugins::troubled(window, socket, environment),
             ..here(environment)
         },
         Some(muster_proto::response::Payload::Window(_)) => here(environment),
@@ -588,7 +600,10 @@ pub(crate) fn answer_here(
     let text = render::answer_on(response, json, &local)?;
     Ok(match &response.payload {
         Some(muster_proto::response::Payload::Window(window)) => {
-            forward::window(text, Some(window), environment, json)
+            let relay = socket
+                .filter(|_| dial::far_pane(window, environment).is_some())
+                .map(|socket| relay::Window::new(socket, environment));
+            forward::window(text, Some(window), environment, json, relay.as_ref())
         }
         Some(muster_proto::response::Payload::Daemons(_)) => {
             links::after_daemons(text, environment, json)
@@ -605,17 +620,17 @@ fn ask_a_window(
     json: bool,
     errors: &mut impl Write,
 ) -> Result<String, Trouble> {
-    match dial::ask(request, named, environment) {
+    match dial::ask_routed(request, named, environment, dial::PATIENCE) {
         Err(Trouble::NoWindow { reason, silent }) if request.window.is_empty() => {
             instead_of_a_window(request, &reason, &silent, environment, json, errors)
         }
-        asked => asked.and_then(|response| {
+        asked => asked.and_then(|(socket, response)| {
             // Beside the answer rather than in it: stdout is the pane's name or the revision,
             // which a script captures. `--json` carries the note in its object instead.
             if !json && let Some(note) = canvas::note(&response) {
                 say_note(note, json, errors);
             }
-            answer_here(&response, json, environment)
+            answer_from(&response, json, environment, Some(&socket))
         }),
     }
 }
@@ -772,7 +787,7 @@ fn render_daemon(
         windowless::Answered::Response(response) => answer_here(&response, json, environment),
         windowless::Answered::Window { window, socket } => {
             let text = render::daemon_window(&window, &socket, json, &here(environment));
-            Ok(forward::window(text, None, environment, json))
+            Ok(forward::window(text, None, environment, json, None))
         }
     }
 }

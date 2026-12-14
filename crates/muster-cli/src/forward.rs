@@ -10,7 +10,7 @@ use muster_daemon_proto::forward_request::{Action, List};
 use muster_daemon_proto::{ConnectionKind, connection, install, version};
 use serde_json::{Value, json};
 
-use crate::{Trouble, daemon, dial, environment, windowless};
+use crate::{Trouble, daemon, dial, environment, relay, windowless};
 
 const COMMAND_TIMEOUT: Duration = Duration::from_secs(15);
 const WINDOW_TIMEOUT: Duration = Duration::from_millis(150);
@@ -149,6 +149,17 @@ pub(crate) fn ask(
     let _ = stream.set_write_timeout(Some(timeout));
     let welcome = connection::open(&mut stream, ConnectionKind::Control, "muster SSH")
         .map_err(|error| Trouble::Unreachable(error.to_string()))?;
+    ask_at(asked, &socket, stream, welcome, timeout, since)
+}
+
+fn ask_at(
+    asked: proto::session_request::Request,
+    socket: &Path,
+    stream: UnixStream,
+    welcome: proto::Welcome,
+    timeout: Duration,
+    since: u32,
+) -> Result<proto::Answer, Trouble> {
     if let Some(problem) = version::too_old(
         "the SSH coordinator",
         welcome.protocol.as_ref(),
@@ -159,7 +170,7 @@ pub(crate) fn ask(
         return Err(Trouble::Refused(problem));
     }
     let service = proto::request::Service::Session(proto::SessionRequest { request: Some(asked) });
-    let answer = windowless::answered_within(stream, &socket, service, timeout)?;
+    let answer = windowless::answered_within(stream, socket, service, timeout)?;
     if matches!(answer.outcome(), proto::Outcome::Done | proto::Outcome::AlreadySo) {
         Ok(answer)
     } else {
@@ -244,13 +255,17 @@ pub(crate) fn window(
     window: Option<&muster_proto::Window>,
     environment: &BTreeMap<String, String>,
     json: bool,
+    relay: Option<&relay::Window>,
 ) -> String {
     if window.is_some_and(|window| window.daemons.iter().all(|daemon| daemon.host.is_empty())) {
         return rendered;
     }
-    let Ok(mut entries) =
+    let entries = if let Some(window) = relay {
+        window_forwards(window)
+    } else {
         request(Action::List(List { machine: None }), environment, WINDOW_TIMEOUT)
-    else {
+    };
+    let Ok(mut entries) = entries else {
         return rendered;
     };
     if let Some(window) = window {
@@ -269,6 +284,26 @@ pub(crate) fn window(
         value.to_string()
     } else {
         format!("{}\n\nSSH forwards\n{}", rendered.trim_end(), lines(&entries))
+    }
+}
+
+fn window_forwards(window: &relay::Window) -> Result<Vec<proto::ForwardEntry>, Trouble> {
+    use muster_proto::relay_daemon_control::Target;
+    let (stream, welcome) =
+        window.connect(Target::SshForwards(muster_proto::ReadSshForwards {}), WINDOW_TIMEOUT)?;
+    let answer = ask_at(
+        proto::session_request::Request::Forward(proto::ForwardRequest {
+            action: Some(Action::List(List { machine: None })),
+        }),
+        Path::new("SSH coordinator"),
+        stream,
+        welcome,
+        WINDOW_TIMEOUT,
+        version::SSH_FORWARDS,
+    )?;
+    match answer.detail {
+        Some(proto::answer::Detail::Forwards(forwards)) => Ok(forwards.entries),
+        _ => Err(Trouble::Refused("the coordinator did not return its forwards".into())),
     }
 }
 

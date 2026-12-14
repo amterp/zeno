@@ -12,7 +12,7 @@ use std::path::Path;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use muster_daemon_proto::{self as daemon_proto, ConnectionKind, connection};
+use muster_daemon_proto::{self as daemon_proto, connection};
 use serde_json::{Map, Value};
 
 use super::{Target, resolve_daemon, targets};
@@ -223,7 +223,7 @@ fn follow_from_now(
 
 /// Asks the daemon at `target` to follow its log from now on, and waits for its answer.
 fn start_following(target: &Target) -> Result<Following, Trouble> {
-    let (mut stream, _) = daemon::connect_welcomed(&target.socket, ConnectionKind::Control)?;
+    let (mut stream, _) = target.connect(FOLLOW_PATIENCE)?;
     let answer = follow_from_now(&mut stream, &target.socket, 1, FOLLOW_PATIENCE);
     let newest = answer.outcome?;
     let early = answer.arrived.into_iter().filter(|(number, _)| *number > newest).collect();

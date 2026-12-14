@@ -333,37 +333,148 @@ fn list_asks_every_daemon_the_window_is_attached_to() {
 
 #[test]
 fn a_plugin_command_from_ssh_reaches_the_daemons_the_window_holds() {
-    use muster_harness::requests::{create, in_new_tab, make};
+    use muster_daemon_proto::{self as daemon_proto, forward_endpoint::Address, forward_request};
+    use muster_harness::requests::{create, expect, in_new_tab, machine_link, make, session};
+    use muster_proto::{OpenWindow, Request, Response, Startup, request::Payload};
+    use prost::Message;
 
-    let laptop = muster_harness::Daemon::start_with_plugins(
-        muster_harness::built_daemon(),
-        &[("scratch", &[("plugin.toml", MANIFEST), ("init.lua", "")])],
-    );
+    let _turn = muster::testing::fresh_session();
+    let init = r#"
+muster.log.info("from_workstation", {})
+muster.action("where", { title = "Workstation" }, function() return { text = "workstation" } end)
+muster.every("200ms", function() muster.log.info("live_workstation", {}) end)
+"#;
     let ssh = muster_harness::Daemon::start_with_plugins(muster_harness::built_daemon(), &[]);
+    std::os::unix::fs::symlink(
+        conformance::repo_root().join("crates/muster-daemon/tests/fixtures/ssh-link"),
+        ssh.root().join("ssh"),
+    )
+    .unwrap();
+    let path = format!("{}:/usr/bin:/bin", ssh.root().display());
+    let laptop = muster_harness::Daemon::start_with_plugins_and_environment(
+        muster_harness::built_daemon(),
+        &[
+            ("scratch", &[("plugin.toml", MANIFEST), ("init.lua", init)]),
+            (
+                "broken",
+                &[
+                    ("plugin.toml", "name = \"broken\"\napi = \"0.3\"\n"),
+                    ("init.lua", "error('broken on workstation')"),
+                ],
+            ),
+        ],
+        &[("PATH", &path)],
+    );
     let pane = "far";
     make(&mut ssh.connect(), create(pane, in_new_tab("t")));
 
-    let app = window_over_ssh(&laptop, &ssh, Some(pane));
+    let config = laptop.root().join("config.toml");
+    std::fs::write(
+        &config,
+        format!(
+            "[[daemon]]\nid = 'laptop'\nsocket = {:?}\n\
+             [[daemon]]\nid = 'devenv'\nhost = 'devenv'\nsocket = {:?}\n",
+            laptop.socket_path(),
+            ssh.socket_path(),
+        ),
+    )
+    .unwrap();
+    let command = laptop.root().join("command.sock");
+    let dispatch = |payload| {
+        let reply = muster::dispatch(&Request::new(payload).encode_to_vec());
+        Response::decode(reply.as_slice()).unwrap()
+    };
+    muster::testing::assert_ok(&dispatch(Payload::Startup(Startup {
+        config_path: config.display().to_string(),
+        command_socket_path: command.display().to_string(),
+        ..Startup::default()
+    })));
+    muster::testing::assert_ok(&dispatch(Payload::OpenWindow(OpenWindow::default())));
+    muster_harness::until_some("the window to attach the laptop daemon", || {
+        match dispatch(Payload::ReadWindow(muster_proto::ReadWindow::default())).payload {
+            Some(muster_proto::response::Payload::Window(window)) => window
+                .daemons
+                .into_iter()
+                .find(|daemon| daemon.daemon_id == "laptop" && !daemon.socket.is_empty()),
+            _ => None,
+        }
+    });
+    let mut coordinator = laptop.connect();
+    machine_link(&mut coordinator, "devenv");
+    let forward = forward_request::Action::Add(daemon_proto::ForwardSpec {
+        machine: "devenv".into(),
+        listen: Some(daemon_proto::ForwardEndpoint { address: Some(Address::Port(0)) }),
+        target: Some(daemon_proto::ForwardEndpoint { address: Some(Address::Port(3000)) }),
+        ..daemon_proto::ForwardSpec::default()
+    });
+    expect(
+        &mut coordinator,
+        session(daemon_proto::session_request::Request::Forward(daemon_proto::ForwardRequest {
+            action: Some(forward),
+        })),
+        daemon_proto::Outcome::Done,
+    );
+    let app = window_over_ssh(&laptop, &ssh, Some((pane, &command)));
     let from_ssh = |args: &[&str]| {
-        Command::new(env!("CARGO_BIN_EXE_muster"))
-            .args(args)
+        let mut cli = Command::new(env!("CARGO_BIN_EXE_muster"));
+        cli.args(args)
             .env_clear()
             .env("HOME", ssh.root().join("home"))
             .env("MUSTER_SOCKET", &app)
             .env("MUSTER_DAEMON_SOCKET", ssh.socket_path())
             .env("MUSTER_PANE", pane)
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
+            .stdin(Stdio::null());
+        cli
     };
-    let listed = from_ssh(&["plugin", "list"]);
+    let run = |args: &[&str]| from_ssh(args).output().unwrap();
+    let listed = run(&["plugin", "list"]);
     assert!(listed.status.success(), "{}", String::from_utf8_lossy(&listed.stderr));
-    assert!(String::from_utf8_lossy(&listed.stdout).contains("scratch"));
+    let listed = String::from_utf8_lossy(&listed.stdout);
+    assert!(listed.contains("scratch") && listed.contains("running"), "{listed}");
 
-    let disabled = from_ssh(&["plugin", "disable", "scratch"]);
+    let action = run(&["action", "run", "scratch.where", "--daemon", "laptop"]);
+    assert!(action.status.success(), "{}\n{listed}", String::from_utf8_lossy(&action.stderr));
+    assert_eq!(action.stdout, b"workstation\n");
+    let logs = run(&["plugin", "logs", "scratch", "--daemon", "laptop"]);
+    assert!(logs.status.success(), "{}", String::from_utf8_lossy(&logs.stderr));
+    assert!(String::from_utf8_lossy(&logs.stdout).contains("from_workstation"));
+
+    let mut follow = ChildGuard(
+        from_ssh(&["plugin", "logs", "scratch", "--daemon", "laptop", "--follow", "--lines", "0"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let live = read_lines_within(follow.0.stdout.take().unwrap(), 1, muster_harness::PATIENCE);
+    assert!(live[0].contains("live_workstation"), "{live:?}");
+
+    let shown = run(&["window"]);
+    assert!(shown.status.success(), "{}", String::from_utf8_lossy(&shown.stderr));
+    let shown = String::from_utf8_lossy(&shown.stdout);
+    assert!(shown.contains("broken on workstation") && shown.contains("SSH forwards"), "{shown}");
+    let shown = run(&["window", "--json"]);
+    let shown: serde_json::Value = serde_json::from_slice(&shown.stdout).unwrap();
+    assert_eq!(shown["forwards"][0]["daemon"], "devenv", "{shown}");
+
+    let disabled = run(&["plugin", "disable", "scratch"]);
     assert!(disabled.status.success(), "{}", String::from_utf8_lossy(&disabled.stderr));
     let status = daemon_cli(&laptop, None, &["plugin", "status", "scratch"]);
     assert!(String::from_utf8_lossy(&status.stdout).contains("disabled"));
+
+    let missing_window = ssh.root().join("absent.sock");
+    let local =
+        from_ssh(&["plugin", "list"]).env("MUSTER_SOCKET", &missing_window).output().unwrap();
+    assert!(local.status.success(), "{local:?}");
+    let refused = from_ssh(&["action", "run", "scratch.where", "--daemon", "laptop"])
+        .env("MUSTER_SOCKET", &missing_window)
+        .output()
+        .unwrap();
+    assert!(
+        !refused.status.success()
+            && String::from_utf8_lossy(&refused.stderr)
+                .contains("--daemon laptop needs an open Muster window"),
+        "{refused:?}"
+    );
 }
 
 /// The socket of a window attached to `laptop`, on this machine and called `laptop` by
@@ -375,7 +486,7 @@ fn window_over(laptop: &muster_harness::Daemon, devenv: &muster_harness::Daemon)
 fn window_over_ssh(
     laptop: &muster_harness::Daemon,
     devenv: &muster_harness::Daemon,
-    ssh_pane: Option<&str>,
+    ssh: Option<(&str, &Path)>,
 ) -> PathBuf {
     use muster_proto::{
         Machine, Response, RosterChanged, RosterPane, RosterTab, Window, frame, response,
@@ -386,7 +497,7 @@ fn window_over_ssh(
     let listener = std::os::unix::net::UnixListener::bind(&app).expect("the test root is writable");
     let socket_seen_from_ssh = |daemon: &muster_harness::Daemon| {
         let socket = daemon.socket_path();
-        if ssh_pane.is_some() {
+        if ssh.is_some() {
             socket.with_extension("unreachable").display().to_string()
         } else {
             socket.display().to_string()
@@ -408,7 +519,7 @@ fn window_over_ssh(
                 ..Machine::default()
             },
         ],
-        roster: ssh_pane.map(|pane| RosterChanged {
+        roster: ssh.map(|(pane, _)| RosterChanged {
             tabs: vec![RosterTab {
                 panes: vec![RosterPane {
                     pane_id: pane.to_string(),
@@ -421,17 +532,45 @@ fn window_over_ssh(
         }),
         ..Window::default()
     };
+    let command = ssh.map(|(_, command)| command.to_path_buf());
     std::thread::spawn(move || {
         for stream in listener.incoming() {
             let Ok(mut stream) = stream else { continue };
-            if frame::read_frame(&mut stream, frame::LARGEST_MESSAGE).is_err() {
+            let Ok(bytes) = frame::read_frame(&mut stream, frame::LARGEST_MESSAGE) else {
                 continue;
+            };
+            if let Some(command) = &command
+                && matches!(
+                    muster_proto::Request::decode(bytes.as_slice()).unwrap().payload,
+                    Some(muster_proto::request::Payload::RelayDaemonControl(_))
+                )
+            {
+                let command = command.clone();
+                std::thread::spawn(move || pass_relay(stream, &command, &bytes));
+            } else {
+                let answer = Response { payload: Some(response::Payload::Window(window.clone())) };
+                let _ = frame::write_frame(&mut stream, &answer.encode_to_vec());
             }
-            let answer = Response { payload: Some(response::Payload::Window(window.clone())) };
-            let _ = frame::write_frame(&mut stream, &answer.encode_to_vec());
         }
     });
     app
+}
+
+fn pass_relay(mut cli: std::os::unix::net::UnixStream, command: &Path, request: &[u8]) {
+    use std::net::Shutdown;
+    use std::os::unix::net::UnixStream;
+
+    let mut app = UnixStream::connect(command).unwrap();
+    muster_proto::frame::write_frame(&mut app, request).unwrap();
+    let (mut from_app, mut to_cli) = (app.try_clone().unwrap(), cli.try_clone().unwrap());
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let _ = std::io::copy(&mut from_app, &mut to_cli);
+            let _ = to_cli.shutdown(Shutdown::Both);
+        });
+        let _ = std::io::copy(&mut cli, &mut app);
+        let _ = app.shutdown(Shutdown::Both);
+    });
 }
 
 /// `muster plugin logs` with `arguments`, in the window `app`: its exit code, stdout and stderr.

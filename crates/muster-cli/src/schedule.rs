@@ -287,10 +287,10 @@ const THIS_MACHINE: &str = "this machine";
 fn daemon_at(machine: &muster_proto::Machine) -> Daemon {
     let near = machine.host.is_empty();
     Daemon {
-        target: Target {
-            machine: if near { THIS_MACHINE.to_string() } else { machine.host.clone() },
-            socket: machine.socket.clone().into(),
-        },
+        target: Target::direct(
+            if near { THIS_MACHINE.to_string() } else { machine.host.clone() },
+            machine.socket.clone().into(),
+        ),
         id: machine.daemon_id.clone(),
         near,
     }
@@ -299,10 +299,7 @@ fn daemon_at(machine: &muster_proto::Machine) -> Daemon {
 /// The daemon of the machine this runs on, which the window calls by another name.
 fn own(far: &Far, asked: &Asked) -> Result<Daemon, Trouble> {
     Ok(Daemon {
-        target: Target {
-            machine: far.host.clone(),
-            socket: daemon::socket_or_refusal(asked.environment)?,
-        },
+        target: Target::direct(far.host.clone(), daemon::socket_or_refusal(asked.environment)?),
         id: far.daemon_id.clone(),
         near: true,
     })

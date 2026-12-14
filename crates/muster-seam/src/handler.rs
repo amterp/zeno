@@ -686,6 +686,9 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::RunAction(asked) => run_action(window, &asked),
         request::Payload::AnswerPluginPrompt(answered) => answer_plugin_prompt(answered),
         request::Payload::RunLua(run) => run_lua(window, run),
+        request::Payload::RelayDaemonControl(_) => {
+            Response::failure("daemon control relays require a command socket connection")
+        }
         request::Payload::SearchPluginPrompt(search) => {
             crate::omni_bar::search_plugin_prompt(&search)
         }

@@ -8,7 +8,11 @@ this machine and on an SSH machine alike, and the app answers from whichever win
 pane. With no app running at all, the pane's own daemon answers what it can in the window's
 place: `muster window`, the canvas commands, and `pane new`, `rename`, `color`, `read`, `send`,
 `wait`, `compact`, `compaction`, `hide`, `show`, `adopt`, `quiet` and `close` work on that machine's
-own panes (`muster docs overview`, "With no window"), and everything else waits for a window.
+own panes (`muster docs overview`, "With no window").
+
+Plugin status, logs and management commands also work against the pane's own daemon. From an SSH
+pane, the attached window relays plugin commands and `muster action run --daemon` to other daemons.
+Those daemons need a window to receive the request.
 
 On an SSH machine, a pane made by Muster 0.10.1 cannot tell one Muster's windows there from
 another's, so with two installs forwarding to that machine its `muster` may reach the other's

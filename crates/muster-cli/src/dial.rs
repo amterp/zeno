@@ -28,7 +28,7 @@ use crate::{Trouble, environment};
 ///
 /// A deadline against a wedged window rather than a budget anything spends: a window answers in
 /// milliseconds.
-const PATIENCE: Duration = Duration::from_mins(1);
+pub(crate) const PATIENCE: Duration = Duration::from_mins(1);
 
 /// How long a window has to answer what it is showing before it is passed over as not there.
 ///
@@ -114,12 +114,32 @@ pub fn follow(
 ) -> Result<Answers, Trouble> {
     let request = from_here(request, environment);
     let live = reach(socket, environment, &request, &probe(environment), PATIENCE)?;
-    let path = live.path.clone();
-    let mut stream = live.connect()?;
-    let _ = stream.set_write_timeout(Some(PATIENCE));
-    write_frame(&mut stream, &request.encode_to_vec()).map_err(|error| {
+    let stream = live.connect()?;
+    send_stream_request(&request, live.path, stream, PATIENCE)
+}
+
+/// Asks a window that has already answered the caller's read.
+pub(crate) fn follow_at(
+    request: &Request,
+    path: &str,
+    patience: Duration,
+) -> Result<Answers, Trouble> {
+    let stream = dial(path).map_err(|error| {
+        Trouble::Unreachable(format!("the window at {path} could not be reached ({error})"))
+    })?;
+    send_stream_request(request, path.to_string(), stream, patience)
+}
+
+fn send_stream_request(
+    request: &Request,
+    path: String,
+    mut stream: UnixStream,
+    patience: Duration,
+) -> Result<Answers, Trouble> {
+    let _ = stream.set_write_timeout(Some(patience));
+    write_frame(&mut stream, &fits(request)?).map_err(|error| {
         Trouble::Unreachable(format!(
-            "the window at {path} accepted a connection and then would not take the watch \
+            "the window at {path} accepted a connection and then would not take the request \
              ({error}). Either it is shutting down, or something else is listening on that path."
         ))
     })?;
@@ -127,6 +147,10 @@ pub fn follow(
 }
 
 impl Answers {
+    pub(crate) fn into_stream(self) -> UnixStream {
+        self.stream
+    }
+
     /// The next answer, waiting until `deadline` for it, or forever with none.
     pub fn next(&mut self, deadline: Option<Instant>) -> Result<Response, Ended> {
         // A zero timeout is refused by the socket, so a deadline already past waits a
@@ -601,6 +625,19 @@ pub(crate) fn panes_held(window: &muster_proto::Window) -> Vec<Candidate<'_>> {
             former: &[],
         })
         .collect()
+}
+
+pub(crate) fn far_pane<'a>(
+    window: &'a muster_proto::Window,
+    environment: &BTreeMap<String, String>,
+) -> Option<&'a muster_proto::Machine> {
+    let own = environment.get(environment::PANE_NAME)?;
+    let held = panes_held(window);
+    let pane = held.iter().find(|candidate| candidate.pane == own)?;
+    window
+        .daemons
+        .iter()
+        .find(|machine| machine.daemon_id == pane.machine && !machine.host.is_empty())
 }
 
 /// Why no window answered, as [`Trouble::NoWindow`] - or, when a socket refused this process,

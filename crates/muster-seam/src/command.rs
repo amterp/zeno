@@ -17,10 +17,9 @@
 //! created waits on a daemon, and a caller waiting for that must not hold up a caller asking
 //! what the window looks like.
 //!
-//! A `WatchPanes` is the one request answered more than once, because its caller is the one
-//! that does not exit: it is waiting for agents to change state, and polling for that is what it
-//! exists to replace (kan a_2M9T8O6dL). Still one request per connection; the answers keep
-//! coming on it until the watch ends or the caller hangs up.
+//! `WatchPanes` keeps sending answers until the watch ends or the caller hangs up. A daemon
+//! control relay switches to the daemon's framing after its answer so plugin log followers
+//! can receive live records over the same connection.
 //!
 //! One answer is held back rather than decided differently: a pane a request made is answered
 //! once this window holds that pane ([`after_the_window_holds_it`]). That changes when the answer
@@ -29,6 +28,7 @@
 
 use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -36,6 +36,7 @@ use std::time::{Duration, Instant};
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_core::mirror::backend::PaneId;
+use muster_daemon_proto::{self as daemon, connection};
 use muster_proto::frame::{LARGEST_MESSAGE, read_frame, write_frame};
 use muster_proto::{Request, Response, WatchPanes, request, response};
 use prost::Message;
@@ -139,7 +140,7 @@ impl CommandEndpoint {
         // else can legitimately own this one: it carries our own pid, and a live Muster with
         // this pid is this Muster.
         let _ = std::fs::remove_file(&path);
-        if let Some(parent) = std::path::Path::new(&path).parent() {
+        if let Some(parent) = Path::new(&path).parent() {
             let _ = std::fs::create_dir_all(parent);
         }
 
@@ -252,6 +253,12 @@ fn answer(mut stream: UnixStream) {
     let decoded = Request::decode(request.as_slice()).ok();
     if let Some(Request { payload: Some(request::Payload::WatchPanes(watching)), .. }) = &decoded {
         follow(stream, watching);
+        return;
+    }
+    if let Some(Request { payload: Some(request::Payload::RelayDaemonControl(relay)), .. }) =
+        &decoded
+    {
+        relay_daemon_control(stream, relay.target.as_ref());
         return;
     }
     let asked = decoded.as_ref().map_or_else(String::new, kind);
@@ -389,6 +396,104 @@ fn follow(mut stream: UnixStream, watching: &WatchPanes) {
         if write_frame(&mut stream, &response.encode_to_vec()).is_err() || last {
             return;
         }
+    }
+}
+
+fn relay_daemon_control(
+    mut cli: UnixStream,
+    target: Option<&muster_proto::relay_daemon_control::Target>,
+) {
+    let Some(target) = target else {
+        let refusal = Response::failure("the control relay needs a daemon or the SSH coordinator");
+        let _ = write_frame(&mut cli, &refusal.encode_to_vec());
+        return;
+    };
+    let opened = session::relay_socket(target).and_then(|socket| {
+        muster_daemon_client::dial(
+            Path::new(&socket),
+            daemon::ConnectionKind::Control,
+            "muster CLI relay",
+        )
+        .map_err(|error| error.to_string())
+    });
+    let (mut backend, welcome) = match opened {
+        Ok(connected) => connected,
+        Err(reason) => {
+            let _ = write_frame(&mut cli, &Response::failure(reason).encode_to_vec());
+            return;
+        }
+    };
+    let _ = backend.set_read_timeout(Some(PATIENCE));
+    let _ = backend.set_write_timeout(Some(PATIENCE));
+    if write_frame(&mut cli, &Response::ok().encode_to_vec()).is_err()
+        || connection::send(&mut cli, &welcome).is_err()
+    {
+        return;
+    }
+
+    let mut reads = [
+        libc::pollfd { fd: cli.as_raw_fd(), events: libc::POLLIN, revents: 0 },
+        libc::pollfd { fd: backend.as_raw_fd(), events: libc::POLLIN, revents: 0 },
+    ];
+    loop {
+        // SAFETY: both streams and the poll array stay alive for the duration of the call.
+        let ready = unsafe { libc::poll(reads.as_mut_ptr(), reads.len() as libc::nfds_t, -1) };
+        if ready < 0 {
+            if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
+                continue;
+            }
+            return;
+        }
+        if reads[0].revents != 0 {
+            let Ok(Some(request)) = connection::receive::<daemon::Request>(&mut cli) else {
+                return;
+            };
+            if !relay_allows(target, &request) || connection::send(&mut backend, &request).is_err()
+            {
+                return;
+            }
+        }
+        if reads[1].revents != 0 {
+            let Ok(Some(message)) = connection::receive::<daemon::ControlMessage>(&mut backend)
+            else {
+                return;
+            };
+            if connection::send(&mut cli, &message).is_err() {
+                return;
+            }
+        }
+    }
+}
+
+fn relay_allows(
+    target: &muster_proto::relay_daemon_control::Target,
+    request: &daemon::Request,
+) -> bool {
+    use daemon::session_request::Request as Asked;
+    use muster_proto::relay_daemon_control::Target;
+
+    let Some(daemon::request::Service::Session(session)) = &request.service else { return false };
+    match (target, &session.request) {
+        (
+            Target::PluginDaemonId(_),
+            Some(
+                Asked::ListPlugins(_)
+                | Asked::PluginStatus(_)
+                | Asked::DisablePlugin(_)
+                | Asked::EnablePlugin(_)
+                | Asked::ForgetPlugin(_)
+                | Asked::StopPlugin(_)
+                | Asked::ReadPluginLog(_)
+                | Asked::FollowLog(_),
+            ),
+        ) => true,
+        (Target::PluginDaemonId(_), Some(Asked::RunPluginAction(run))) => {
+            run.caller() == daemon::PluginCaller::Cli && run.link.is_none() && run.tab.is_none()
+        }
+        (Target::SshForwards(_), Some(Asked::Forward(forward))) => {
+            matches!(forward.action, Some(daemon::forward_request::Action::List(_)))
+        }
+        _ => false,
     }
 }
 

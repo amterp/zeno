@@ -160,6 +160,7 @@ message Request {
     SetQuickTerminal set_quick_terminal = 260;
     ReportQuickTerminalHotkey report_quick_terminal_hotkey = 261;
     QuickTerminalInput quick_terminal_input = 262;
+    RelayDaemonControl relay_daemon_control = 300;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -669,6 +670,18 @@ message RunLua {
 
   LuaWatch watch = 7;
 }
+
+// Open a control connection for a CLI on a machine that cannot dial the daemon itself.
+// The command socket admits only plugin commands on a named daemon or a list of SSH forwards
+// on the coordinator. After Ok, Welcome and the control frames use the daemon protocol.
+message RelayDaemonControl {
+  oneof target {
+    string plugin_daemon_id = 1;
+    ReadSshForwards ssh_forwards = 2;
+  }
+}
+
+message ReadSshForwards {}
 
 message LuaWatch {
   string name = 1;

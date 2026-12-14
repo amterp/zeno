@@ -3090,6 +3090,7 @@ public enum Core {
     case .markUnread: return "mark_unread"
     case .markSeen: return "mark_seen"
     case .runLua: return "run_lua"
+    case .relayDaemonControl: return "relay_daemon_control"
     case .restartAgent: return "restart_agent"
     case .reopenPane: return "reopen_pane"
     case .readClosedPanes: return "read_closed_panes"

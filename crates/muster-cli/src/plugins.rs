@@ -21,7 +21,7 @@ use serde_json::{Value, json};
 
 use crate::args::{ActionTask, PluginSort, PluginTask};
 use crate::render::{NAME, QUIET};
-use crate::{Trouble, daemon, dial, windowless};
+use crate::{Trouble, daemon, dial, relay, windowless};
 
 /// How long the window gets to say which daemons it is attached to before this machine's daemon
 /// is asked alone.
@@ -106,32 +106,76 @@ fn tested(
 pub(crate) struct Target {
     pub(crate) machine: String,
     pub(crate) socket: PathBuf,
+    relay: Option<(relay::Window, String)>,
+}
+
+impl Target {
+    fn on(
+        machine: &muster_proto::Machine,
+        far: Option<&muster_proto::Machine>,
+        window_socket: &str,
+        environment: &BTreeMap<String, String>,
+    ) -> Result<Self, Trouble> {
+        let (socket, relay) = match far {
+            Some(own) if own.daemon_id == machine.daemon_id => {
+                (daemon::socket_or_refusal(environment)?, None)
+            }
+            Some(_) => (
+                PathBuf::from(&machine.socket),
+                Some((relay::Window::new(window_socket, environment), machine.daemon_id.clone())),
+            ),
+            None => (PathBuf::from(&machine.socket), None),
+        };
+        Ok(Self {
+            machine: if machine.host.is_empty() {
+                "this machine".into()
+            } else {
+                machine.host.clone()
+            },
+            socket,
+            relay,
+        })
+    }
+
+    fn local(environment: &BTreeMap<String, String>) -> Result<Self, Trouble> {
+        Ok(Self::direct("this machine".to_string(), daemon::socket_or_refusal(environment)?))
+    }
+
+    pub(crate) fn direct(machine: String, socket: PathBuf) -> Self {
+        Self { machine, socket, relay: None }
+    }
+
+    fn connect(
+        &self,
+        patience: Duration,
+    ) -> Result<(std::os::unix::net::UnixStream, daemon_proto::Welcome), Trouble> {
+        if let Some((window, id)) = &self.relay {
+            use muster_proto::relay_daemon_control::Target;
+            window.connect(Target::PluginDaemonId(id.clone()), patience)
+        } else {
+            daemon::connect_welcomed(&self.socket, ConnectionKind::Control)
+        }
+    }
 }
 
 /// The daemons the window this runs in is attached to, or this machine's when no window says.
 fn targets(environment: &BTreeMap<String, String>) -> Result<Vec<Target>, Trouble> {
     use muster_proto::response::Payload;
-    let window = dial::ask_within(&crate::read_window(), None, environment, WINDOW_PATIENCE);
-    if let Ok(muster_proto::Response { payload: Some(Payload::Window(window)) }) = window {
-        let targets: Vec<Target> = window
+    let window = dial::ask_routed(&crate::read_window(), None, environment, WINDOW_PATIENCE);
+    if let Ok((socket, muster_proto::Response { payload: Some(Payload::Window(window)) })) = window
+    {
+        let far = dial::far_pane(&window, environment);
+        let targets: Vec<_> = window
             .daemons
             .iter()
             .filter(|machine| !machine.socket.is_empty())
-            .map(|machine| Target {
-                machine: if machine.host.is_empty() {
-                    "this machine".to_string()
-                } else {
-                    machine.host.clone()
-                },
-                socket: PathBuf::from(&machine.socket),
-            })
-            .collect();
+            .map(|machine| Target::on(machine, far, &socket, environment))
+            .collect::<Result<_, _>>()?;
         if !targets.is_empty() {
             return Ok(targets);
         }
     }
-    let socket = daemon::socket_or_refusal(environment)?;
-    Ok(vec![Target { machine: "this machine".to_string(), socket }])
+    Ok(vec![Target::local(environment)?])
 }
 
 /// How long `muster window` waits on every daemon's plugins together.
@@ -141,16 +185,22 @@ const TROUBLE_PATIENCE: Duration = Duration::from_millis(500);
 /// daemon that has not answered within [`TROUBLE_PATIENCE`] adds nothing: the window's own answer
 /// is what `muster window` is for, and a slow daemon must not hold it up.
 pub(crate) fn troubled(
-    daemons: &[muster_proto::Machine],
+    window: &muster_proto::Window,
+    socket: Option<&str>,
+    environment: &BTreeMap<String, String>,
 ) -> BTreeMap<String, Vec<crate::render::TroubledPlugin>> {
     let deadline = Instant::now() + TROUBLE_PATIENCE;
     let (found, heard) = mpsc::channel();
-    for machine in daemons.iter().filter(|machine| !machine.socket.is_empty()) {
+    let far = socket.and_then(|_| dial::far_pane(window, environment));
+    for machine in window.daemons.iter().filter(|machine| !machine.socket.is_empty()) {
+        let Ok(target) = Target::on(machine, far, socket.unwrap_or_default(), environment) else {
+            continue;
+        };
         let (socket, found) = (machine.socket.clone(), found.clone());
         // A thread each, since a socket's own timeout starts again at every read: a daemon that
         // stalls part way through is left to it.
         std::thread::spawn(move || {
-            let troubled = troubled_at(Path::new(&socket));
+            let troubled = troubled_at(&target);
             let _ = found.send((socket, troubled));
         });
     }
@@ -168,9 +218,9 @@ pub(crate) fn troubled(
 
 /// The plugins the daemon at `socket` reports failed, stopped or degraded; none when it does not
 /// say.
-fn troubled_at(socket: &Path) -> Vec<crate::render::TroubledPlugin> {
+fn troubled_at(target: &Target) -> Vec<crate::render::TroubledPlugin> {
     use daemon_proto::PluginHealth as H;
-    let Ok((stream, _)) = daemon::connect_welcomed(socket, ConnectionKind::Control) else {
+    let Ok((stream, _)) = target.connect(TROUBLE_PATIENCE) else {
         return Vec::new();
     };
     let request = daemon_proto::session_request::Request::ListPlugins(
@@ -179,7 +229,8 @@ fn troubled_at(socket: &Path) -> Vec<crate::render::TroubledPlugin> {
     let service = daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
         request: Some(request),
     });
-    let Ok(answer) = windowless::answered_within(stream, socket, service, TROUBLE_PATIENCE) else {
+    let Ok(answer) = windowless::answered_within(stream, &target.socket, service, TROUBLE_PATIENCE)
+    else {
         return Vec::new();
     };
     let Some(daemon_proto::answer::Detail::Plugins(plugins)) = answer.detail else {
@@ -219,7 +270,7 @@ fn ask_since(
 ) -> Result<daemon_proto::Answer, Trouble> {
     use daemon_proto::session_request::Request as S;
 
-    let (stream, welcome) = daemon::connect_welcomed(&target.socket, ConnectionKind::Control)?;
+    let (stream, welcome) = target.connect(WINDOW_PATIENCE)?;
     let named = format!("the muster-daemon on {}", target.machine);
     if let Some(refused) =
         daemon_proto::version::too_old(&named, welcome.protocol.as_ref(), since, what, "asked")
@@ -832,7 +883,11 @@ fn run_action_task(
         Ok(target) => target,
         Err(trouble) => return crate::report(&trouble, json_mode, errors),
     };
-    let caller_pane = environment.get("MUSTER_PANE").cloned().filter(|pane| !pane.is_empty());
+    let caller_pane = if target.relay.is_none() {
+        environment.get("MUSTER_PANE").cloned().filter(|pane| !pane.is_empty())
+    } else {
+        None
+    };
     match daemon_run_action(&target, action, pane.map(str::to_string), caller_pane, args_json) {
         Ok(outcome) => {
             if json_mode {
@@ -935,10 +990,7 @@ fn list_actions(
             ..muster_proto::CatalogAction::default()
         })
         .collect();
-    let target = Target {
-        machine: "this machine".to_string(),
-        socket: daemon::socket_or_refusal(environment)?,
-    };
+    let target = Target::local(environment)?;
     let answer = ask(
         &target,
         daemon_proto::session_request::Request::ListPluginActions(
@@ -979,23 +1031,24 @@ pub(crate) fn resolve_daemon(
 ) -> Result<Target, Trouble> {
     if let Some(named) = daemon {
         if !no_window
-            && let Ok(muster_proto::Response {
-                payload: Some(muster_proto::response::Payload::Window(window)),
-            }) = dial::ask_within(&crate::read_window(), socket, environment, WINDOW_PATIENCE)
+            && let Ok((
+                socket,
+                muster_proto::Response {
+                    payload: Some(muster_proto::response::Payload::Window(window)),
+                },
+            )) = dial::ask_routed(&crate::read_window(), socket, environment, WINDOW_PATIENCE)
         {
             if let Some(found) = window
                 .daemons
                 .iter()
                 .find(|machine| machine.daemon_id == named && !machine.socket.is_empty())
             {
-                return Ok(Target {
-                    machine: if found.host.is_empty() {
-                        "this machine".to_string()
-                    } else {
-                        found.host.clone()
-                    },
-                    socket: PathBuf::from(&found.socket),
-                });
+                return Target::on(
+                    found,
+                    dial::far_pane(&window, environment),
+                    &socket,
+                    environment,
+                );
             }
             return Err(Trouble::Refused(format!(
                 "this window is attached to no daemon called {named}"
@@ -1007,10 +1060,7 @@ pub(crate) fn resolve_daemon(
             )));
         }
     }
-    Ok(Target {
-        machine: "this machine".to_string(),
-        socket: daemon::socket_or_refusal(environment)?,
-    })
+    Target::local(environment)
 }
 
 fn daemon_run_action(
@@ -1104,7 +1154,11 @@ mod tests {
         });
 
         let began = Instant::now();
-        let found = troubled(&[silent, welcoming, answering.clone()]);
+        let window = muster_proto::Window {
+            daemons: vec![silent, welcoming, answering.clone()],
+            ..muster_proto::Window::default()
+        };
+        let found = troubled(&window, None, &BTreeMap::new());
         let took = began.elapsed();
         let _ = std::fs::remove_dir_all(&directory);
         assert_eq!(found.keys().collect::<Vec<_>>(), [&answering.socket]);
@@ -1137,7 +1191,7 @@ mod tests {
     #[test]
     fn status_names_who_pushed_the_plugins() {
         let answered = |pushed_by: &str| Answered {
-            target: Target { machine: "devenv".into(), socket: "/s".into() },
+            target: Target { machine: "devenv".into(), socket: "/s".into(), relay: None },
             reports: Ok(Vec::new()),
             pushed_by: pushed_by.into(),
         };
@@ -1158,7 +1212,7 @@ mod tests {
     #[test]
     fn status_renders_diagnostics_in_text_and_json() {
         let answered = [Answered {
-            target: Target { machine: "devenv".into(), socket: "/s".into() },
+            target: Target { machine: "devenv".into(), socket: "/s".into(), relay: None },
             reports: Ok(vec![daemon_proto::PluginReport {
                 name: "subject".into(),
                 health: daemon_proto::PluginHealth::Running.into(),
@@ -1249,7 +1303,7 @@ mod tests {
                 ..Default::default()
             };
             let answered = [Answered {
-                target: Target { machine: "devenv".into(), socket: "/s".into() },
+                target: Target { machine: "devenv".into(), socket: "/s".into(), relay: None },
                 reports: reports_in(&task, answer),
                 pushed_by: String::new(),
             }];

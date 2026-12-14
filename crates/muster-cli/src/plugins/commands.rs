@@ -9,13 +9,10 @@ use muster_lua::host::PluginId;
 use sha2::{Digest, Sha256};
 
 use super::{Target, ask};
-use crate::{Trouble, daemon, environment};
+use crate::{Trouble, environment};
 
 fn target(environment: &BTreeMap<String, String>) -> Result<Target, Trouble> {
-    Ok(Target {
-        machine: "this machine".to_string(),
-        socket: daemon::socket_or_refusal(environment)?,
-    })
+    Target::local(environment)
 }
 
 pub(crate) fn command(

@@ -84,9 +84,9 @@ enum Route {
 
 /// The daemon of the pane this runs in and the SSH machine it is on, when that pane is one the
 /// window reaches over SSH.
-fn far_pane(asked: &Asked) -> Option<(String, String)> {
+fn far_pane(asked: &Asked) -> Option<String> {
     use muster_proto::response::Payload;
-    let own = own_pane(asked)?;
+    own_pane(asked)?;
     if asked.no_window {
         return None;
     }
@@ -96,10 +96,7 @@ fn far_pane(asked: &Asked) -> Option<(String, String)> {
     else {
         return None;
     };
-    let held = dial::panes_held(&window);
-    let pane = held.iter().find(|candidate| candidate.pane == own)?;
-    let machine = window.daemons.iter().find(|machine| machine.daemon_id == pane.machine)?;
-    (!machine.host.is_empty()).then(|| (machine.daemon_id.clone(), machine.host.clone()))
+    dial::far_pane(&window, asked.environment).map(|machine| machine.daemon_id.clone())
 }
 
 /// Where the code goes: the daemon named, this pane's own with `--here`, and otherwise the
@@ -107,7 +104,7 @@ fn far_pane(asked: &Asked) -> Option<(String, String)> {
 /// through the window.
 fn route(task: &LuaTask, asked: &Asked) -> Result<Route, Trouble> {
     if !task.here
-        && let Some((own_daemon, _)) = far_pane(asked)
+        && let Some(own_daemon) = far_pane(asked)
     {
         return Ok(Route::Window { daemon: task.daemon.clone().unwrap_or_default(), own_daemon });
     }
