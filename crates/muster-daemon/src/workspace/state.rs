@@ -1171,6 +1171,16 @@ impl WorkspaceState {
         listed_at(&self.parts.daemons, socket).cloned().unwrap_or_else(|| DaemonId::new(UNNAMED))
     }
 
+    /// Whether the windows name this socket for `daemon`. An unspecified endpoint proves nothing.
+    pub(crate) fn daemon_matches_socket(&self, daemon: &DaemonId, socket: &str) -> Option<bool> {
+        match &self.parts.daemons.iter().find(|listed| &listed.id == daemon)?.endpoint {
+            Endpoint::Local { socket_path } => {
+                socket_path.as_deref().map(|path| same_socket(path, socket))
+            }
+            Endpoint::Ssh { .. } => Some(false),
+        }
+    }
+
     /// Moves what the daemon serving `socket` recorded as [`UNNAMED`] to the name the windows
     /// have given it: for a change that read its name before they did.
     pub(crate) fn correct_own_name(&mut self, socket: &str) -> Result<bool, Refused> {
@@ -1278,8 +1288,8 @@ fn renamed_ssh_daemons<'a>(
         .collect()
 }
 
-/// The entry of `daemons` that is the one serving `socket`: the one at that socket, else one
-/// whose socket was left to Muster, else any on this machine.
+/// The entry of `daemons` that is the one serving `socket`: the exact path, an alias for it,
+/// a socket left to Muster, or any on this machine, in that order.
 fn listed_at<'a>(daemons: &'a [Daemon], socket: &str) -> Option<&'a DaemonId> {
     let local = || {
         daemons.iter().filter_map(|daemon| match &daemon.endpoint {
@@ -1289,9 +1299,16 @@ fn listed_at<'a>(daemons: &'a [Daemon], socket: &str) -> Option<&'a DaemonId> {
     };
     local()
         .find(|(_, path)| *path == Some(socket))
+        .or_else(|| local().find(|(_, path)| path.is_some_and(|path| same_socket(path, socket))))
         .or_else(|| local().find(|(_, path)| path.is_none()))
         .or_else(|| local().next())
         .map(|(id, _)| id)
+}
+
+fn same_socket(first: &str, second: &str) -> bool {
+    first == second
+        || std::fs::canonicalize(first)
+            .is_ok_and(|first| std::fs::canonicalize(second).is_ok_and(|second| first == second))
 }
 
 fn check_daemons(daemons: &[Daemon]) -> Result<(), Refused> {

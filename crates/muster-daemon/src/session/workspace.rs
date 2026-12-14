@@ -18,7 +18,7 @@ use proto::workspace_request::Ask;
 
 use super::{HANDING_OVER, Payload, Reply, Session, Shared, valid_name};
 use crate::clock;
-use crate::workspace::{self, Endpoint, NotChanged, Refused, WorkspaceState};
+use crate::workspace::{self, NotChanged, Refused, WorkspaceState};
 
 pub(crate) const KEEPS_NONE: &str = "this daemon keeps no workspace: no app has given it its SSH \
                           configuration, which is what makes a daemon the workstation's";
@@ -177,16 +177,6 @@ impl Session {
 
     fn window_float_verdicts(&self, state: &WorkspaceState) -> Vec<Settled> {
         let socket = self.reachable.socket.to_string_lossy();
-        // Whether the windows call this daemon `daemon`: yes, no, or not told.
-        let mine = |daemon: &DaemonId| {
-            state.parts().daemons.iter().find(|listed| &listed.id == daemon).and_then(|listed| {
-                match &listed.endpoint {
-                    Endpoint::Local { socket_path: Some(path) } => Some(*path == socket),
-                    Endpoint::Local { socket_path: None } => None,
-                    Endpoint::Ssh { .. } => Some(false),
-                }
-            })
-        };
         let owner = |pane: &str| {
             self.pane_index(pane).map(|index| {
                 let record = &self.panes[index].record;
@@ -202,7 +192,7 @@ impl Session {
         let mut settled = Vec::new();
         let mut entered = std::collections::HashSet::new();
         for (window, entry) in state.floats() {
-            let mine = mine(&entry.daemon);
+            let mine = state.daemon_matches_socket(&entry.daemon, &socket);
             if mine == Some(false) {
                 continue;
             }
@@ -516,6 +506,8 @@ fn answer(shared: &Arc<Shared>, base_rev: Option<u64>, ask: Ask) -> (Reply, bool
 
 #[cfg(test)]
 mod tests {
+    use crate::workspace::Endpoint;
+
     use muster_core::composition::{Daemon, FontSizes};
 
     use super::super::tests::{scratch, session};
