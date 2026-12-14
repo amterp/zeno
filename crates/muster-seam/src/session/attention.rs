@@ -1132,6 +1132,9 @@ pub(super) fn health(daemon: &DaemonId, health: Health, detail: &str) {
     // panes stopped painting would bury the one that names the cause.
     watchdog::daemon_away(daemon, health == Health::Stale);
     let crossed = reachable(daemon, health == Health::Connected);
+    if health == Health::Connected {
+        super::telemetry_gather::connected(daemon);
+    }
     let heard = DaemonHealth { daemon: daemon.clone(), health, detail: detail.to_string() };
     ffi::emit(&Event::new(event::Payload::BackendHealth(convert::backend_health(&heard))));
     watch::publish(&Seen::Health(heard));

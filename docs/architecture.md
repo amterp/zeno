@@ -2007,6 +2007,16 @@ sends it `[telemetry]` as `SetTelemetry`, which it keeps through a restart. It r
 While recording is off the directory holds an empty file named `disabled`, so that a `muster` command can find out
 with one `stat`. A command writes only into a directory a daemon has already made.
 
+The app copies each SSH daemon's files, byte for byte, into `remote/<identity>/` in its own directory, with a
+`PullTelemetry` request when the machine connects, every 15 minutes, and for `muster telemetry sync`. The identity is
+the one the daemon drew for itself (`<install>.identity`), because the app's own name for a machine is the person's. A
+copy's length is how much of the file has been copied, so no cursor is written down that a crash could leave wrong. The
+daemon cuts each part at the end of a line, and sends a file whose `file_id` no longer matches the copy's from its
+start. It neither deletes nor remembers anything for a pull, so several apps can copy one daemon. Each machine is
+copied on a connection of its own, off the one that carries what the person types. Copies are held to `retain_days` and
+not to `max_disk_mb`, since a month deleted for its size would be copied again at the next pull; the daemon that owns
+the files already holds them to that limit.
+
 Each use is recorded once, by the one process that can name it from a declaration rather than from what was typed:
 
 | Use | Recorded by |

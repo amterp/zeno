@@ -147,6 +147,7 @@ message Request {
     MarkSeen mark_seen = 186;
     ActionUsed action_used = 187;
     RunLua run_lua = 188;
+    SyncTelemetry sync_telemetry = 195;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -734,6 +735,27 @@ message SearchPluginPrompt {
 // Positions in SearchPluginPrompt.options, best match first.
 message PluginPromptMatches {
   repeated uint32 options = 1;
+}
+
+// Copies what is new in the usage records of every SSH machine the app is attached to, which the
+// app also does on its own. Answered with TelemetrySynced within a minute, whatever is still being
+// copied then. Refused by an app that keeps no usage records.
+message SyncTelemetry {}
+
+// By daemon_id.
+message TelemetrySynced {
+  repeated TelemetrySyncedMachine machines = 1;
+}
+
+message TelemetrySyncedMachine {
+  // As the config file names it.
+  string daemon_id = 1;
+  // What its daemon named itself, which its records are kept under. Empty when it did not say.
+  string machine = 2;
+  uint32 events = 3;
+  uint64 bytes = 4;
+  // Why not everything was copied. Empty when it was.
+  string problem = 5;
 }
 
 // Says that the person picked an action, for the usage records (`[telemetry]`). Sent before the
@@ -2537,6 +2559,7 @@ message Response {
     ContextMenuActions context_menu_actions = 96;
     LuaRan lua_ran = 97;
     LuaWatched lua_watched = 98;
+    TelemetrySynced telemetry_synced = 105;
   }
 
   // What a find and a viewport read answered, which the renderer now answers for itself.

@@ -6,8 +6,7 @@ use std::io::{self, BufReader, ErrorKind};
 use std::ops::ControlFlow;
 use std::path::{Path, PathBuf};
 
-use muster_core::names;
-use muster_core::telemetry::{self, Envelope, Held, Skipped};
+use muster_core::telemetry::{self, Envelope, Held, Mirror, Skipped};
 use muster_daemon_proto::install;
 
 use crate::{Trouble, daemon};
@@ -62,26 +61,12 @@ pub(super) fn machines(environment: &BTreeMap<String, String>) -> Result<Vec<Mac
     own.extend(app.clone());
     let mut machines = vec![Machine { name: LOCAL.to_string(), directories: own }];
     if let Some(app) = app {
-        machines.extend(gathered(&app.join(telemetry::GATHERED))?);
+        let mirrors = Mirror::all(&app).map_err(|error| unreadable(&app, &error))?;
+        machines.extend(mirrors.into_iter().map(|Mirror { machine, directory }| Machine {
+            name: machine,
+            directories: vec![directory],
+        }));
     }
-    Ok(machines)
-}
-
-fn gathered(directory: &Path) -> Result<Vec<Machine>, Trouble> {
-    let listed = fs::read_dir(directory).and_then(Iterator::collect::<io::Result<Vec<_>>>);
-    let entries = match listed {
-        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(Vec::new()),
-        entries => entries.map_err(|error| unreadable(directory, &error))?,
-    };
-    let mut machines: Vec<Machine> = entries
-        .into_iter()
-        .filter_map(|entry| {
-            let name = entry.file_name().into_string().ok()?;
-            names::is_spelled_as_minted(&name, 'd')
-                .then(|| Machine { name, directories: vec![entry.path()] })
-        })
-        .collect();
-    machines.sort_by(|one, other| one.name.cmp(&other.name));
     Ok(machines)
 }
 

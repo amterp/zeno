@@ -228,7 +228,8 @@ fn run_command<W: Write>(
             return schedule::run(&task, &asked, out, errors);
         }
         args::Asking::Telemetry(task) => {
-            return telemetry::run(&task, environment, json, out, errors);
+            let asked = telemetry::Asked { socket: named.as_deref(), no_window, environment, json };
+            return telemetry::run(&task, &asked, out, errors);
         }
         args::Asking::Reload { request, all } => {
             let result = if no_window {

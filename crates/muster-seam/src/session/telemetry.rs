@@ -56,6 +56,9 @@ pub(crate) fn configured(config: &Config) {
     if let Some(recorder) = &telemetry.recorder {
         recorder.record_setup(setup(config));
     }
+    if let Some(directory) = &telemetry.directory {
+        super::telemetry_gather::configured(directory, config.telemetry);
+    }
 }
 
 pub(crate) fn record(event: TelemetryEvent) {

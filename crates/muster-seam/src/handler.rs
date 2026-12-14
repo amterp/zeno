@@ -102,6 +102,15 @@ fn usage_outcome(response: &Response) -> Option<usage::Outcome> {
     }
 }
 
+fn sync_telemetry() -> Response {
+    match session::telemetry_gather::sync() {
+        Ok(machines) => Response {
+            payload: Some(response::Payload::TelemetrySynced(proto::TelemetrySynced { machines })),
+        },
+        Err(refusal) => Response::failure(refusal),
+    }
+}
+
 fn action_used(used: &proto::ActionUsed) -> Response {
     let source = match used.source() {
         proto::ActionSource::Chord => usage::ActionSource::Chord,
@@ -247,6 +256,7 @@ fn about_the_whole_app(payload: &request::Payload) -> bool {
         request::Payload::Startup(_)
             | request::Payload::LogRecord(_)
             | request::Payload::ActionUsed(_)
+            | request::Payload::SyncTelemetry(_)
             | request::Payload::ReadBindings(_)
             | request::Payload::ReadAppearance(_)
             | request::Payload::ReportFontFamily(_)
@@ -283,6 +293,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::Startup(startup) => start(&startup),
         request::Payload::LogRecord(record) => write(record),
         request::Payload::ActionUsed(used) => action_used(&used),
+        request::Payload::SyncTelemetry(_) => sync_telemetry(),
         request::Payload::AttachPane(attach) => attach_pane(window, &attach.pane_id),
         request::Payload::OpenWindow(open) => open_window(window, &open),
         request::Payload::CloseWindow(_) => {

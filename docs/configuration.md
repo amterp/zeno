@@ -723,7 +723,8 @@ cannot be above `warn_above_ms`, and a file that lowers only `warn_above_ms` bel
 Saving the file is enough.
 
 `[telemetry]` decides whether Muster records how it is used, and how much of that it keeps. The
-records stay on the machine that made them, as lines of JSON, and Muster sends them nowhere:
+records are lines of JSON on the machine that made them. The app also copies those of each SSH
+machine it is attached to, and Muster sends them nowhere else:
 
 | Written by | File | What its records hold |
 |---|---|---|
@@ -742,8 +743,10 @@ a path, a URL, or the name of a theme, pane, tab or machine. A pane is recorded 
 gave it. `enabled = false`
 stops the app and every daemon it is attached to, and keeps the files already written. `muster
 telemetry summary` adds the records up and `muster telemetry clear` deletes them (`muster docs
-telemetry`). `retain_days` and `max_disk_mb` apply to each directory separately, and
-both must be whole numbers of at least 1. Files are deleted a whole month at a time, and the current
+telemetry`). The copies from an SSH machine are in `remote/<id>/` beside the app's own records, where
+the id is one Muster drew for that machine's daemon, and they are made when the machine connects and
+every 15 minutes. `retain_days` and `max_disk_mb` apply to each directory separately, except that
+copies are kept to `retain_days` alone, and both must be whole numbers of at least 1. Files are deleted a whole month at a time, and the current
 month's goes too if it alone is over `max_disk_mb`. Saving the file is enough. If the config file is
 refused when Muster starts, the app records nothing until a save fixes it, since the file may be the
 one that says not to. A daemon records nothing until the app has first sent it these settings, and

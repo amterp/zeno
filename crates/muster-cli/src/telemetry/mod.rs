@@ -1,6 +1,6 @@
 //! `muster telemetry`: what the usage records on this machine add up to, and deleting them.
 //!
-//! Read from the files themselves (`muster_core::telemetry`), so it needs no window and no daemon.
+//! Read from the files themselves (`muster_core::telemetry`), so only `sync` needs a window.
 
 mod render;
 mod sources;
@@ -13,10 +13,11 @@ use std::ops::ControlFlow;
 use clap::{Subcommand, ValueEnum};
 use muster_core::diagnostics::clock;
 use muster_core::telemetry::{Envelope, Role, Skipped};
+use muster_proto::{Request, SyncTelemetry, TelemetrySyncedMachine, request, response};
 use serde::Serialize;
 use serde_json::json;
 
-use crate::Trouble;
+use crate::{Trouble, dial};
 use sources::Machine;
 use summary::{Detections, Summary, Tally};
 
@@ -45,6 +46,8 @@ pub enum TelemetryTask {
         #[arg(long, value_name = "ID")]
         machine: Option<String>,
     },
+    /// Have the app copy what is new on every SSH machine now, as it does by itself every 15 minutes
+    Sync,
     /// Delete records from this machine, a whole month at a time
     #[command(group = clap::ArgGroup::new("which").required(true).args(["before_ms", "all"]))]
     Clear {
@@ -85,13 +88,21 @@ fn lookback_ms(typed: &str) -> Result<u64, String> {
     u64::try_from(length.as_millis()).map_err(|_| format!("`{typed}` is too long a time"))
 }
 
+/// Where a command about the app goes, and how its answer is printed.
+pub(crate) struct Asked<'a> {
+    pub socket: Option<&'a str>,
+    pub no_window: bool,
+    pub environment: &'a BTreeMap<String, String>,
+    pub json: bool,
+}
+
 pub(crate) fn run(
     task: &TelemetryTask,
-    environment: &BTreeMap<String, String>,
-    json: bool,
+    asked: &Asked,
     out: &mut impl Write,
     errors: &mut impl Write,
 ) -> i32 {
+    let &Asked { environment, json, .. } = asked;
     let now_ms = u64::try_from(clock::wall_clock_millis()).unwrap_or_default();
     let ago = |ms: &Option<u64>| ms.map(|ms| now_ms.saturating_sub(ms));
     let done = match task {
@@ -108,6 +119,7 @@ pub(crate) fn run(
                 String::new()
             })
         }
+        TelemetryTask::Sync => sync(asked, out),
         TelemetryTask::Clear { before_ms, all: _, machine } => {
             clear(environment, ago(before_ms), machine.as_deref(), json)
         }
@@ -205,6 +217,56 @@ fn export(
 fn line(out: &mut impl Write, exported: &Exported) -> io::Result<()> {
     serde_json::to_writer(&mut *out, exported)?;
     out.write_all(b"\n")
+}
+
+/// Prints what came of each machine itself, since some may have worked when others did not.
+fn sync(asked: &Asked, out: &mut impl Write) -> Result<String, Trouble> {
+    const THE_APP_COPIES: &str = "The Muster app is what copies usage records from other machines, \
+                                  so this needs it running.";
+    if asked.no_window {
+        return Err(Trouble::Refused(THE_APP_COPIES.to_string()));
+    }
+    let request = Request::new(request::Payload::SyncTelemetry(SyncTelemetry {}));
+    let answer =
+        dial::ask(&request, asked.socket, asked.environment).map_err(|trouble| match trouble {
+            Trouble::NoWindow { reason, .. } => {
+                Trouble::Unreachable(format!("{reason} {THE_APP_COPIES}"))
+            }
+            other => other,
+        })?;
+    let Some(response::Payload::TelemetrySynced(synced)) = &answer.payload else {
+        return crate::render::answer(&answer, asked.json);
+    };
+    let text =
+        if asked.json { synced_json(&synced.machines) } else { render::synced(&synced.machines) };
+    let failed = synced.machines.iter().filter(|machine| !machine.problem.is_empty()).count();
+    if failed == 0 {
+        return Ok(text);
+    }
+    let _ = writeln!(out, "{text}");
+    Err(Trouble::Refused(format!(
+        "not everything was copied from {failed} of {} machines.",
+        synced.machines.len()
+    )))
+}
+
+fn synced_json(machines: &[TelemetrySyncedMachine]) -> String {
+    let machines: Vec<_> = machines
+        .iter()
+        .map(|synced| {
+            let mut row = json!({
+                "daemon_id": synced.daemon_id,
+                "machine": synced.machine,
+                "event_count": synced.events,
+                "bytes": synced.bytes,
+            });
+            if !synced.problem.is_empty() {
+                row["problem"] = json!(synced.problem);
+            }
+            row
+        })
+        .collect();
+    json!({ "synced": machines }).to_string()
 }
 
 /// What was deleted from one machine's records.

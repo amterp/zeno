@@ -575,6 +575,7 @@ pub(crate) fn named(payload: &response::Payload) -> &'static str {
         response::Payload::Actions(_) => "the action catalog",
         response::Payload::PluginPrompt(_) => "a plugin's question",
         response::Payload::PluginPromptMatches(_) => "the options of a plugin's question",
+        response::Payload::TelemetrySynced(_) => "usage records copied",
         response::Payload::Adopted(_) => "helpers handed to another pane",
         response::Payload::LuaRan(_) => "what a Lua script ran to",
         response::Payload::LuaWatched(_) => "an ephemeral plugin loaded",

@@ -154,6 +154,7 @@ use lifecycle::{
 pub(crate) mod ssh_latency;
 pub(crate) mod startup;
 pub(crate) mod telemetry;
+pub(crate) mod telemetry_gather;
 mod window;
 
 use window::{Lifecycle, Sent, Windows};
@@ -469,6 +470,7 @@ pub(crate) fn reset() {
     ssh_latency::forget();
     starting_again::forget();
     telemetry::forget();
+    telemetry_gather::forget();
     poison::lock(&DARK, "dark-panes").clear();
 
     // Not this file's, and here anyway: what needs resetting is a property of the process

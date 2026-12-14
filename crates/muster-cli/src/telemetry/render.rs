@@ -4,6 +4,7 @@ use std::fmt::Write as _;
 
 use muster_core::diagnostics::clock::format_date;
 use muster_core::telemetry::Role;
+use muster_proto::TelemetrySyncedMachine;
 use unicode_width::UnicodeWidthStr;
 
 use super::summary::{Callers, FeatureKind, Summary};
@@ -248,6 +249,32 @@ fn section(
         lines.push(format!("  and {left_out} more: --by {by}"));
     }
     lines.join("\n")
+}
+
+/// What `sync` copied, a line for each machine.
+pub(super) fn synced(machines: &[TelemetrySyncedMachine]) -> String {
+    if machines.is_empty() {
+        return "Muster is set up to reach no SSH machine, so there was nothing to copy."
+            .to_string();
+    }
+    let line = |synced: &TelemetrySyncedMachine| {
+        let mut line = synced.daemon_id.clone();
+        if !synced.machine.is_empty() {
+            let _ = write!(line, " ({})", synced.machine);
+        }
+        let copied = match synced.events {
+            0 => String::new(),
+            events => format!("{}, {}", counted(events.into(), "record"), size(synced.bytes)),
+        };
+        let said = match (copied.is_empty(), synced.problem.is_empty()) {
+            (true, true) => "nothing new".to_string(),
+            (true, false) => synced.problem.clone(),
+            (false, true) => copied,
+            (false, false) => format!("{copied}. {}", synced.problem),
+        };
+        format!("{line}: {said}")
+    };
+    machines.iter().map(line).collect::<Vec<_>>().join("\n")
 }
 
 fn counted(count: u64, what: &str) -> String {

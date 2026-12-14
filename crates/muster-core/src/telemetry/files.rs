@@ -54,14 +54,21 @@ pub struct Header {
     pub install: String,
 }
 
+impl Header {
+    /// None when `line` is not a header, or is cut short.
+    pub(super) fn of_line(line: &[u8]) -> Option<Header> {
+        line.ends_with(b"\n").then(|| serde_json::from_slice(line).ok())?
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-struct Month {
+pub(super) struct Month {
     year: i64,
     month: i64,
 }
 
 impl Month {
-    fn of(ts_ms: u64) -> Month {
+    pub(super) fn of(ts_ms: u64) -> Month {
         let days = i64::try_from(ts_ms / DAY_MS).unwrap_or(i64::MAX / 2);
         let (year, month, _) = civil_from_days(days);
         Month { year, month }
@@ -72,7 +79,7 @@ impl Month {
     }
 
     /// What a file this module names holds, and none for any other file.
-    fn of_file(name: &str) -> Option<(Role, Month)> {
+    pub(super) fn of_file(name: &str) -> Option<(Role, Month)> {
         Role::ALL.into_iter().find_map(|role| {
             let spelled = name.strip_prefix(role.as_str())?.strip_prefix('-')?;
             let (year, month) = spelled.strip_suffix(".jsonl")?.split_once('-')?;
@@ -176,7 +183,7 @@ impl Files {
                 format!("the event is {} bytes, over {MAXIMUM_LINE_BYTES}", line.len()),
             ));
         }
-        self.prepare_directory()?;
+        prepare_directory(&self.directory)?;
         let mut file = self.open(Month::of(envelope.ts_ms))?;
         if ends_mid_line(&file)? {
             line.insert(0, b'\n');
@@ -234,7 +241,7 @@ impl Files {
         if enabled {
             return delete(&sentinel);
         }
-        self.prepare_directory()?;
+        prepare_directory(&self.directory)?;
         OpenOptions::new()
             .write(true)
             .create(true)
@@ -249,8 +256,7 @@ impl Files {
     /// the oldest left until the rest fit in `max_disk_mb`. This month's go too if they alone do
     /// not fit, and are begun again at the next event.
     pub(super) fn prune(&self, now_ms: u64, retain_days: u32, max_disk_mb: u32) -> io::Result<()> {
-        let oldest_kept_ms = now_ms.saturating_sub(u64::from(retain_days) * DAY_MS);
-        delete_before(&self.directory, Some(oldest_kept_ms))?;
+        delete_before(&self.directory, Some(oldest_kept_ms(now_ms, retain_days)))?;
         let held = held(&self.directory)?;
         let most = u64::from(max_disk_mb) * MB;
         let mut total: u64 = held.iter().map(|file| file.bytes).sum();
@@ -263,25 +269,30 @@ impl Files {
         }
         Ok(())
     }
+}
 
-    fn prepare_directory(&self) -> io::Result<()> {
-        if !self.directory.is_dir() {
-            DirBuilder::new().recursive(true).mode(0o700).create(&self.directory)?;
-        }
-        let directory = fs::symlink_metadata(&self.directory)?;
-        // SAFETY: geteuid takes no arguments.
-        let owner = unsafe { libc::geteuid() };
-        if !directory.is_dir() || directory.uid() != owner {
-            return Err(io::Error::new(
-                ErrorKind::PermissionDenied,
-                "it has to be a directory this user owns, and not a link to one",
-            ));
-        }
-        if directory.permissions().mode() & 0o077 != 0 {
-            fs::set_permissions(&self.directory, Permissions::from_mode(0o700))?;
-        }
-        Ok(())
+pub(super) fn prepare_directory(path: &Path) -> io::Result<()> {
+    if !path.is_dir() {
+        DirBuilder::new().recursive(true).mode(0o700).create(path)?;
     }
+    let directory = fs::symlink_metadata(path)?;
+    // SAFETY: geteuid takes no arguments.
+    let owner = unsafe { libc::geteuid() };
+    if !directory.is_dir() || directory.uid() != owner {
+        return Err(io::Error::new(
+            ErrorKind::PermissionDenied,
+            "it has to be a directory this user owns, and not a link to one",
+        ));
+    }
+    if directory.permissions().mode() & 0o077 != 0 {
+        fs::set_permissions(path, Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+/// The start of the oldest day that is kept.
+pub(super) fn oldest_kept_ms(now_ms: u64, retain_days: u32) -> u64 {
+    now_ms.saturating_sub(u64::from(retain_days) * DAY_MS)
 }
 
 /// Whether the last line was cut short, by a full disk or lost power. A line written straight after
@@ -302,7 +313,7 @@ pub fn header_of(file: &File) -> io::Result<Option<Header>> {
     let mut start = vec![0; MAXIMUM_LINE_BYTES];
     let read = file.read_at(&mut start, 0)?;
     let line = start[..read].split_inclusive(|byte| *byte == b'\n').next();
-    Ok(line.filter(|line| line.ends_with(b"\n")).and_then(|line| serde_json::from_slice(line).ok()))
+    Ok(line.and_then(Header::of_line))
 }
 
 fn open_to_append(path: &Path) -> io::Result<File> {

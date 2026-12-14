@@ -1,10 +1,16 @@
 //! `muster telemetry` over the files of a Muster home: what it adds up, prints and deletes.
 
 use std::fs;
+use std::os::unix::net::UnixListener;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-use serde_json::Value;
+use muster_proto::frame::{LARGEST_MESSAGE, read_frame, write_frame};
+use muster_proto::{
+    Request, Response, TelemetrySynced, TelemetrySyncedMachine, Window, request, response,
+};
+use prost::Message;
+use serde_json::{Value, json};
 
 const FAR: &str = "d1w3r07bsd";
 const PANE: &str = "p1w3r07bsd";
@@ -59,11 +65,17 @@ impl Home {
             .args(arguments)
             .env_clear()
             .env("MUSTER_DAEMON_SOCKET", self.0.join("daemon/here.sock"))
+            .env("MUSTER_SOCKET", self.window())
             .stdin(Stdio::null())
             .output()
             .expect("the muster binary runs");
         let text = |bytes| String::from_utf8(bytes).unwrap();
         (output.status.code().unwrap(), text(output.stdout), text(output.stderr))
+    }
+
+    /// Where a window would listen.
+    fn window(&self) -> PathBuf {
+        self.0.join("w.sock")
     }
 
     fn summary(&self, arguments: &[&str]) -> Value {
@@ -112,7 +124,7 @@ fn ran(ts_ms: u64, command: &str, exit: i32) -> String {
 fn a_summary_adds_up_every_machine_and_says_what_it_could_not_read() {
     let home = Home::new("summary");
     let all = home.summary(&[]);
-    assert_eq!(all["machines"], serde_json::json!(["local", FAR]));
+    assert_eq!(all["machines"], json!(["local", FAR]));
     assert_eq!(all["event_count"], 4);
     assert_eq!(all["callers"]["agent_count"], 2, "the pane's harness was seen before both");
     assert_eq!(all["skipped_lines"], 2);
@@ -192,4 +204,74 @@ fn a_machine_nothing_is_held_for_is_refused_with_those_that_are() {
         assert_eq!(code, 1);
         assert!(errors.contains(&format!("local, {FAR}")), "{errors}");
     }
+}
+
+/// Answers as an app that was asked to copy from other machines, and copied this.
+fn an_app_that_synced(home: &Home, machines: Vec<TelemetrySyncedMachine>) {
+    let listener = UnixListener::bind(home.window()).unwrap();
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            while let Ok(asked) = read_frame(&mut stream, LARGEST_MESSAGE) {
+                let payload = match Request::decode(asked.as_slice()).unwrap().payload {
+                    Some(request::Payload::SyncTelemetry(_)) => {
+                        let machines = machines.clone();
+                        response::Payload::TelemetrySynced(TelemetrySynced { machines })
+                    }
+                    _ => response::Payload::Window(Window::default()),
+                };
+                let answer = Response { payload: Some(payload) };
+                let _ = write_frame(&mut stream, &answer.encode_to_vec());
+            }
+        }
+    });
+}
+
+fn synced(daemon_id: &str, machine: &str, events: u32, problem: &str) -> TelemetrySyncedMachine {
+    TelemetrySyncedMachine {
+        daemon_id: daemon_id.to_string(),
+        machine: machine.to_string(),
+        events,
+        bytes: u64::from(events) * 1000,
+        problem: problem.to_string(),
+    }
+}
+
+#[test]
+fn a_sync_says_what_came_of_each_machine_and_fails_if_one_did() {
+    let home = Home::new("sync");
+    let devenv = synced("devenv", FAR, 12, "");
+    let gpu = synced("gpu", "", 0, "Muster is not connected to it.");
+    an_app_that_synced(&home, vec![devenv, gpu]);
+    let (code, out, errors) = home.muster(&["sync"]);
+    assert_eq!(code, 1, "{errors}");
+    assert_eq!(
+        out,
+        format!("devenv ({FAR}): 12 records, 12 kB\ngpu: Muster is not connected to it.\n")
+    );
+    assert!(errors.contains("1 of 2 machines"), "{errors}");
+
+    let (_, out, _) = home.muster(&["sync", "--json"]);
+    let machines = json!({ "synced": [
+        { "daemon_id": "devenv", "machine": FAR, "event_count": 12, "bytes": 12_000 },
+        { "daemon_id": "gpu", "machine": "", "event_count": 0, "bytes": 0,
+          "problem": "Muster is not connected to it." },
+    ]});
+    assert_eq!(serde_json::from_str::<Value>(&out).unwrap(), machines);
+}
+
+#[test]
+fn a_sync_with_nothing_new_succeeds() {
+    let home = Home::new("sync-nothing");
+    an_app_that_synced(&home, vec![synced("devenv", FAR, 0, "")]);
+    let (code, out, _) = home.muster(&["sync"]);
+    assert_eq!((code, out), (0, format!("devenv ({FAR}): nothing new\n")));
+}
+
+#[test]
+fn a_sync_with_no_window_says_that_the_app_does_the_copying() {
+    let home = Home::new("sync-no-window");
+    let (code, out, errors) = home.muster(&["sync"]);
+    assert_eq!((code, out.as_str()), (3, ""), "{errors}");
+    assert!(errors.contains("The Muster app is what copies"), "{errors}");
 }

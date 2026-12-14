@@ -10,10 +10,11 @@ muster telemetry summary
 muster telemetry summary --since 30d --by action
 muster telemetry summary --json
 muster telemetry export --since 7d | jq -c '.event'
+muster telemetry sync
 muster telemetry clear --before 90d
 ```
 
-These commands read and delete files, so they need no window and no daemon. Run in a pane, they use
+All but `sync` read and delete files, so they need no window and no daemon. Run in a pane, they use
 the records of the daemon that pane runs on and of that daemon's app.
 
 ## Which machine
@@ -22,6 +23,27 @@ A record belongs to a machine. `local` is the one the command runs on. Any other
 `d1w3r07bsd`, which Muster drew for that machine's daemon; the name you gave the machine in
 `config.toml` is in no record. `--machine` takes `local` or one of those ids, and the first line of
 a summary names every machine it counts.
+
+## Records from other machines
+
+Records are kept on the machine they were made on. The app copies those of each SSH machine it is
+attached to, so that a command on the app's machine counts them all. It copies when a machine
+connects and every 15 minutes after that, unless `[telemetry]` is off here. It skips months older
+than this machine's `retain_days`, and it deletes nothing over there, so two laptops attached to one
+machine both get every record.
+
+`muster telemetry sync` has the app copy what is new now, also when `[telemetry]` is off here. It
+prints a line for each machine, with the name you gave it beside its id:
+
+```
+devenv (d1w3r07bsd): 12 records, 4 kB
+gpu: Muster is not connected to it.
+```
+
+It exits 1 if any machine could not be copied from in full, after printing the others. A machine
+that needs longer than 50 seconds is reported as still being copied, which goes on without the
+command. On an SSH machine, run `summary` for that machine's own records; the copies are with the
+app.
 
 ## What is used
 
@@ -75,4 +97,6 @@ A line that was cut short, or that a newer Muster wrote, is left out and counted
 file for each month, and a file is deleted whole once its last day is older than `--before`.
 Deleting does not turn recording off: the `clear` command itself is the next thing recorded.
 
-`clear` deletes from this machine only.
+`clear` deletes from this machine only. What it deletes of another machine's records is a copy, and
+the app copies back what that machine still holds. Run `muster telemetry clear` over there to delete
+the records themselves, and first: a copy outlives the file it was made from.

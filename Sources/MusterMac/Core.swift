@@ -2588,6 +2588,7 @@ public enum Core {
     case .startup: return "startup"
     case .logRecord: return "log"
     case .actionUsed: return "action_used"
+    case .syncTelemetry: return "sync_telemetry"
     case .attachPane: return "attach_pane"
     case .openWindow: return "open_window"
     case .createTab: return "create_tab"
