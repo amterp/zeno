@@ -813,7 +813,6 @@ impl Session {
         self.seq
     }
 
-    #[expect(clippy::too_many_lines, reason = "one arm per request under the session lock")]
     pub(crate) fn handle(&mut self, service: Service, asker: &Outbox) -> Handled {
         use session_request::Request as S;
         use tab_request::Request as T;
