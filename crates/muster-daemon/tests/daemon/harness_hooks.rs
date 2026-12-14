@@ -1492,6 +1492,42 @@ fn opencodes_plugin_resolves_resumed_session_and_disables_reads_on_old_binary() 
     );
 }
 
+/// Esc aborts a running tool after publishing `session.idle`, and OpenCode still fires
+/// `tool.execute.after` for the aborted tool. Skipping reads while idle leaves `--now` posts
+/// unread for the idle doorbell rather than marking them read with no active turn.
+#[test]
+fn opencodes_plugin_skips_tool_execute_after_reads_once_session_is_idle() {
+    let events = [
+        r#"{"type":"session.created","properties":{"sessionID":"ses_main","info":{"id":"ses_main"}}}"#,
+        r#"{"type":"session.status","properties":{"sessionID":"ses_main","status":{"type":"busy"}}}"#,
+        r#"{"type":"session.idle","properties":{"sessionID":"ses_main"}}"#,
+        r#"{"next_messages":"must wait for doorbell or next turn"}"#,
+        r#"{"tool_after":{"sessionID":"ses_main","output":"aborted"}}"#,
+        r#"{"type":"session.status","properties":{"sessionID":"ses_main","status":{"type":"busy"}}}"#,
+        r#"{"tool_after":{"sessionID":"ses_main","output":"next turn"}}"#,
+    ]
+    .join("\n");
+    let run = run_opencode_plugin("tool-after-idle", &events, true, &[]);
+    assert_eq!(
+        run.tool_outputs,
+        [
+            serde_json::json!("aborted"),
+            serde_json::json!("next turn\n\nmust wait for doorbell or next turn"),
+        ]
+    );
+    assert_eq!(
+        run.reports,
+        [
+            "[report][--clear]",
+            "[report][--agent][opencode][--session-id][ses_main]",
+            "[report][--agent][opencode][--state][working]",
+            "[report][--agent][opencode][--state][idle]",
+            "[report][--agent][opencode][--state][working]",
+            "[report][--agent][opencode][--state][working][--read-messages][at-work]",
+        ]
+    );
+}
+
 /// Whatever `report` printed to stdout before timing out must still be handed to the model in
 /// `output.output`: a message shown twice is better than one counted read and dropped.
 #[test]

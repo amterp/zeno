@@ -35,9 +35,11 @@ credentials in the environment.
 - A `bash` command that exits non-zero (`exit 1`) still completes as a tool and fires
   `tool.execute.after`. A tool that throws (`read` on a missing path, `status: "error"`) skips
   `tool.execute.after`; any unread message stays unread until the next completed tool call or the
-  idle doorbell. `experimental.chat.messages.transform` runs before every model call (including
-  after errored tools), but it is experimental and transforms only the transient per-request
-  message array rather than persisting into the session.
+  idle doorbell. An Esc abort publishes `session.idle` first and still fires `tool.execute.after`
+  for the aborted tool afterward, so the plugin must skip reads once `seen.state === "idle"` or
+  aborted tools would mark posts read with no turn running. `experimental.chat.messages.transform`
+  runs before every model call (including after errored tools), but it is experimental and
+  transforms only the transient per-request message array rather than persisting into the session.
 - **Sub-agents:** Running the `task` tool starts a child session (`session.created` with
   `info.parentID`). Tool calls inside the sub-agent pass the child's `sessionID` to
   `tool.execute.after`, while the parent's `task` tool completion passes the parent's `sessionID`.

@@ -270,7 +270,8 @@ it in the harness's manifest, and so far only theirs have one; `muster docs harn
 Muster gets from each harness. An agent of any other harness in a pane is not woken, and the post
 says `its prompt cannot be read`. A post delivered at once rings Claude Code or Codex at work unless
 their hooks hand it over (below). OpenCode holds a line typed at work until its turn ends, and
-Antigravity can leave one unsent, so both are rung once idle.
+Antigravity can leave one unsent, so without their adapters both are rung once idle; with their
+adapters, their hooks hand over posts delivered at once while they work.
 
 **Codex wakes are typed into its visible composer.** A draft holds the ring until it is sent or
 cleared, as it does for any typed wake (`muster docs limits`). A ring at work still joins the
@@ -371,18 +372,22 @@ the model stops to read is its call: Claude Code's reminder asks it to, Sonnet d
 Delivery changes nothing for a session outside a pane, which is sent every post on its wake socket, nor
 for the human, whom every post that wakes them notifies at once.
 
-**Claude Code and Codex hand an agent at work its messages at its next tool call.** The plugins in
-`extras/harnesses/claude` and `extras/harnesses/codex` report every tool call with `muster-daemon
-report --read-messages at-work`, which also reads the agent's messages from each group holding one
-delivered at once and hands them to the model: Claude Code's hook as feedback the model reads
-before going on, Codex's as added context. They count as read only once the report has printed
-them, so a hook that gives up before then leaves them unread. A group whose unread posts all wait for idle is left
-unread, and the agent is rung for it once idle. A sub-agent's tool call reads nothing, since the
-messages are the session's. While a pane's hooks have reported a tool call in the last five
-minutes and its agent is not idle, nothing is typed into the pane; an agent that makes no tool
-call for five minutes is rung at work as above. Codex's hook as each turn starts reads everything
-unread, so the turn a ring starts begins with the messages it was rung for, which reaches a
-sandboxed Codex that cannot run `muster` itself. OpenCode and Antigravity have no such hook yet.
+**Claude Code, Codex, OpenCode and Antigravity hand an agent at work its messages through their
+hooks.** The adapters in `extras/harnesses/claude`, `extras/harnesses/codex`,
+`extras/harnesses/opencode` and `extras/harnesses/agy` call `muster-daemon report --read-messages
+at-work`, which reads the agent's messages from each group holding one delivered at once and hands
+them to the model: Claude Code after tool calls as feedback on exit 2, Codex after tool calls as
+JSON `additionalContext`, OpenCode after completed tool calls (`tool.execute.after`) appended to the
+tool's output, and Antigravity before each model call (`PreInvocation`) as an `injectSteps`
+`systemMessage` (capped at 40,000 UTF-8 bytes with a `muster msg log` pointer to stay below
+Antigravity's step limit). They count as read only once the report has printed them, so a hook that
+gives up before then leaves them unread. A group whose unread posts all wait for idle is left
+unread, and the agent is rung for it once idle. A sub-agent's hook reads nothing, since the messages
+are the main session's. While a pane's hooks have read in the last five minutes and its agent is not
+idle, nothing is typed into the pane; an agent whose hooks stay quiet for five minutes is rung once
+its harness allows. Codex's hook as each turn starts reads everything unread, so the turn a ring
+starts begins with the messages it was rung for, which reaches a sandboxed Codex that cannot run
+`muster` itself.
 
 A message handed over this way reaches the model as the hook's context, not as output of a command
 it ran, and Codex weighs it so: told by another agent to run a command, such as a `muster msg

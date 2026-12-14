@@ -1485,8 +1485,9 @@ cannot be rung yet waits in the daemon for a thread of its own, woken by posts a
 by the next deadline - a quiet period ending, a Return due again, or five seconds while a prompt holds a draft (MIP-4,
 section 6).
 
-**An agent whose own hooks fetch its messages is never rung while it works.** Claude Code's and Codex's plugin hooks
-report every tool call with `muster-daemon report --read-messages at-work`, which reads, on the same connection, the
+**An agent whose own hooks fetch its messages is never rung while it works.** Claude Code's, Codex's, OpenCode's and
+Antigravity's adapters call `muster-daemon report --read-messages at-work` (after tool calls in Claude Code, Codex and
+OpenCode, and before each model call in Antigravity), which reads, on the same connection, the
 agent's messages from each group holding one delivered at once, and hands them to the model. The read moves nothing; the
 report moves the agent's place only once it has printed them, so a hook that gave up or failed leaves them unread. The daemon notes the pane
 each such read comes from: while a pane's hooks read in the last five minutes and its agent is not idle, a post marks it

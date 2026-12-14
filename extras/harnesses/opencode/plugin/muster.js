@@ -407,6 +407,7 @@ export const Muster = async ({ client, _musterExec = execDaemon }) => {
         readMessagesUnsupported ||
         !sessionID ||
         typeof output?.output !== "string" ||
+        seen.state === "idle" ||
         seen.children.has(sessionID) ||
         (seen.session !== undefined && seen.session !== sessionID)
       ) {
@@ -417,7 +418,13 @@ export const Muster = async ({ client, _musterExec = execDaemon }) => {
           return;
         }
         await resolveTopLevelSession(client, seen, sessionID);
-        if (sessionID !== seen.session || seen.children.has(sessionID)) {
+        // OpenCode still fires `tool.execute.after` for a tool aborted by Esc, after
+        // `session.idle`. Reading there would mark posts read with no turn running to act on them.
+        if (
+          seen.state === "idle" ||
+          sessionID !== seen.session ||
+          seen.children.has(sessionID)
+        ) {
           return;
         }
         await ensureToken();

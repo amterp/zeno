@@ -24,7 +24,7 @@ harness has an adapter that has stayed silent.
 | Sub-agents counted | no | yes | yes | no | no |
 | Rung at an empty prompt | yes | yes | yes | yes | no |
 | Rung while it works, for a post delivered at once | no | yes | yes | no | no |
-| Messages fetched by its hooks | no | yes | yes | no | no |
+| Messages fetched by its hooks | yes | yes | yes | yes | no |
 | A short message carried in its wake | no | yes | yes | yes | no |
 | Its session named after the pane | yes | yes | yes | no | no |
 | The pane named after its session | yes | yes | no | no | no |
@@ -96,9 +96,10 @@ A hook reports a compaction, typed or automatic, once Antigravity's transcript r
   (`muster docs msg`, "Being woken"). Needs the adapter, and only a pane whose adapter has reported
   an accepted prompt since its agent started there.
 - **Messages fetched by its hooks**: at work, the session is handed what was delivered at once
-  after each tool call, with nothing typed into its pane. Needs the adapter's plugin. Between turns
-  it is rung, and Codex's hooks hand it what it was rung for as the ring's turn starts, which
-  reaches a sandboxed Codex that cannot run `muster` itself.
+  with nothing typed into its pane - after completed tool calls in Claude Code, Codex and OpenCode,
+  and before each model call in Antigravity. Needs the adapter's plugin. Between turns it is rung,
+  and Codex's hooks hand it what it was rung for as the ring's turn starts, which reaches a
+  sandboxed Codex that cannot run `muster` itself.
 - **Says when its context was cleared or compacted**: an adapter reports it, and the API gives it
   to a client on the pane, in `context_change` (`muster docs api` says when each harness does).
   Nothing is inferred from context used falling.
