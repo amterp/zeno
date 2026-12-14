@@ -1253,11 +1253,10 @@ impl Worker {
     /// Why a request that turns a plugin off or on, or forgets its state, is not carried out
     /// for an ephemeral one: it is not kept, so it has nothing to turn back on or to forget.
     fn refused_for_ephemeral(&self, asked: &Asked) -> Option<Reply> {
-        let name = match asked {
-            Asked::Disable { name, all_user: false }
-            | Asked::Enable(name)
-            | Asked::Forget(name) => name,
-            _ => return None,
+        let (Asked::Disable { name, all_user: false } | Asked::Enable(name) | Asked::Forget(name)) =
+            asked
+        else {
+            return None;
         };
         let id = PluginId::new(name).ok()?;
         self.runtime.is_ephemeral(&id).then(|| {

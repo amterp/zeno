@@ -112,7 +112,7 @@ fn it_ends_when_its_pane_closes_for_good_and_not_before() {
     assert_eq!((status.owner_pane.as_deref(), status.expires_at_ms), (Some("id-otter"), None));
 
     // No time ends a plugin that was given none.
-    bench.advance(Duration::from_secs(60 * 60 * 24 * 30));
+    bench.advance(Duration::from_hours(24 * 30));
     bench.close(&otter);
     assert!(bench.loaded("watch"));
     bench.forget(&otter);
