@@ -11,6 +11,7 @@ use muster_core::canvas::CanvasScripts;
 use muster_core::config::{self, GivenUp, TakenBy};
 use muster_core::input::{Action, Bindings, Chord, Modifiers};
 use muster_core::link_latency::SshLatency;
+use muster_core::telemetry::TelemetrySettings;
 use serde_json::{Value, json};
 
 #[test]
@@ -144,6 +145,23 @@ mod includes {
         assert_eq!(config.panes.shell.ignore_commands, ["new"]);
         assert!(config.packages[0].auto_update);
         assert_eq!(config.packages[0].source, "https://example.com/example.git");
+    }
+
+    #[test]
+    fn a_config_says_how_many_files_it_is_made_of_and_whether_its_theme_is_the_persons() {
+        let files = Files::new("made-of");
+        files.write("config.toml", "theme = \"muster-legacy\"\n");
+        let alone = files.read().config.unwrap();
+        assert_eq!((alone.include_count, alone.theme_custom), (0, false));
+
+        files.write("config.toml", "include = [\"one.toml\"]\n[telemetry]\nretain_days = 30\n");
+        files.write("one.toml", "include = [\"two.toml\"]\ntheme = \"./mine.toml\"\n");
+        files.write("two.toml", "[telemetry]\nretain_days = 60\nmax_disk_mb = 8\n");
+        files.write("mine.toml", "[colors]\nbackground = \"#123456\"\n");
+        let layered = files.read().config.unwrap();
+        assert_eq!((layered.include_count, layered.theme_custom), (2, true));
+        let telemetry = layered.telemetry;
+        assert_eq!((telemetry.retain_days, telemetry.max_disk_mb), (30, 8));
     }
 
     #[test]
@@ -407,6 +425,17 @@ fn ssh_latency(limits: SshLatency) -> Vec<String> {
     ]
 }
 
+fn telemetry(settings: TelemetrySettings) -> Vec<String> {
+    if settings == TelemetrySettings::default() {
+        return Vec::new();
+    }
+    vec![
+        format!("enabled={}", settings.enabled),
+        format!("retain_days={}", settings.retain_days),
+        format!("max_disk_mb={}", settings.max_disk_mb),
+    ]
+}
+
 /// What a file said a pane should be, on the same terms as [`appearance`].
 ///
 /// Written back out rather than echoed, so a case pins what Muster understood: `non_login`
@@ -530,6 +559,10 @@ fn config_conformance() {
                 (
                     "ssh_latency",
                     Some(json!(ssh_latency(parsed.ssh_latency))).filter(|set| set != &json!([])),
+                ),
+                (
+                    "telemetry",
+                    Some(json!(telemetry(parsed.telemetry))).filter(|set| set != &json!([])),
                 ),
                 (
                     "packages",

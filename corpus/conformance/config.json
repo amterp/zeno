@@ -1187,7 +1187,7 @@
         ]
       },
       "expect": {
-        "refused": "the config file has a key called \"divider_color\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, schedule, keymap, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, open_urls, canvas_scripts, name_sessions, harness, directory, plugins, lua, resume_agents, reopen_closed_minutes, persist_scrollback, human_name, sync_harnesses, refresh_adapters_at_launch, font, colors, cursor, shell, notifications, ssh_latency, packages."
+        "refused": "the config file has a key called \"divider_color\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: theme, chrome, daemon, schedule, keymap, text, option_as_alt, resize_step, scroll_multiplier, hide_pointer_while_typing, numbered_chords, pane_padding, scrollback_bytes, clipboard_write, open_urls, canvas_scripts, name_sessions, harness, directory, plugins, lua, resume_agents, reopen_closed_minutes, persist_scrollback, human_name, sync_harnesses, refresh_adapters_at_launch, font, colors, cursor, shell, notifications, ssh_latency, telemetry, packages."
       }
     },
     {
@@ -2277,6 +2277,101 @@
       },
       "expect": {
         "refused": "`warn_above_ms` in the config file's [ssh_latency] is a string, and it has to be a whole number of milliseconds, zero or more. None of the file was applied."
+      }
+    },
+    {
+      "name": "recording how Muster is used can be turned off",
+      "why": "Usage is recorded unless the file says otherwise, so saying otherwise has to be one line. The limits keep their defaults, because they still decide when what was already recorded is deleted.",
+      "given": {
+        "file": [
+          "[telemetry]",
+          "enabled = false"
+        ]
+      },
+      "expect": {
+        "daemons": [],
+        "keymap": [],
+        "option_as_alt": "never",
+        "text": [],
+        "telemetry": [
+          "enabled=false",
+          "retain_days=365",
+          "max_disk_mb=256"
+        ]
+      }
+    },
+    {
+      "name": "how much usage is kept is read in the units the names carry",
+      "why": "Somebody with a small disk lowers one limit, and somebody who wants only recent history lowers the other.",
+      "given": {
+        "file": [
+          "[telemetry]",
+          "retain_days = 30",
+          "max_disk_mb = 16"
+        ]
+      },
+      "expect": {
+        "daemons": [],
+        "keymap": [],
+        "option_as_alt": "never",
+        "text": [],
+        "telemetry": [
+          "enabled=true",
+          "retain_days=30",
+          "max_disk_mb=16"
+        ]
+      }
+    },
+    {
+      "name": "keeping usage for 0 days is refused",
+      "why": "0 turns a thing off elsewhere in this file. Here it would record usage and delete it at once, and somebody who writes it wants nothing recorded, so the refusal names the key that does that.",
+      "given": {
+        "file": [
+          "[telemetry]",
+          "retain_days = 0"
+        ]
+      },
+      "expect": {
+        "refused": "`retain_days` in the config file's [telemetry] is 0, and it has to be a whole number of days, one or more. None of the file was applied. `enabled = false` is what stops Muster recording."
+      }
+    },
+    {
+      "name": "a disk limit with its unit written out is refused",
+      "why": "`\"1GB\"` is how a size is written in other files, and the sentence says which unit the number is in.",
+      "given": {
+        "file": [
+          "[telemetry]",
+          "max_disk_mb = \"1GB\""
+        ]
+      },
+      "expect": {
+        "refused": "`max_disk_mb` in the config file's [telemetry] is a string, and it has to be a whole number of megabytes, one or more. None of the file was applied. `enabled = false` is what stops Muster recording."
+      }
+    },
+    {
+      "name": "turning recording off with a word is refused",
+      "why": "Reading \"no\" as anything would risk recording for somebody who said not to.",
+      "given": {
+        "file": [
+          "[telemetry]",
+          "enabled = \"no\""
+        ]
+      },
+      "expect": {
+        "refused": "`enabled` in the config file's [telemetry] is a string, and it has to be true or false. None of the file was applied. `enabled = false` is what stops Muster recording."
+      }
+    },
+    {
+      "name": "a key [telemetry] does not have is refused",
+      "why": "A misspelled limit that was ignored would keep usage for a year for somebody who asked for a month.",
+      "given": {
+        "file": [
+          "[telemetry]",
+          "retain_weeks = 4"
+        ]
+      },
+      "expect": {
+        "refused": "the config file's [telemetry] has a key called \"retain_weeks\", which Muster does not read. None of the file was applied, because a key nobody reads is usually a misspelling of one somebody meant. Known keys here: enabled, retain_days, max_disk_mb."
       }
     },
     {

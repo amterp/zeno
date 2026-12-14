@@ -34,6 +34,7 @@ use crate::canvas::CanvasScripts;
 use crate::compaction::is_directory_path;
 use crate::composition::{Daemon, DaemonId, Endpoint};
 use crate::link_latency::SshLatency;
+use crate::telemetry::TelemetrySettings;
 
 mod file;
 mod resume;
@@ -72,6 +73,8 @@ pub struct Config {
     pub notifications: Notifications,
     /// When the connection to an SSH machine is slow enough to say so.
     pub ssh_latency: SshLatency,
+    /// Whether Muster records which of its features are used, and how much of that it keeps.
+    pub telemetry: TelemetrySettings,
     /// Whether `muster open` (including from attached SSH machines) may open URLs in the
     /// desktop browser (`open_urls`). Allowed unless the file says `deny`.
     pub open_urls: OpenUrls,
@@ -92,6 +95,11 @@ pub struct Config {
     pub refresh_adapters_at_launch: bool,
     /// The packages `[packages]` names, each pinned to a commit.
     pub packages: Vec<crate::packages::PackageSpec>,
+    /// Whether `theme` names something other than a theme Muster ships.
+    pub theme_custom: bool,
+    /// How many files `include` brought in, through every level of including. 0 from text alone,
+    /// since only [`read`] follows an include.
+    pub include_count: u32,
     /// Default chords the file took for something of its own, which the actions they shipped
     /// on gave up. Empty for almost every file; the caller logs each one.
     pub given_up: Vec<GivenUp>,
@@ -700,6 +708,7 @@ const ROOT_KEYS: [&str; 34] = [
     "shell",
     "notifications",
     "ssh_latency",
+    "telemetry",
     "packages",
 ];
 
@@ -754,6 +763,9 @@ const NOTIFICATION_KEYS: [&str; 6] = ["blocked", "stuck", "programs", "messages"
 
 /// The keys `[ssh_latency]` may carry.
 const SSH_LATENCY_KEYS: [&str; 3] = ["warn_above_ms", "clear_below_ms", "measure_every_seconds"];
+
+/// The keys `[telemetry]` may carry.
+const TELEMETRY_KEYS: [&str; 3] = ["enabled", "retain_days", "max_disk_mb"];
 
 /// Reads a config file's text.
 ///
@@ -850,6 +862,7 @@ fn config_from_table(
         panes: read_panes(root)?,
         notifications: read_notifications(block(root, "notifications", &NOTIFICATION_KEYS)?)?,
         ssh_latency: read_ssh_latency(block(root, "ssh_latency", &SSH_LATENCY_KEYS)?.as_ref())?,
+        telemetry: read_telemetry(block(root, "telemetry", &TELEMETRY_KEYS)?.as_ref())?,
         open_urls: read_open_urls(root)?,
         canvas_scripts: read_canvas_scripts(root)?,
         human_name: read_human_name(root)?,
@@ -864,6 +877,9 @@ fn config_from_table(
             "refreshes, when Muster launches, each harness's copy of its adapter that differs",
         )?,
         packages: read_packages(root)?,
+        theme_custom: string(root, "theme", "the config file")?
+            .is_some_and(|name| built_in_theme(&name).is_none()),
+        include_count: 0,
     })
 }
 
@@ -1003,6 +1019,37 @@ fn read_ssh_latency(block: Option<&toml::Table>) -> Result<SshLatency, String> {
         ));
     }
     Ok(limits)
+}
+
+/// `[telemetry]`.
+fn read_telemetry(block: Option<&toml::Table>) -> Result<TelemetrySettings, String> {
+    let mut telemetry = TelemetrySettings::default();
+    let Some(block) = block else { return Ok(telemetry) };
+    let refused = |key: &str, value: &Value, wanted: &str| {
+        format!(
+            "`{key}` in the config file's [telemetry] is {}, and it has to be {wanted}. None of \
+             the file was applied. `enabled = false` is what stops Muster recording.",
+            written(value)
+        )
+    };
+    if let Some(value) = block.get("enabled") {
+        telemetry.enabled =
+            value.as_bool().ok_or_else(|| refused("enabled", value, "true or false"))?;
+    }
+    for (key, unit, held) in [
+        ("retain_days", "days", &mut telemetry.retain_days),
+        ("max_disk_mb", "megabytes", &mut telemetry.max_disk_mb),
+    ] {
+        let Some(value) = block.get(key) else { continue };
+        *held = value
+            .as_integer()
+            .and_then(|number| u32::try_from(number).ok())
+            .filter(|number| *number > 0)
+            .ok_or_else(|| {
+                refused(key, value, &format!("a whole number of {unit}, one or more"))
+            })?;
+    }
+    Ok(telemetry)
 }
 
 /// `scrollback_bytes`, `clipboard_write`, `name_sessions`, the compaction thresholds,

@@ -122,7 +122,7 @@ impl<'a> Loader<'a> {
             .rev()
             .find(|layer| layer.table.contains_key("theme"))
             .map_or(path.as_path(), |layer| layer.path.as_path());
-        let config = self.finish(&merged, &path, theme_source, &layers).map_err(|detail| {
+        let mut config = self.finish(&merged, &path, theme_source, &layers).map_err(|detail| {
             if layers.is_empty() {
                 in_file(&path, &detail)
             } else {
@@ -139,6 +139,7 @@ impl<'a> Loader<'a> {
                 keys,
             )));
         }
+        config.include_count = u32::try_from(self.included_files).unwrap_or(u32::MAX);
         Ok(config)
     }
 
