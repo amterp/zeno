@@ -17,6 +17,7 @@ use super::{Job, Placed, Process, variable_in};
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Member {
     pid: u32,
+    parent: Option<u32>,
     comm: String,
 }
 
@@ -26,6 +27,7 @@ pub(super) fn job(shell: u32, group: u32) -> Option<Job> {
         .into_iter()
         .map(|member| Process {
             pid: member.pid,
+            parent: member.parent,
             name: member.comm,
             argv0: None,
             argv: argv(member.pid),
@@ -36,13 +38,10 @@ pub(super) fn job(shell: u32, group: u32) -> Option<Job> {
 
 #[cfg(target_os = "linux")]
 pub(super) fn leader(group: u32) -> Option<Job> {
-    let (pgrp, name) = pgrp_and_comm(group)?;
-    if u32::try_from(pgrp).ok()? != group {
-        return None;
-    }
+    let Member { pid, parent, comm: name } = live_member(group, group)?;
     Some(Job {
         group,
-        processes: vec![Process { pid: group, name, argv0: None, argv: argv(group) }],
+        processes: vec![Process { pid, parent, name, argv0: None, argv: argv(pid) }],
     })
 }
 
@@ -54,9 +53,16 @@ pub(super) fn variable(pid: u32, assigning: &[u8]) -> Option<String> {
 #[cfg(target_os = "linux")]
 pub(super) fn placed(pid: u32) -> Option<Placed> {
     let stat = stat_fields(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)?;
+    let parent = u32::try_from(stat.parent).ok()?;
     Some(Placed {
-        process: Process { pid, name: stat.comm, argv0: None, argv: argv(pid) },
-        parent: u32::try_from(stat.parent).ok()?,
+        process: Process {
+            pid,
+            parent: Some(parent),
+            name: stat.comm,
+            argv0: None,
+            argv: argv(pid),
+        },
+        parent,
         group: u32::try_from(stat.group).ok()?,
     })
 }
@@ -130,17 +136,12 @@ fn task_children(pid: u32, tid: u32) -> Vec<u32> {
 
 #[cfg(target_os = "linux")]
 fn live_member(group: u32, pid: u32) -> Option<Member> {
-    let (pgrp, comm) = pgrp_and_comm(pid)?;
-    (u32::try_from(pgrp).ok()? == group).then_some(Member { pid, comm })
-}
-
-#[cfg(target_os = "linux")]
-fn pgrp_and_comm(pid: u32) -> Option<(i32, String)> {
-    pgrp_and_comm_from_stat(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)
-}
-
-fn pgrp_and_comm_from_stat(stat: &str) -> Option<(i32, String)> {
-    stat_fields(stat).map(|stat| (stat.group, stat.comm))
+    let stat = stat_fields(&std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?)?;
+    (u32::try_from(stat.group).ok()? == group).then(|| Member {
+        pid,
+        parent: u32::try_from(stat.parent).ok(),
+        comm: stat.comm,
+    })
 }
 
 struct Stat {
@@ -221,7 +222,7 @@ mod tests {
             |group, pid| {
                 member_reads.borrow_mut().push(pid);
                 let (pgrp, comm) = processes.get(&pid)?;
-                (*pgrp == group).then(|| Member { pid, comm: (*comm).to_string() })
+                (*pgrp == group).then(|| Member { pid, parent: None, comm: (*comm).to_string() })
             },
         )
         .unwrap();
@@ -248,10 +249,12 @@ mod tests {
             200,
             |_| Vec::new(),
             |_, _| Vec::new(),
-            |group, pid| (pid == group).then(|| Member { pid, comm: "leader".to_string() }),
+            |group, pid| {
+                (pid == group).then(|| Member { pid, parent: None, comm: "leader".to_string() })
+            },
         )
         .unwrap();
-        assert_eq!(members, vec![Member { pid: 200, comm: "leader".to_string() }]);
+        assert_eq!(members, vec![Member { pid: 200, parent: None, comm: "leader".to_string() }]);
     }
 
     #[test]
@@ -266,7 +269,7 @@ mod tests {
                 |group, pid| {
                     [200, 201]
                         .contains(&pid)
-                        .then(|| Member { pid, comm: format!("member-{pid}") })
+                        .then(|| Member { pid, parent: None, comm: format!("member-{pid}") })
                         .filter(|_| group == 200)
                 },
             )
@@ -283,11 +286,8 @@ mod tests {
 
     #[test]
     fn proc_stat_parsing_keeps_group_leader_inputs_live() {
-        assert_eq!(
-            pgrp_and_comm_from_stat("123 (name with ) paren) S 1 456 789 0 456"),
-            Some((456, "name with ) paren".to_string()))
-        );
         let stat = stat_fields("123 (name with ) paren) S 1 456 789 0 456").unwrap();
         assert_eq!((stat.parent, stat.group), (1, 456), "the parent is the field before the group");
+        assert_eq!(stat.comm, "name with ) paren");
     }
 }

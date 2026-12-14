@@ -21,6 +21,9 @@ use std::path::Path;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Process {
     pub pid: u32,
+    /// The process that started it, or whichever took it on since. None from a source that does
+    /// not say, such as a capture.
+    pub parent: Option<u32>,
     /// The kernel's name for it: `comm`, truncated as the kernel truncates it.
     pub name: String,
     /// The basename of its `argv[0]`, where the OS reports it separately (macOS). A runtime
@@ -171,6 +174,7 @@ mod tests {
         let upgrade = |args: &[&str]| {
             homebrew_upgrade(&Process {
                 pid: 123,
+                parent: None,
                 name: "fixture".into(),
                 argv0: None,
                 argv: Some(args.iter().map(ToString::to_string).collect()),

@@ -44,6 +44,7 @@ fn given(value: &Value) -> Result<Given, CaseError> {
         .map(|process| {
             Ok(Process {
                 pid: number(&process["pid"], "a process's pid")?,
+                parent: None,
                 name: process["name"].as_str().unwrap_or_default().to_string(),
                 argv0: process["argv0"].as_str().map(str::to_string),
                 argv: process["argv"].as_array().map(|argv| {

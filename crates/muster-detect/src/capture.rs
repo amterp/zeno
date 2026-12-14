@@ -169,6 +169,7 @@ impl Foreground {
             .iter()
             .map(|recorded| Process {
                 pid: recorded.pid,
+                parent: None,
                 name: recorded.name.clone(),
                 argv0: recorded.argv0.clone(),
                 argv: recorded.argv.clone(),

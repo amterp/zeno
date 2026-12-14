@@ -413,6 +413,7 @@ mod tests {
             Some(Placed {
                 process: Process {
                     pid,
+                    parent: Some(parent),
                     name: name.to_string(),
                     argv0: None,
                     argv: Some(argv.into_iter().map(str::to_string).collect()),

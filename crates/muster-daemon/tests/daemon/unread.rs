@@ -126,6 +126,27 @@ fn an_agent_under_a_wrapper_that_stops_reading_is_named_as_the_agent() {
     assert_eq!(stopped.pid.to_string(), agent_pid.trim(), "the agent's pid, not the wrapper's");
 }
 
+/// A process an agent has forked, and that runs no program of its own yet, looks exactly like the
+/// agent. Here it stays that way for as long as the test runs.
+#[test]
+fn an_agent_under_a_wrapper_is_not_taken_for_a_process_it_forked() {
+    let daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    let agent = r#"echo $$ > "$HOME/pid"; (read held < "$HOME/never") & printf ready; read a; printf got; read b < "$HOME/never""#;
+    std::fs::write(daemon.root().join("home/claude"), agent).unwrap();
+    running(&mut control, "p1", r#"mkfifo "$HOME/never"; sh "$HOME/claude"; true"#);
+    until_some("the agent to be found", || snapshot(&mut control).panes[0].harness.clone());
+    types(&mut control, "p1", "x", true);
+    until_text(&mut control, "p1", "got");
+    until_seen_reading(&daemon, "p1");
+    types(&mut control, "p1", "hello", true);
+
+    daemon.advance(STUCK_AFTER);
+    let stopped = unread(&mut control, "p1").expect("p1 is published stopped");
+    let agent_pid = std::fs::read_to_string(daemon.root().join("home/pid")).unwrap();
+    assert_eq!(stopped.pid.to_string(), agent_pid.trim(), "the agent's pid, not its child's");
+}
+
 /// A program that has not read anything yet - an agent still starting, with input sent as it
 /// was launched - is never called stopped, however long that input waits.
 #[test]

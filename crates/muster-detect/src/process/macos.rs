@@ -31,6 +31,7 @@ pub(super) fn placed(pid: u32) -> Option<Placed> {
     Some(Placed {
         process: Process {
             pid,
+            parent: Some(info.pbi_ppid),
             name: comm(&info)?,
             argv0: args.as_deref().and_then(procargs2_argv0_name),
             argv: args.as_deref().and_then(procargs2_argv),
@@ -50,6 +51,7 @@ fn member(pid: u32, group: u32) -> Option<Process> {
     let args = kern_procargs2(pid);
     Some(Process {
         pid,
+        parent: Some(info.pbi_ppid),
         name,
         argv0: args.as_deref().and_then(procargs2_argv0_name),
         argv: args.as_deref().and_then(procargs2_argv),

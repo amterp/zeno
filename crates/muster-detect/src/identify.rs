@@ -96,23 +96,18 @@ pub fn probe(
     {
         return found(&job, agent, job.group, name);
     }
-    if let Some((agent, pid)) = job
-        .processes
-        .iter()
-        .filter(|process| process.pid != job.group)
-        .find_map(|process| hint(process.pid).map(|agent| (agent, process.pid)))
+    if let Some((agent, pid)) =
+        job.processes.iter().filter(|process| process.pid != job.group).find_map(|process| {
+            hint(process.pid).map(|agent| (agent, forked_from(&job, process).pid))
+        })
     {
         return hinted(&job, agent, pid);
     }
     let identified = identify_in_job(&job, manifests);
-    let pid = identified.as_ref().and_then(|(agent, _)| {
-        let process = job
-            .leader()
-            .into_iter()
-            .chain(&job.processes)
-            .find(|process| identify_process(process, manifests).as_ref() == Some(agent))?;
-        Some(process.pid)
-    });
+    let pid = identified
+        .as_ref()
+        .and_then(|(agent, _)| process_of(&job, agent, manifests))
+        .map(|process| process.pid);
     Probe {
         group: Some(job.group),
         shell_in_foreground: is_shell(&job),
@@ -221,12 +216,41 @@ pub fn agent_process<'job>(
     manifests: &Manifests,
 ) -> Option<(Agent, &'job Process)> {
     let (agent, _) = identify_in_job(job, manifests)?;
-    let process = job
+    let process = process_of(job, &agent, manifests)?;
+    Some((agent, process))
+}
+
+fn process_of<'job>(job: &'job Job, agent: &Agent, manifests: &Manifests) -> Option<&'job Process> {
+    let found = job
         .leader()
         .into_iter()
         .chain(&job.processes)
-        .find(|process| identify_process(process, manifests).as_ref() == Some(&agent))?;
-    Some((agent, process))
+        .find(|process| identify_process(process, manifests).as_ref() == Some(agent))?;
+    Some(forked_from(job, found))
+}
+
+/// The process `found` was forked from, if it has run no program of its own since, and otherwise
+/// itself. Until it runs one, a process has its parent's name and arguments, so an agent that has
+/// just forked to run a tool is in its job twice, and macOS lists the newer first.
+///
+/// Told by the parent rather than by the lowest pid, because Codex runs as node and then its own
+/// binary, both named as it, and it is the second that is the agent. Never the job's leader, which
+/// is the pane's shell if that is in the job at all, and which was looked at first.
+fn forked_from<'job>(job: &'job Job, found: &'job Process) -> &'job Process {
+    let mut process = found;
+    // Each was read at a moment of its own, so a pid reused between two can make a loop.
+    for _ in 0..job.processes.len() {
+        let Some(parent) = job.processes.iter().find(|parent| {
+            Some(parent.pid) == process.parent
+                && parent.pid != job.group
+                && (&parent.name, &parent.argv0, &parent.argv)
+                    == (&process.name, &process.argv0, &process.argv)
+        }) else {
+            break;
+        };
+        process = parent;
+    }
+    process
 }
 
 /// The path the job's agent was started from, when its first word is one and names the agent
@@ -434,6 +458,7 @@ mod tests {
         let manifests = crate::manifests::shipped_in_checkout();
         let process = |name: &str, argv0: Option<&str>, argv: &[&str]| Process {
             pid: 7,
+            parent: None,
             name: name.to_string(),
             argv0: argv0.map(str::to_string),
             argv: Some(argv.iter().map(|word| (*word).to_string()).collect()),
@@ -464,6 +489,7 @@ mod tests {
         let manifests = crate::manifests::shipped_in_checkout();
         let server = Process {
             pid: 7,
+            parent: None,
             name: "codex".to_string(),
             argv0: None,
             argv: Some(
@@ -545,6 +571,37 @@ mod tests {
         );
     }
 
+    fn forked(parent: u32, process: Process) -> Process {
+        Process { parent: Some(parent), ..process }
+    }
+
+    fn agent_pid(processes: Vec<Process>) -> Option<u32> {
+        let manifests = crate::manifests::shipped_in_checkout();
+        let job = Job { group: 10, processes };
+        agent_process(&job, &manifests).map(|(_, process)| process.pid)
+    }
+
+    #[test]
+    fn a_process_an_agent_forked_is_not_the_agent_until_it_runs_something() {
+        let wrapper = process(10, "rad", &["rad", "/home/a/bin/start-agent"]);
+        let claude = |pid| process(pid, "claude", &["claude", "--model", "opus"]);
+        let newest_first = vec![
+            forked(12, claude(13)),
+            forked(11, claude(12)),
+            forked(10, claude(11)),
+            wrapper.clone(),
+        ];
+        assert_eq!(agent_pid(newest_first), Some(11));
+
+        let binary = process(12, "codex", &["/opt/codex/bin/codex"]);
+        let node = process(11, "node", &["node", "/opt/bin/codex"]);
+        let codex = vec![forked(11, binary), forked(10, node), wrapper.clone()];
+        assert_eq!(agent_pid(codex), Some(12), "Codex's own binary, not the node that started it");
+
+        let loops = vec![forked(12, claude(11)), forked(11, claude(12)), wrapper];
+        assert!(agent_pid(loops).is_some());
+    }
+
     #[test]
     fn plain_shell_flags_do_not_name_a_script() {
         let manifests = crate::manifests::shipped_in_checkout();
@@ -574,6 +631,7 @@ mod tests {
     fn process(pid: u32, name: &str, argv: &[&str]) -> Process {
         Process {
             pid,
+            parent: None,
             name: name.to_string(),
             argv0: None,
             argv: Some(argv.iter().map(ToString::to_string).collect()),
@@ -658,6 +716,7 @@ mod tests {
             group: 42,
             processes: vec![Process {
                 pid: 42,
+                parent: None,
                 name: "MainThread".to_string(),
                 argv0: None,
                 argv: Some(vec![

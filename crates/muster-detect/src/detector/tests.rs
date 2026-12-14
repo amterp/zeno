@@ -458,7 +458,13 @@ impl FakeProcesses {
         };
         Some(Job {
             group,
-            processes: vec![Process { pid, name: name.into(), argv0: None, argv: None }],
+            processes: vec![Process {
+                pid,
+                parent: None,
+                name: name.into(),
+                argv0: None,
+                argv: None,
+            }],
         })
     }
 }
