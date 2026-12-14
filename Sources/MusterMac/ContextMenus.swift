@@ -146,7 +146,7 @@ public enum ContextMenuModel {
         ]
       }
     } else {
-      entries.append(.item(.action("float_pane")))
+      entries += [.item(.action("float_pane")), .item(.action("float_pane_in_window"))]
     }
     return entries
   }
@@ -677,6 +677,10 @@ public enum ContextMenus {
       }
     case .action("restore_floating_pane"):
       Core.focus(daemonID: pane.daemon, paneID: pane.pane)
+    case .action("float_pane_in_window"):
+      Core.floatInWindow(pane) { why in
+        if let why { refused("Could not float pane in window", why) }
+      }
     case .action(let name) where floatingAction(name) != nil:
       if let action = floatingAction(name) {
         Core.changeFloating(action, pane: pane) { why in

@@ -115,6 +115,9 @@ public enum MenuActions {
       group: .pane),
     "float_pane": Described(
       title: "Float Pane", selector: #selector(MusterWindow.floatPane(_:)), group: .pane),
+    "float_pane_in_window": Described(
+      title: "Float Pane in Window", selector: #selector(MusterWindow.floatPaneInWindow(_:)),
+      group: .pane),
     "tile_pane": Described(
       title: "Return to Splits", selector: #selector(MusterWindow.tilePane(_:)), group: .pane),
     "minimize_floating_pane": Described(

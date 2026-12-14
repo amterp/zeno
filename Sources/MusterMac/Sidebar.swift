@@ -266,20 +266,24 @@ public struct Roster: Equatable {
   public let hidden: [Tab]
   public let quickTerminal: Pane?
 
+  /// The panes floating over the window whichever tab it shows, which no tab holds.
+  public let windowFloating: [Pane]
+
   public init(
     tabs: [Tab], machines: [Machine] = [], numbering: Numbering = .panes, hidden: [Tab] = [],
-    quickTerminal: Pane? = nil
+    quickTerminal: Pane? = nil, windowFloating: [Pane] = []
   ) {
     self.tabs = tabs
     self.machines = machines
     self.numbering = numbering
     self.hidden = hidden
     self.quickTerminal = quickTerminal
+    self.windowFloating = windowFloating
   }
 
   /// Every pane in the window, in the order they are listed. Not the hidden ones, which the
   /// window draws nothing of: a surface held for one would be a terminal kept for nobody.
-  public var panes: [Pane] { tabs.flatMap(\.panes) }
+  public var panes: [Pane] { tabs.flatMap(\.panes) + windowFloating }
 
   /// Every hidden pane, in the order they are listed.
   public var hiddenPanes: [Pane] { hidden.flatMap(\.panes) }
@@ -849,6 +853,14 @@ public enum SidebarModel {
             ? .only : (index == first ? .top : (index == last ? .bottom : .middle)),
           onScreen: tab.onScreen, color: tab.color)
       }
+    }
+    // After every tab, because no tab holds one: it stays over whichever the window shows.
+    for pane in roster.windowFloating {
+      rows.append(
+        paneRow(
+          pane, in: "", agent: agents[pane.key] ?? "unknown", now: now, presses: (0, 0),
+          onScreen: pane.onScreen, hasKeyboard: pane.key == keyboard,
+          machine: mark(pane.key.daemon), member: members.contains(pane.key)))
     }
     for machine in roster.machines where machine.worthDrawing {
       rows.append(

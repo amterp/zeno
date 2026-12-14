@@ -273,6 +273,10 @@ public final class MusterWindow: NSObject {
     tabView.onFloatingBounds = { [weak self] pane, tab, bounds, then in
       self?.speaking { Core.changeFloating(.bounds(bounds), pane: pane, tab: tab, then: then) }
     }
+    // With no tab named: the core finds the window the pane floats over.
+    tabView.onWindowFloatBounds = { [weak self] pane, bounds, then in
+      self?.speaking { Core.changeFloating(.bounds(bounds), pane: pane, then: then) }
+    }
     split.attach(banners: banners.hosting, room: banners.room)
     split.attach(openUrlNotice: openUrlNotice)
     banners.show(window.isMainWindow)
@@ -473,8 +477,9 @@ public final class MusterWindow: NSObject {
     // Before the tab applies, so what is left over waits off screen with its bridge running,
     // which is what makes returning to a tab free rather than the half-second its machine takes
     // to open another ssh session. A tree not described yet keeps what the tab has.
-    let keeping = contents.tab == nil ? [] : tabView.onScreen
-    surfaces.park(everythingBut: contents.panes ?? keeping)
+    let keeping = contents.tab == nil ? [] : tabView.onScreenInTab
+    surfaces.park(
+      everythingBut: (contents.panes ?? keeping).union(contents.windowFloatingPanes))
     tabView.apply(contents)
     // After the surfaces exist, because a surface is what carries a size. Every pane every
     // time: the core sends the whole view, so this is idempotent by the same argument the rest
@@ -1060,7 +1065,8 @@ extension MusterWindow: NSMenuItemValidation {
     case #selector(clearAgent(_:)): keyboard?.clearable ?? false
     case #selector(restartAgent(_:)): !(keyboard?.resumesAs.isEmpty ?? true)
     case #selector(markUnread(_:)): markableUnread
-    case #selector(floatPane(_:)): keyboard != nil && keyboard?.floatingMinimized == nil
+    case #selector(floatPane(_:)), #selector(floatPaneInWindow(_:)):
+      keyboard != nil && keyboard?.floatingMinimized == nil
     case #selector(tilePane(_:)), #selector(minimizeFloatingPane(_:)),
       #selector(raiseFloatingPane(_:)), #selector(lowerFloatingPane(_:)):
       keyboard?.floatingMinimized == false
@@ -1445,6 +1451,15 @@ extension MusterWindow {
 
   @objc public func floatPane(_ sender: Any?) {
     if let keyboardKey { changeFloating(.float, pane: keyboardKey) }
+  }
+
+  @objc public func floatPaneInWindow(_ sender: Any?) {
+    guard let keyboardKey else { return }
+    speaking {
+      Core.floatInWindow(keyboardKey) { [weak self] why in
+        if let why { self?.tell("Could not float pane in window", why) }
+      }
+    }
   }
 
   @objc public func tilePane(_ sender: Any?) {

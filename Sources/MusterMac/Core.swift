@@ -796,6 +796,21 @@ public enum Core {
     }
   }
 
+  /// Floats a pane over its window, above whichever tab the window shows. Asked as the action
+  /// rather than the request, so that where an unplaced float goes stays the core's to say.
+  @MainActor
+  static func floatInWindow(
+    _ pane: PaneKey, then: @escaping @MainActor @Sendable (String?) -> Void
+  ) {
+    var asked = Muster_RunAction()
+    asked.action = "core.float_pane_in_window"
+    asked.daemonID = pane.daemon
+    asked.pane = pane.pane
+    var request = Muster_Request()
+    request.runAction = asked
+    act("Float Pane in Window", request, movesKeyboard: true) { then(refusal($0)) }
+  }
+
   /// Makes a tab beside a pane, with one pane in it, and shows it.
   ///
   /// An empty cwd means that pane's own directory, which is what somebody pressing the key
@@ -3019,6 +3034,7 @@ public enum Core {
     case .mouse: return "mouse"
     case .splitPane: return "split_pane"
     case .setFloatingPane: return "set_floating_pane"
+    case .setWindowFloat: return "set_window_float"
     case .closePane: return "close_pane"
     case .reattachPane: return "reattach_pane"
     case .reconnectSsh: return "reconnect_ssh"

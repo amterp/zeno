@@ -54,7 +54,8 @@ private func tabViewAndStore(
 /// A view, applied the way the window applies one: what it stops showing is parked first.
 @MainActor
 private func show(_ view: TabView, _ described: WindowContents, in store: PaneSurfaces) {
-  store.park(everythingBut: described.panes ?? view.onScreen)
+  store.park(
+    everythingBut: (described.panes ?? view.onScreenInTab).union(described.windowFloatingPanes))
   view.apply(described)
 }
 

@@ -37,6 +37,10 @@ public struct WindowContents: Equatable {
   public let tree: PaneTree?
   public let floating: [FloatingPane]
 
+  /// The panes floating over the window whichever tab it shows, from the back of their stack
+  /// and in front of every one of the tab's.
+  public let windowFloating: [FloatingPane]
+
   public let zoomedCount: Int
   public let tabTileCount: Int
   public let zoomedPaneIDs: Set<String>
@@ -55,8 +59,8 @@ public struct WindowContents: Equatable {
   public init(
     tab: String?, tree: PaneTree?, keyboard: PaneKey?,
     machines: [String: Machine] = [:], conversation: ConversationGroup? = nil,
-    floating: [FloatingPane] = [], zoomedCount: Int = 0, tabTileCount: Int = 0,
-    zoomedPaneIDs: Set<String> = []
+    floating: [FloatingPane] = [], windowFloating: [FloatingPane] = [], zoomedCount: Int = 0,
+    tabTileCount: Int = 0, zoomedPaneIDs: Set<String> = []
   ) {
     self.tab = tab
     self.tree = tree
@@ -67,16 +71,24 @@ public struct WindowContents: Equatable {
     self.machines = machines
     self.conversation = conversation
     self.floating = floating
+    self.windowFloating = windowFloating
   }
 
   public var leaves: [PaneTree.Leaf] {
-    (tree?.leaves ?? []) + floating.filter { !$0.minimized }.flatMap { $0.leaf.leaves }
+    (tree?.leaves ?? [])
+      + (floating + windowFloating).filter { !$0.minimized }.flatMap { $0.leaf.leaves }
+  }
+
+  /// The panes drawn floating over the window, which a tab switch leaves on screen.
+  public var windowFloatingPanes: Set<PaneKey> {
+    Set(windowFloating.filter { !$0.minimized }.flatMap { $0.leaf.leaves }.map(\.key))
   }
 
   /// The panes this window will be showing once it has applied.
   ///
   /// Nil when no machine has said how the tab is arranged, on the same terms as `tree`: nil here
-  /// means "whatever it already had" rather than "none".
+  /// means "whatever tiles it already had" rather than "none". The panes floating over the
+  /// window are known either way (`windowFloatingPanes`).
   public var panes: Set<PaneKey>? {
     tree == nil && floating.isEmpty ? nil : Set(leaves.map(\.key))
   }
@@ -114,7 +126,8 @@ extension Roster {
       },
       numbering: Roster.Numbering(changed.counting),
       hidden: changed.hidden.map(Roster.Tab.init),
-      quickTerminal: changed.hasQuickTerminal ? Roster.Pane(changed.quickTerminal) : nil)
+      quickTerminal: changed.hasQuickTerminal ? Roster.Pane(changed.quickTerminal) : nil,
+      windowFloating: changed.windowFloating.map(Roster.Pane.init))
   }
 }
 
@@ -440,9 +453,11 @@ extension WindowContents {
   init(_ changed: Muster_ViewChanged) {
     let tree = changed.hasTree ? PaneTree(changed.tree) : nil
     let floating = changed.floating.compactMap(FloatingPane.init)
+    let windowFloating = changed.windowFloating.compactMap(FloatingPane.init)
     // Pane ids are unique across machines, so the keyboard's machine is the leaf's.
     let keyboard =
-      ((tree?.leaves ?? []) + floating.filter { !$0.minimized }.flatMap { $0.leaf.leaves })
+      ((tree?.leaves ?? [])
+      + (floating + windowFloating).filter { !$0.minimized }.flatMap { $0.leaf.leaves })
       .first { $0.paneID == changed.keyboardPaneID }
     self.init(
       tab: changed.tabID.isEmpty ? nil : changed.tabID,
@@ -462,6 +477,7 @@ extension WindowContents {
         ? nil
         : ConversationGroup(daemon: changed.conversationDaemonID, group: changed.conversationGroup),
       floating: floating,
+      windowFloating: windowFloating,
       zoomedCount: Int(changed.zoomedCount),
       tabTileCount: Int(changed.tabTileCount),
       zoomedPaneIDs: Set(changed.zoomedPaneIds))
