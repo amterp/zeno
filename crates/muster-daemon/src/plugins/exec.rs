@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_lua::host::{EXEC_WORKERS, Exec, ExecId, ExecResult, IoFailure, PluginIdentity};
+use muster_lua::spawn_output::StdoutMatch;
 
 use super::{ToWorker, WorkerSender};
 use crate::clock;
@@ -53,6 +54,7 @@ struct Active {
 struct Job {
     id: ExecId,
     request: Exec,
+    matcher: Option<StdoutMatch>,
     environment: Arc<Environment>,
     accepted: Instant,
     cancelled: Arc<AtomicBool>,
@@ -66,9 +68,9 @@ impl Pool {
             let shared = Arc::clone(&shared);
             let sender = sender.clone();
             match thread::Builder::new().name(format!("plugin-exec-{worker}")).spawn(move || {
-                while let Some((plugin, job)) = shared.next() {
+                while let Some((plugin, mut job)) = shared.next() {
                     log::info("plugin.exec.started", exec_fields(&plugin, job.id));
-                    let result = execute(&job);
+                    let result = execute(&mut job);
                     log_exec_ended(&plugin, job.id, &result);
                     let _ = sender.send(ToWorker::ExecFinished { id: job.id, result });
                 }
@@ -97,6 +99,7 @@ impl Pool {
         id: ExecId,
         request: Exec,
     ) -> Result<(), IoFailure> {
+        let matcher = request.pattern.as_deref().map(StdoutMatch::new).transpose()?;
         if self.workers.is_empty() {
             return Err(IoFailure::new("exec_unavailable"));
         }
@@ -111,7 +114,7 @@ impl Pool {
             .insert(id, Active { plugin: plugin.clone(), cancelled: Arc::clone(&cancelled) });
         state.queued.push_back((
             plugin.clone(),
-            Job { id, request, environment, accepted: clock::machine_now(), cancelled },
+            Job { id, request, matcher, environment, accepted: clock::machine_now(), cancelled },
         ));
         self.shared.ready.notify_one();
         Ok(())
@@ -205,22 +208,24 @@ pub(super) fn login_environment() -> Environment {
 
 fn resolve_login(inherited: &[(OsString, OsString)]) -> Option<Environment> {
     let shell = crate::pty::default_shell(inherited);
-    let capture = Job {
+    let mut capture = Job {
         id: 0,
         request: Exec {
             argv: vec![shell, "-l".to_owned(), "-c".to_owned(), LOGIN_CAPTURE.to_owned()],
             cwd: None,
             env: BTreeMap::new(),
             stdin: Vec::new(),
+            pattern: None,
             timeout: LOGIN_TIMEOUT,
             max_output_bytes: LOGIN_CAPTURE_BYTES,
             concurrency: 1,
         },
+        matcher: None,
         environment: Arc::new(inherited.to_vec()),
         accepted: clock::machine_now(),
         cancelled: Arc::new(AtomicBool::new(false)),
     };
-    let result = execute(&capture);
+    let result = execute(&mut capture);
     if !result.ok() || result.stdout_truncated {
         return None;
     }
@@ -242,7 +247,7 @@ fn parse_environment(stdout: &[u8]) -> Option<Environment> {
         .collect()
 }
 
-fn execute(job: &Job) -> ExecResult {
+fn execute(job: &mut Job) -> ExecResult {
     let mut result = ExecResult::default();
     match run(job, &mut result) {
         Ok(Some(status)) => {
@@ -252,6 +257,7 @@ fn execute(job: &Job) -> ExecResult {
         Ok(None) => {}
         Err(error) => result.failure = Some(IoFailure::from(error)),
     }
+    result.matched = job.matcher.as_ref().is_some_and(StdoutMatch::matched);
     result.duration_ms = u64::try_from(job.accepted.elapsed().as_millis()).unwrap_or(u64::MAX);
     result
 }
@@ -275,7 +281,7 @@ pub(super) fn command(
     command
 }
 
-fn run(job: &Job, result: &mut ExecResult) -> io::Result<Option<ExitStatus>> {
+fn run(job: &mut Job, result: &mut ExecResult) -> io::Result<Option<ExitStatus>> {
     if job.cancelled.load(Ordering::Acquire) {
         result.failure = Some(IoFailure::new("cancelled"));
         return Ok(None);
@@ -323,6 +329,7 @@ fn run(job: &Job, result: &mut ExecResult) -> io::Result<Option<ExitStatus>> {
             request.max_output_bytes,
             &mut result.stdout,
             &mut result.stdout_truncated,
+            job.matcher.as_mut(),
         )?;
         recv_output(
             &mut stderr,
@@ -330,6 +337,7 @@ fn run(job: &Job, result: &mut ExecResult) -> io::Result<Option<ExitStatus>> {
             request.max_output_bytes,
             &mut result.stderr,
             &mut result.stderr_truncated,
+            None,
         )?;
         if stdout.is_none()
             && stderr.is_none()
@@ -405,11 +413,20 @@ fn recv_output(
     max_bytes: usize,
     output: &mut Vec<u8>,
     truncated: &mut bool,
+    matcher: Option<&mut StdoutMatch>,
 ) -> io::Result<()> {
     let Some(reads) = pipe else { return Ok(()) };
     match reads.read(buffer) {
-        Ok(0) => *pipe = None,
+        Ok(0) => {
+            if let Some(matcher) = matcher {
+                matcher.close();
+            }
+            *pipe = None;
+        }
         Ok(count) => {
+            if let Some(matcher) = matcher {
+                matcher.read(&buffer[..count]);
+            }
             let kept_bytes = count.min(max_bytes.saturating_sub(output.len()));
             output.extend_from_slice(&buffer[..kept_bytes]);
             *truncated |= kept_bytes < count;

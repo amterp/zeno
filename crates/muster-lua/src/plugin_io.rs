@@ -44,7 +44,7 @@ pub(crate) fn register_exec(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
                     .is_some_and(crate::breaker::Breaker::is_disabled)
             });
             if disabled {
-                return Ok((failure_table(lua, &IoFailure::new("callback_disabled"))?, false));
+                return Ok((exec_refusal(lua, &IoFailure::new("callback_disabled"))?, false));
             }
             if waits {
                 let state = shared.state();
@@ -65,7 +65,7 @@ pub(crate) fn register_exec(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
             accepted.raw_set("ok", true)?;
             let id = LAST_EXEC.fetch_add(1, Ordering::Relaxed) + 1;
             if let Err(failure) = shared.env.host().exec(shared.identity(), id, exec) {
-                return Ok((failure_table(lua, &failure)?, false));
+                return Ok((exec_refusal(lua, &failure)?, false));
             }
             let mut state = shared.state();
             state.execs.insert(id, callback);
@@ -158,6 +158,7 @@ fn exec_of(
         cwd: None,
         env: BTreeMap::new(),
         stdin: Vec::new(),
+        pattern: None,
         timeout,
         max_output_bytes: DEFAULT_EXEC_OUTPUT_BYTES,
         concurrency,
@@ -178,6 +179,8 @@ fn exec_of(
                 exec.stdin = value.as_bytes().to_vec();
             }
             ("stdin", _) => return Err(exec_error("stdin must be a string of at most 1 MiB")),
+            ("match", Value::String(value)) => exec.pattern = Some(text_of(EXEC, &value, "match")?),
+            ("match", _) => return Err(exec_error("match must be a string")),
             ("timeout_ms", value) => {
                 let timeout = match value {
                     Value::Integer(value) => u64::try_from(value).ok().and_then(exec_timeout),
@@ -235,8 +238,9 @@ fn set_failure(table: &Table, failure: &IoFailure) -> mlua::Result<()> {
 }
 
 pub(crate) fn exec_table(lua: &Lua, result: &ExecResult) -> mlua::Result<Table> {
-    let table = lua.create_table_with_capacity(0, 11)?;
+    let table = lua.create_table_with_capacity(0, 12)?;
     table.raw_set("ok", result.ok())?;
+    table.raw_set("matched", result.matched)?;
     table.raw_set("exit_code", result.exit_code)?;
     table.raw_set("signal", result.signal)?;
     table.raw_set("stdout", lua.create_string(&result.stdout)?)?;
@@ -248,6 +252,12 @@ pub(crate) fn exec_table(lua: &Lua, result: &ExecResult) -> mlua::Result<Table> 
     if let Some(failure) = &result.failure {
         set_failure(&table, failure)?;
     }
+    Ok(table)
+}
+
+fn exec_refusal(lua: &Lua, failure: &IoFailure) -> mlua::Result<Table> {
+    let table = failure_table(lua, failure)?;
+    table.raw_set("matched", false)?;
     Ok(table)
 }
 

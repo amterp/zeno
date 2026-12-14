@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use regex::bytes::{Regex, RegexBuilder};
 
-use crate::host::{IoFailure, OutputStream, Spawn, SpawnBatch};
+use crate::host::{DEFAULT_SPAWN_LINE_BYTES, IoFailure, OutputStream, Spawn, SpawnBatch};
 
 const MAX_PATTERN_BYTES: usize = 16_384;
 const REGEX_SIZE_BYTES: usize = 256 * 1024;
@@ -30,10 +30,71 @@ impl Line {
         self.truncated |= kept_bytes < bytes.len();
     }
 
-    fn finish(&mut self, buffer: &mut Buffer, stream: OutputStream, now: Duration) {
-        buffer.push(&self.bytes, self.truncated, stream, now);
+    fn finish(&mut self, emit: impl FnOnce(&[u8], bool)) {
+        emit(&self.bytes, self.truncated);
         self.bytes.clear();
         self.truncated = false;
+    }
+
+    fn read(&mut self, bytes: &[u8], max_line_bytes: usize, mut emit: impl FnMut(&[u8], bool)) {
+        for part in bytes.split_inclusive(|&byte| byte == b'\n') {
+            if let Some(bytes) = part.strip_suffix(b"\n") {
+                self.extend(bytes, max_line_bytes);
+                if !self.truncated && self.bytes.last() == Some(&b'\r') {
+                    self.bytes.pop();
+                }
+                self.finish(&mut emit);
+            } else {
+                self.extend(part, max_line_bytes);
+            }
+        }
+    }
+
+    fn close(&mut self, emit: impl FnOnce(&[u8], bool)) {
+        if !self.bytes.is_empty() || self.truncated {
+            self.finish(emit);
+        }
+    }
+}
+
+fn compile_pattern(pattern: &str) -> Result<Regex, IoFailure> {
+    if pattern.len() > MAX_PATTERN_BYTES {
+        return Err(IoFailure::new("match_too_large"));
+    }
+    RegexBuilder::new(pattern)
+        .size_limit(REGEX_SIZE_BYTES)
+        .dfa_size_limit(REGEX_SIZE_BYTES)
+        .build()
+        .map_err(|error| IoFailure { reason: "invalid_match", error: Some(error.to_string()) })
+}
+
+/// Matches exec's stdout as it is drained, even if the matching line is outside its capture limit.
+#[derive(Debug)]
+pub struct StdoutMatch {
+    line: Line,
+    pattern: Regex,
+    matched: bool,
+}
+
+impl StdoutMatch {
+    pub fn new(pattern: &str) -> Result<Self, IoFailure> {
+        Ok(Self { line: Line::default(), pattern: compile_pattern(pattern)?, matched: false })
+    }
+
+    pub fn read(&mut self, bytes: &[u8]) {
+        if !self.matched {
+            self.line.read(bytes, DEFAULT_SPAWN_LINE_BYTES, |line, _| {
+                self.matched |= self.pattern.is_match(line);
+            });
+        }
+    }
+
+    pub fn close(&mut self) {
+        self.line.close(|line, _| self.matched |= self.pattern.is_match(line));
+    }
+
+    pub fn matched(&self) -> bool {
+        self.matched
     }
 }
 
@@ -117,23 +178,7 @@ impl SpawnOutput {
         if request.max_batch_bytes == 0 || request.max_line_bytes == 0 {
             return Err(IoFailure::new("invalid_output_limit"));
         }
-        let pattern = request
-            .pattern
-            .as_deref()
-            .map(|pattern| {
-                if pattern.len() > MAX_PATTERN_BYTES {
-                    return Err(IoFailure::new("match_too_large"));
-                }
-                RegexBuilder::new(pattern)
-                    .size_limit(REGEX_SIZE_BYTES)
-                    .dfa_size_limit(REGEX_SIZE_BYTES)
-                    .build()
-                    .map_err(|error| IoFailure {
-                        reason: "invalid_match",
-                        error: Some(error.to_string()),
-                    })
-            })
-            .transpose()?;
+        let pattern = request.pattern.as_deref().map(compile_pattern).transpose()?;
         Ok(Self {
             stdout: Line::default(),
             stderr: Line::default(),
@@ -155,17 +200,9 @@ impl SpawnOutput {
             OutputStream::Stdout => &mut self.stdout,
             OutputStream::Stderr => &mut self.stderr,
         };
-        for part in bytes.split_inclusive(|&byte| byte == b'\n') {
-            if let Some(bytes) = part.strip_suffix(b"\n") {
-                line.extend(bytes, self.max_line_bytes);
-                if !line.truncated && line.bytes.last() == Some(&b'\r') {
-                    line.bytes.pop();
-                }
-                line.finish(&mut self.buffer, stream, now);
-            } else {
-                line.extend(part, self.max_line_bytes);
-            }
-        }
+        line.read(bytes, self.max_line_bytes, |bytes, truncated| {
+            self.buffer.push(bytes, truncated, stream, now);
+        });
     }
 
     pub fn close(&mut self, stream: OutputStream, now: Duration) {
@@ -173,9 +210,7 @@ impl SpawnOutput {
             OutputStream::Stdout => &mut self.stdout,
             OutputStream::Stderr => &mut self.stderr,
         };
-        if !line.bytes.is_empty() || line.truncated {
-            line.finish(&mut self.buffer, stream, now);
-        }
+        line.close(|bytes, truncated| self.buffer.push(bytes, truncated, stream, now));
     }
 
     pub fn next(&self) -> Option<Duration> {

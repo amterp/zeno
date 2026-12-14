@@ -142,9 +142,16 @@ impl Execs {
         exec: Exec,
         now: Duration,
     ) -> Result<(), IoFailure> {
+        let matcher =
+            exec.pattern.as_deref().map(crate::spawn_output::StdoutMatch::new).transpose()?;
         let answer = self.answers.pop_front();
         self.requests.push((id, exec));
-        let (delay, result) = answer.ok_or_else(|| IoFailure::new("exec_unavailable"))?;
+        let (delay, mut result) = answer.ok_or_else(|| IoFailure::new("exec_unavailable"))?;
+        if let Some(mut matcher) = matcher {
+            matcher.read(&result.stdout);
+            matcher.close();
+            result.matched = matcher.matched();
+        }
         self.waiting.push((id, now.saturating_add(delay), result));
         Ok(())
     }
@@ -335,6 +342,7 @@ mod tests {
             cwd: None,
             env: BTreeMap::new(),
             stdin: Vec::new(),
+            pattern: None,
             timeout: Duration::from_secs(1),
             max_output_bytes: 2,
             concurrency: 1,

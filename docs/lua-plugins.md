@@ -670,6 +670,7 @@ Use an absolute path or a daemon-relative path for `cwd`. The following options 
 | `stdin` | Bytes to write to the program's stdin, up to 1 MiB. The daemon closes stdin after writing. |
 | `timeout_ms` | Deadline in milliseconds from admission. Defaults to 30,000 and accepts 1 through 300,000. |
 | `max_output_bytes` | Bytes retained per stream. Defaults to 1 MiB and accepts 0 through 4 MiB. |
+| `match` | Rust byte regex applied to stdout lines, including lines past the output capture limit. As with `muster.spawn`, a line is matched on its retained prefix, up to 16 KiB here. An invalid pattern is refused before launch. |
 | `on_exit` | Function called with the result once an admitted process finishes. |
 
 An action or command that omits `on_exit` suspends its handler until the result arrives. Its
@@ -681,9 +682,10 @@ or `exec_timeout_ms` (1 to 300,000) in `[plugins.<name>]` when the plugin declar
 integer settings in its manifest. They tune admission and the default timeout for that plugin.
 Each worker stays reserved until its result reaches the plugin runtime.
 
-A process result contains `ok`, `exit_code`, `signal`, `stdout`, `stderr`,
+A process result contains `ok`, `matched`, `exit_code`, `signal`, `stdout`, `stderr`,
 `stdout_truncated`, `stderr_truncated`, `timed_out` and `duration_ms`. `ok` means the exit
-code was zero. `exit_code` and `signal` are present when they apply. Output is returned as Lua
+code was zero. `matched` is true if the regex matched a stdout line, regardless of exit code.
+`exit_code` and `signal` are present when they apply. Output is returned as Lua
 byte strings. The daemon drains both streams even after reaching their retention limits. A failure
 to start the program has `reason` and may include `error`.
 

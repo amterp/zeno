@@ -3373,6 +3373,37 @@ fn fixture_action(control: &mut Control, name: &str) -> Value {
 }
 
 #[test]
+fn exec_matches_stdout_lines_beyond_the_capture_limit() {
+    let init = r#"
+muster.action("match", {title = "Match"}, function()
+  local ran = muster.exec({"/bin/sh", "-c", "printf 'noise\nready'; exit 4"}, {
+    match = "^ready$", max_output_bytes = 3,
+  })
+  return {json = ran}
+end)
+muster.action("stderr", {title = "Stderr"}, function()
+  return {json = muster.exec({"/bin/sh", "-c", "echo ready >&2"}, { match = "^ready$" })}
+end)
+muster.action("invalid", {title = "Invalid"}, function()
+  return {json = muster.exec({"/bin/true"}, { match = "[" })}
+end)
+"#;
+    let files = &[("plugin.toml", SPAWN_MANIFEST), ("init.lua", init)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    let mut control = daemon.connect();
+    let matched = fixture_action(&mut control, "match");
+    assert_eq!(matched["matched"], true);
+    assert_eq!(matched["exit_code"], 4);
+    assert_eq!(matched["stdout"], "noi");
+    assert_eq!(fixture_action(&mut control, "stderr")["matched"], false);
+    let refused = fixture_action(&mut control, "invalid");
+    assert_eq!(refused["reason"], "invalid_match");
+    assert_eq!(refused["matched"], false);
+    assert_eq!(listed(&mut control).plugins[0].exec_total, 2);
+}
+
+#[test]
 fn spawn_await_returns_the_os_launch_result_before_output_callbacks() {
     let init = r#"
 local armed = false

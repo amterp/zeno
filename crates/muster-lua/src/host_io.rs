@@ -146,6 +146,7 @@ pub struct Exec {
     pub cwd: Option<String>,
     pub env: BTreeMap<String, String>,
     pub stdin: Vec<u8>,
+    pub pattern: Option<String>,
     pub timeout: Duration,
     pub max_output_bytes: usize,
     pub concurrency: usize,
@@ -160,6 +161,7 @@ pub struct ExecResult {
     pub stdout_truncated: bool,
     pub stderr_truncated: bool,
     pub timed_out: bool,
+    pub matched: bool,
     pub duration_ms: u64,
     pub failure: Option<IoFailure>,
 }
