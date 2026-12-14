@@ -24,6 +24,7 @@ use crate::proto::{
     event,
 };
 
+use super::machine_links::ForwardUse;
 use super::{
     AttachedPane, SESSION, SETTINGS, Session, WindowId, channel, first_local_daemon, machine_links,
     publish, set_pane_input, submit_on, workspace_sync,
@@ -43,6 +44,16 @@ pub(crate) fn keyboard_pane(window: WindowId) -> Result<Option<Arc<AttachedPane>
 
 pub(crate) fn require_terminal(daemon: &DaemonId, pane: &PaneId) -> Result<(), String> {
     poison::lock(&SESSION, "session").require_terminal(daemon, pane)
+}
+
+/// Refuses a pane that shows no links of its own to open: anything but a terminal or a canvas.
+pub(crate) fn require_links(daemon: &DaemonId, pane: &PaneId) -> Result<(), String> {
+    let session = poison::lock(&SESSION, "session");
+    let is_canvas = session.backends.get(daemon).is_some_and(|backend| {
+        let mirror = poison::lock(&backend.mirror, "mirror");
+        mirror.pane(pane).is_some_and(|record| record.kind.canvas().is_some())
+    });
+    if is_canvas { Ok(()) } else { session.require_terminal(daemon, pane) }
 }
 
 pub(crate) fn canvas_has_keyboard(window: WindowId, daemon: &DaemonId, pane: &PaneId) -> bool {
@@ -972,6 +983,7 @@ pub(crate) fn forward_link_port(
     pane: &PaneId,
     host: LoopbackHost,
     port: u16,
+    used_by: ForwardUse,
 ) -> Result<u16, String> {
     let socket = {
         let state = poison::lock(&SESSION, "session");
@@ -988,6 +1000,9 @@ pub(crate) fn forward_link_port(
             .or_else(|_| machine_links::prepare_forward(daemon, pane, socket, target, 0))?
     };
     let forward = kept_while_pane_open(daemon, pane, forward)?;
+    if used_by == ForwardUse::Browser {
+        machine_links::opened_in_a_browser(&forward);
+    }
     Ok(forward.local_port)
 }
 
@@ -1211,7 +1226,7 @@ mod tests {
     use crate::session::machine_links::PanePortForward;
 
     fn made() -> PanePortForward {
-        PanePortForward { local_port: 4100, made: Some("f1".into()) }
+        PanePortForward { id: "f1".into(), local_port: 4100, made: Some("f1".into()) }
     }
 
     #[test]
@@ -1222,7 +1237,7 @@ mod tests {
         assert_eq!(removed, ["f1"], "the forward made for a closed pane was left listening");
 
         let mut removed = Vec::new();
-        let shared = PanePortForward { local_port: 4100, made: None };
+        let shared = PanePortForward { id: "f1".into(), local_port: 4100, made: None };
         assert!(kept_while_open(shared, || true, |id| removed.push(id.to_string())).is_err());
         assert!(removed.is_empty(), "a forward this ask did not make was removed");
     }

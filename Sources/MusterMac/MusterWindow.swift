@@ -89,6 +89,9 @@ public final class MusterWindow: NSObject {
   /// the laptop.
   private var agents: [PaneKey: PaneAgent] = [:]
 
+  /// The machines the panes on screen run on, by daemon.
+  var machines: [String: WindowContents.Machine] = [:]
+
   /// What each daemon last said about itself.
   ///
   /// Per daemon, because health is per connection: a devenv behind a dropped VPN says nothing
@@ -486,6 +489,7 @@ public final class MusterWindow: NSObject {
     let keeping = contents.tab == nil ? [] : tabView.onScreenInTab
     surfaces.park(
       everythingBut: (contents.panes ?? keeping).union(contents.windowFloatingPanes))
+    machines = contents.machines
     tabView.apply(contents)
     // After the surfaces exist, because a surface is what carries a size. Every pane every
     // time: the core sends the whole view, so this is idempotent by the same argument the rest
@@ -522,18 +526,23 @@ public final class MusterWindow: NSObject {
       return view
     }
     guard let info = pane.canvas else { return SurfaceView(frame: .zero) }
+    return makeCanvas(for: pane.key, showing: info)
+  }
+
+  func makeCanvas(for pane: PaneKey, showing info: CanvasInfo) -> CanvasView {
     let canvas = CanvasView(
-      pane: pane.key, revision: info.revision, title: info.title, source: canvasPages,
-      terminalAppearance: Core.appearance().pane)
+      pane: pane, revision: info.revision, title: info.title, source: canvasPages,
+      terminalAppearance: Core.appearance().pane,
+      openLink: { [weak self] url in self?.open(canvasLink: url, in: pane) })
     canvas.sendKey = { [weak self] event in
-      self?.speaking { Core.sendCanvasKey(event, to: pane.key) } ?? false
+      self?.speaking { Core.sendCanvasKey(event, to: pane) } ?? false
     }
     canvas.onBridgeCall = { [weak self] pane, call, reply in
       guard let self else { return reply(.refused("this canvas's window has closed")) }
       self.carryOut(call, from: pane, reply: reply)
     }
     canvas.onPageTitleChanged = { [weak self] title in
-      self?.sidebar.apply(pageTitle: title, for: pane.key)
+      self?.sidebar.apply(pageTitle: title, for: pane)
     }
     canvas.reportScriptErrors = { [weak self] pane, revision, errors in
       guard let self else { return }
@@ -541,14 +550,14 @@ public final class MusterWindow: NSObject {
     }
     canvas.requestStep = { [weak self] step in
       self?.speaking {
-        Core.canvasNavigate(step.wire, pane: pane.key) { [weak self] refused in
+        Core.canvasNavigate(step.wire, pane: pane) { [weak self] refused in
           self?.beepUnless(refused == nil)
         }
       }
     }
     canvas.forward = { [weak self] url, answered in
       guard let self else { return answered(.refused("this canvas's window has closed")) }
-      Core.canvasForward(url, from: pane.key, window: self.name, then: answered)
+      Core.canvasForward(url, from: pane, window: self.name, then: answered)
     }
     return canvas
   }
@@ -847,6 +856,16 @@ public final class MusterWindow: NSObject {
       decision, on: window, daemon: pane.daemon, opening: openExternalURL,
       saying: "A program in this pane linked some text to this address, which the screen does "
         + "not show.")
+  }
+
+  /// Opens a link from a canvas's page. Judged as a hyperlink, whose target the page's text need
+  /// not show.
+  private func open(canvasLink url: URL, in pane: PaneKey) {
+    speaking {
+      open(
+        OpenedLink(kind: .hyperlink, url: url.absoluteString),
+        onThisMachine: machines[pane.daemon]?.remote != true, pane: pane)
+    }
   }
 
   func openTerminalLink(_ request: Muster_Request, onThisMachine: Bool, pane: PaneKey) {

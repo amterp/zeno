@@ -1,5 +1,6 @@
 //! Gives the local daemon the app's SSH configuration and attaches to the forwards it owns.
 
+use std::collections::BTreeSet;
 use std::io::{self, Read};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
@@ -414,6 +415,7 @@ fn connect(path: &Path) -> Result<(UnixStream, proto::Welcome), String> {
 
 /// A forward of `pane`'s port, made for it or shared with an earlier ask from it.
 pub(super) struct PanePortForward {
+    pub(super) id: String,
     pub(super) local_port: u16,
     /// The forward's id when this ask made it, so a caller whose use of it failed can remove it.
     pub(super) made: Option<String>,
@@ -466,20 +468,54 @@ pub(super) fn prepare_forward(
         return Err("the forward has no local port".into());
     };
     Ok(PanePortForward {
+        id: entry.id.clone(),
         local_port: u16::try_from(*port).map_err(|error| error.to_string())?,
         made: (outcome == proto::Outcome::Done).then(|| entry.id.clone()),
     })
 }
 
-/// Removes the forwards `muster forward open` made for panes of `daemon` that `gone` says have
-/// closed, on a thread of its own: the coordinator is another process, and its answer must not
-/// hold up whoever noticed the panes go.
+/// What opens the near end of a forward made for a link, which decides how long it is kept.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ForwardUse {
+    /// The browser, which says nothing when it is done: kept until the pane closes.
+    Browser,
+    /// The page a URL canvas shows: kept until the canvas goes elsewhere, or closes.
+    Page,
+}
+
+/// The ids of the forwards a browser was sent to.
+static IN_A_BROWSER: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+
+pub(super) fn opened_in_a_browser(forward: &PanePortForward) {
+    poison::lock(&IN_A_BROWSER, "forwards in a browser").insert(forward.id.clone());
+}
+
+/// Removes the forwards opened for panes of `daemon` that `gone` says have closed, on a thread of
+/// its own: the coordinator is another process, and its answer must not hold up whoever noticed
+/// the panes go.
 pub(super) fn release_forwards(daemon: &DaemonId, gone: impl Fn(&PaneId) -> bool + Send + 'static) {
+    release(daemon, gone, &[ForwardUse::Page, ForwardUse::Browser]);
+}
+
+/// As [`release_forwards`], for canvases still open that `left` says have left their page: a
+/// forward a browser was sent to stays.
+pub(super) fn release_page_forwards(
+    daemon: &DaemonId,
+    left: impl Fn(&PaneId) -> bool + Send + 'static,
+) {
+    release(daemon, left, &[ForwardUse::Page]);
+}
+
+fn release(
+    daemon: &DaemonId,
+    gone: impl Fn(&PaneId) -> bool + Send + 'static,
+    uses: &'static [ForwardUse],
+) {
     let releasing = daemon.clone();
     let spawned =
         std::thread::Builder::new().name("muster-forward-release".into()).spawn(move || {
             let daemon = releasing;
-            if let Err(why) = release_now(&daemon, &gone) {
+            if let Err(why) = release_now(&daemon, &gone, uses) {
                 log::warn(
                     "forward.release_failed",
                     fields! {
@@ -506,7 +542,11 @@ pub(super) fn release_forwards(daemon: &DaemonId, gone: impl Fn(&PaneId) -> bool
     }
 }
 
-fn release_now(daemon: &DaemonId, gone: &dyn Fn(&PaneId) -> bool) -> Result<(), String> {
+fn release_now(
+    daemon: &DaemonId,
+    gone: &dyn Fn(&PaneId) -> bool,
+    uses: &[ForwardUse],
+) -> Result<(), String> {
     let Ok(coordinator) = coordinator() else { return Ok(()) };
     let (mut stream, _) = connect(&coordinator)?;
     let list = proto::forward_request::Action::List(proto::forward_request::List {
@@ -516,17 +556,29 @@ fn release_now(daemon: &DaemonId, gone: &dyn Fn(&PaneId) -> bool) -> Result<(), 
     let Some(proto::answer::Detail::Forwards(forwards)) = answer.detail else {
         return Err(answer.reason);
     };
-    for id in released(&forwards.entries, gone) {
-        remove_on(&mut stream, id)?;
+    let in_a_browser = poison::lock(&IN_A_BROWSER, "forwards in a browser").clone();
+    for id in released(&forwards.entries, gone, &in_a_browser, uses) {
+        remove_on(&mut stream, id.clone())?;
+        poison::lock(&IN_A_BROWSER, "forwards in a browser").remove(&id);
     }
     Ok(())
 }
 
-/// The forwards among `entries` that were opened for a pane `gone` says has closed. A forward
-/// somebody added by hand names no pane, and is theirs to remove.
-fn released(entries: &[proto::ForwardEntry], gone: &dyn Fn(&PaneId) -> bool) -> Vec<String> {
+/// The forwards among `entries` that were opened for a pane `gone` names, for one of `uses`. A
+/// forward somebody added by hand names no pane, and is theirs to remove.
+fn released(
+    entries: &[proto::ForwardEntry],
+    gone: &dyn Fn(&PaneId) -> bool,
+    in_a_browser: &BTreeSet<String>,
+    uses: &[ForwardUse],
+) -> Vec<String> {
+    let used_by = |entry: &proto::ForwardEntry| match in_a_browser.contains(&entry.id) {
+        true => ForwardUse::Browser,
+        false => ForwardUse::Page,
+    };
     entries
         .iter()
+        .filter(|entry| uses.contains(&used_by(entry)))
         .filter(|entry| {
             entry
                 .spec
@@ -607,7 +659,28 @@ mod tests {
         let entries =
             [entry("open", Some("p1")), entry("closed", Some("p2")), entry("by-hand", None)];
         let gone = |pane: &PaneId| pane.as_str() != "p1";
-        assert_eq!(released(&entries, &gone), ["closed"]);
+        let uses = [ForwardUse::Page, ForwardUse::Browser];
+        assert_eq!(released(&entries, &gone, &BTreeSet::new(), &uses), ["closed"]);
+    }
+
+    #[test]
+    fn a_link_opened_from_a_canvas_keeps_its_forward_until_the_canvas_closes() {
+        let entry = |id: &str| proto::ForwardEntry {
+            id: id.into(),
+            spec: Some(proto::ForwardSpec {
+                opened_for_pane: Some("canvas".into()),
+                ..proto::ForwardSpec::default()
+            }),
+            ..proto::ForwardEntry::default()
+        };
+        let entries = [entry("page"), entry("link")];
+        let in_a_browser = BTreeSet::from(["link".to_string()]);
+        let canvas = |pane: &PaneId| pane.as_str() == "canvas";
+        let left_its_page = released(&entries, &canvas, &in_a_browser, &[ForwardUse::Page]);
+        assert_eq!(left_its_page, ["page"]);
+        let closed =
+            released(&entries, &canvas, &in_a_browser, &[ForwardUse::Page, ForwardUse::Browser]);
+        assert_eq!(closed, ["page", "link"]);
     }
 
     #[test]

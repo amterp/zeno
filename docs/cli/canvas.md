@@ -221,6 +221,10 @@ navigates to, are forwarded: a page that fetches from a second port on that mach
 reach it, and `muster forward` is how to forward that port yourself. A form posted to a
 loopback address whose forward is not made yet is sent, with its body, once the forward is.
 
+A `localhost` link you open in your browser, from a canvas of any kind on an SSH machine, is
+forwarded too (`muster docs ssh`). Its port stays reachable until the canvas closes, whatever the
+canvas shows next.
+
 ## `window.muster`: a page that reaches Muster
 
 An HTML canvas shown under `canvas_policy = "unrestricted"` has a `window.muster` object, defined

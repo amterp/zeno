@@ -38,6 +38,7 @@ use muster_core::{PaneKey, Until};
 use muster_daemon_proto::msg_request::{self, Request as Asked};
 
 use crate::proto::{self, Request, Response, event, request, response};
+use crate::session::machine_links::ForwardUse;
 use crate::session::startup::Upgrade;
 use crate::session::{self, AttachError, AttachedPane, Keyboard, Resolved, WindowId};
 use crate::{command, convert, watch};
@@ -802,6 +803,23 @@ fn terminal_pane(
     pane_id: &str,
     verb: &str,
 ) -> Result<(DaemonId, PaneId), String> {
+    let (daemon, pane) = any_pane(window, daemon_id, pane_id, verb)?;
+    if let Err(why) = session::require_terminal(&daemon, &pane) {
+        return Err(format!(
+            "{why}. A canvas is read with `muster canvas read`, a conversation with `muster msg read`"
+        ));
+    }
+    Ok((daemon, pane))
+}
+
+/// The pane of any kind a request names, or the focused one when it names none, and the daemon
+/// holding it, or why there is none to `verb`.
+fn any_pane(
+    window: WindowId,
+    daemon_id: &str,
+    pane_id: &str,
+    verb: &str,
+) -> Result<(DaemonId, PaneId), String> {
     let pane = if pane_id.is_empty() {
         session::focused_pane(window).ok_or_else(|| {
             format!(
@@ -820,11 +838,6 @@ fn terminal_pane(
              an older window - `muster window` lists the panes this one has."
         ));
     };
-    if let Err(why) = session::require_terminal(&daemon, &pane) {
-        return Err(format!(
-            "{why}. A canvas is read with `muster canvas read`, a conversation with `muster msg read`"
-        ));
-    }
     Ok((daemon, pane))
 }
 
@@ -886,11 +899,14 @@ fn open_pane_link(window: WindowId, open: proto::OpenPaneLink) -> Response {
     let Some(link) = muster_core::open_url::loopback_link(&open.url) else {
         return not_forwarding;
     };
-    let (daemon, pane) =
-        match terminal_pane(window, &open.daemon_id, &open.pane_id, "open a link from") {
-            Ok(found) => found,
-            Err(refused) => return Response::failure(refused),
-        };
+    let (daemon, pane) = match any_pane(window, &open.daemon_id, &open.pane_id, "open a link from")
+    {
+        Ok(found) => found,
+        Err(refused) => return Response::failure(refused),
+    };
+    if let Err(refused) = session::require_links(&daemon, &pane) {
+        return Response::failure(refused);
+    }
     if !session::is_remote(&daemon) {
         return not_forwarding;
     }
@@ -906,7 +922,7 @@ fn open_pane_link(window: WindowId, open: proto::OpenPaneLink) -> Response {
             .for_window(&window_name),
         );
     };
-    let forwarding = move || match forward_link(&daemon, &pane, &link) {
+    let forwarding = move || match forward_link(&daemon, &pane, &link, ForwardUse::Browser) {
         Ok(url) => opened(url, String::new()),
         Err(why) => opened(String::new(), why),
     };
@@ -926,8 +942,9 @@ fn forward_link(
     daemon: &DaemonId,
     pane: &PaneId,
     link: &muster_core::open_url::LoopbackLink,
+    used_by: ForwardUse,
 ) -> Result<String, String> {
-    match session::forward_link_port(daemon, pane, link.host, link.port) {
+    match session::forward_link_port(daemon, pane, link.host, link.port, used_by) {
         Ok(local_port) => Ok(link.here(local_port)),
         Err(why) => {
             log::warn(
@@ -4064,7 +4081,7 @@ fn open_url(window: WindowId, url: &str, from_pane: &str, machine: UrlMachine) -
         && let Some(source) = &context.remote_pane
         && let Some(link) = muster_core::open_url::loopback_link(&valid.url)
     {
-        valid = match forward_link(&source.daemon, &source.pane, &link)
+        valid = match forward_link(&source.daemon, &source.pane, &link, ForwardUse::Browser)
             .and_then(|url| muster_core::open_url::validate(&url))
         {
             Ok(forwarded) => forwarded,
@@ -4345,7 +4362,7 @@ fn write_canvas(window: WindowId, write: proto::WriteCanvas, from: &str) -> Resp
     });
     // A canvas that stops being a URL canvas has no page to ask for its forwards back.
     if leaves_the_web && written.is_ok() {
-        session::canvas_navigation::release_forwards(&target.daemon, pane);
+        session::canvas_navigation::release_page_forwards(&target.daemon, pane);
     }
     placed(written, &target)
 }
@@ -4422,7 +4439,7 @@ fn canvas_forward(forward: proto::CanvasForward) -> Response {
     let link =
         muster_core::open_url::loopback_link(&forward.url).filter(|_| session::is_remote(&daemon));
     let Some(link) = link else {
-        session::canvas_navigation::release_forwards(&daemon, &pane);
+        session::canvas_navigation::release_page_forwards(&daemon, &pane);
         return answer(false, forward.url);
     };
     let forwarded = move |url: String, error: String| {
@@ -4436,7 +4453,7 @@ fn canvas_forward(forward: proto::CanvasForward) -> Response {
             },
         )));
     };
-    let forwarding = move || match forward_link(&daemon, &pane, &link) {
+    let forwarding = move || match forward_link(&daemon, &pane, &link, ForwardUse::Page) {
         Ok(url) => forwarded(url, String::new()),
         Err(why) => forwarded(String::new(), why),
     };

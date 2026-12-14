@@ -108,6 +108,9 @@ free port otherwise. `localhost` stays `localhost`, so a server's origin checks 
 host it expects; `[::1]` becomes `127.0.0.1`, because the forward listens on IPv4. A click is
 not subject to `open_urls`, which covers programs that ask to open URLs.
 
+A link in a canvas on an SSH machine opens the same way, and its forward closes with the canvas.
+Links in messages and banners are not forwarded: `localhost` in one is the Mac.
+
 Running `muster open <url>` or using `BROWSER=muster-open` from an SSH pane uses the same
 forward for these loopback links. Program requests still follow `open_urls` and the browser
 open rate limits. Muster supplies `muster-open` when the remote login environment leaves

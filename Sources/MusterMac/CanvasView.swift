@@ -245,7 +245,7 @@ final class CanvasView: NSView, PaneContent {
   private let source: any CanvasPageSource
   private let browser: any CanvasBrowser
   private let now: () -> ContinuousClock.Instant
-  private let openLink: (URL) -> Void
+  let openLink: (URL) -> Void
   private let errorLabel = NSTextField(wrappingLabelWithString: "")
   let strip = CanvasStrip(frame: .zero)
   let errorBanner = CanvasErrorBanner(frame: .zero)
@@ -324,7 +324,7 @@ final class CanvasView: NSView, PaneContent {
     pane: PaneKey, revision: UInt64, title: String, source: any CanvasPageSource,
     terminalAppearance: MusterRenderer.Appearance, browser: any CanvasBrowser = WKCanvasBrowser(),
     now: @escaping () -> ContinuousClock.Instant = { .now },
-    openLink: @escaping (URL) -> Void = { NSWorkspace.shared.open($0) }
+    openLink: @escaping (URL) -> Void
   ) {
     self.pane = pane
     self.source = source
@@ -359,11 +359,11 @@ final class CanvasView: NSView, PaneContent {
     strip.onLeaveField = { [weak self] in self?.focusPage() }
     strip.onOpenOutside = { [weak self] in
       guard let self, let url = self.web.url ?? self.address else { return }
-      self.openLink(url)
+      self.openOutside(url)
     }
     strip.onNoticeAction = { [weak self] in
       guard let self, let url = self.noticeAddress else { return }
-      self.openLink(url)
+      self.openOutside(url)
     }
     browser.onWebState = { [weak self] state in self?.apply(web: state) }
     browser.onWebNotice = { [weak self] notice in self?.apply(notice: notice) }
@@ -883,7 +883,7 @@ final class CanvasView: NSView, PaneContent {
   /// through a forward: what the address field shows, since it is what the page means.
   private func logical(_ url: URL) -> URL? {
     guard let authority = CanvasAuthority(url),
-      let asked = forwards.first(where: { $0.value == authority })?.key
+      let asked = forwards.first(where: { $0.value == authority })?.key ?? released[authority]
     else { return url }
     return asked.replacing(authorityOf: url)
   }
@@ -964,7 +964,13 @@ final class CanvasView: NSView, PaneContent {
       blocked(url)
       return
     }
-    openLink(url)
+    openOutside(url)
+  }
+
+  /// A forwarded page's links name the forward's end on this Mac. What opens them forwards the
+  /// port they name, so it is given the address on the canvas's machine.
+  private func openOutside(_ url: URL) {
+    openLink(logical(url) ?? url)
   }
 
   private func blocked(_ url: URL?) {

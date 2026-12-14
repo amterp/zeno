@@ -897,7 +897,28 @@ fn a_url_canvas_on_the_devenv_reaches_its_loopback_page_through_a_forward() {
     std::io::Read::read_to_string(&mut stream, &mut body).unwrap();
     assert!(body.ends_with("hello from the devenv"), "{body}");
 
-    // A page somewhere else needs no forward, and asking about it gives the canvas's back.
+    // A link from the canvas, to a second server, is open in the browser for as long as the canvas
+    // is, whatever page the canvas goes on to show.
+    let other = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let linked = format!("http://localhost:{}/docs", other.local_addr().unwrap().port());
+    *FORWARDED.lock().unwrap() = None;
+    let clicked = answer(request::Payload::OpenPaneLink(muster::proto::OpenPaneLink {
+        daemon_id: "devenv".into(),
+        pane_id: canvas.pane_id.clone(),
+        url: linked.clone(),
+    }));
+    assert!(
+        matches!(clicked.payload, Some(response::Payload::PaneLinkOpening(ref opening))
+            if opening.forwarding),
+        "{clicked:?}"
+    );
+    let in_browser = until_some("the link's forward", || FORWARDED.lock().unwrap().clone());
+    assert!(in_browser.error.is_empty(), "{in_browser:?}");
+    assert_ne!(in_browser.url, linked, "the Mac's own port of that number is taken");
+    let in_browser = in_browser.url.strip_prefix("http://localhost:").expect("the host is kept");
+    let in_browser: u16 = in_browser.strip_suffix("/docs").unwrap().parse().unwrap();
+
+    // A page somewhere else needs no forward, and asking about it gives the page's back.
     let elsewhere = ask("https://example.com/");
     assert!(
         matches!(elsewhere.payload, Some(response::Payload::CanvasForwarding(ref answer))
@@ -909,6 +930,10 @@ fn a_url_canvas_on_the_devenv_reaches_its_loopback_page_through_a_forward() {
         LAUNCH_PATIENCE,
         || std::net::TcpStream::connect(("127.0.0.1", local)).is_err(),
         || format!("port {local} still accepts connections"),
+    );
+    assert!(
+        std::net::TcpStream::connect(("127.0.0.1", in_browser)).is_ok(),
+        "the link's forward went with the page"
     );
     muster::ffi::muster_set_event_callback(None);
 }

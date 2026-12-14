@@ -85,6 +85,29 @@ fn a_link_in_a_pane_on_this_machine_is_left_for_the_shell_to_open() {
     }
 }
 
+/// A canvas has links of its own, and one on this machine means this machine's loopback.
+#[test]
+fn a_link_in_a_canvas_on_this_machine_is_left_for_the_shell_to_open() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    capture(&daemon, "p1");
+    open_on(&daemon, "");
+    let opened = answer(super::canvas::open("p1", false));
+    let Some(response::Payload::Made(canvas)) = opened.payload else {
+        panic!("opening the canvas returned {opened:?}")
+    };
+    let answered = answer(request::Payload::OpenPaneLink(OpenPaneLink {
+        daemon_id: "local".into(),
+        pane_id: canvas.pane_id,
+        url: "http://localhost:3000/app".into(),
+    }));
+    assert!(
+        matches!(answered.payload, Some(response::Payload::PaneLinkOpening(ref opening))
+            if !opening.forwarding),
+        "{answered:?}"
+    );
+}
+
 #[test]
 fn a_drop_or_a_link_click_sent_over_the_socket_is_refused() {
     let _turn = muster::testing::fresh_session();

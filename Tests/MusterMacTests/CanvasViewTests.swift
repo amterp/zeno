@@ -233,7 +233,7 @@ struct CanvasViewTests {
     let remote = PaneKey(daemon: "remote", pane: "canvas")
     let canvas = CanvasView(
       pane: remote, revision: 3, title: "Opening", source: source,
-      terminalAppearance: Appearance(), browser: browser)
+      terminalAppearance: Appearance(), browser: browser, openLink: { _ in })
     defer { canvas.tearDown() }
     await until("the core's page") { browser.loads.count == 1 }
     let request = try #require(dispatcher.requests.first)
@@ -1142,6 +1142,33 @@ struct CanvasViewTests {
     browser.open(try address("http://localhost:51234/app"))
     #expect(asked.count == before + 1)
     #expect(asked.last == "http://localhost:3000/app")
+  }
+
+  @Test("a forwarded page's links open at the address its machine knows them by")
+  func opensOutsideByTheAddressThePageMeans() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    var outside: [String] = []
+    let canvas = makeCanvas(source, browser, open: { outside.append($0.absoluteString) })
+    defer { canvas.tearDown() }
+    canvas.forward = { _, answered in answered(.forwarding) }
+    await until("the page request") { source.requested == [1] }
+    try source.answer(1, with: webPage(1, "http://localhost:3000/app"))
+    await until("the page") { browser.loads.count == 1 }
+    canvas.forwarded(
+      asked: "http://localhost:3000/app", reached: "http://localhost:51234/app", error: "")
+    browser.onWebState?(CanvasWebState(url: try address("http://localhost:51234/app")))
+
+    browser.onLink?(1, try address("http://localhost:51234/docs?q=1#top"))
+    browser.onLink?(1, try address("http://localhost:4000/"))
+    canvas.strip.onOpenOutside?()
+    browser.onWebNotice?(.unshowable(try address("http://localhost:51234/file.zip")))
+    canvas.strip.onNoticeAction?()
+    #expect(
+      outside == [
+        "http://localhost:3000/docs?q=1#top", "http://localhost:4000/",
+        "http://localhost:3000/app", "http://localhost:3000/file.zip",
+      ])
   }
 
   @Test("a canvas on this machine is told so once and loads its loopback addresses as they are")

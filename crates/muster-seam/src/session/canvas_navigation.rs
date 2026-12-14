@@ -44,12 +44,13 @@ pub(crate) fn action_for_key(key: &KeyEvent) -> Option<Action> {
     })
 }
 
-/// Lets go of every forward made for the canvas `pane`, which no longer shows a page on its
-/// machine's loopback. One another pane's forward was shared for stays: it is that pane's.
-pub(crate) fn release_forwards(daemon: &DaemonId, pane: &PaneId) {
+/// Lets go of the forwards made for the page of the canvas `pane`, which no longer shows one on
+/// its machine's loopback. One a link from the canvas opened in the browser stays until the
+/// canvas closes, and so does another pane's.
+pub(crate) fn release_page_forwards(daemon: &DaemonId, pane: &PaneId) {
     if !poison::lock(&SESSION, "session").remote(daemon) {
         return;
     }
     let canvas = pane.clone();
-    machine_links::release_forwards(daemon, move |pane| *pane == canvas);
+    machine_links::release_page_forwards(daemon, move |pane| *pane == canvas);
 }

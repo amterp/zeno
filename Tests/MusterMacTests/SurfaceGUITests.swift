@@ -742,6 +742,52 @@ extension SurfaceGUITests {
 }
 
 extension SurfaceGUITests {
+  @MainActor
+  @Test("a link in a canvas on another machine is forwarded for that canvas", .ownsTheSeam)
+  func canvasLinkOnAnotherMachine() async throws {
+    let renderer = try sharedRenderer()
+    let recording = seam(
+      RecordingDispatcher { request in
+        guard case .openPaneLink = request.payload else { return nil }
+        var opening = Muster_PaneLinkOpening()
+        opening.forwarding = true
+        return .paneLinkOpening(opening)
+      })
+    let shell = MusterWindow(renderer: renderer, executable: "/unused")
+    shell.name = "window-canvas"
+    var opened: [URL] = []
+    shell.openExternalURL = {
+      opened.append($0)
+      return true
+    }
+    defer {
+      Windows.remove(shell)
+      shell.window.delegate = nil
+      shell.window.close()
+    }
+    let link = try #require(URL(string: "http://localhost:3000/docs"))
+    let remote = PaneKey(daemon: "devenv", pane: "far")
+    let local = PaneKey(daemon: "local", pane: "near")
+    shell.machines = ["devenv": .init(socket: nil, remote: true), "local": .init(socket: nil)]
+
+    for pane in [remote, local] {
+      let canvas = shell.makeCanvas(
+        for: pane, showing: CanvasInfo(revision: 1, kind: .markdown, title: "Page"))
+      canvas.openLink(link)
+      canvas.tearDown()
+    }
+
+    let asked = recording.requests.filter {
+      if case .openPaneLink = $0.payload { true } else { false }
+    }
+    #expect(asked.map(\.openPaneLink.paneID) == ["far"])
+    #expect(asked.map(\.openPaneLink.daemonID) == ["devenv"])
+    #expect(asked.map(\.window) == ["window-canvas"])
+    #expect(opened == [link], "a canvas on this machine means this machine's own port")
+  }
+}
+
+extension SurfaceGUITests {
   /// Selected, so that typing replaces the needle. The find tests in the default suite ask which
   /// view the bar gives the keyboard to and never let the field take it; this lets it.
   @MainActor
