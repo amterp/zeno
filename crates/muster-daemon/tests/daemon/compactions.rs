@@ -1675,6 +1675,7 @@ impl Pane {
     fn compaction_taken(&mut self) {
         self.daemon.advance(QUIET);
         self.until_heard(1);
+        self.until_painted();
         self.daemon.advance(SETTLE);
         until_some("the compaction to be taken", || self.record().pending.is_empty().then_some(()));
     }
