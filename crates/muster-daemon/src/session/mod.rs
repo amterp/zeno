@@ -844,7 +844,7 @@ impl Session {
         }
         let reply = match service {
             Service::Session(proto::SessionRequest { request: Some(request) }) => match request {
-                S::ReopenAt(asked) => return self.reopen_at(asked),
+                S::ReopenAt(reopen) => return self.reopen_at(reopen),
                 S::Snapshot(_) => {
                     return Handled::Snapshot(Reply {
                         detail: Some(Box::new(Detail::Snapshot(self.snapshot()))),

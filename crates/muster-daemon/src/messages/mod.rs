@@ -2481,8 +2481,8 @@ fn between_on_linked_machines(
         match found.as_slice() {
             [participant] => {
                 if participant != name {
-                    resolved.get_or_insert_with(|| post.clone()).between[index] =
-                        participant.clone();
+                    resolved.get_or_insert_with(|| post.clone()).between[index]
+                        .clone_from(participant);
                 }
             }
             [] => {

@@ -1059,9 +1059,7 @@ fn changed(
                     sharing(rest, near, &leaf, axis, first, if first { 1.0 - kept } else { kept })
                 }
                 Spot::Column => with_column(rest, leaf),
-                Spot::Floating(_) | Spot::Reopened(_) => {
-                    unreachable!("handled at the layout level")
-                }
+                Spot::Floating(_) | Spot::Reopened(_) => unreachable!(),
             };
             Ok((placed, zoomed))
         }

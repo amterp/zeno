@@ -167,13 +167,8 @@ impl Session {
         let closed = self.closed[index].clone();
         let saved = closed.pane.clone();
         let pane = saved.name.clone();
-        let target = if let Some(mut at) = at {
-            if at.tab != closed.tab.name {
-                return Err(Reply::refused(format!("pane {pane} did not close in tab {}", at.tab)));
-            }
-            at.label = Some(closed.tab.label.clone());
-            let placement = proto::Placement { r#where: Some(proto::placement::Where::InTree(at)) };
-            self.target(Some(placement), &pane, saved.parent.as_deref())?
+        let target = if let Some(at) = at {
+            self.reopen_tree_target(&closed, at)?
         } else {
             self.free_tab(&reopen.tab)?;
             Target::Reopened { tab: closed.tab.clone(), fresh: reopen.tab }
@@ -252,6 +247,20 @@ impl Session {
             })),
             prompt: None,
         })))
+    }
+
+    fn reopen_tree_target(
+        &self,
+        closed: &persist::ClosedPane,
+        mut at: proto::placement::InTree,
+    ) -> Result<Target, Reply> {
+        let pane = &closed.pane.name;
+        if at.tab != closed.tab.name {
+            return Err(Reply::refused(format!("pane {pane} did not close in tab {}", at.tab)));
+        }
+        at.label = Some(closed.tab.label.clone());
+        let placement = proto::Placement { r#where: Some(proto::placement::Where::InTree(at)) };
+        self.target(Some(placement), pane, closed.pane.parent.as_deref())
     }
 
     fn reopening_launch(
