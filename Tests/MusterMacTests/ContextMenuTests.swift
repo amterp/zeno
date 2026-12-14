@@ -952,9 +952,11 @@ struct ContextMenuTests {
     choose("devenv", in: item("New Tab on Machine", in: menu)?.submenu)
     choose("Close Tab", in: menu)
     choose("Copy Tab ID", in: menu)
-    await until("both tab creation requests") {
+    await until("both tab creation requests and the close") {
       recorder.sent(since: mark) { if case .createTab = $0.payload { true } else { false } }.count
         == 2
+        && !recorder.sent(since: mark) { if case .closeTab = $0.payload { true } else { false } }
+          .isEmpty
     }
 
     let sent = recorder.requests.dropFirst(mark)
