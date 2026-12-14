@@ -389,7 +389,8 @@ fn the_api_of_a_workstation_tells_of_its_workspace_and_each_change() {
     assert_eq!(held.windows[0].window_id, "window-1");
     let tabs: Vec<&str> = held.windows[0].tabs.iter().map(|tab| tab.id.as_str()).collect();
     assert_eq!(tabs, ["a", "b"]);
-    assert_eq!(held.windows[0].presentation.as_ref().unwrap().frame.unwrap().width_points, 1400.0);
+    let frame = held.windows[0].presentation.as_ref().unwrap().frame.unwrap();
+    assert_eq!(frame.width_points.to_bits(), 1400.0_f64.to_bits());
 
     report_displays(&mut control);
     let event = client.next_event();

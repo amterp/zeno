@@ -358,6 +358,9 @@ fn run_carried_plugin(
     shared.api.answer(caller.connection, refused(correlation, api::Refusal::Unavailable, failed));
 }
 
+const NO_SUCH_REQUEST: &str =
+    "this daemon serves no such request; its Welcome lists the ones it does";
+
 fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
     use api::request::Request as Namespace;
     // Waking a member again acts as Muster and names no author.
@@ -411,9 +414,7 @@ fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
         Some(Namespace::Plugin(api::PluginRequest {
             request: Some(api::plugin_request::Request::ListActions(_)),
         })) => plugins::list_actions(shared, caller, correlation),
-        Some(Namespace::Workspace(api::WorkspaceRequest {
-            request: Some(api::workspace_request::Request::Get(_)),
-        })) => workspace::get(shared, caller, correlation),
+        Some(Namespace::Workspace(asked)) => workspace::handle(shared, caller, correlation, asked),
         Some(Namespace::Pane(api::PaneRequest { request: Some(asked) })) => {
             pane_request(shared, caller, correlation, asked);
         }
@@ -459,11 +460,7 @@ fn handle(shared: &Arc<Shared>, caller: &Caller, request: api::Request) {
         })) => intents::cancel(shared, caller, correlation, &asked),
         _ => shared.api.answer(
             caller.connection,
-            refused(
-                correlation,
-                api::Refusal::Unsupported,
-                "this daemon serves no such request; its Welcome lists the ones it does",
-            ),
+            refused(correlation, api::Refusal::Unsupported, NO_SUCH_REQUEST),
         ),
     }
 }

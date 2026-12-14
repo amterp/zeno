@@ -242,6 +242,10 @@ fn main() {
         ".muster.daemon.MemberHolding",
         "#[allow(clippy::struct_excessive_bools, reason = \"independent facts, one each\")]",
     );
+    config.message_attribute(
+        ".muster.daemon.WorkspaceSnapshot.Presentation",
+        "#[expect(clippy::struct_excessive_bools, reason = \"independent facts, one each\")]",
+    );
     config.compile_fds(descriptors).expect("the schema generates");
 
     println!("cargo:rerun-if-env-changed=MUSTER_INSTALL");

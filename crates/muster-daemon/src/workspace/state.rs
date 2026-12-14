@@ -18,6 +18,7 @@ use muster_core::mirror::backend::{PaneId, TabId};
 /// Where a window-scoped floating pane sits, as fractions of its window's content area with a
 /// top-left origin.
 #[derive(Debug, Clone, Copy, PartialEq)]
+#[expect(clippy::struct_field_names, reason = "each name carries its unit")]
 pub(crate) struct FloatingBounds {
     pub(crate) x_fraction: f32,
     pub(crate) y_fraction: f32,
@@ -196,6 +197,7 @@ impl fmt::Display for Refused {
 /// A state's fields, for building one from a file or from another daemon. Unchecked until
 /// [`WorkspaceState::from_parts`] has read it.
 #[derive(Debug, Clone, Default, PartialEq)]
+#[expect(clippy::struct_field_names, reason = "`departed_parts` is the name the file gives it")]
 pub(crate) struct Parts {
     pub(crate) workspace_rev: u64,
     pub(crate) daemons: Vec<Daemon>,
@@ -729,7 +731,7 @@ mod tests {
             .expect("put");
 
         assert!(changed);
-        assert_eq!(state.parts().daemons, [local.clone()]);
+        assert_eq!(state.parts().daemons, std::slice::from_ref(&local));
         assert_eq!(state.parts().font_sizes.offset(&sized), 3);
         assert_eq!(state.parts().removed, removed);
         assert_eq!(state.parts().departed_parts, departed);
@@ -755,7 +757,7 @@ mod tests {
         };
 
         assert_eq!(state.set_displays(vec![display.clone()]), Ok(true));
-        assert_eq!(state.parts().displays, [display.clone()]);
+        assert_eq!(state.parts().displays, std::slice::from_ref(&display));
         assert_eq!(
             state.set_displays(vec![display.clone(), display]),
             Err(Refused::DisplayListedTwice("1".to_string()))

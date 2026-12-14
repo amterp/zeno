@@ -224,14 +224,9 @@ pub fn service_name(service: &request::Service) -> &'static str {
             Some(session_request::Request::ListPluginCommands(_)) => "session.list_plugin_commands",
             Some(session_request::Request::RunPluginCommand(_)) => "session.run_plugin_command",
             Some(session_request::Request::ReadPluginLog(_)) => "session.read_plugin_log",
-            Some(session_request::Request::Schedule(asked)) => match &asked.ask {
-                Some(schedule_request::Ask::Add(_)) => "session.schedule.add",
-                Some(schedule_request::Ask::List(_)) => "session.schedule.list",
-                Some(schedule_request::Ask::Show(_)) => "session.schedule.show",
-                Some(schedule_request::Ask::Cancel(_)) => "session.schedule.cancel",
-                Some(schedule_request::Ask::Run(_)) => "session.schedule.run",
-                None => "session.schedule",
-            },
+            Some(session_request::Request::Schedule(asked)) => {
+                schedule_service_name(asked.ask.as_ref())
+            }
             Some(session_request::Request::PluginStatus(_)) => "session.plugin_status",
             Some(session_request::Request::DisablePlugin(_)) => "session.disable_plugin",
             Some(session_request::Request::EnablePlugin(_)) => "session.enable_plugin",
@@ -244,19 +239,9 @@ pub fn service_name(service: &request::Service) -> &'static str {
             Some(session_request::Request::Forward(_)) => "session.forward",
             Some(session_request::Request::ForwardLease(_)) => "session.forward_lease",
             Some(session_request::Request::CoreActionRan(_)) => "session.core_action_ran",
-            Some(session_request::Request::Workspace(asked)) => match &asked.ask {
-                Some(workspace_request::Ask::Get(_)) => "session.workspace.get",
-                Some(workspace_request::Ask::PutWindow(_)) => "session.workspace.put_window",
-                Some(workspace_request::Ask::RemoveWindow(_)) => "session.workspace.remove_window",
-                Some(workspace_request::Ask::MoveTab(_)) => "session.workspace.move_tab",
-                Some(workspace_request::Ask::FocusWindow(_)) => "session.workspace.focus_window",
-                Some(workspace_request::Ask::PutShared(_)) => "session.workspace.put_shared",
-                Some(workspace_request::Ask::ClaimUnheld(_)) => "session.workspace.claim_unheld",
-                Some(workspace_request::Ask::ReportDisplays(_)) => {
-                    "session.workspace.report_displays"
-                }
-                None => "session.workspace",
-            },
+            Some(session_request::Request::Workspace(asked)) => {
+                workspace_service_name(asked.ask.as_ref())
+            }
             None => "session",
         },
         Service::Tab(asked) => match &asked.request {
@@ -288,6 +273,31 @@ pub fn service_name(service: &request::Service) -> &'static str {
             Some(msg_request::Request::Ack(_)) => "msg.ack",
             None => "msg",
         },
+    }
+}
+
+fn schedule_service_name(ask: Option<&schedule_request::Ask>) -> &'static str {
+    match ask {
+        Some(schedule_request::Ask::Add(_)) => "session.schedule.add",
+        Some(schedule_request::Ask::List(_)) => "session.schedule.list",
+        Some(schedule_request::Ask::Show(_)) => "session.schedule.show",
+        Some(schedule_request::Ask::Cancel(_)) => "session.schedule.cancel",
+        Some(schedule_request::Ask::Run(_)) => "session.schedule.run",
+        None => "session.schedule",
+    }
+}
+
+fn workspace_service_name(ask: Option<&workspace_request::Ask>) -> &'static str {
+    match ask {
+        Some(workspace_request::Ask::Get(_)) => "session.workspace.get",
+        Some(workspace_request::Ask::PutWindow(_)) => "session.workspace.put_window",
+        Some(workspace_request::Ask::RemoveWindow(_)) => "session.workspace.remove_window",
+        Some(workspace_request::Ask::MoveTab(_)) => "session.workspace.move_tab",
+        Some(workspace_request::Ask::FocusWindow(_)) => "session.workspace.focus_window",
+        Some(workspace_request::Ask::PutShared(_)) => "session.workspace.put_shared",
+        Some(workspace_request::Ask::ClaimUnheld(_)) => "session.workspace.claim_unheld",
+        Some(workspace_request::Ask::ReportDisplays(_)) => "session.workspace.report_displays",
+        None => "session.workspace",
     }
 }
 

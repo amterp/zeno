@@ -890,7 +890,7 @@ impl Session {
                 S::ReadPluginLog(read) => return self.read_plugin_log(read),
                 S::Schedule(schedule) => return Handled::Schedule(Box::new(schedule)),
                 S::SetConfigSchedules(set) => return Handled::ConfigSchedules(Box::new(set)),
-                S::Workspace(asked) => return Handled::Workspace(Box::new(asked)),
+                S::Workspace(workspace) => return Handled::Workspace(Box::new(workspace)),
                 S::Replace(replace) => return self.replace(replace),
                 S::Stop(_) => {
                     self.close_everything();

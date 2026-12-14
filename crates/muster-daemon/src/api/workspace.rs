@@ -24,7 +24,22 @@ impl Api {
     }
 }
 
-pub(super) fn get(shared: &Shared, caller: &Caller, correlation: String) {
+pub(super) fn handle(
+    shared: &Shared,
+    caller: &Caller,
+    correlation: String,
+    asked: api::WorkspaceRequest,
+) {
+    match asked.request {
+        Some(api::workspace_request::Request::Get(_)) => get(shared, caller, correlation),
+        None => shared.api.answer(
+            caller.connection,
+            super::refused(correlation, api::Refusal::Unsupported, super::NO_SUCH_REQUEST),
+        ),
+    }
+}
+
+fn get(shared: &Shared, caller: &Caller, correlation: String) {
     let workspace = match caller.reach {
         Reach::Linked => shared.lock().workspace().map(snapshot),
         // Another machine's daemon is never told what this workstation's windows hold.

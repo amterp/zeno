@@ -37,7 +37,8 @@ pub(super) fn join_under_session(
         shared.api.join(joining, api::Topic::Panes);
     }
     if topics.contains(&api::Topic::Workspace) {
-        snapshot.workspace = session.workspace().map(super::workspace::snapshot);
+        snapshot.workspace =
+            session.workspace().map(|kept| Box::new(super::workspace::snapshot(kept)));
         shared.api.join(joining, api::Topic::Workspace);
     }
 }

@@ -122,6 +122,7 @@ struct StoredFloat {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
+#[expect(clippy::struct_field_names, reason = "each name carries its unit")]
 struct StoredBounds {
     x_fraction: f32,
     y_fraction: f32,

@@ -918,14 +918,7 @@ fn build(
         }
     }
     let forwards = receive_forward_table(link, session.has_forwards)?;
-    let workspace = if session.has_workspace {
-        match receive(link, "the workspace")? {
-            handoff::Message::Workspace(workspace) => Some(workspace),
-            other => return Err(unexpected("the workspace", &other)),
-        }
-    } else {
-        None
-    };
+    let workspace = receive_workspace(link, session.has_workspace)?;
     let mut state = match persist::parse(&session.state) {
         persist::Loaded::State(state) => *state,
         persist::Loaded::Newer(version) => {
@@ -1007,6 +1000,19 @@ fn receive_forward_table(
     match receive(link, "the SSH forwards")? {
         handoff::Message::ForwardTable(forwards) => Ok(forwards),
         other => Err(unexpected("the SSH forwards", &other)),
+    }
+}
+
+fn receive_workspace(
+    link: &mut UnixStream,
+    present: bool,
+) -> Result<Option<proto::WorkspaceSnapshot>, String> {
+    if !present {
+        return Ok(None);
+    }
+    match receive(link, "the workspace")? {
+        handoff::Message::Workspace(workspace) => Ok(Some(workspace)),
+        other => Err(unexpected("the workspace", &other)),
     }
 }
 

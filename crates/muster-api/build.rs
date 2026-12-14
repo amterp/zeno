@@ -17,13 +17,17 @@ fn main() {
     // A pane outweighs every other event, and events wait in a queue per subscription.
     config.boxed(".muster.api.PaneAppeared.pane");
     config.boxed(".muster.api.PaneChanged.pane");
+    // One daemon in a window keeps a workspace, and the others' snapshots should not carry its size.
+    config.boxed(".muster.api.Snapshot.workspace");
     // A request is read, handled and dropped, never queued, so a post's guards making it several
     // times the size of the other message requests costs nothing worth a box.
     config.enum_attribute(
         ".muster.api.MsgRequest.request",
         "#[expect(clippy::large_enum_variant, reason = \"a request is never queued\")]",
     );
-    for name in [".muster.api.Pane", ".muster.api.PaneCan"] {
+    for name in
+        [".muster.api.Pane", ".muster.api.PaneCan", ".muster.api.WorkspaceSnapshot.Presentation"]
+    {
         config.message_attribute(
             name,
             "#[expect(clippy::struct_excessive_bools, reason = \"each field is independent\")]",
