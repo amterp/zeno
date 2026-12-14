@@ -2022,9 +2022,11 @@ predates the store gets one (Fencil: `workspace-sync-conflict-rule`).
 
 The windows call each daemon by its `id` in the config file, and every place recorded in the workspace names its
 daemon that way. The workstation's daemon records its own panes under `local` until the windows first tell it their
-name for it. When that name is new or changes, the daemon moves what it recorded to the new one. The core hides a
-pane that claims to float over a window with no place recorded there, but not while the workspace has yet to list
-that pane's daemon, since its place may still be under the old name.
+name for it. When that name is new or changes, the daemon moves what it recorded to the new one. An SSH daemon's
+records follow a rename if the same host, SSH options, and socket appear once in each configuration, with the old
+name removed and the new name previously unused. The workspace records configured SSH endpoints while they
+connect. Before hiding a pane for having no place in its window, the core waits for the workspace to list its
+daemon and for that daemon to report which panes it holds.
 
 The daemon still holds a window as closed when somebody reopens it here, so it is told the window is open before
 its account of that window is applied. A window a launch brings back is not one of these: if it was closed at the

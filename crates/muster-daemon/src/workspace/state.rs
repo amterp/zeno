@@ -1188,8 +1188,8 @@ impl WorkspaceState {
     /// Replaces what the windows share: the attached daemons, each pane's text size, and the
     /// panes and tab parts waiting on a machine that was unreachable.
     ///
-    /// The windows look a pane up by its daemon's name, so when they call the daemon serving
-    /// `socket` something new, what it recorded under its old name moves to the new one.
+    /// The windows look a pane up by its daemon's name. Move its placement when the workstation
+    /// or an SSH endpoint gets a new name.
     pub(crate) fn put_shared(
         &mut self,
         socket: &str,
@@ -1203,6 +1203,9 @@ impl WorkspaceState {
             if let Some(now) = listed_at(&daemons, socket)
                 && daemons.iter().all(|daemon| daemon.id != was)
             {
+                parts.rename_daemon(&was, now);
+            }
+            for (was, now) in renamed_ssh_daemons(&parts.daemons, &daemons) {
                 parts.rename_daemon(&was, now);
             }
             parts.daemons = daemons;
@@ -1250,6 +1253,29 @@ impl WorkspaceState {
             Ok(())
         })
     }
+}
+
+fn renamed_ssh_daemons<'a>(
+    before: &[Daemon],
+    after: &'a [Daemon],
+) -> Vec<(DaemonId, &'a DaemonId)> {
+    before
+        .iter()
+        .filter(|was| matches!(was.endpoint, Endpoint::Ssh { .. }))
+        .filter(|was| after.iter().all(|daemon| daemon.id != was.id))
+        .filter_map(|was| {
+            let mut matching = after.iter().filter(|now| now.endpoint == was.endpoint);
+            let now = matching.next()?;
+            if matching.next().is_some()
+                || before.iter().any(|daemon| {
+                    daemon.id == now.id || (daemon.id != was.id && daemon.endpoint == was.endpoint)
+                })
+            {
+                return None;
+            }
+            Some((was.id.clone(), &now.id))
+        })
+        .collect()
 }
 
 /// The entry of `daemons` that is the one serving `socket`: the one at that socket, else one

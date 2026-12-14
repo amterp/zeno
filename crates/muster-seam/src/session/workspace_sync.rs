@@ -33,7 +33,7 @@ use muster_core::composition::workspace::{
     placement,
 };
 use muster_core::composition::{
-    Composition, DaemonId, Frame, PaneKey, Presentation, Saved, SavedTab, WindowName,
+    Composition, DaemonId, Endpoint, Frame, PaneKey, Presentation, Saved, SavedTab, WindowName,
 };
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
@@ -45,7 +45,8 @@ use muster_daemon_proto as daemon_proto;
 use muster_daemon_proto::install;
 
 use super::{
-    SESSION, Session, WindowId, lifecycle, patience, publish, reconcile_every_daemon, window_floats,
+    APPLIED_DAEMONS, SESSION, Session, WindowId, lifecycle, patience, publish,
+    reconcile_every_daemon, window_floats,
 };
 use crate::ffi;
 use crate::holding::named_after_a_process;
@@ -854,12 +855,20 @@ fn owe_differences(session: &mut Session, settling: bool) {
 fn shared(sync: &Sync, font_sizes: &muster_core::composition::FontSizes) -> WorkspaceShared {
     let mut shared =
         WorkspaceShared { font_sizes: font_sizes.clone(), ..WorkspaceShared::default() };
-    for part in sync.parts.values() {
-        for daemon in &part.daemons {
-            if shared.daemons.iter().all(|kept| kept.id != daemon.id) {
-                shared.daemons.push(daemon.clone());
-            }
+    let configured = poison::lock(&APPLIED_DAEMONS, "applied-daemons");
+    let ssh = || configured.iter().filter(|daemon| matches!(daemon.endpoint, Endpoint::Ssh { .. }));
+    // Publish the new name in the same update that drops the old one, even if the new connection
+    // has yet to answer. An update with both names would look like adding a second alias.
+    let window_daemons = sync.parts.values().flat_map(|part| &part.daemons).filter(|held| {
+        configured.iter().any(|daemon| daemon.id == held.id)
+            || ssh().all(|daemon| daemon.endpoint != held.endpoint)
+    });
+    for daemon in window_daemons.chain(ssh()) {
+        if shared.daemons.iter().all(|kept| kept.id != daemon.id) {
+            shared.daemons.push(daemon.clone());
         }
+    }
+    for part in sync.parts.values() {
         shared.removed.extend(part.removed.iter().cloned());
         shared.departed_parts.extend(part.departed_parts.iter().cloned());
     }
@@ -1424,7 +1433,7 @@ pub(super) fn flush() {
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
-    use muster_core::composition::{Daemon, Endpoint, FontSizes};
+    use muster_core::composition::{Daemon, FontSizes};
 
     use super::*;
 
@@ -1442,8 +1451,7 @@ mod tests {
             },
         };
         let after = Daemon { id: DaemonId::new("work"), ..before.clone() };
-        *poison::lock(&super::super::attaching::APPLIED_DAEMONS, "applied-daemons") =
-            vec![local.clone(), after.clone()];
+        *poison::lock(&APPLIED_DAEMONS, "applied-daemons") = vec![local.clone(), after.clone()];
         let mut sync = Sync::default();
         sync.parts.insert(
             WindowName::new("window-1"),
