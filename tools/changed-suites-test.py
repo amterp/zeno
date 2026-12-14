@@ -134,6 +134,7 @@ EVERY_GATE_TEST = {Path(test).name for test in changed.GATE_TESTS}
 def the_gate_runs_the_tests_of_what_changed():
     expect(["dev"], exactly=set(), gate={"dev-suites-test.py", "dev-deps-test.py", "dev-proto-test.py", "dev-data-test.py", "dev-timing-test.py"})
     expect(["tools/launch-time.py"], exactly=set(), gate={"launch-time-test.py", *READ_EVERY_TOOL})
+    expect(["tools/linux-run/build-tests"], exactly=set(), gate={"test-build-tests.py", *READ_EVERY_TOOL})
     expect(["tools/stress-test.py"], exactly=set(), gate={"stress-test.py", *READ_EVERY_TOOL})
     expect([".github/workflows/gate.yml"], exactly=set(), gate={"prepare-checkout-test.py"})
     expect(["tools/install-main"], rust={"muster-cli"}, gate={"install-release-test.py", *READ_EVERY_TOOL})
@@ -163,8 +164,9 @@ def every_test_of_the_gate_is_one_it_runs():
 
 
 def what_every_crate_is_built_with_runs_everything():
-    for path in ("Cargo.lock", "rust-toolchain.toml", "deps/ghostty.pin"):
+    for path in ("Cargo.lock", "deps/ghostty.pin"):
         expect([path], exactly=EVERY_CRATE, swift=True)
+    expect(["rust-toolchain.toml"], exactly=EVERY_CRATE, swift=True, gate={"test-build-tests.py"})
 
 
 def prose_runs_nothing_and_is_not_refused():
