@@ -29,6 +29,7 @@ t.case("a crashed helper is told to its parent once, after the settle", function
   local told = parent_notice(pane, parent)
   assert(told.body:find("maple (" .. pane.id .. ") crashed 10s ago", 1, true), told.body)
   assert(told.body:find("SIGSEGV ended it (exit status 139)", 1, true), told.body)
+  assert(not told.body:find("core dump", 1, true), told.body)
   assert(told.body:find("`muster pane restart --pane maple` resumes its session", 1, true), told.body)
   t.finish(told, "done")
   t.advance("1h")
@@ -61,6 +62,15 @@ t.case("the notice waits for the crash report and names it", function()
   local told = parent_notice(pane, parent)
   local named = "macOS wrote a crash report: /Users/x/Library/Logs/DiagnosticReports/claude-1.ips."
   assert(told.body:find(named, 1, true), told.body)
+end)
+
+t.case("a Linux core dump is named in the crash notice", function()
+  local pane, parent = helper()
+  local dump = "/var/lib/systemd/coredump/core.claude.1000.boot.123.456.zst"
+  crash(pane, { report_path = dump })
+  t.advance("10s")
+  local told = parent_notice(pane, parent)
+  assert(told.body:find("Linux saved a core dump: " .. dump .. ".", 1, true), told.body)
 end)
 
 t.case("an exit of the agent's own that left no session says so", function()
