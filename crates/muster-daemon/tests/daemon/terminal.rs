@@ -544,14 +544,20 @@ fn clear_screen_at_a_prompt_clears_everything_and_asks_the_shell_to_redraw() {
 fn clear_screen_away_from_a_prompt_keeps_the_cursor_row_and_tells_nobody() {
     let daemon = daemon();
     let mut control = daemon.connect();
-    let heard = daemon.root().join("heard");
+    let (heard, stopped) = (daemon.root().join("heard"), daemon.root().join("stopped"));
+    let program = daemon.root().join("program.sh");
     let script = format!(
-        "i=0; while [ $i -lt 40 ]; do echo old$i; i=$((i+1)); done; printf 'here'; \
-         {}; {}; sleep 30",
-        muster_harness::stty("raw -echo min 0 time 20"),
-        muster_harness::dd("bs=1 count=1", &heard)
+        "i=0; while [ $i -lt 40 ]; do echo old$i; i=$((i+1)); done; printf 'here'\n\
+         stty raw -echo min 0 time 20\n\
+         dd bs=1 count=1 of={} 2>/dev/null\n\
+         : > {}\nsleep 30\n",
+        heard.display(),
+        stopped.display()
     );
-    make(&mut control, running("p1", "t1", script));
+    std::fs::write(&program, script).unwrap();
+    // In place of the pane's shell, whose job control now and then stops a command at its first
+    // use of the terminal ([`muster_harness::stty`]) and prints that below `here`.
+    make(&mut control, running("p1", "t1", format!("exec sh {}", program.display())));
     until_text(&mut control, "p1", "here");
 
     clear_screen(&daemon, "p1");
@@ -564,7 +570,7 @@ fn clear_screen_away_from_a_prompt_keeps_the_cursor_row_and_tells_nobody() {
     assert_eq!(text.total_rows - text.oldest_row, 24, "no history is left");
     assert!(text.text.contains("here"), "the cursor's row stays: {:?}", text.text);
     // The program read for two seconds and heard nothing.
-    until_some("the program to stop reading", || heard.exists().then_some(()));
+    until_some("the program to stop reading", || stopped.exists().then_some(()));
     assert_eq!(std::fs::read(&heard).unwrap(), b"");
 }
 
