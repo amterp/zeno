@@ -926,6 +926,81 @@ fn a_post_addressed_to_a_canvas_is_refused() {
     }
 }
 
+#[test]
+fn a_post_addressed_to_a_linked_canvas_says_it_is_a_canvas() {
+    use proto::msg_request::{Caller, Post, Request};
+
+    let near = daemon();
+    let far = daemon();
+    let mut control = far.connect();
+    open(&mut control, "paper", "notes");
+    let canvas = callsign(&mut control, "paper");
+    let _hold = crate::linked::link(&near, &far, &mut following(&near), 1);
+    let asked = Request::Post(Post {
+        body: "hello".into(),
+        to: vec![format!("{canvas}@far")],
+        ..Default::default()
+    });
+    let refused = expect(&mut near.connect(), msg(&Caller::default(), asked), Outcome::Refused);
+    assert_eq!(refusal(&refused), "addressed_canvas", "{refused:?}");
+    assert!(refused.answer.reason.contains("is a canvas"), "{refused:?}");
+}
+
+#[test]
+fn a_canvas_that_posted_is_not_listed_as_a_participant() {
+    use proto::msg_answer::Answer;
+    use proto::msg_request::{Caller, Request, Who};
+
+    let daemon = Daemon::start_detecting();
+    let mut control = an_agent_with_a_form(&daemon);
+    expect(&mut control, from_canvas(posting("form", "hello")), Outcome::Done);
+    let asked = msg(&Caller::default(), Request::Who(Who { group: None }));
+    let listed = expect(&mut control, asked, Outcome::Done);
+    let Some(Detail::Msg(proto::MsgAnswer { answer: Some(Answer::Members(members)), .. })) =
+        listed.answer.detail
+    else {
+        panic!("expected members: {listed:?}");
+    };
+    assert!(members.members.iter().any(|member| member.name == "p1"));
+    assert!(members.members.iter().all(|member| member.name != "form"), "{members:?}");
+}
+
+#[test]
+fn a_post_between_callsigns_reaches_the_two_panes() {
+    use proto::msg_answer::Answer;
+    use proto::msg_request::{Caller, Post, Request};
+
+    let daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, create("p2", in_new_tab("t2")));
+    daemon.run_agent("p1");
+    daemon.run_agent("p2");
+    let in_pane = |pane: &str| Caller { pane: Some(pane.into()), ..Caller::default() };
+    let between = vec![callsign(&mut control, "p1"), callsign(&mut control, "p2")];
+    let groups: Vec<String> = ["first", "second"]
+        .into_iter()
+        .map(|body| {
+            let post = Request::Post(Post {
+                between: between.clone(),
+                body: body.into(),
+                ..Default::default()
+            });
+            let asked = expect(&mut control, msg(&in_pane("p1"), post), Outcome::Done);
+            let Some(Detail::Msg(proto::MsgAnswer {
+                answer: Some(Answer::Posted(posted)), ..
+            })) = asked.answer.detail
+            else {
+                panic!("expected a post: {asked:?}");
+            };
+            posted.group
+        })
+        .collect();
+    assert_eq!(groups[0], groups[1]);
+    let posts = unread(&mut control, &in_pane("p2"));
+    assert_eq!(posts.iter().map(|post| post.3.as_str()).collect::<Vec<_>>(), ["first", "second"]);
+}
+
 pub(crate) fn html(text: &str) -> proto::CanvasDocument {
     proto::CanvasDocument { kind: proto::CanvasKind::Html.into(), ..markdown("Form", text) }
 }
