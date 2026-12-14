@@ -322,6 +322,7 @@ fn run(
     let how = if state.is_some() { plugins::Started::Restored } else { plugins::Started::Fresh };
     shared.plugins.start(Arc::downgrade(&shared), how, Vec::new());
     shared.schedules.start(Arc::downgrade(&shared));
+    shared.workspace.start();
     #[cfg(debug_assertions)]
     test_clock::serves(&shared);
     serve(&shared, signals, stopping).map_err(Failure::Other)?;

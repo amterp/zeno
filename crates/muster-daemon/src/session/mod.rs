@@ -175,6 +175,8 @@ pub(crate) struct Shared {
     pub(crate) plugins: crate::plugins::Plugins,
     /// The commands this daemon runs at set times, under a lock of their own.
     pub(crate) schedules: crate::schedules::Schedules,
+    /// What this workstation's windows hold, under a lock of its own. Taken after the session's.
+    pub(crate) workspace: crate::workspace::Workspace,
     pub(crate) telemetry: Arc<Telemetry>,
 }
 
@@ -195,6 +197,7 @@ impl Shared {
         let plugins = crate::plugins::Plugins::new(&socket.path, data.plugins());
         let scrollback = Arc::new(Saver::start(Arc::new(scrollback::Store::beside(&socket.path))));
         let schedules = crate::schedules::Schedules::new(&socket.path);
+        let workspace = crate::workspace::Workspace::new(&socket.path);
         let built = Arc::new_cyclic(|shared: &Weak<Shared>| {
             let (reports, received) = Reports::channel();
             let publishing = shared.clone();
@@ -327,6 +330,7 @@ impl Shared {
                 api,
                 plugins,
                 schedules,
+                workspace,
                 telemetry,
             }
         });

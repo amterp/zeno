@@ -1,0 +1,133 @@
+{
+  "schema_version": 1,
+  "workspace_rev": 7,
+  "daemons": [
+    {
+      "id": "local",
+      "endpoint": {
+        "kind": "local",
+        "socket_path": null
+      }
+    },
+    {
+      "id": "devenv",
+      "endpoint": {
+        "kind": "ssh",
+        "host": "devenv",
+        "options": [
+          "-p",
+          "2222"
+        ],
+        "socket_path": "/run/muster/daemon.sock"
+      }
+    }
+  ],
+  "focused_window": "window-1",
+  "font_sizes": [
+    {
+      "daemon": "local",
+      "pane": "p1w3r07bsd",
+      "offset_points": 3
+    }
+  ],
+  "removed": [
+    {
+      "tab": "t1w3r07bsd",
+      "pane": "p9gone0000"
+    }
+  ],
+  "departed_parts": [
+    {
+      "tab": "t1w3r07bsd",
+      "daemon": "devenv"
+    }
+  ],
+  "windows": [
+    {
+      "window_id": "window-1",
+      "title": "Muster work",
+      "tabs": [
+        {
+          "id": "t1w3r07bsd",
+          "regions": [
+            {
+              "daemon": "local",
+              "weight": 0.5,
+              "pane": "p1w3r07bsd",
+              "keyboard": true
+            },
+            {
+              "daemon": "devenv",
+              "weight": 0.5,
+              "pane": null,
+              "keyboard": false
+            }
+          ]
+        },
+        {
+          "id": "t2ve6eydan",
+          "regions": [
+            {
+              "daemon": "local",
+              "weight": null,
+              "pane": "p2ve6eydan",
+              "keyboard": true
+            }
+          ]
+        }
+      ],
+      "active_tab": "t2ve6eydan",
+      "presentation": {
+        "sidebar": false,
+        "sidebar_width_points": 260.0,
+        "frame_points": {
+          "x": 40.0,
+          "y": 60.0,
+          "width": 1400.0,
+          "height": 900.0
+        },
+        "full_screen": true,
+        "hidden_collapsed": true,
+        "folded_tabs": [
+          "t1w3r07bsd"
+        ],
+        "needs_you_folded": true
+      },
+      "display_id": "display-1",
+      "last_focused_at_ms": 1765650000000,
+      "floating": [
+        {
+          "pane_id": "p3scratch00",
+          "daemon": "devenv",
+          "bounds": {
+            "x_fraction": 0.25,
+            "y_fraction": 0.125,
+            "width_fraction": 0.5,
+            "height_fraction": 0.75
+          },
+          "minimized": true,
+          "z_order": 2,
+          "rev": 5
+        }
+      ]
+    },
+    {
+      "window_id": "window-2",
+      "title": null,
+      "tabs": [],
+      "active_tab": null,
+      "presentation": {
+        "sidebar": true,
+        "sidebar_width_points": 200.0,
+        "frame_points": null,
+        "full_screen": false,
+        "hidden_collapsed": false,
+        "folded_tabs": [],
+        "needs_you_folded": false
+      },
+      "display_id": null,
+      "last_focused_at_ms": 0,
+      "floating": []
+    }
+  ]
+}

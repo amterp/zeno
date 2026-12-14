@@ -3,7 +3,307 @@
 //! Which window holds each tab, in what order, which tab each shows and where each window
 //! sits (Fencil `local-daemon-workspace-state`). Only the local daemon an app hands its SSH
 //! configuration to owns one; a daemon reached over SSH holds panes and nothing about windows.
+//!
+//! The state is changed in memory under [`Workspace`]'s lock and written afterwards, outside
+//! it, so that nothing waits on a disk to learn what a window holds.
 
-#![cfg_attr(not(test), expect(dead_code, reason = "nothing outside the tests builds a state yet"))]
+#![cfg_attr(not(test), expect(dead_code, reason = "no request reaches the store yet"))]
 
 mod state;
+mod store;
+
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+use muster_core::diagnostics::{log, poison};
+use muster_core::fields;
+
+pub(crate) use state::{Refused, WorkspaceState};
+use store::Loaded;
+
+#[derive(Debug)]
+pub(crate) struct Workspace {
+    path: PathBuf,
+    held: Mutex<Held>,
+    /// The bytes the file holds, as far as this daemon knows. Held while writing, so two writers
+    /// take turns and each writes the state as it is when its turn comes.
+    written: Mutex<Option<Vec<u8>>>,
+}
+
+#[derive(Debug, Default)]
+struct Held {
+    state: WorkspaceState,
+    /// Why the workspace cannot be used, when it cannot: its file is a newer daemon's, or
+    /// cannot be read.
+    off: Option<String>,
+}
+
+/// Why a change was not made.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum NotChanged {
+    /// The workspace cannot be used at all, for the reason given.
+    Off(String),
+    Refused(Refused),
+}
+
+impl Workspace {
+    pub(crate) fn new(socket: &Path) -> Workspace {
+        Workspace {
+            path: store::path_for(socket),
+            held: Mutex::new(Held::default()),
+            written: Mutex::new(None),
+        }
+    }
+
+    fn held(&self) -> MutexGuard<'_, Held> {
+        poison::lock(&self.held, "daemon.workspace")
+    }
+
+    /// Reads the file. Called once the daemon serves, when no other daemon writes the file.
+    pub(crate) fn start(&self) {
+        let mut held = self.held();
+        match store::load(&self.path) {
+            Loaded::State(state) => held.state = state,
+            Loaded::Newer(version) => {
+                log::error(
+                    "workspace.file_newer",
+                    fields! {
+                        "path" => self.path.display(),
+                        "version" => version,
+                        "impact" => "this daemon keeps no windows and refuses every workspace \
+                                     request: the file is left as a newer Muster wrote it",
+                        "check" => "which Muster wrote the file, and run that one or newer",
+                    },
+                );
+                held.off = Some(format!(
+                    "this daemon's workspace was written by a newer Muster (format {version}, \
+                     and this one reads up to {}): update Muster to use it",
+                    store::SCHEMA_VERSION
+                ));
+            }
+            Loaded::Corrupt(why) => {
+                let aside = crate::persist::move_aside(&self.path, "corrupt");
+                log::error(
+                    "workspace.file_corrupt",
+                    fields! {
+                        "path" => self.path.display(),
+                        "error" => why,
+                        "moved_to" => aside.as_ref().map_or_else(
+                            |error| format!("nowhere: {error}"),
+                            |aside| aside.display().to_string(),
+                        ),
+                        "impact" => "which window held each tab, their order and each window's \
+                                     frame are forgotten; the panes themselves are untouched, \
+                                     and the file was moved aside for a person to read",
+                        "check" => "the moved file, and whether something other than this \
+                                    daemon wrote it",
+                    },
+                );
+                if let Err(error) = aside {
+                    held.off = Some(format!(
+                        "this daemon's workspace file, {}, is damaged and could not be moved \
+                         aside: {error}",
+                        self.path.display()
+                    ));
+                }
+            }
+            Loaded::Unreadable(why) => {
+                log::error(
+                    "workspace.file_unreadable",
+                    fields! {
+                        "path" => self.path.display(),
+                        "error" => &why,
+                        "impact" => "this daemon keeps no windows and refuses every workspace \
+                                     request, so that it never writes over a file it could not \
+                                     read",
+                        "check" => "the file's permissions and the disk it is on, then restart \
+                                    the daemon",
+                    },
+                );
+                held.off = Some(format!(
+                    "this daemon's workspace file, {}, could not be read: {why}",
+                    self.path.display()
+                ));
+            }
+        }
+    }
+
+    /// The state as it is now, or why there is none to give.
+    pub(crate) fn now(&self) -> Result<WorkspaceState, String> {
+        let held = self.held();
+        match &held.off {
+            Some(off) => Err(off.clone()),
+            None => Ok(held.state.clone()),
+        }
+    }
+
+    /// Makes one change in memory. Gives the state after it when the change altered anything,
+    /// which the caller then has [`Workspace::save`] write once it holds no lock.
+    pub(crate) fn change(
+        &self,
+        make: impl FnOnce(&mut WorkspaceState) -> Result<bool, Refused>,
+    ) -> Result<Option<WorkspaceState>, NotChanged> {
+        let mut held = self.held();
+        if let Some(off) = &held.off {
+            return Err(NotChanged::Off(off.clone()));
+        }
+        let changed = make(&mut held.state).map_err(NotChanged::Refused)?;
+        Ok(changed.then(|| held.state.clone()))
+    }
+
+    /// Writes the state as it is now, unless the file already holds it. False when the file
+    /// could not be written; the state stays in memory and the next save tries again.
+    pub(crate) fn save(&self) -> bool {
+        let mut written = poison::lock(&self.written, "daemon.workspace.written");
+        let state = {
+            let held = self.held();
+            if held.off.is_some() {
+                return true;
+            }
+            held.state.clone()
+        };
+        let saved = store::encode(&state).and_then(|bytes| {
+            if written.as_ref() != Some(&bytes) {
+                store::save(&self.path, &bytes)?;
+                *written = Some(bytes);
+            }
+            Ok(())
+        });
+        match saved {
+            Ok(()) => true,
+            Err(error) => {
+                log::warn(
+                    "workspace.not_saved",
+                    fields! {
+                        "path" => self.path.display(),
+                        "error" => error,
+                        "workspace_rev" => state.workspace_rev(),
+                        "impact" => "the windows are as they should be while this daemon runs, \
+                                     and a restart would bring back an older arrangement; the \
+                                     next change writes again",
+                        "check" => "the disk the file is on and the directory's permissions",
+                    },
+                );
+                false
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use muster_core::composition::WindowName;
+
+    use super::state::WindowRecord;
+    use super::*;
+
+    fn scratch(name: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("muster-workspace-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a scratch directory");
+        dir.join("daemon.sock")
+    }
+
+    fn started(socket: &Path) -> Workspace {
+        let workspace = Workspace::new(socket);
+        workspace.start();
+        workspace
+    }
+
+    fn open(workspace: &Workspace, name: &str) -> WorkspaceState {
+        let record = WindowRecord::new(WindowName::new(name));
+        workspace
+            .change(|state| state.put_window(record))
+            .expect("the change is made")
+            .expect("it altered something")
+    }
+
+    #[test]
+    fn a_daemon_started_again_holds_what_the_last_one_saved() {
+        let socket = scratch("restart");
+        let first = started(&socket);
+        let state = open(&first, "window-1");
+        assert!(first.save());
+
+        let second = started(&socket);
+
+        assert_eq!(second.now(), Ok(state));
+    }
+
+    #[test]
+    fn a_change_that_alters_nothing_gives_no_state_to_tell_of() {
+        let workspace = started(&scratch("no-change"));
+        open(&workspace, "window-1");
+
+        let again = workspace
+            .change(|state| state.put_window(WindowRecord::new(WindowName::new("window-1"))));
+
+        assert_eq!(again, Ok(None));
+    }
+
+    #[test]
+    fn a_refused_change_says_why() {
+        let workspace = started(&scratch("refused"));
+        let nowhere = WindowName::new("window-9");
+
+        let refused = workspace.change(|state| state.remove_window(&nowhere));
+
+        assert_eq!(refused, Err(NotChanged::Refused(Refused::NoSuchWindow(nowhere))));
+    }
+
+    #[test]
+    fn a_damaged_file_is_moved_aside_and_the_workspace_starts_empty() {
+        let socket = scratch("corrupt");
+        let path = store::path_for(&socket);
+        std::fs::write(&path, b"{ not json").expect("write");
+
+        let workspace = started(&socket);
+
+        assert_eq!(workspace.now(), Ok(WorkspaceState::default()));
+        assert!(!path.exists());
+        let aside: Vec<String> = std::fs::read_dir(path.parent().expect("a directory"))
+            .expect("read the directory")
+            .map(|entry| entry.expect("an entry").file_name().to_string_lossy().into_owned())
+            .filter(|name| name.starts_with("daemon.workspace.json.corrupt-"))
+            .collect();
+        assert_eq!(aside.len(), 1, "{aside:?}");
+
+        open(&workspace, "window-1");
+        assert!(workspace.save());
+        assert!(path.exists());
+    }
+
+    #[test]
+    fn a_newer_daemons_file_is_left_alone_and_every_change_refused() {
+        let socket = scratch("newer");
+        let path = store::path_for(&socket);
+        let newer = br#"{"schema_version": 2, "shape": "unknown"}"#;
+        std::fs::write(&path, newer).expect("write");
+
+        let workspace = started(&socket);
+
+        let refused = workspace
+            .change(|state| state.put_window(WindowRecord::new(WindowName::new("window-1"))));
+        assert!(matches!(refused, Err(NotChanged::Off(why)) if why.contains("newer Muster")));
+        assert!(workspace.now().is_err());
+        assert!(workspace.save());
+        assert_eq!(std::fs::read(&path).expect("read"), newer);
+    }
+
+    #[test]
+    fn a_save_that_fails_keeps_the_state_and_the_next_one_writes_it() {
+        let socket = scratch("unwritable");
+        let workspace = started(&socket);
+        let directory = socket.parent().expect("a directory").to_path_buf();
+        let state = open(&workspace, "window-1");
+        std::fs::remove_dir_all(&directory).expect("remove the directory");
+
+        assert!(!workspace.save());
+        assert_eq!(workspace.now(), Ok(state.clone()));
+
+        std::fs::create_dir_all(&directory).expect("put the directory back");
+        assert!(workspace.save());
+        assert_eq!(started(&socket).now(), Ok(state));
+    }
+}
