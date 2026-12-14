@@ -1145,9 +1145,9 @@ impl Worker {
                 let ran = self.runtime.start_eval(&script.eval());
                 let until = clock::machine_now() + script.timeout();
                 let (connection, ran_as) = (script.connection, Asking::Script { until });
-                let asker =
+                let waiting =
                     Asker { reply: reply.clone(), waits_exec, connection, ran: ran_as, used: None };
-                self.ran(ran, asker)
+                self.ran(ran, waiting)
             }
             other => Some(self.answer_now(other)),
         }
