@@ -322,6 +322,9 @@ Muster's principles, adapted to that evidence:
   on to the next binary. It sets no limit on the whole binary, as the Mac's runner does, because CI keeps no times to
   base one on. What else the binary prints does not count, since a daemon that a hung test started goes on printing.
 
+  The CI and `--on` archives omit debug sections, which leaves assertion locations intact and
+  reduces backtrace frames to function names.
+
   `tools/run-swift-tests.py` ends the Swift run by the same limit: once its event stream has said nothing for 180
   seconds, it kills `swift test` and every process under it. Swift Testing starts nearly every test at once, so a test
   that blocks the main thread leaves hundreds unfinished. To tell which one hung, the runner first takes the stacks of

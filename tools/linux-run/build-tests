@@ -14,9 +14,11 @@ executable with the package directory cargo would run it from and what to tell c
 from __future__ import annotations
 
 import json
+import shutil
 import subprocess
 import sys
 import tarfile
+import tempfile
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -34,6 +36,14 @@ def main() -> int:
         print(__doc__, file=sys.stderr)
         return 2
     target, tarball = sys.argv[1], Path(sys.argv[2]).resolve()
+    host_lib = Path(subprocess.check_output(
+        ["rustc", "--print", "target-libdir"], cwd=REPO, text=True, close_fds=False,
+    ).strip())
+    objcopy = host_lib.parent / "bin" / "rust-objcopy"
+    if not objcopy.is_file():
+        print(f"build-tests: pinned Rust toolchain is missing {objcopy}", file=sys.stderr)
+        return 1
+
     command = ["cargo", "test", "--target", target, "--no-run", "--message-format=json-render-diagnostics"]
     for package in PACKAGES:
         command += ["-p", package]
@@ -70,9 +80,15 @@ def main() -> int:
     manifest = REPO / "target" / target / "linux-run-manifest"
     lines = [f"root\t{REPO}"] + ["\t".join(("test", str(package), str(executable), rerun)) for package, executable, rerun in tests]
     manifest.write_text("\n".join(lines) + "\n")
-    with tarfile.open(tarball, "w:gz") as tar:
-        for path in [daemon, DATA, manifest.relative_to(REPO)] + [executable for _, executable, _ in tests]:
+    with tempfile.TemporaryDirectory(prefix="muster-linux-pack-") as staging, tarfile.open(tarball, "w:gz") as tar:
+        for path in [DATA, manifest.relative_to(REPO)]:
             tar.add(REPO / path, arcname=str(path))
+        stripped = Path(staging) / "executable"
+        for path in [daemon] + [executable for _, executable, _ in tests]:
+            source = REPO / path
+            subprocess.run([objcopy, "--strip-debug", source, stripped], check=True)
+            shutil.copystat(source, stripped)
+            tar.add(stripped, arcname=str(path))
     print(f"build-tests: {len(tests)} test executable(s) for {target} in {tarball}")
     return 0
 

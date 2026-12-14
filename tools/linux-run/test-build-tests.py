@@ -19,10 +19,9 @@ def main() -> None:
         packer = tools / "linux-run" / "build-tests"
         packer.parent.mkdir(parents=True)
         shutil.copy2(REPO / "tools/linux-run/build-tests", packer)
-        (tools / "zig").symlink_to(REPO / "tools/zig")
+        (root / "rust-toolchain.toml").symlink_to(REPO / "rust-toolchain.toml")
         data = root / "deps/muster-daemon-data"
         data.mkdir(parents=True)
-        (data.parent / "zig.pin").symlink_to(REPO / "deps/zig.pin")
         (data / "fixture").write_bytes(b"daemon data")
 
         debug = root / "target" / TARGET / "debug"
@@ -50,7 +49,8 @@ def main() -> None:
         cargo.chmod(0o755)
         archive = root / "tests.tar.gz"
         env = dict(os.environ, PATH=f"{tools}{os.pathsep}{os.environ['PATH']}")
-        subprocess.run([str(packer), TARGET, str(archive)], cwd=root, env=env, check=True)
+        subprocess.run([str(packer), TARGET, str(archive)], cwd=root, env=env, check=True,
+                       close_fds=False)
         with tarfile.open(archive) as packed:
             for executable in test, daemon:
                 name = str(executable.relative_to(root))
