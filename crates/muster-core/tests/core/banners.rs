@@ -97,6 +97,11 @@ fn take(
                 answers: strings(step, "answers"),
                 recommended: text(step, "recommended").map(str::to_string),
                 via: text(step, "via").map(str::to_string),
+                author_kind: step
+                    .get("canvas")
+                    .and_then(Value::as_bool)
+                    .unwrap_or(false)
+                    .then_some(muster_core::posting::AuthorKind::Canvas),
                 ..conversation::Message::new(
                     text(step, "author").unwrap_or_default().to_string(),
                     vec!["@human".to_string()],

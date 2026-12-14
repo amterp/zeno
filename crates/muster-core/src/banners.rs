@@ -435,8 +435,11 @@ impl Banners {
                 "a reply from this banner is still being sent; it was not sent again".to_string()
             );
         }
+        // A canvas reads nothing. A reply to its post goes to the group unaddressed, where
+        // the pane that opened the canvas reads it.
+        let from_canvas = message.author_kind == Some(posting::AuthorKind::Canvas);
         let reply = Reply {
-            to: if from_muster { Vec::new() } else { vec![message.author.clone()] },
+            to: if from_muster || from_canvas { Vec::new() } else { vec![message.author.clone()] },
             body: picked
                 .map_or_else(|| note.to_string(), |answer| posting::answer_body(answer, note)),
             // Words typed under Muster's question answer it, since they can go to nobody else.

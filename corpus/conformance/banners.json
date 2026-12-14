@@ -111,6 +111,30 @@
       }
     },
     {
+      "name": "a reply to a canvas's post goes to its group, addressed to nobody",
+      "why": "A canvas reads nothing, so a reply addressed to it would be refused. Unaddressed, the pane that opened the canvas reads it in the group.",
+      "given": {
+        "steps": [
+          { "notice": "g", "last": 4, "count": 1, "from": ["p7"] },
+          { "fetched": "g", "seq": 4, "author": "p7", "canvas": true, "body": "Approved", "called": { "p7": "sage" } },
+          { "reply": "g", "seq": 4, "body": "thanks" }
+        ]
+      },
+      "expect": {
+        "fetch": ["g#4"],
+        "said": ["to nobody"],
+        "stack": [
+          {
+            "group": "g",
+            "seq": 4,
+            "author": "sage (canvas)",
+            "sent": "pending: thanks",
+            "replyable": false
+          }
+        ]
+      }
+    },
+    {
       "name": "letting go of a held banner shows the message that waited",
       "why": "Clearing the reply field is the human done with otter's message for now; heron's newer message then takes the banner.",
       "given": {
