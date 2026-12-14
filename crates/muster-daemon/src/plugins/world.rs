@@ -12,11 +12,11 @@ pub(crate) fn pane(
     hidden: bool,
 ) -> Pane {
     let published = crate::api::panes::pane(record, hidden, source);
-    Pane { record: published, owned: true, machine: machine.to_string() }
+    Pane { record: published, owned: true, machine: machine.to_string(), floating: None }
 }
 
 pub(crate) fn mirrored(record: &api::Pane, machine: &str) -> Pane {
-    Pane { record: record.clone(), owned: false, machine: machine.to_string() }
+    Pane { record: record.clone(), owned: false, machine: machine.to_string(), floating: None }
 }
 
 #[cfg(test)]

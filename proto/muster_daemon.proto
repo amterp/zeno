@@ -4581,6 +4581,7 @@ message WorkspaceRequest {
     PutFloat put_float = 16;
     SetFloat set_float = 17;
     DropFloat drop_float = 18;
+    SetFocusedFloat set_focused_float = 19;
   }
 
   message Get {}
@@ -4710,6 +4711,12 @@ message WorkspaceRequest {
     string pane_id = 2;
     uint64 rev = 3;
   }
+
+  // Says which window-scoped floating pane holds the keyboard in a window, or none.
+  message SetFocusedFloat {
+    string window_id = 1;
+    optional string pane_id = 2;
+  }
 }
 
 // Since 1.23. The workspace after a change, whole: a client compares workspace_rev with the
@@ -4776,6 +4783,8 @@ message WorkspaceSnapshot {
     // Whether it was open when a shell last said. A closed window keeps its tabs, and a launch
     // opens the ones that were open when Muster last ended.
     bool open = 9;
+    // The pane floating over this window that holds the keyboard, when one does.
+    optional string focused_float = 10;
   }
 
   message Tab {
@@ -5239,6 +5248,8 @@ message TabPartMetadata {
   repeated string zoomed = 4;
   uint64 layout_generation = 5;
   bool closed = 6;
+  FloatingPanes floating = 7;
+  uint64 local_float_revision = 8;
 }
 
 // What a verb's caller expects of one pane, and of one holding, when the verb is carried out

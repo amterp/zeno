@@ -256,6 +256,10 @@ impl Link {
         poison::lock(&self.tabs, "linked tab metadata").get(tab).cloned()
     }
 
+    pub(crate) fn all_tab_metadata(&self) -> Vec<proto::TabPartMetadata> {
+        poison::lock(&self.tabs, "linked tab metadata").values().cloned().collect()
+    }
+
     fn receive_tab(&self, tab: proto::TabPartMetadata) {
         if crate::session::valid_name("tab", &tab.tab).is_err() {
             return;

@@ -81,6 +81,21 @@ fn read_window(window: wire::Window) -> WorkspaceWindow {
     let presentation = window.presentation.unwrap_or_default();
     let mut floating = window.floating;
     floating.sort_by_key(|float| float.z_order);
+    let floating: Vec<WindowFloat> = floating
+        .into_iter()
+        .map(|float| WindowFloat {
+            pane: PaneKey::new(&DaemonId::new(float.daemon), &PaneId::new(float.pane_id)),
+            bounds: float.bounds.map_or(Bounds::CENTERED, read_bounds),
+            minimized: float.minimized,
+            rev: float.rev,
+        })
+        .collect();
+    let focused_float = window.focused_float.as_deref().and_then(|pane| {
+        floating
+            .iter()
+            .find(|float| float.pane.pane.as_str() == pane && !float.minimized)
+            .map(|float| float.pane.clone())
+    });
     WorkspaceWindow {
         name: WindowName::new(window.window_id),
         tabs: window.tabs.into_iter().map(read_tab).collect(),
@@ -96,15 +111,8 @@ fn read_window(window: wire::Window) -> WorkspaceWindow {
         },
         display_id: window.display_id,
         open: window.open,
-        floating: floating
-            .into_iter()
-            .map(|float| WindowFloat {
-                pane: PaneKey::new(&DaemonId::new(float.daemon), &PaneId::new(float.pane_id)),
-                bounds: float.bounds.map_or(Bounds::CENTERED, read_bounds),
-                minimized: float.minimized,
-                rev: float.rev,
-            })
-            .collect(),
+        floating,
+        focused_float,
     }
 }
 
@@ -195,6 +203,7 @@ pub fn ask(change: &WorkspaceChange) -> Ask {
                 last_focused_at_ms: 0,
                 floating: Vec::new(),
                 open: window.open,
+                focused_float: None,
             }),
         }),
         WorkspaceChange::ForgetWindow(window) => {
@@ -263,6 +272,12 @@ pub fn ask(change: &WorkspaceChange) -> Ask {
             pane_id: pane.pane.to_string(),
             rev: *rev,
         }),
+        WorkspaceChange::SetFocusedFloat { window, pane } => {
+            Ask::SetFocusedFloat(request::SetFocusedFloat {
+                window_id: window.to_string(),
+                pane_id: pane.as_ref().map(|pane| pane.pane.to_string()),
+            })
+        }
     }
 }
 

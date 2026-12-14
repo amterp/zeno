@@ -109,7 +109,7 @@ impl Host for DaemonHost {
         let Some(shared) = self.shared.upgrade() else { return World::default() };
         // One lock at a time, each let go before the next is taken.
         let peers = shared.peers.speaking(muster_daemon_proto::version::WORKSPACE_VERBS);
-        let mut world =
+        let (mut world, tab_floats) =
             shared.lock().plugin_world(&shared.api.source(), &self.machine.name, &peers);
         {
             let messages = shared.messages();
@@ -124,6 +124,7 @@ impl Host for DaemonHost {
             state: "current".into(),
         });
         shared.api.linked.extend_plugin_world(&mut world);
+        crate::plugins::workspace::attach_pane_floats(&mut world, &tab_floats);
         world.holdings = crate::messages::plugin_holdings(&shared);
         world
     }

@@ -494,6 +494,7 @@ fn a_window_takes_what_the_daemon_holds_for_it_when_it_attaches() {
                 last_focused_at_ms: 0,
                 floating: Vec::new(),
                 open: true,
+                focused_float: None,
             }),
         }),
     );
@@ -1159,6 +1160,7 @@ fn bare(name: &str, open: bool) -> wire::Window {
         last_focused_at_ms: 0,
         floating: Vec::new(),
         open,
+        focused_float: None,
     }
 }
 

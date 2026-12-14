@@ -1,8 +1,12 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
-use muster_daemon_proto::{WorkspaceSnapshot, workspace_snapshot as wire};
-use muster_lua::host::{Kind, Observation, Subject};
-use muster_lua::workspace::{Display, Frame, Tab, Window, Workspace};
+use muster_daemon_proto::{
+    FloatingBounds, TabPartMetadata, WorkspaceSnapshot, floating_pane, workspace_snapshot as wire,
+};
+use muster_lua::host::{Kind, Observation, Subject, World};
+use muster_lua::workspace::{
+    Display, FloatScope, Frame, PaneFloat, Rect, Tab, Window, WindowFloat, Workspace,
+};
 use serde_json::json;
 
 use super::Feed;
@@ -22,7 +26,7 @@ const KINDS: &[Kind] = &[
 
 pub(crate) fn project(
     snapshot: &WorkspaceSnapshot,
-    tab_parts: impl Fn(&wire::Tab) -> Vec<muster_daemon_proto::TabPartMetadata>,
+    tab_parts: impl Fn(&wire::Tab) -> Vec<TabPartMetadata>,
 ) -> Workspace {
     Workspace {
         windows: snapshot.windows.iter().map(|record| window(record, &tab_parts)).collect(),
@@ -34,8 +38,20 @@ pub(crate) fn project(
 
 fn window(
     window: &wire::Window,
-    tab_parts: &impl Fn(&wire::Tab) -> Vec<muster_daemon_proto::TabPartMetadata>,
+    tab_parts: &impl Fn(&wire::Tab) -> Vec<TabPartMetadata>,
 ) -> Window {
+    let mut floating: Vec<WindowFloat> = window
+        .floating
+        .iter()
+        .map(|entry| WindowFloat {
+            pane: entry.pane_id.clone(),
+            daemon: entry.daemon.clone(),
+            rect: entry.bounds.map_or(DEFAULT_RECT, rect),
+            minimized: entry.minimized,
+            order: entry.z_order,
+        })
+        .collect();
+    floating.sort_by_key(|entry| entry.order);
     Window {
         id: window.window_id.clone(),
         title: window.title.clone(),
@@ -44,6 +60,7 @@ fn window(
         frame: recorded_frame(window).map(frame),
         display: window.display_id.clone(),
         full_screen: window.presentation.as_ref().is_some_and(|p| p.full_screen),
+        floating,
         tabs: window
             .tabs
             .iter()
@@ -69,6 +86,129 @@ fn window(
                 }
             })
             .collect(),
+    }
+}
+
+const DEFAULT_RECT: Rect =
+    Rect { x_fraction: 0.1, y_fraction: 0.1, width_fraction: 0.8, height_fraction: 0.8 };
+
+fn rect(bounds: FloatingBounds) -> Rect {
+    Rect {
+        x_fraction: f64::from(bounds.x_fraction),
+        y_fraction: f64::from(bounds.y_fraction),
+        width_fraction: f64::from(bounds.width_fraction),
+        height_fraction: f64::from(bounds.height_fraction),
+    }
+}
+
+pub(crate) fn collect_tab_floats(
+    workspace: Option<&WorkspaceSnapshot>,
+    parts: Vec<TabPartMetadata>,
+) -> BTreeMap<String, PaneFloat> {
+    let holders = workspace.map(tab_holders).unwrap_or_default();
+    let mut by_tab: BTreeMap<String, Vec<TabPartMetadata>> = BTreeMap::new();
+    for part in parts {
+        if !part.closed {
+            by_tab.entry(part.tab.clone()).or_default().push(part);
+        }
+    }
+    let mut out = BTreeMap::new();
+    for (tab_id, tab_parts) in by_tab {
+        let window = holders.get(tab_id.as_str()).map(|id| (*id).to_string());
+        for (order, (pane_id, bounds, minimized)) in
+            merged_tab_floats(&tab_parts).into_iter().enumerate()
+        {
+            out.insert(
+                pane_id,
+                PaneFloat {
+                    scope: FloatScope::Tab,
+                    window: window.clone(),
+                    tab: Some(tab_id.clone()),
+                    rect: bounds.map(rect),
+                    minimized: Some(minimized),
+                    order: Some(u32::try_from(order).unwrap_or(u32::MAX)),
+                },
+            );
+        }
+    }
+    out
+}
+
+fn merged_tab_floats(parts: &[TabPartMetadata]) -> Vec<(String, Option<FloatingBounds>, bool)> {
+    let mut owned: BTreeMap<String, (u64, Option<FloatingBounds>, bool)> = BTreeMap::new();
+    for part in parts {
+        let Some(floating) = &part.floating else { continue };
+        for entry in &floating.panes {
+            if let Some(floating_pane::Member::Pane(pane_id)) = &entry.member {
+                owned.insert(
+                    pane_id.clone(),
+                    (part.local_float_revision, entry.bounds, entry.minimized),
+                );
+            }
+        }
+    }
+    let Some(base) = parts.iter().max_by_key(|part| part.layout_generation) else {
+        return Vec::new();
+    };
+    let mut result = Vec::new();
+    let mut seen = HashSet::new();
+    if base.layout_generation > 0
+        && let Some(floating) = &base.floating
+    {
+        for entry in &floating.panes {
+            let pane_id = match &entry.member {
+                Some(floating_pane::Member::Pane(id)) => id.clone(),
+                Some(floating_pane::Member::Foreign(foreign)) => foreign.pane.clone(),
+                None => continue,
+            };
+            if !seen.insert(pane_id.clone()) {
+                continue;
+            }
+            let base_edit = floating.local_edits.get(&pane_id).copied().unwrap_or(0);
+            let (bounds, minimized) = match owned.get(&pane_id) {
+                Some(&(rev, bounds, minimized)) if rev > base_edit => (bounds, minimized),
+                _ => (entry.bounds, entry.minimized),
+            };
+            result.push((pane_id, bounds, minimized));
+        }
+    }
+    for part in parts {
+        let Some(floating) = &part.floating else { continue };
+        for entry in &floating.panes {
+            let Some(floating_pane::Member::Pane(pane_id)) = &entry.member else { continue };
+            if seen.insert(pane_id.clone()) {
+                result.push((pane_id.clone(), entry.bounds, entry.minimized));
+            }
+        }
+    }
+    result
+}
+
+pub(crate) fn attach_pane_floats(world: &mut World, tab_floats: &BTreeMap<String, PaneFloat>) {
+    let mut window_floats: BTreeMap<&str, PaneFloat> = BTreeMap::new();
+    for window in &world.workspace.windows {
+        for float in &window.floating {
+            window_floats.insert(
+                float.pane.as_str(),
+                PaneFloat {
+                    scope: FloatScope::Window,
+                    window: Some(window.id.clone()),
+                    tab: None,
+                    rect: Some(float.rect),
+                    minimized: Some(float.minimized),
+                    order: Some(float.order),
+                },
+            );
+        }
+    }
+    for pane in &mut world.panes {
+        if let Some(float) = window_floats.get(pane.record.pane.as_str()) {
+            pane.floating = Some(float.clone());
+        } else if pane.floating.is_none()
+            && let Some(float) = tab_floats.get(&pane.record.pane)
+        {
+            pane.floating = Some(float.clone());
+        }
     }
 }
 
@@ -103,19 +243,30 @@ fn focused_window(snapshot: &WorkspaceSnapshot) -> Option<&wire::Window> {
 
 struct Focus<'a> {
     window: &'a str,
-    tab: &'a str,
+    tab: Option<&'a str>,
     daemon: &'a str,
     pane: &'a str,
 }
 
 fn focused_pane(snapshot: &WorkspaceSnapshot) -> Option<Focus<'_>> {
     let window = focused_window(snapshot)?;
+    if let Some(pane) = window.focused_float.as_deref()
+        && let Some(entry) =
+            window.floating.iter().find(|entry| entry.pane_id == pane && !entry.minimized)
+    {
+        return Some(Focus {
+            window: &window.window_id,
+            tab: None,
+            daemon: &entry.daemon,
+            pane: &entry.pane_id,
+        });
+    }
     let tab = window.active_tab.as_deref()?;
     let held = window.tabs.iter().find(|held| held.id == tab)?;
     let region = held.regions.iter().find(|region| region.keyboard)?;
     Some(Focus {
         window: &window.window_id,
-        tab,
+        tab: Some(tab),
         daemon: &region.daemon,
         pane: region.pane.as_deref()?,
     })
@@ -160,12 +311,14 @@ fn observations(
         && focused_pane(before).is_none_or(|old| old.pane != focus.pane)
         && pane_exists(focus.pane)
     {
-        events.push(
+        let mut event =
             Observation::new(Kind::PaneFocused, Subject::Pane(focus.pane.to_string()), at_ms)
                 .with("window", focus.window)
-                .with("tab", focus.tab)
-                .with("daemon", focus.daemon),
-        );
+                .with("daemon", focus.daemon);
+        if let Some(tab) = focus.tab {
+            event = event.with("tab", tab);
+        }
+        events.push(event);
     }
     events
 }

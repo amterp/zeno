@@ -67,8 +67,12 @@ impl Session {
         let api = Arc::clone(&self.api);
         if let (Some(feed), Some(before)) = (api.plugin_feed(), self.workspace.as_ref()) {
             crate::plugins::workspace::changed(feed, before, &workspace, |pane| {
-                self.api_panes.get(pane).is_some_and(|pane| !pane.hidden)
-                    || api.linked.pane(pane).is_some_and(|(pane, _)| !pane.hidden)
+                let window_float = workspace
+                    .windows
+                    .iter()
+                    .any(|window| window.floating.iter().any(|float| float.pane_id == pane));
+                self.api_panes.get(pane).is_some_and(|pane| !pane.hidden || window_float)
+                    || api.linked.pane(pane).is_some_and(|(pane, _)| !pane.hidden || window_float)
             });
         }
         api.workspace_changed(&workspace);
@@ -277,6 +281,8 @@ pub(super) fn tab_metadata(tab: &proto::Tab) -> proto::TabPartMetadata {
         zoomed: tab.zoomed.iter().chain(&tab.zoomed_panes).cloned().collect(),
         layout_generation: tab.layout_generation,
         closed: false,
+        floating: tab.floating.clone(),
+        local_float_revision: tab.local_float_revision,
     }
 }
 

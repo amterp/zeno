@@ -24,8 +24,54 @@ pub struct Window {
     pub frame: Option<Frame>,
     pub display: Option<String>,
     pub full_screen: bool,
+    pub floating: Vec<WindowFloat>,
     #[serde(skip)]
     pub tabs: Vec<Tab>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FloatScope {
+    Tab,
+    Window,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+#[expect(clippy::struct_field_names, reason = "each name carries its unit")]
+pub struct Rect {
+    #[serde(rename = "x")]
+    pub x_fraction: f64,
+    #[serde(rename = "y")]
+    pub y_fraction: f64,
+    #[serde(rename = "w")]
+    pub width_fraction: f64,
+    #[serde(rename = "h")]
+    pub height_fraction: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct WindowFloat {
+    pub pane: String,
+    pub daemon: String,
+    pub rect: Rect,
+    pub minimized: bool,
+    pub order: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PaneFloat {
+    pub scope: FloatScope,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tab: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rect: Option<Rect>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimized: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub order: Option<u32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -242,7 +288,14 @@ pub(crate) fn register(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlua::Re
         located(lua, move |lua, ()| {
             let world = this.world();
             let pane = world.workspace.focused_pane.as_deref().and_then(|id| {
-                world.panes.iter().find(|pane| pane.record.pane == id && !pane.record.hidden)
+                world.panes.iter().find(|pane| {
+                    pane.record.pane == id
+                        && (!pane.record.hidden
+                            || pane
+                                .floating
+                                .as_ref()
+                                .is_some_and(|float| float.scope == FloatScope::Window))
+                })
             });
             to_lua(lua, pane)
         })?,

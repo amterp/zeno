@@ -119,6 +119,7 @@ pub(crate) fn window(record: &WindowRecord) -> wire::Window {
             })
             .collect(),
         open: record.open,
+        focused_float: record.focused_float.as_ref().map(ToString::to_string),
     }
 }
 
@@ -231,6 +232,7 @@ pub(crate) fn read_window(window: wire::Window) -> Result<WindowRecord, String> 
         last_focused_at_ms: window.last_focused_at_ms,
         floating,
         open: window.open,
+        focused_float: window.focused_float.map(PaneId::new),
     })
 }
 

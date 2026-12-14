@@ -74,6 +74,8 @@ pub(crate) struct WindowRecord {
     pub(crate) floating: Vec<WindowFloatingEntry>,
     /// Whether it was open when a shell last said. A closed window keeps its tabs.
     pub(crate) open: bool,
+    /// The window-scoped floating pane holding the keyboard in this window, when one does.
+    pub(crate) focused_float: Option<PaneId>,
 }
 
 impl WindowRecord {
@@ -88,6 +90,7 @@ impl WindowRecord {
             last_focused_at_ms: 0,
             floating: Vec::new(),
             open: true,
+            focused_float: None,
         }
     }
 
@@ -142,6 +145,11 @@ impl WindowRecord {
             {
                 return Err(Refused::BoundsNotNumbers(entry.pane_id.clone()));
             }
+        }
+        if let Some(focused) = &self.focused_float
+            && !self.floating.iter().any(|entry| &entry.pane_id == focused && !entry.minimized)
+        {
+            return Err(Refused::NoSuchFloat(focused.clone()));
         }
         Ok(())
     }
@@ -396,9 +404,11 @@ impl WorkspaceState {
             if let Some(held) = parts.windows.iter().find(|held| held.window_id == record.window_id)
             {
                 record.floating.clone_from(&held.floating);
+                record.focused_float.clone_from(&held.focused_float);
             }
             if !record.open {
                 record.floating.clear();
+                record.focused_float = None;
             }
             for other in &mut parts.windows {
                 if other.window_id != record.window_id {
@@ -643,6 +653,7 @@ impl WorkspaceState {
                 }
             }
             record.active_tab = Some(tab.clone());
+            record.focused_float = None;
             if changed_window || !record.open {
                 record.last_focused_at_ms = at_ms;
             }
@@ -674,6 +685,7 @@ impl WorkspaceState {
             }
             if focus {
                 record.open = true;
+                record.focused_float = None;
                 record.last_focused_at_ms = at_ms;
                 parts.focused_window = Some(window.clone());
             }
@@ -773,6 +785,7 @@ impl WorkspaceState {
                 return Err(Refused::NoSuchTab(tab.clone()));
             }
             record.active_tab = Some(tab.clone());
+            record.focused_float = None;
             Ok(())
         })
     }
@@ -842,6 +855,7 @@ impl WorkspaceState {
             record.open = open;
             if !open {
                 record.floating.clear();
+                record.focused_float = None;
                 if parts.focused_window.as_ref() == Some(window) {
                     parts.focused_window = None;
                 }
@@ -903,7 +917,13 @@ impl WorkspaceState {
                     let held = &mut record.floating[index];
                     held.bounds = entry.bounds;
                     held.minimized = entry.minimized;
+                    if entry.minimized && record.focused_float.as_ref() == Some(&entry.pane_id) {
+                        record.focused_float = None;
+                    }
                     return Ok(());
+                }
+                if record.focused_float.as_ref() == Some(&entry.pane_id) {
+                    record.focused_float = None;
                 }
                 held_rev = record.floating.remove(index).rev;
             }
@@ -921,18 +941,24 @@ impl WorkspaceState {
         change: FloatChange,
     ) -> Result<bool, Refused> {
         self.change(|parts| {
-            let (floating, index) = Self::float_mut(parts, daemon, pane)?;
+            let (record, index) = Self::float_mut(parts, daemon, pane)?;
             match change {
                 FloatChange::Bounds(bounds) => {
                     if !bounds.inside_the_window() {
                         return Err(Refused::BoundsOutsideWindow(pane.clone()));
                     }
-                    floating[index].bounds = bounds;
+                    record.floating[index].bounds = bounds;
                 }
-                FloatChange::Minimized(minimized) => floating[index].minimized = minimized,
+                FloatChange::Minimized(minimized) => {
+                    record.floating[index].minimized = minimized;
+                    if minimized && record.focused_float.as_ref() == Some(pane) {
+                        record.focused_float = None;
+                    }
+                }
                 FloatChange::Stack(position) => {
-                    let entry = floating.remove(index);
-                    floating.insert(position.index(floating.len() + 1), entry);
+                    let entry = record.floating.remove(index);
+                    let at = position.index(record.floating.len() + 1);
+                    record.floating.insert(at, entry);
                 }
             }
             Ok(())
@@ -948,11 +974,61 @@ impl WorkspaceState {
         rev: u64,
     ) -> Result<bool, Refused> {
         self.change(|parts| {
-            let (floating, index) = Self::float_mut(parts, daemon, pane)?;
-            if floating[index].rev > rev {
-                return Err(Refused::FloatIsNewer { pane: pane.clone(), rev: floating[index].rev });
+            let (record, index) = Self::float_mut(parts, daemon, pane)?;
+            if record.floating[index].rev > rev {
+                return Err(Refused::FloatIsNewer {
+                    pane: pane.clone(),
+                    rev: record.floating[index].rev,
+                });
             }
-            floating.remove(index);
+            record.floating.remove(index);
+            if record.focused_float.as_ref() == Some(pane) {
+                record.focused_float = None;
+            }
+            Ok(())
+        })
+    }
+
+    /// Sets which window-scoped float holds the keyboard in `window`, or clears it.
+    pub(crate) fn set_focused_float(
+        &mut self,
+        window: &WindowName,
+        pane: Option<&PaneId>,
+    ) -> Result<bool, Refused> {
+        self.change(|parts| {
+            let record = Self::window_mut(parts, window)?;
+            if let Some(pane) = pane
+                && !record.floating.iter().any(|entry| &entry.pane_id == pane && !entry.minimized)
+            {
+                return Err(Refused::NoSuchFloat(pane.clone()));
+            }
+            record.focused_float = pane.cloned();
+            Ok(())
+        })
+    }
+
+    /// Brings a window-scoped float to the front, unminimized, and puts the keyboard on it.
+    #[cfg_attr(not(test), allow(dead_code, reason = "wired by workspace pane.focus in part B"))]
+    pub(crate) fn focus_float(
+        &mut self,
+        daemon: &DaemonId,
+        pane: &PaneId,
+        at_ms: i64,
+    ) -> Result<bool, Refused> {
+        self.change(|parts| {
+            let focused_window = parts.focused_window.clone();
+            let (record, index) = Self::float_mut(parts, daemon, pane)?;
+            let window = record.window_id.clone();
+            let mut entry = record.floating.remove(index);
+            entry.minimized = false;
+            record.floating.push(entry);
+            record.focused_float = Some(pane.clone());
+            let changed_window = focused_window.as_ref() != Some(&window);
+            if changed_window || !record.open {
+                record.last_focused_at_ms = at_ms;
+            }
+            record.open = true;
+            parts.focused_window = Some(window);
             Ok(())
         })
     }
@@ -961,7 +1037,7 @@ impl WorkspaceState {
         parts: &'a mut Parts,
         daemon: &DaemonId,
         pane: &PaneId,
-    ) -> Result<(&'a mut Vec<WindowFloatingEntry>, usize), Refused> {
+    ) -> Result<(&'a mut WindowRecord, usize), Refused> {
         parts
             .windows
             .iter_mut()
@@ -970,7 +1046,7 @@ impl WorkspaceState {
                     .floating
                     .iter()
                     .position(|entry| &entry.daemon == daemon && &entry.pane_id == pane)?;
-                Some((&mut record.floating, index))
+                Some((record, index))
             })
             .ok_or_else(|| Refused::NoSuchFloat(pane.clone()))
     }
@@ -1136,6 +1212,30 @@ mod tests {
         assert_eq!(state.put_float(&two, floating("p1"), 0), Ok(true));
         assert_eq!(floats_of(&state, "window-1"), [("p2".into(), 0, 1)]);
         assert_eq!(floats_of(&state, "window-2"), [("p1".into(), 0, 6)]);
+    }
+
+    #[test]
+    fn focusing_a_minimized_window_float_restores_raises_and_focuses_it() {
+        let mut state = two_windows();
+        let one = WindowName::new("window-1");
+        let local = DaemonId::new("local");
+        let mut back = floating("p1");
+        back.minimized = true;
+        state.put_float(&one, back, 0).expect("p1");
+        state.put_float(&one, floating("p2"), 0).expect("p2");
+
+        assert_eq!(state.focus_float(&local, &PaneId::new("p1"), 500), Ok(true));
+        let win = state.window(&one).expect("window-1");
+        assert_eq!(win.focused_float, Some(PaneId::new("p1")));
+        assert_eq!(state.parts().focused_window.as_ref(), Some(&one));
+        assert_eq!(floats_of(&state, "window-1"), [("p2".into(), 0, 1), ("p1".into(), 1, 1)]);
+        assert!(!win.floating[1].minimized);
+
+        assert_eq!(
+            state.set_float(&local, &PaneId::new("p1"), FloatChange::Minimized(true)),
+            Ok(true)
+        );
+        assert_eq!(state.window(&one).expect("window-1").focused_float, None);
     }
 
     #[test]

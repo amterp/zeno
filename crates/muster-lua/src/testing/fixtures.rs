@@ -4,6 +4,7 @@ use crate::host::{
     Activity, Busy, Can, Crash, Episode, Group, Json, JsonMap, Machine, Orphan, Pane, PaneState,
     Pending, Person, StateSource, Turn, Unread, UnreadInput, Wait, Work, World,
 };
+use crate::workspace::{PaneFloat, Workspace};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -60,6 +61,8 @@ pub struct FixturePane {
     pub hidden: bool,
     pub last_post_ms: Option<u64>,
     pub asked_since_post: bool,
+    #[serde(default, skip_serializing)]
+    pub floating: Option<PaneFloat>,
 }
 
 mod optional_word {
@@ -120,6 +123,7 @@ impl Default for FixturePane {
             hidden: false,
             last_post_ms: None,
             asked_since_post: false,
+            floating: None,
         }
     }
 }
@@ -209,7 +213,12 @@ impl FixturePane {
         fields["facts"] = Json::Object(facts);
         fields["can"] = serde_json::to_value(self.harness_can()).map_err(|e| e.to_string())?;
         let record = super::project::project("muster.api.Pane", &fields)?;
-        Ok(Pane { record, owned: self.owned, machine: self.machine.clone() })
+        Ok(Pane {
+            record,
+            owned: self.owned,
+            machine: self.machine.clone(),
+            floating: self.floating.clone(),
+        })
     }
 
     /// What a daemon would say the pane can do: nothing at all without a harness, whatever the
@@ -238,6 +247,7 @@ pub struct FixtureWorld {
     pub groups: Vec<FixtureGroup>,
     pub machine: Machine,
     pub person: Person,
+    pub workspace: Workspace,
 }
 
 impl FixtureWorld {
@@ -279,6 +289,7 @@ impl FixtureWorld {
             closed: self.closed.clone(),
             machine: self.machine.clone(),
             person: self.person.clone(),
+            workspace: self.workspace.clone(),
             ..World::default()
         }
     }

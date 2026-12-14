@@ -201,5 +201,6 @@ fn window(window: &kept::Window) -> told::Window {
             })
             .collect(),
         open: window.open,
+        focused_float: window.focused_float.clone(),
     }
 }

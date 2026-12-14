@@ -318,6 +318,7 @@ fn workspace_service_name(ask: Option<&workspace_request::Ask>) -> &'static str 
         Some(workspace_request::Ask::PutFloat(_)) => "session.workspace.put_float",
         Some(workspace_request::Ask::SetFloat(_)) => "session.workspace.set_float",
         Some(workspace_request::Ask::DropFloat(_)) => "session.workspace.drop_float",
+        Some(workspace_request::Ask::SetFocusedFloat(_)) => "session.workspace.set_focused_float",
         None => "session.workspace",
     }
 }

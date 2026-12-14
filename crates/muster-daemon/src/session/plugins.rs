@@ -315,8 +315,9 @@ impl Session {
         source: &muster_api::Source,
         machine: &str,
         peers: &[std::sync::Arc<crate::messages::peer::Link>],
-    ) -> muster_lua::host::World {
+    ) -> (muster_lua::host::World, BTreeMap<String, muster_lua::workspace::PaneFloat>) {
         let now_ms = clock::now_ms();
+        let has_workspace = self.workspace().is_some();
         let panes =
             self.panes
                 .iter()
@@ -327,6 +328,16 @@ impl Session {
                     observed.record.last_input_at_ms = observed.record.last_input_at_ms.max(
                         pane.body.terminal().and_then(|terminal| terminal.io.last_input_at_ms()),
                     );
+                    if !has_workspace && let Some(float) = &record.window_float {
+                        observed.floating = Some(muster_lua::workspace::PaneFloat {
+                            scope: muster_lua::workspace::FloatScope::Window,
+                            window: Some(float.window_id.clone()),
+                            tab: None,
+                            rect: None,
+                            minimized: None,
+                            order: None,
+                        });
+                    }
                     observed
                 })
                 .collect();
@@ -351,7 +362,21 @@ impl Session {
                     .collect()
             })
         });
-        muster_lua::host::World { panes, closed, workspace, ..muster_lua::host::World::default() }
+        let tab_parts = self
+            .tabs
+            .iter()
+            .filter(|tab| !tab.hidden)
+            .map(|tab| super::workspace::tab_metadata(&tab.record()))
+            .chain(peers.iter().flat_map(|peer| peer.all_tab_metadata()))
+            .collect();
+        let tab_floats = crate::plugins::workspace::collect_tab_floats(self.workspace(), tab_parts);
+        let world = muster_lua::host::World {
+            panes,
+            closed,
+            workspace,
+            ..muster_lua::host::World::default()
+        };
+        (world, tab_floats)
     }
 
     /// Sets or removes the settings a plugin has for one pane alone, each checked against the

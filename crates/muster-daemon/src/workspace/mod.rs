@@ -280,6 +280,12 @@ impl Workspace {
                 let pane = muster_core::mirror::backend::PaneId::new(dropped.pane_id);
                 self.change(|state| state.drop_float(&daemon, &pane, dropped.rev))
             }
+            Ask::SetFocusedFloat(focus) => {
+                let pane = focus.pane_id.map(muster_core::mirror::backend::PaneId::new);
+                self.change(|state| {
+                    state.set_focused_float(&window(focus.window_id), pane.as_ref())
+                })
+            }
         }
     }
 

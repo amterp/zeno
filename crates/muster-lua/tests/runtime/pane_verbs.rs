@@ -503,3 +503,177 @@ end)
     assert_eq!(bench.runtime.take_finished(), [(run, Ran::Done(ending))]);
     assert_eq!(bench.printed(), ["window-3"]);
 }
+
+#[test]
+fn float_reads_expose_window_and_tab_floats_and_focused_window_float() {
+    use muster_lua::runtime::{Outcome, Ran};
+    use muster_lua::testing::FixturePane as Pane;
+    use muster_lua::workspace::{FloatScope, PaneFloat, Rect, Tab, Window, WindowFloat, Workspace};
+
+    let mut bench = Bench::running(
+        r"
+muster.action('inspect', {title = 'Inspect floats'}, function()
+  local win = muster.window.focused()
+  local wf = muster.pane('win-front')
+  local tf = muster.pane('tab-float')
+  local tiled = muster.pane('tiled')
+  local focused = muster.pane.focused()
+  return {
+    json = {
+      win_count = #win.floating,
+      win_back = win.floating[1],
+      win_front = win.floating[2],
+      wf = wf.floating,
+      tf = tf.floating,
+      tiled_is_nil = tiled.floating == nil,
+      focused_pane = focused and focused.pane or nil,
+      focused_scope = focused and focused.floating and focused.floating.scope or nil,
+    }
+  }
+end)
+",
+    );
+    let back_rect =
+        Rect { x_fraction: 0.1, y_fraction: 0.1, width_fraction: 0.4, height_fraction: 0.4 };
+    let front_rect =
+        Rect { x_fraction: 0.2, y_fraction: 0.25, width_fraction: 0.6, height_fraction: 0.5 };
+    let tab_rect =
+        Rect { x_fraction: 0.05, y_fraction: 0.1, width_fraction: 0.5, height_fraction: 0.6 };
+
+    let wf_back = bench.pane_like(Pane {
+        id: "id-win-back".into(),
+        callsign: "win-back".into(),
+        hidden: true,
+        floating: Some(PaneFloat {
+            scope: FloatScope::Window,
+            window: Some("window-1".into()),
+            tab: None,
+            rect: Some(back_rect),
+            minimized: Some(true),
+            order: Some(0),
+        }),
+        ..Pane::default()
+    });
+    let wf_front = bench.pane_like(Pane {
+        id: "id-win-front".into(),
+        callsign: "win-front".into(),
+        hidden: true,
+        floating: Some(PaneFloat {
+            scope: FloatScope::Window,
+            window: Some("window-1".into()),
+            tab: None,
+            rect: Some(front_rect),
+            minimized: Some(false),
+            order: Some(1),
+        }),
+        ..Pane::default()
+    });
+    let _tf = bench.pane_like(Pane {
+        id: "id-tab-float".into(),
+        callsign: "tab-float".into(),
+        floating: Some(PaneFloat {
+            scope: FloatScope::Tab,
+            window: Some("window-1".into()),
+            tab: Some("t1".into()),
+            rect: Some(tab_rect),
+            minimized: Some(true),
+            order: Some(0),
+        }),
+        ..Pane::default()
+    });
+    let _tiled = bench.pane_like(Pane {
+        id: "id-tiled".into(),
+        callsign: "tiled".into(),
+        ..Pane::default()
+    });
+
+    bench.host.recorded().world.workspace = Workspace {
+        windows: vec![Window {
+            id: "window-1".into(),
+            title: None,
+            open: true,
+            active_tab: Some("t1".into()),
+            frame: None,
+            display: None,
+            full_screen: false,
+            floating: vec![
+                WindowFloat {
+                    pane: wf_back.id,
+                    daemon: "far".into(),
+                    rect: back_rect,
+                    minimized: true,
+                    order: 0,
+                },
+                WindowFloat {
+                    pane: wf_front.id.clone(),
+                    daemon: "local".into(),
+                    rect: front_rect,
+                    minimized: false,
+                    order: 1,
+                },
+            ],
+            tabs: vec![Tab {
+                id: "t1".into(),
+                window: "window-1".into(),
+                name: None,
+                color: None,
+                zoomed: Vec::new(),
+            }],
+        }],
+        focused_window: Some("window-1".into()),
+        focused_pane: Some(wf_front.id),
+        displays: Vec::new(),
+    };
+
+    let result = bench
+        .runtime
+        .start_action("subject.inspect", &Call { json: true, ..Call::from(Caller::Cli) });
+    let Ran::Done(Outcome { json: Some(seen), .. }) = result else {
+        panic!("inspect action did not finish with json: {result:?}");
+    };
+    assert_eq!(seen["win_count"], 2);
+    assert_eq!(
+        seen["win_back"],
+        serde_json::json!({
+            "pane": "id-win-back",
+            "daemon": "far",
+            "rect": { "x": 0.1, "y": 0.1, "w": 0.4, "h": 0.4 },
+            "minimized": true,
+            "order": 0
+        })
+    );
+    assert_eq!(
+        seen["win_front"],
+        serde_json::json!({
+            "pane": "id-win-front",
+            "daemon": "local",
+            "rect": { "x": 0.2, "y": 0.25, "w": 0.6, "h": 0.5 },
+            "minimized": false,
+            "order": 1
+        })
+    );
+    assert_eq!(
+        seen["wf"],
+        serde_json::json!({
+            "scope": "window",
+            "window": "window-1",
+            "rect": { "x": 0.2, "y": 0.25, "w": 0.6, "h": 0.5 },
+            "minimized": false,
+            "order": 1
+        })
+    );
+    assert_eq!(
+        seen["tf"],
+        serde_json::json!({
+            "scope": "tab",
+            "window": "window-1",
+            "tab": "t1",
+            "rect": { "x": 0.05, "y": 0.1, "w": 0.5, "h": 0.6 },
+            "minimized": true,
+            "order": 0
+        })
+    );
+    assert_eq!(seen["tiled_is_nil"], true);
+    assert_eq!(seen["focused_pane"], "id-win-front");
+    assert_eq!(seen["focused_scope"], "window");
+}

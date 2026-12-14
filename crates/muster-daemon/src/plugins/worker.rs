@@ -1776,6 +1776,7 @@ mod tests {
                     },
                     owned: true,
                     machine: String::new(),
+                    floating: None,
                 }],
                 ..World::default()
             }

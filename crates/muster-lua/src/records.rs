@@ -2,12 +2,14 @@ use muster_api as api;
 use serde::Serialize;
 
 use crate::host::Json;
+use crate::workspace::PaneFloat;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Pane {
     pub record: api::Pane,
     pub owned: bool,
     pub machine: String,
+    pub floating: Option<PaneFloat>,
 }
 
 impl Pane {
@@ -23,6 +25,12 @@ impl Pane {
         let mut value = api::json::message_json("muster.api.Pane", &self.record);
         let fields = value.as_object_mut().expect("a pane is a JSON object");
         fields.insert("owned".into(), self.owned.into());
+        if let Some(floating) = &self.floating {
+            fields.insert(
+                "floating".into(),
+                serde_json::to_value(floating).expect("pane float serializes"),
+            );
+        }
         value
     }
 }

@@ -75,6 +75,7 @@ fn window(name: &str, tabs: &[&str]) -> wire::Window {
         last_focused_at_ms: 0,
         floating: Vec::new(),
         open: true,
+        focused_float: None,
     }
 }
 
@@ -209,6 +210,243 @@ return {
             "return {#muster.windows(), #muster.tabs(), #muster.displays(), muster.pane.focused() == nil}",
         ),
         serde_json::json!([0, 0, 0, true])
+    );
+}
+
+#[test]
+fn lua_reads_tab_and_window_floats_on_local_and_linked_daemons() {
+    let local = workstation();
+    let mut control = local.connect();
+    let local_identity = get(&mut control).daemon_identity;
+    make(&mut control, create("local-tiled", in_new_tab("t1")));
+    make(&mut control, create("local-tab-float", beside("local-tiled", proto::Side::Right)));
+    expect(
+        &mut control,
+        pane(proto::pane_request::Request::SetFloating(proto::pane_request::SetFloating {
+            pane: "local-tab-float".into(),
+            tab: Some("t1".into()),
+            change: Some(proto::pane_request::set_floating::Change::Float(proto::FloatingBounds {
+                x_fraction: 0.125,
+                y_fraction: 0.25,
+                width_fraction: 0.5,
+                height_fraction: 0.5,
+            })),
+        })),
+        proto::Outcome::Done,
+    );
+    make(&mut control, create("local-win-float", in_new_tab("t-wf-local")));
+
+    let remote = daemon();
+    let mut remote_control = remote.connect();
+    make(&mut remote_control, create("far-tiled", in_new_tab("t2")));
+    make(&mut remote_control, create("far-tab-float", beside("far-tiled", proto::Side::Right)));
+    expect(
+        &mut remote_control,
+        pane(proto::pane_request::Request::SetFloating(proto::pane_request::SetFloating {
+            pane: "far-tab-float".into(),
+            tab: Some("t2".into()),
+            change: Some(proto::pane_request::set_floating::Change::Float(proto::FloatingBounds {
+                x_fraction: 0.25,
+                y_fraction: 0.125,
+                width_fraction: 0.5,
+                height_fraction: 0.75,
+            })),
+        })),
+        proto::Outcome::Done,
+    );
+    expect(
+        &mut remote_control,
+        pane(proto::pane_request::Request::SetFloating(proto::pane_request::SetFloating {
+            pane: "far-tab-float".into(),
+            tab: Some("t2".into()),
+            change: Some(proto::pane_request::set_floating::Change::Minimized(true)),
+        })),
+        proto::Outcome::Done,
+    );
+    make(&mut remote_control, create("far-win-float", in_new_tab("t-wf-far")));
+
+    let mut events = local.api();
+    events.subscribe(&[api::Topic::Panes]);
+    let mut logging = following(&local);
+    let _link = crate::linked::link(&local, &remote, &mut logging, 1);
+    events.event_matching("remote panes linked", |event| {
+        matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "far-win-float"))
+    });
+
+    let mut first = window("window-1", &["t1", "t2"]);
+    first.tabs[0].regions[0].pane = Some("local-tiled".into());
+    first.tabs[1].regions[0].daemon = "far".into();
+    first.tabs[1].regions[0].pane = Some("far-tiled".into());
+    expect(
+        &mut control,
+        asking(Ask::PutWindow(workspace_request::PutWindow { window: Some(first) })),
+        proto::Outcome::Done,
+    );
+    expect(
+        &mut control,
+        asking(Ask::FocusWindow(workspace_request::FocusWindow { window_id: "window-1".into() })),
+        proto::Outcome::Done,
+    );
+    expect(
+        &mut control,
+        asking(Ask::PutFloat(workspace_request::PutFloat {
+            window_id: "window-1".into(),
+            daemon: "far".into(),
+            pane_id: "far-win-float".into(),
+            bounds: Some(proto::FloatingBounds {
+                x_fraction: 0.25,
+                y_fraction: 0.25,
+                width_fraction: 0.5,
+                height_fraction: 0.5,
+            }),
+            minimized: true,
+            above_rev: 0,
+        })),
+        proto::Outcome::Done,
+    );
+    expect(
+        &mut remote_control,
+        session(S::WindowFloat(proto::WindowFloatRequest {
+            ask: Some(proto::window_float_request::Ask::Float(
+                proto::window_float_request::Float {
+                    pane: "far-win-float".into(),
+                    workstation_daemon: local_identity,
+                    window_id: "window-1".into(),
+                    rev: 1,
+                },
+            )),
+        })),
+        proto::Outcome::Done,
+    );
+    expect(
+        &mut control,
+        asking(Ask::PutFloat(workspace_request::PutFloat {
+            window_id: "window-1".into(),
+            daemon: "local".into(),
+            pane_id: "local-win-float".into(),
+            bounds: Some(proto::FloatingBounds {
+                x_fraction: 0.125,
+                y_fraction: 0.125,
+                width_fraction: 0.75,
+                height_fraction: 0.75,
+            }),
+            minimized: false,
+            above_rev: 0,
+        })),
+        proto::Outcome::Done,
+    );
+    expect(
+        &mut control,
+        asking(Ask::SetFocusedFloat(workspace_request::SetFocusedFloat {
+            window_id: "window-1".into(),
+            pane_id: Some("local-win-float".into()),
+        })),
+        proto::Outcome::Done,
+    );
+
+    // Wait until linked tab metadata for t2 has arrived on the workstation.
+    let mut workstation_seen = serde_json::Value::Null;
+    for _ in 0..40 {
+        workstation_seen = eval(
+            &mut control,
+            r"
+local win = muster.window.focused()
+return {
+  win_floats = win.floating,
+  local_tab = muster.pane('local-tab-float').floating,
+  far_tab = muster.pane('far-tab-float').floating,
+  local_win = muster.pane('local-win-float').floating,
+  far_win = muster.pane('far-win-float').floating,
+  tiled_nil = muster.pane('local-tiled').floating == nil,
+  focused = muster.pane.focused() and muster.pane.focused().pane or nil,
+}
+",
+        );
+        if !workstation_seen["far_tab"].is_null() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    assert_eq!(
+        workstation_seen,
+        serde_json::json!({
+            "win_floats": [
+                {
+                    "pane": "far-win-float",
+                    "daemon": "far",
+                    "rect": { "x": 0.25, "y": 0.25, "w": 0.5, "h": 0.5 },
+                    "minimized": true,
+                    "order": 0
+                },
+                {
+                    "pane": "local-win-float",
+                    "daemon": "local",
+                    "rect": { "x": 0.125, "y": 0.125, "w": 0.75, "h": 0.75 },
+                    "minimized": false,
+                    "order": 1
+                }
+            ],
+            "local_tab": {
+                "scope": "tab",
+                "window": "window-1",
+                "tab": "t1",
+                "rect": { "x": 0.125, "y": 0.25, "w": 0.5, "h": 0.5 },
+                "minimized": false,
+                "order": 0
+            },
+            "far_tab": {
+                "scope": "tab",
+                "window": "window-1",
+                "tab": "t2",
+                "rect": { "x": 0.25, "y": 0.125, "w": 0.5, "h": 0.75 },
+                "minimized": true,
+                "order": 0
+            },
+            "local_win": {
+                "scope": "window",
+                "window": "window-1",
+                "rect": { "x": 0.125, "y": 0.125, "w": 0.75, "h": 0.75 },
+                "minimized": false,
+                "order": 1
+            },
+            "far_win": {
+                "scope": "window",
+                "window": "window-1",
+                "rect": { "x": 0.25, "y": 0.25, "w": 0.5, "h": 0.5 },
+                "minimized": true,
+                "order": 0
+            },
+            "tiled_nil": true,
+            "focused": "local-win-float"
+        }),
+    );
+
+    assert_eq!(
+        eval(
+            &mut remote_control,
+            r"
+return {
+  far_tab = muster.pane('far-tab-float').floating,
+  far_win = muster.pane('far-win-float').floating,
+  tiled_nil = muster.pane('far-tiled').floating == nil,
+}
+",
+        ),
+        serde_json::json!({
+            "far_tab": {
+                "scope": "tab",
+                "tab": "t2",
+                "rect": { "x": 0.25, "y": 0.125, "w": 0.5, "h": 0.75 },
+                "minimized": true,
+                "order": 0
+            },
+            "far_win": {
+                "scope": "window",
+                "window": "window-1"
+            },
+            "tiled_nil": true
+        }),
     );
 }
 

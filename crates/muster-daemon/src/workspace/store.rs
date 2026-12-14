@@ -76,6 +76,8 @@ struct StoredWindow {
     last_focused_at_ms: i64,
     floating: Vec<StoredFloat>,
     open: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    focused_float: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -258,6 +260,7 @@ fn stored_window(record: &WindowRecord) -> StoredWindow {
         display_id: record.display_id.clone(),
         last_focused_at_ms: record.last_focused_at_ms,
         open: record.open,
+        focused_float: record.focused_float.as_ref().map(ToString::to_string),
         floating: record
             .floating
             .iter()
@@ -318,6 +321,7 @@ fn window(stored: StoredWindow) -> WindowRecord {
         display_id: stored.display_id,
         last_focused_at_ms: stored.last_focused_at_ms,
         open: stored.open,
+        focused_float: stored.focused_float.map(PaneId::new),
         floating: stored
             .floating
             .into_iter()
@@ -472,6 +476,7 @@ pub(crate) mod tests {
                 rev: 5,
             }],
             open: true,
+            focused_float: None,
         };
         let second = WindowRecord { open: false, ..WindowRecord::new(WindowName::new("window-2")) };
         WorkspaceState::from_parts(Parts {

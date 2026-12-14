@@ -619,6 +619,8 @@ message WorkspaceSnapshot {
     repeated Float floating = 8;
     // Whether it was open when a shell last said. A closed window keeps its tabs.
     bool open = 9;
+    // The pane floating over this window that holds the keyboard, when one does.
+    optional string focused_float = 10;
   }
 
   message Tab {

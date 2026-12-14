@@ -203,6 +203,9 @@ pub(super) fn asked_mut(
 pub(super) fn drop_float(session: &mut Session, pane: &PaneKey) {
     for record in session.workspace.records.values_mut() {
         record.floating.retain(|float| &float.pane != pane);
+        if record.focused_float.as_ref() == Some(pane) {
+            record.focused_float = None;
+        }
     }
 }
 
@@ -232,7 +235,9 @@ enum Owed {
 impl Owed {
     /// Whether this makes `older` pointless: the same kind of request about the same thing.
     fn replaces(&self, older: &Owed) -> bool {
-        use WorkspaceChange::{PutTab, SetFloat, SetFrame, SetOpen, SetPresentation, ShowTab};
+        use WorkspaceChange::{
+            PutTab, SetFloat, SetFocusedFloat, SetFrame, SetOpen, SetPresentation, ShowTab,
+        };
         match (self, older) {
             (Owed::Focus(_), Owed::Focus(_))
             | (Owed::Displays(_), Owed::Displays(_))
@@ -250,7 +255,10 @@ impl Owed {
                     (ShowTab { window: new, .. }, ShowTab { window: old, .. })
                     | (SetFrame { window: new, .. }, SetFrame { window: old, .. })
                     | (SetPresentation { window: new, .. }, SetPresentation { window: old, .. })
-                    | (SetOpen { window: new, .. }, SetOpen { window: old, .. }) => new == old,
+                    | (SetOpen { window: new, .. }, SetOpen { window: old, .. })
+                    | (SetFocusedFloat { window: new, .. }, SetFocusedFloat { window: old, .. }) => {
+                        new == old
+                    }
                     (PutTab(new), PutTab(old)) => new.id == old.id,
                     _ => false,
                 }
@@ -285,6 +293,9 @@ impl Owed {
             Owed::Change { change: WorkspaceChange::PutFloat { .. }, .. } => "put_float",
             Owed::Change { change: WorkspaceChange::SetFloat { .. }, .. } => "set_float",
             Owed::Change { change: WorkspaceChange::DropFloat { .. }, .. } => "drop_float",
+            Owed::Change { change: WorkspaceChange::SetFocusedFloat { .. }, .. } => {
+                "set_focused_float"
+            }
             Owed::Focus(_) => "focus_window",
             Owed::Displays(_) => "report_displays",
             Owed::Shared(_) => "put_shared",
@@ -650,6 +661,7 @@ pub(super) fn note(session: &mut Session, window: WindowId, saved: &Saved) {
             .unwrap_or(true),
     );
     record.floating.clone_from(&held.floating);
+    record.focused_float = held.float_with_keyboard().cloned();
     let part = WorkspaceShared {
         daemons: saved.daemons.clone(),
         font_sizes: session.font_sizes.clone(),
@@ -667,10 +679,12 @@ pub(super) fn note_chrome(session: &mut Session, window: WindowId, presentation:
     let held = &session.windows[window];
     let (frame, display_id) = (held.placed.frame, held.placed.display_id.clone());
     let floating = held.floating.clone();
+    let focused_float = held.float_with_keyboard().cloned();
     if let Some(record) = session.workspace.records.get_mut(&held.name) {
         record.presentation = Presentation { frame, ..presentation.clone() };
         record.display_id = display_id;
         record.floating = floating;
+        record.focused_float = focused_float;
     }
 }
 
@@ -705,6 +719,7 @@ fn finish_close(session: &mut Session, window: &WindowName, closed: bool) {
         if !open {
             // The daemon drops a closed window's floating panes, and their own daemons hide them.
             record.floating.clear();
+            record.focused_float = None;
         }
     }
     if let Some(asked) = sync.close_answers.remove(window) {
@@ -1103,6 +1118,10 @@ fn arrange(session: &mut Session) -> (bool, Vec<Event>) {
 
         if window.floating != said.floating {
             window.floating.clone_from(&said.floating);
+            changed = true;
+        }
+        if window.float_keyboard != said.focused_float {
+            window.float_keyboard.clone_from(&said.focused_float);
             changed = true;
         }
 
