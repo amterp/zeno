@@ -274,6 +274,9 @@ final class CanvasView: NSView, PaneContent {
   private var stopObserving: (@MainActor () -> Void)?
   private var work: Task<Void, Never>?
   private var latest: UInt64?
+  /// Whether the newest page could not be read from its daemon, which leaves the error on
+  /// screen: no later revision is coming to replace it.
+  private var readFailed = false
   private var generation: UInt64 = 0
   private var processRecovery: ProcessRecovery?
   private var displayed: (revision: UInt64, kind: CanvasPage.Kind, policy: CanvasPolicy)?
@@ -516,6 +519,13 @@ final class CanvasView: NSView, PaneContent {
     fetchIfIdle()
   }
 
+  /// The canvas's daemon can be reached again. A page that could not be read while it was away
+  /// is asked for again, since the daemon sends a revision only when it changes.
+  func daemonReturned() {
+    guard !closed, readFailed else { return }
+    fetchIfIdle()
+  }
+
   private func recoverWebContent(_ lost: CanvasDocumentVersion) {
     guard !closed, lost.generation == generation, let revision = latest else { return }
     invalidateDocument()
@@ -544,6 +554,7 @@ final class CanvasView: NSView, PaneContent {
     if let processRecovery, processRecovery.revision == revision, processRecovery.exhausted {
       return
     }
+    readFailed = false
     let source = self.source
     let pane = self.pane
     let generation = self.generation
@@ -571,7 +582,10 @@ final class CanvasView: NSView, PaneContent {
     }
     guard self.generation == generation else { return }
     guard case .success(let page) = result, page.revision >= requested else {
-      if latest == requested { failed("Could not read the canvas page.") }
+      if latest == requested {
+        readFailed = true
+        failed("Could not read the canvas page.")
+      }
       return
     }
     guard let latest, page.revision >= latest else { return }

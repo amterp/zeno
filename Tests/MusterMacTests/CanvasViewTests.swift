@@ -609,6 +609,34 @@ struct CanvasViewTests {
     #expect(window.firstResponder === browser.view)
   }
 
+  @Test("a page that could not be read is read again when its daemon returns, and no other is")
+  func readsAgainWhenTheDaemonReturns() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser)
+    defer { canvas.tearDown() }
+    let message = canvas.subviews.compactMap { $0 as? NSTextField }.first
+
+    await until("the first page request") { source.requested == [1] }
+    try source.fail(1)
+    await until("an error in place of the page") { message?.isHidden == false }
+    #expect(message?.stringValue == "Could not read the canvas page.")
+
+    // The daemon comes back holding the same revision, so it announces nothing.
+    canvas.daemonReturned()
+    await until("the page asked for again") { source.requested == [1, 1] }
+    try source.answer(1, with: page(1))
+    await until("the page in place of the error") { !browser.view.isHidden }
+    #expect(message?.isHidden == true)
+    #expect(canvas.title == "Page 1")
+
+    // A page on screen stays as it is: reading it again would cost it its scroll and state.
+    canvas.daemonReturned()
+    await settle()
+    #expect(source.requested == [1, 1])
+    #expect(browser.loads.count == 1)
+  }
+
   @Test("external opening follows the displayed page's revision and link policy")
   func approvedLinksOpenOutside() async throws {
     let recorder = recorder()

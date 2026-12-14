@@ -767,8 +767,17 @@ public final class MusterWindow: NSObject {
   }
 
   public func apply(daemon: String, health state: String, detail: String) {
+    let returned = state == "connected" && health[daemon].map { $0.state != "connected" } == true
     health[daemon] = DaemonHealth(state: state, detail: detail)
     if state != "connected" { pluginPrompts.connectionLost(to: daemon) }
+    if returned {
+      for chrome in surfaces.chromes {
+        guard let canvas = chrome.content as? CanvasView, canvas.pane.daemon == daemon else {
+          continue
+        }
+        canvas.daemonReturned()
+      }
+    }
     applyTitle()
     applyEmptyMessage()
   }
