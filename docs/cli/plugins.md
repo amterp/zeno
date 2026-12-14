@@ -291,8 +291,9 @@ These hold in a daemon as they do under both commands.
 
 ## The verbs
 
-A plugin acts on a pane or a conversation with six verbs, which the API and the CLI share
-(`docs/contracts.md`, section 4):
+A plugin acts on a pane or a conversation with verbs, which the API and the CLI share
+(`docs/contracts.md`, section 4). Six of them queue a line for an agent, close a pane or reach a
+conversation:
 
 | Call | Does | Its own options |
 |---|---|---|
@@ -302,6 +303,43 @@ A plugin acts on a pane or a conversation with six verbs, which the API and the 
 | `pane:close{...}` | Closes the pane. | `with_parent` |
 | `muster.post{...}` | Posts a message as `@muster`. | `to`, `group`, `between`, `about`, `body`, `delivery`, `options` |
 | `muster.ring{...}` | Repeats a member's wake for what it holds unread. | `group`, `member` |
+
+The rest make a pane or a canvas, or set something about a pane. Each takes the pane as a record,
+an id or a callsign:
+
+| Call | Does | Its own options |
+|---|---|---|
+| `muster.pane.new{...}` | Makes a pane, as `muster pane new` does with no window. | `run` or `command`, `directory`, `env`, `name`, `helper_of`, `hidden`, `quiet`, `machine` |
+| `muster.pane.rename(pane, name, {...})` | Names the pane, or takes its name away with nil. | |
+| `muster.pane.color(pane, color, {...})` | Colors it with a terminal hue or `#rrggbb`, or takes its color away with nil. | |
+| `muster.pane.quiet(pane, quiet, {...})` | Makes it quiet, or ends that with false. | |
+| `muster.pane.mark_unread(pane, {...})` | Marks an idle agent's finish unread. | |
+| `muster.pane.mark_seen(pane, {...})` | Marks its finish seen. | |
+| `muster.pane.hide(pane, {...})`, `muster.pane.show(pane, {...})` | Hides it in a tab of its own with its agent running, and shows that tab again. | |
+| `muster.pane.restart(pane, {...})` | Ends its agent and starts it again in its session. | `env` |
+| `muster.canvas.open{...}` | Makes a canvas pane holding a document. | `kind`, `body`, `title`, `name`, `beside`, `side`, `ratio` |
+| `muster.canvas.write(pane, {...})` | Replaces a canvas's document whole. | `kind`, `body`, `title` |
+
+`muster.pane.new` and `muster.canvas.open` must name their `operation`. A plugin's code runs again
+at every reload, and an unnamed call would make a second pane each time; a named one returns the
+intent of the pane it already made. `command` is a list of words, which Muster quotes into the
+shell line `run` would give:
+
+    local made = muster.pane.new{ operation = "reviewer", helper_of = ctx.pane, await = true,
+      command = { "acc", "--model", "opus" } }
+    if made.outcome == "done" then muster.pane.rename(made.pane, "reviewer") end
+
+An intent that ended `done` says what the verb made: `pane` and `callsign` for a new pane or
+canvas, `revision` for a canvas opened or written, and `program`, `killed` and `typed` for a
+restart. A canvas's `kind` is `"markdown"` or `"html"`: a plugin writes text. With `beside` the
+canvas splits that pane, to the right unless `side` says otherwise, and without it the canvas gets
+a tab of its own.
+
+`muster.canvas.read(pane)` returns a canvas's document as it was last written: `revision`, `kind`,
+`body`, `title`, and `image_type` for an image. It is a read, so it takes no operation and no
+guards. For a pane with no canvas to read it returns nil and a reason: `no_pane`, `cannot` for a
+pane that holds no canvas, or `unreachable` for a canvas on another machine, which a plugin cannot
+read.
 
 `pane:close{ with_parent = true }` closes a helper as part of its parent's closing, so reopening the
 parent reopens it. The helper must be an orphan, at rest, with no agent starting or restarting.

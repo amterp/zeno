@@ -389,7 +389,23 @@ reader that parses JSON numbers as doubles loses the low digits of one past 2^53
 | close | `pane:close{...}` | `pane.close` | `muster pane close` | the pane closed |
 | post | `muster.post{...}` | `msg.post` | `muster msg post` | the post is kept at its group's home |
 | ring | `muster.ring{...}` | `msg.ring` | `muster msg ring` | the wake was handed to the member's doorbell. The holding's `wake` says what became of it |
+| new | `muster.pane.new{...}` | `pane.new` | `muster pane new` | the pane was made and its command started |
+| rename | `muster.pane.rename(pane, name, {...})` | `pane.rename` | `muster pane rename` | the pane has that name, or none |
+| color | `muster.pane.color(pane, color, {...})` | `pane.color` | `muster pane color` | the pane has that color, or none |
+| quiet | `muster.pane.quiet(pane, quiet, {...})` | `pane.set_quiet` | `muster pane quiet` | the pane is quiet, or no longer is |
+| mark_unread | `muster.pane.mark_unread(pane, {...})` | `pane.set_seen` | `muster pane unread` | the idle agent's finish reads unseen |
+| mark_seen | `muster.pane.mark_seen(pane, {...})` | `pane.set_seen` | `muster pane seen` | the pane's finish reads seen |
+| hide | `muster.pane.hide(pane, {...})` | `pane.set_hidden` | `muster pane hide` | the pane is in a hidden tab of its own |
+| show | `muster.pane.show(pane, {...})` | `pane.set_hidden` | `muster pane show` | the tab that holds the pane is shown |
+| restart | `muster.pane.restart(pane, {...})` | `pane.restart` | `muster pane restart` | the agent was ended and the line that resumes its session typed |
+| canvas_open | `muster.canvas.open{...}` | `pane.new_canvas` | `muster canvas open` | the canvas pane was made, with its document on disk |
+| canvas_write | `muster.canvas.write(pane, {...})` | `pane.write_canvas` | `muster canvas write` | the document was replaced on disk |
 | cancel | `pane:cancel(operation)`, `muster.cancel(operation)` | `api.cancel` | `muster pane cancel` | see 4.4 |
+
+For a program, `new`, `restart`, `canvas_open` and `canvas_write` are the requests they were before
+a plugin could call them (6.1): each keeps a request id of its own and takes no guards. The CLI's
+commands for the verbs after `ring` take no `operation` and no guards either. Each is answered at
+once, and setting a pane's name, color or mark twice does no harm.
 
 These are all the ways a plugin acts on a pane or a conversation. The API has more requests, which
 section 6 lists. `pane.send`, which types at once without waiting for a ready prompt, stays an API
@@ -410,7 +426,8 @@ What replaces today's nine intents:
 ### 4.2 Fields
 
 Every verb takes `operation`, `expect`, `unless`, `give_up_after` and, in Lua, `retry_after` and
-`data`. 4.3 to 4.5 define them. The rest:
+`data`. 4.3 to 4.5 define them. In Lua, `new` and `canvas_open` must name their `operation`: an
+unnamed call is a new use each time, and would make a second pane after a reload. The rest:
 
 | Verb | Field | Meaning |
 |---|---|---|
@@ -430,6 +447,18 @@ Every verb takes `operation`, `expect`, `unless`, `give_up_after` and, in Lua, `
 | post | `about` | the pane `expect` and `unless` are checked against, and the pane a banner leads to |
 | post | `as` | in the API only: the participant a program posts as |
 | ring | `group`, `member` | whose wake to repeat |
+| new | `run` | a shell line for the pane's shell to run as it starts. In Lua, `command` is a list of words that are quoted into one, and a call gives `run` or `command` |
+| new | `directory`, `env`, `name` | the absolute path it starts in, variables set for it, and its name |
+| new | `helper_of` | the pane it is a helper of. It is made hidden in the tab that pane's helpers share, and quiet unless `quiet` says otherwise. `expect` and `unless` are checked against this pane |
+| new | `hidden`, `quiet` | makes it in a hidden tab of its own, or quiet |
+| new | `machine` | the daemon to make it on, as a pane's `source.daemon` names it. Absent is the daemon that was asked |
+| rename | `name` | the name. Absent takes the name away |
+| color | `color` | a terminal hue or `#rrggbb`. Absent takes the color away |
+| quiet | `quiet` | true or false |
+| restart | `env` | variables set for the agent it starts again |
+| canvas_open, canvas_write | `kind`, `body`, `title` | the document: `markdown` or `html`, its text, and the title in the pane's header. A plugin writes text; an image is written through the API or the CLI |
+| canvas_open | `name` | the pane's name |
+| canvas_open | `beside`, `side`, `ratio` | the pane it splits, the side it goes on (`right` when not said), and the share of the split that pane keeps. Absent `beside` is a tab of its own. `expect` and `unless` are checked against `beside` |
 
 A post with no `group` goes to a conversation among some participants: those in `between` when it is
 given, otherwise the author and everyone in `to` when the author is a participant, as today. The
@@ -488,6 +517,8 @@ Which guards a verb takes, what they read, and who checks them:
 |---|---|---|---|
 | compact, clear, type | the verb's pane | `pending`, `holding` | the daemon that runs the pane: `expect` and `unless = pending` under the lock it queues and types with, `unless = holding` before that lock |
 | close | the verb's pane | `holding` | the daemon that runs the pane: `expect` under the lock it closes with, `unless = holding` before that lock |
+| rename, color, quiet, mark_unread, mark_seen, hide, show, restart, canvas_write | the verb's pane | `holding` | the daemon that runs the pane, as it takes the verb up |
+| new, canvas_open | the `helper_of` pane, or the `beside` pane | `holding` | the daemon that makes the pane, as it takes the verb up. With no such pane, a guard on a pane is an error |
 | post | the `about` pane, and `holding` | `pending` and `holding` about the `about` pane, `out_of_reach` | each fact by the daemon that owns it, as below |
 | ring | `holding` only | none | the member's daemon, as it hands the wake over |
 
@@ -841,8 +872,9 @@ Reasons a verb can end with:
 | `guard` | `refused` | all | a guard failed; `guard` names it |
 | `invalid` | `refused` | all | a field was wrong; the message says which |
 | `no_pane` | `refused` | pane verbs, post with `about` | no such pane |
-| `no_agent` | `refused` | compact, clear, type | the pane runs no agent |
+| `no_agent` | `refused` | compact, clear, type, mark_unread | the pane runs no agent |
 | `cannot` | `refused` | compact, clear, type | the harness has no such line, or its prompt cannot be read (`Pane.can`) |
+| `cannot` | `refused` | new, rename, quiet, mark_seen, hide, show, restart, canvas_open, canvas_write | the daemon could not do it as things stand: a restart of an agent that reported no session, a hide of a pane in a tab two machines hold, a write to a pane that holds no canvas. Its log says which |
 | `pending` | `refused` | compact, clear, type | something of that kind is already queued (4.3) |
 | `no_group` | `refused` | post, ring | no such group |
 | `not_member` | `refused` | post, ring | the participant is not in the group |
@@ -851,6 +883,7 @@ Reasons a verb can end with:
 | `nothing_held` | `refused` | ring | the member holds nothing unread |
 | `woken` | `refused` | ring | the member was already rung for what it holds |
 | `busy` | `refused` | close with `with_parent` | the pane is not at rest, an agent is starting in it, or a person took it over |
+| `busy` | `refused` | mark_unread | the pane's agent is not idle, so it has no finish to mark |
 | `operation_reused` | `refused` | all | 4.4 |
 | `peer_too_old` | `refused` | all | the pane's daemon is an older build that cannot check this verb (4.6) |
 | `needs_window` | `refused` | actions | 5.11 |
@@ -861,6 +894,20 @@ Reasons a verb can end with:
 | `late` | `gave_up` | all | the try would have started work more than 12 hours after its deadline, by the clock of the daemon that acts (4.4) |
 | `no_answer`, `interrupted` | `unknown` | all | above |
 
+A verb that made or changed something says what on its `done` ending:
+
+| Verb | Its `done` ending carries |
+|---|---|
+| new | `pane` and `callsign`, of the pane it made |
+| canvas_open | `pane` and `callsign`, of the canvas it made, and the `revision` its document began at |
+| canvas_write | the `revision` the write became |
+| restart | the `program` it ended, whether that was `killed`, and the line `typed` to resume the session |
+
+The daemon that acts keeps these with the ending, so a repeat of the use is answered with the same
+pane and nothing is made twice. `restart`, `new` and `canvas_write` end `unknown` with `interrupted`
+when the daemon acted and cannot say the work finished: the agent was ended and not resumed, the
+pane's command started and the pane was lost, or the document's file was replaced and not synced.
+
 `session_changed`, `context_changed`, `pane_changed`, `not_at_rest`, `not_orphan`,
 `holding_changed`, `first_changed`, `block_changed`, `already_told`, `parent_busy`,
 `recipient_busy`, `kept_elsewhere` and `holding` are gone. Each was a guard failing under a name of
@@ -870,8 +917,10 @@ its own, or a repeat that operations now answer as `done`, `already`.
 
 A verb about a pane on a linked machine is carried to the daemon that runs it, with every field and
 guard, the use's id, the try's number, its deadline and the time it has left, and its ending comes
-back under that number (4.4). A cancel carries the same id, number and deadline. This holds for all
-six verbs and for cancel, from a plugin and from a program alike. The daemon that was asked never
+back under that number (4.4). A cancel carries the same id, number and deadline. This holds for
+every verb of 4.1 and for cancel, from a plugin and from a program alike, except the four requests
+4.1 says a program keeps as they were. `new` is carried to the daemon its `machine` names, and
+`canvas_open` to the daemon that runs the pane it is opened `beside`. The daemon that was asked never
 acts on such a pane and checks none of its guards, and the daemon that acts never hears the
 operation's name, only the use's id. Today a post with guards whose group is kept elsewhere, a
 `tell_maker` from a far helper, and a `close_orphan` with its guard are refused at the daemon that
@@ -1015,8 +1064,9 @@ work stands. The call never returns `nil, reason`. Wrong arguments raise a Lua e
 |---|---|
 | `submission` | a number the daemon gave this try, which its ending also carries |
 | `operation` | its operation |
-| `intent` | the verb: `compact`, `clear`, `type`, `close`, `post`, `ring` |
-| `pane` | the pane it is about, when it is about one |
+| `intent` | the verb, by its name in 4.1 |
+| `pane` | the pane it is about, when it is about one. For `new` and `canvas_open`, the pane it made, once it ended `done` |
+| `callsign`, `revision`, `program`, `killed`, `typed` | what a `done` verb made or did (4.5) |
 | `outcome` | nil while it is in flight, then one of 4.5's words |
 | `reason`, `guard` | with every outcome but `done` |
 | `step` | for a compact or clear that did not end `done`: `line` or `then` |
@@ -1096,6 +1146,19 @@ where `pane:intent` reads it and a repeated call returns it. A compact with a `t
 once, after the prompt or at the step that failed. A plugin that only repeats its calls from a watch
 needs no listener for it. The listener is for logging, and for the plugin that submits once from an
 action.
+
+The verbs after `ring` are functions that take the pane as a record, an id or a callsign:
+
+    local made = muster.pane.new{ operation = "reviewer", helper_of = pane, await = true,
+      command = { "acc", "--model", "opus" } }
+    muster.pane.rename(made.pane, "reviewer")
+    muster.canvas.open{ operation = "report", kind = "markdown", body = report, beside = pane }
+
+`muster.canvas.read(pane)` is a read and no verb: it takes no operation and no guards, and returns
+the document as it was last written, with its `revision`, `kind`, `body` and `title`, and an
+image's `image_type`. It returns nil and a reason for a pane with no canvas to read: `no_pane`,
+`cannot` for a pane that holds no canvas, and `unreachable` for a canvas on another machine, which
+a plugin cannot read.
 
 `muster.retry` is gone, and with it the re-delivery of an ending that was already heard.
 
@@ -1410,7 +1473,8 @@ of `docs/lua-plugins.md` for options and result fields.
 | `api.subscribe`, `api.read_pane` | today | |
 | `api.operation` | new | takes `operation` and reads how it stands without submitting anything: `none`, `queued`, `started`, `done`, `unknown`, or the ending it is remembered with (4.4). It is asked of the daemon the verb was sent to, and its answer has two parts. `ending` is what the caller was told of the last try, from the binding, and is absent while that try is in flight. `record` is what the daemon that acts holds for the use, with its try number, and is absent when that daemon cannot be asked. A caller that missed an ending, or was told `unknown` with `no_answer`, reads how the work really stands from `record`. The read begins no try. When it finds the ending of the try in flight, the daemon that was asked takes that ending as rule 4 of 4.4 takes any, so `ending` and a later repeat cannot disagree |
 | `api.cancel` | new | takes `operation`, and is asked of the same daemon (4.4) |
-| `pane.new`, `pane.reopen`, `pane.new_canvas`, `pane.write_canvas`, `pane.read_canvas`, `pane.restart`, `pane.send` | today | |
+| `pane.new`, `pane.reopen`, `pane.new_canvas`, `pane.write_canvas`, `pane.read_canvas`, `pane.restart`, `pane.send` | today | `pane.new` takes `env`, variables set for the pane's command |
+| `pane.rename`, `pane.color`, `pane.set_quiet`, `pane.set_seen`, `pane.set_hidden` | new | the verbs rename, color, quiet, mark_seen and mark_unread, and hide and show. Each takes `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered when it ends |
 | `pane.compact`, `pane.clear` | today | take `operation`, `expect`, `unless`, `give_up_after_ms` (section 4). `Guards` is rewritten to match 4.3 |
 | `pane.type` | new | `pane.type_when_ready` under the name the verb has, with the same fields |
 | `pane.close` | today | takes `operation`, `expect`, `unless`, `with_parent` |
@@ -1424,9 +1488,10 @@ of `docs/lua-plugins.md` for options and result fields.
 In a schema, `expect` is a message with one `optional` field for each field of 4.3 and a list,
 `absent`, of the fields expected absent.
 
-Section 4's `operation` is taken by the six verbs' requests and by nothing else. An action or a
-command takes none: the verbs its handler calls carry their own, and a program that lost an
-action's answer has no way to ask for it again. The requests marked today that already carry a
+Section 4's `operation` is taken by the requests of the first six verbs and by the five requests
+that set something about a pane, and by nothing else. An action or a command takes none: the verbs
+its handler calls carry their own, and a program that lost an action's answer has no way to ask for
+it again. The requests marked today that already carry a
 request id of their own, `pane.new` among them, keep it, and `api.operation` and `api.cancel` know
 nothing of those ids.
 
@@ -1442,7 +1507,8 @@ and the answer carries `standing` and the `submission` number its ending will ca
 | REFUSED | | not taken up, or a repeat of work remembered with another ending, which the answer carries |
 
 How a queued verb ends later is an event (6.2), and a client that missed the event asks
-`api.operation`. Close, post and ring are answered when they end. `pane.compact` and `pane.clear`
+`api.operation`. Close, post, ring and the five requests that set something about a pane are
+answered when they end. `pane.compact` and `pane.clear`
 asked without an `operation` behave as today.
 
 Gone from the schema: `pane.type_when_ready`, `pane.close_orphan`, `msg.wake_again`,

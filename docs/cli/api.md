@@ -188,7 +188,9 @@ dismissing a notification read nothing for the human.
 
 Makes a pane as `muster pane new --run` does: a command in a directory, which must be absolute, in
 a tab of its own and hidden if asked. As a helper of another pane it is hidden among its parent's
-helpers, quiet unless asked otherwise, and in its parent's directory unless given one.
+helpers, quiet unless asked otherwise, and in its parent's directory unless given one. Since 0.11,
+`env` sets variables for the command, and `Features.options` lists `pane.new.env` on a daemon
+that takes it.
 
 `machine`, a daemon's identity from `Source.daemon`, makes it on that machine: the answering
 daemon's own, or since 0.8 a machine linked to it ("Other machines"). It carries an operation id
@@ -383,6 +385,25 @@ Runs a plugin's CLI command from its `argv`, in `cwd`, as `muster <command>` doe
 `plugin.run_action`; without `pane`, a command that takes a pane argument acts on the one its
 arguments name. A command declared to run on its caller's daemon is refused when `caller_pane` is on
 another machine, with nothing run: ask the daemon that owns `caller_pane`.
+
+### pane.rename, pane.color, pane.set_quiet, pane.set_seen, pane.set_hidden
+
+Since 0.11, each sets one thing about a pane, as the CLI's `muster pane rename`, `color`, `quiet`,
+`seen` and `unread`, and `hide` and `show` do:
+
+| Request | Sets |
+|---|---|
+| `pane.rename` | `name`, or no name when it is left out |
+| `pane.color` | `color`, a terminal hue or `#rrggbb`, or no color when it is left out |
+| `pane.set_quiet` | `quiet`: nothing about a quiet pane interrupts the person |
+| `pane.set_seen` | `seen`: true marks the pane's finish seen, and false marks an idle agent's finish unread |
+| `pane.set_hidden` | `hidden`: true moves the pane to a hidden tab of its own with its agent running, and false shows the tab that holds it |
+
+Each is a verb a plugin shares (`docs/contracts.md`, section 4). It takes `guards` with `expect`
+and `unless = holding`, is bound to an operation ("Operations on verbs"), and is answered when it
+ends: DONE, ALREADY_SO when the pane was already so, or REFUSED with the reason word. Marking
+unread is refused `busy` for an agent that is not idle and `no_agent` for a pane that runs none.
+One about a pane on a linked machine is carried to the daemon that runs the pane.
 
 ### pane.restart
 
