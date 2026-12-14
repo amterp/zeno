@@ -996,7 +996,7 @@ fn bring_back(
     helpers_of: Option<&PaneId>,
     after: Option<&TabId>,
 ) -> Result<(), Refusal> {
-    let named = helpers_of.and_then(parent).map(|parent| making::helpers_tab(&parent.name));
+    let parent_name = helpers_of.and_then(parent).map(|parent| parent.name);
     let parts: Vec<(DaemonId, Option<String>)> = {
         let mut session = poison::lock(&SESSION, "session");
         let parts = session
@@ -1005,9 +1005,12 @@ fn bring_back(
             .filter_map(|(daemon, backend)| {
                 let mirror = poison::lock(&backend.mirror, "mirror");
                 let part = mirror.tab(tab).filter(|part| part.hidden)?;
-                let name = named.clone().filter(|name| {
-                    part.generation <= making::HELPERS_TAB_GENERATION
-                        && part.label.as_ref() != Some(name)
+                let name = parent_name.as_deref().and_then(|parent_name| {
+                    making::restored_helpers_tab_label(
+                        parent_name,
+                        part.label.as_deref(),
+                        part.generation,
+                    )
                 });
                 Some((daemon.clone(), name))
             })

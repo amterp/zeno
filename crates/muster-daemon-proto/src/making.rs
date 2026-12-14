@@ -121,6 +121,16 @@ pub fn new_tab(tab: String, hidden: bool) -> placement::Where {
     })
 }
 
+/// The label a parent's helpers' tab takes when shown, or `None` when a person renamed it or it
+/// already carries the parent's current name.
+pub fn restored_helpers_label(parent_name: &str, current: Option<&Label>) -> Option<Label> {
+    let text = current.and_then(|label| label.text.as_deref());
+    let generation = current.map_or(0, |label| label.generation);
+    muster_core::making::restored_helpers_tab_label(parent_name, text, generation).map(|name| {
+        Label { text: Some(name), generation: muster_core::making::HELPERS_TAB_GENERATION }
+    })
+}
+
 /// A new tab of its own, hidden or not, or for a hidden helper the tab its parent's helpers share,
 /// named for the parent by `parent`, when there is one.
 fn in_a_tab(hidden: bool, parent: Option<&str>, tab: String) -> placement::Where {

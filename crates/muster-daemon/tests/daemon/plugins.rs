@@ -3260,6 +3260,108 @@ fn a_plugin_makes_a_pane_once_for_an_operation_and_hears_which() {
     assert!(held.tabs.iter().any(|tab| tab.hidden), "a helper is made hidden");
 }
 
+const SHOWER_MANIFEST: &str = "name = \"shower\"\nversion = \"1.0.0\"\napi = \"0.5\"\n";
+
+const SHOWER_INIT: &str = r#"
+muster.action("show", { title = "Show", pane = "required" }, function(ctx)
+  local ended = muster.pane.show(ctx.pane, { await = true })
+  return ended.outcome .. "|" .. tostring(ended.reason or "")
+end)
+"#;
+
+/// Showing a helper from Lua restores its helpers' tab label to the parent's current name when
+/// only Muster has named the tab, and keeps a person's custom tab name.
+#[test]
+fn lua_pane_show_restores_a_helpers_tab_label_unless_renamed_by_a_person() {
+    let files: &[(&str, &str)] = &[("plugin.toml", SHOWER_MANIFEST), ("init.lua", SHOWER_INIT)];
+    let daemon = Daemon::start_detecting_with_plugins(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("shower", files)],
+    );
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, helper("h1", "p1", among_helpers("t2", "p1's helpers")));
+
+    expect(
+        &mut control,
+        pane(pane_request::Request::Rename(pane_request::Rename {
+            pane: "p1".into(),
+            name: Some("integrator".into()),
+            ..Default::default()
+        })),
+        proto::Outcome::Done,
+    );
+
+    let show = |pane: &str| {
+        let run = api::RunPluginAction {
+            action: "shower.show".to_string(),
+            args_json: "{}".to_string(),
+            pane: Some(pane.to_string()),
+            caller_pane: None,
+        };
+        let request = api::plugin_request::Request::RunAction(run);
+        let asked = daemon
+            .api()
+            .ask(api::request::Request::Plugin(api::PluginRequest { request: Some(request) }));
+        match asked.answer.detail {
+            Some(api::answer::Detail::PluginActionOutcome(outcome)) => outcome.stdout,
+            other => panic!("no action outcome: {other:?}"),
+        }
+    };
+
+    assert_eq!(show("h1"), "done|");
+    let shown =
+        snapshot(&mut control).tabs.into_iter().find(|tab| tab.tab == "t2").expect("helpers tab");
+    assert!(!shown.hidden);
+    assert_eq!(
+        shown.label.as_ref().and_then(|label| label.text.as_deref()),
+        Some("integrator's helpers"),
+        "{shown:?}"
+    );
+    assert_eq!(
+        shown.label.as_ref().map(|label| label.generation),
+        Some(muster_core::making::HELPERS_TAB_GENERATION)
+    );
+
+    // Person renames the tab (generation > HELPERS_TAB_GENERATION), hides it, and renames p1.
+    expect(
+        &mut control,
+        tab(proto::tab_request::Request::Rename(proto::tab_request::Rename {
+            tab: "t2".into(),
+            label: Some(proto::Label { text: Some("my helpers".into()), generation: 2 }),
+        })),
+        proto::Outcome::Done,
+    );
+    expect(
+        &mut control,
+        tab(proto::tab_request::Request::SetHidden(proto::tab_request::SetHidden {
+            tab: "t2".into(),
+            hidden: true,
+            label: None,
+        })),
+        proto::Outcome::Done,
+    );
+    expect(
+        &mut control,
+        pane(pane_request::Request::Rename(pane_request::Rename {
+            pane: "p1".into(),
+            name: Some("director".into()),
+            ..Default::default()
+        })),
+        proto::Outcome::Done,
+    );
+
+    assert_eq!(show("h1"), "done|");
+    let shown =
+        snapshot(&mut control).tabs.into_iter().find(|tab| tab.tab == "t2").expect("helpers tab");
+    assert!(!shown.hidden);
+    assert_eq!(
+        shown.label.as_ref().and_then(|label| label.text.as_deref()),
+        Some("my helpers"),
+        "person-renamed helpers tab must keep its label: {shown:?}"
+    );
+}
+
 const DRAWER_MANIFEST: &str = "name = \"drawer\"\nversion = \"1.0.0\"\napi = \"0.5\"\n";
 
 /// An action that opens a canvas beside its pane, writes it, and reads it back.

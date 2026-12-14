@@ -961,8 +961,16 @@ impl Session {
         if !self.tabs[tab].hidden {
             return Reply::already();
         }
+        let label = self
+            .pane_index(pane)
+            .and_then(|held| self.panes[held].record.parent.as_deref())
+            .and_then(|parent| self.pane_index(parent))
+            .and_then(|parent| self.panes[parent].record.name_or_callsign())
+            .and_then(|parent_name| {
+                proto::making::restored_helpers_label(parent_name, Some(&self.tabs[tab].label))
+            });
         let tab = self.tabs[tab].name.clone();
-        self.set_tab_hidden(tab_request::SetHidden { tab, hidden: false, label: None })
+        self.set_tab_hidden(tab_request::SetHidden { tab, hidden: false, label })
     }
 
     pub(super) fn set_tab_hidden(&mut self, set: tab_request::SetHidden) -> Reply {

@@ -18,6 +18,19 @@ pub fn helpers_tab(parent: &str) -> String {
 /// Muster may give it the parent's current one.
 pub const HELPERS_TAB_GENERATION: u64 = 1;
 
+/// The label a parent's helpers' tab takes when brought forward: the parent's current name,
+/// unless a person has renamed the tab (raising its generation above [`HELPERS_TAB_GENERATION`])
+/// or it already carries that name.
+pub fn restored_helpers_tab_label(
+    parent_name: &str,
+    current_label: Option<&str>,
+    current_generation: u64,
+) -> Option<String> {
+    let name = helpers_tab(parent_name);
+    let keep = current_generation > HELPERS_TAB_GENERATION || current_label == Some(name.as_str());
+    (!keep).then_some(name)
+}
+
 /// A daemon was asked to make `pane` and never said what came of it, for `detail`.
 ///
 /// Worded so that nobody reads it as a refusal, because the one thing a caller must not do with

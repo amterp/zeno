@@ -1081,20 +1081,12 @@ fn helpers_label(
     parent: &str,
     tab: &daemon_proto::Tab,
 ) -> Option<daemon_proto::Label> {
-    let name = held
+    let parent_name = held
         .panes
         .iter()
         .find(|held| held.pane == parent)
-        .and_then(daemon_proto::Pane::name_or_callsign)
-        .map(muster_core::making::helpers_tab)?;
-    let renamed = tab.label.as_ref().is_some_and(|label| {
-        label.generation > muster_core::making::HELPERS_TAB_GENERATION
-            || label.text.as_ref() == Some(&name)
-    });
-    (!renamed).then_some(daemon_proto::Label {
-        text: Some(name),
-        generation: muster_core::making::HELPERS_TAB_GENERATION,
-    })
+        .and_then(daemon_proto::Pane::name_or_callsign)?;
+    making::restored_helpers_label(parent_name, tab.label.as_ref())
 }
 
 /// Shows a parent's hidden helpers together, or with `hidden` hides them again: a window's Show
