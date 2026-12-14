@@ -1040,6 +1040,15 @@ impl Pane for Observed<'_> {
         terminal.text(0, terminal.rows().saturating_sub(1))
     }
 
+    fn drawn_and_typed(&mut self) -> (String, String) {
+        let grid = {
+            let screen = self.io.screen();
+            let terminal = screen.terminal();
+            terminal.viewport(terminal.columns(), terminal.rows())
+        };
+        crate::messages::views(&grid)
+    }
+
     fn title(&self) -> String {
         self.io.screen().terminal().title()
     }

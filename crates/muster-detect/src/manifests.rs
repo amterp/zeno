@@ -823,6 +823,12 @@ impl Manifests {
         self.entry(agent)?.manifest.prompt(input, typed)
     }
 
+    /// The rows above the agent's prompt, when its screen is the agent idle at it
+    /// ([`Manifest::above_prompt`]).
+    pub(crate) fn above_prompt<'a>(&self, agent: &Agent, input: Input<'a>) -> Option<&'a str> {
+        self.entry(agent)?.manifest.above_prompt(input)
+    }
+
     /// What the prompt holds of an agent at work, when its screen is the agent working with its
     /// prompt showing ([`Manifest::prompt_at_work`]); none when it is anything else, or the
     /// agent has no manifest.

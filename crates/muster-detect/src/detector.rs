@@ -19,7 +19,7 @@
 use std::time::{Duration, Instant};
 
 use crate::identify::probe;
-use crate::manifest::Detection;
+use crate::manifest::{Detection, Prompt};
 use crate::process::{Processes, homebrew_upgrade};
 use crate::{Agent, Input, Manifests, Moment, State, screen_text, title};
 
@@ -78,6 +78,11 @@ pub trait Pane {
 
     /// The active screen's rows, as `muster_vt::Terminal::text(0, rows - 1)` reads them.
     fn screen_text(&mut self) -> String;
+
+    /// The screen as detection reads it, and the same screen with every cell nobody typed
+    /// blanked, as [`Manifest::prompt`](crate::Manifest::prompt) takes them. Much slower than
+    /// [`Pane::screen_text`], since it reads every cell's style.
+    fn drawn_and_typed(&mut self) -> (String, String);
 
     /// The terminal's title, as the program in the pane last set it.
     fn title(&self) -> String;
@@ -722,12 +727,14 @@ impl Detector {
         } else {
             let title = self.current_title(pane);
             let progress = pane.progress();
-            let detection = manifests.detect(
-                agent.as_ref(),
-                Input { screen: &content, title: &title, progress: &progress },
-            );
+            let input = Input { screen: &content, title: &title, progress: &progress };
+            let detection = manifests.detect(agent.as_ref(), input);
             if detection.skip_state_update {
                 return self.covered_prompt(agent, &detection, manifests).or(emitted);
+            }
+            if let Some(agent) = agent.as_ref() {
+                let idle = detection.state == State::Idle && detection.rule.is_some();
+                self.weigh_prompt(agent, idle.then_some(input), pane, manifests, now);
             }
             detection
         };
@@ -799,6 +806,40 @@ impl Detector {
         detection
     }
 
+    /// Lets go of a working report once `idle`, a screen the rules read idle, has stayed at an
+    /// empty prompt for long enough ([`Reporting::at_prompt`]): the turn ended and no hook said
+    /// so.
+    ///
+    /// Typed text keeps the report. With a draft in its prompt, Claude Code draws nothing the
+    /// rules can read while it streams text, so a working agent looks idle there
+    /// (`docs/observations/claude-code-2.1.347.md`).
+    fn weigh_prompt(
+        &mut self,
+        agent: &Agent,
+        idle: Option<Input<'_>>,
+        pane: &mut impl Pane,
+        manifests: &Manifests,
+        now: Moment,
+    ) {
+        let working = self.reporting.last().is_some_and(|(state, _)| state == State::Working);
+        let at_prompt = idle
+            .filter(|_| working)
+            .and_then(|input| Some((input, manifests.above_prompt(agent, input)?)));
+        let Some((input, above)) = at_prompt else {
+            self.reporting.left_prompt();
+            return;
+        };
+        if !self.reporting.at_prompt(above, now) {
+            return;
+        }
+        let (drawn, typed) = pane.drawn_and_typed();
+        let input = Input { screen: &drawn, ..input };
+        if manifests.prompt(agent, input, &typed) == Some(Prompt::Empty) {
+            self.reporting.retire_working(agent);
+        }
+        self.reporting.left_prompt();
+    }
+
     fn covered_prompt(
         &mut self,
         agent: Option<Agent>,
@@ -806,6 +847,7 @@ impl Detector {
         manifests: &Manifests,
     ) -> Option<Publication> {
         self.prompt_covered_by = screen_cover(manifests, agent.as_ref(), detection);
+        self.reporting.left_prompt();
         self.pending_idle.clear();
         self.conclude(agent, self.published.state, StateSource::Screen)
     }

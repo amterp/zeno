@@ -472,6 +472,20 @@ impl Manifest {
         read_prompt(rule, &mut screen, typed)
     }
 
+    /// The rows above the prompt of an agent idle at it, which hold its last turn: the prompt and
+    /// the status lines below it are left out. None when the screen is anything else, or when a
+    /// pane is too short to show more than the row touching the prompt, which can be its frame.
+    pub(crate) fn above_prompt<'a>(&self, input: Input<'a>) -> Option<&'a str> {
+        let mut screen = Screen::new(input, &self.regions);
+        let rule = self.decide(&mut screen, true).filter(|rule| rule.state == State::Idle)?;
+        let marker = rule.prompt.as_ref()?;
+        let (start, region) = prompt_region(rule, &mut screen)?;
+        let above = &input.screen[..start];
+        let found = region.lines().any(|line| marker.is_match(line));
+        let (turn, _) = above.strip_suffix('\n')?.rsplit_once('\n')?;
+        (found && !turn.trim().is_empty()).then_some(above)
+    }
+
     /// What the prompt holds of an agent at work, for an agent that takes what is typed while
     /// it works into the turn it is running; none when the screen is anything else.
     ///
@@ -522,16 +536,20 @@ impl Manifest {
     }
 }
 
+/// Where on the screen the region holding `rule`'s prompt starts, and the region.
+fn prompt_region<'a>(rule: &Rule, screen: &mut Screen<'a, '_>) -> Option<(usize, &'a str)> {
+    let region = screen.slice(rule.prompt_region.unwrap_or(rule.region), false);
+    let screen = screen.text();
+    let start = (region.as_ptr() as usize).checked_sub(screen.as_ptr() as usize)?;
+    (start + region.len() <= screen.len()).then_some((start, region))
+}
+
 /// What the prompt holds, on a screen `rule` decides: read from the line its marker is found
 /// on, in its prompt region, to the region's end.
 fn read_prompt(rule: &Rule, screen: &mut Screen<'_, '_>, typed: &str) -> Option<Prompt> {
     let marker = rule.prompt.as_ref()?;
-    let region = screen.slice(rule.prompt_region.unwrap_or(rule.region), false);
+    let (start, region) = prompt_region(rule, screen)?;
     let screen = screen.text();
-    let start = (region.as_ptr() as usize).checked_sub(screen.as_ptr() as usize)?;
-    if start + region.len() > screen.len() {
-        return None;
-    }
     let first = screen[..start].matches('\n').count();
     let count = region.lines().count();
     let drawn: Vec<&str> = screen.lines().skip(first).take(count).collect();

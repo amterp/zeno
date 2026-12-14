@@ -80,6 +80,10 @@ if the status line keeps repainting. The completion leaves a newer turn's workin
 force, including a turn started by queued input. An automatic compaction can happen mid-turn,
 so its hook reports the context change alone.
 
+A turn can also end with no hook to say so. Muster then lets the working state go once Codex has
+been at an empty composer for ten seconds with nothing above it changing, whatever the status line
+does.
+
 `SessionStart` also reports the session's id, which lets Muster resume it after a restart. It
 needs nothing installed, since `muster-daemon report` reads the id out of the hook's input itself.
 Wakes are typed into Codex's visible composer. A draft holds the wake until it is sent or cleared;

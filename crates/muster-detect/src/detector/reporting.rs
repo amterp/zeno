@@ -16,6 +16,10 @@ use crate::{Agent, Moment, State};
 /// animates something - Claude Code a spinner and a timer - and one interrupted mid-turn, which
 /// no hook reports, sits still at its prompt. This asks only that the screen move, not that any
 /// rule match it, so it holds when the rules do not.
+///
+/// A status line that shows the time moves the screen for as long as the pane lives, so a working
+/// report also stops counting after this long at an empty prompt with nothing above it changing
+/// ([`Reporting::at_prompt`]).
 pub(crate) const QUIET: Duration = Duration::from_secs(10);
 
 /// A blocked or idle report the rules have read the same way stops counting once they have read
@@ -112,6 +116,10 @@ pub(crate) struct Reporting {
     blocker_since: Option<Moment>,
     /// Since when no rule matched any screen they read.
     unmatched_since: Option<Moment>,
+    /// Whether the rules have read this agent as working.
+    read_working: bool,
+    /// Since when the rules have read the agent idle at its prompt with these rows above it.
+    at_prompt: Option<(Moment, String)>,
     /// Since when a working report has counted without a break.
     working_since: Option<Moment>,
     unreadable: Option<UnreadableReason>,
@@ -119,6 +127,7 @@ pub(crate) struct Reporting {
 
 impl Reporting {
     pub(crate) fn report(&mut self, agent: Agent, state: State, now: Moment) {
+        self.at_prompt = None;
         let confirmed = self.reading.is_some_and(|(read, _)| read == state);
         let report = SelfReport { agent, state, at: now, confirmed };
         if state == State::Blocked && !confirmed {
@@ -171,6 +180,7 @@ impl Reporting {
         if self.reading.is_none_or(|(read, _)| read != state) {
             self.reading = Some((state, now));
         }
+        self.read_working |= state == State::Working;
         if state == State::Blocked && visible {
             self.blocker_since.get_or_insert(now);
         } else {
@@ -188,6 +198,30 @@ impl Reporting {
         } else {
             self.unmatched_since.get_or_insert(now);
         }
+    }
+
+    /// Takes the rows above the agent's prompt each time the rules read it idle there, and
+    /// answers whether nothing but the prompt and the status lines below it has changed for
+    /// [`QUIET`] since the last report.
+    ///
+    /// The rows above the prompt hold the turn, and a harness at work moves something there or
+    /// draws what a rule reads as working. An update to the harness can break that rule, so this
+    /// is never so in a pane where the rules have not read the agent as working.
+    pub(crate) fn at_prompt(&mut self, above: &str, now: Moment) -> bool {
+        match &self.at_prompt {
+            Some((since, rows)) if rows == above => {
+                self.read_working && now.saturating_duration_since(*since) >= QUIET
+            }
+            _ => {
+                self.at_prompt = Some((now, above.to_string()));
+                false
+            }
+        }
+    }
+
+    /// The agent is not idle at its prompt, or the wait there starts over.
+    pub(crate) fn left_prompt(&mut self) {
+        self.at_prompt = None;
     }
 
     /// A dialog answered at `at` has gone from the screen: a blocked report from before then
@@ -210,6 +244,8 @@ impl Reporting {
         self.last_matched_rule = None;
         self.blocker_since = None;
         self.unmatched_since = None;
+        self.read_working = false;
+        self.at_prompt = None;
         self.working_since = None;
         self.active_seconds.clear();
         self.unreadable = None;
@@ -218,11 +254,12 @@ impl Reporting {
     /// The state the agent reported, while that still counts for `agent`, the agent the pane
     /// runs. A report stops counting when a newer one comes, when the pane's agent is not the
     /// one that reported (after [`UNCONFIRMED`] for one not yet identified), when the agent's
-    /// process has exited, for working after [`QUIET`] without output, and for blocked or idle
-    /// after [`DISAGREE`] of the rules reading otherwise once they have read it the same way, or
-    /// else after [`RESTLESS_SECONDS`] of output running. An unconfirmed idle report also
-    /// expires after [`DISAGREE`] with a visible dialog. A Stop hook can report idle as a
-    /// selector opens, before any idle screen can confirm the report.
+    /// process has exited, for working after [`QUIET`] without output or at an unchanging empty
+    /// prompt ([`Reporting::at_prompt`]), and for blocked or idle after [`DISAGREE`] of the rules
+    /// reading otherwise once they have read it the same way, or else after [`RESTLESS_SECONDS`]
+    /// of output running. An unconfirmed idle report also expires after [`DISAGREE`] with a
+    /// visible dialog. A Stop hook can report idle as a selector opens, before any idle screen
+    /// can confirm the report.
     ///
     /// A working report is set aside while the rules have read a prompt on screen for [`DISAGREE`], or
     /// from the moment it comes if the prompt was on screen already. A blocked report the rules
@@ -409,7 +446,11 @@ impl Reporting {
                 confirmed: report.confirmed,
             })
         };
+        let read_working = report
+            .as_ref()
+            .is_some_and(|report| report.state == State::Working && report.confirmed);
         Reporting {
+            read_working,
             report: report.and_then(resumed),
             pending: pending.and_then(resumed),
             last_output_at: output_ago.and_then(at),

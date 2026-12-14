@@ -8,6 +8,10 @@
 use super::*;
 use crate::process::{Job, Process};
 
+// Marked again for the check that no crate names a harness, which reads each file alone.
+#[cfg(test)]
+mod ended_turn;
+
 impl std::ops::Sub for Moment {
     type Output = Duration;
 
@@ -402,6 +406,8 @@ struct FakePane {
     content_seq: u64,
     input_at: Option<Moment>,
     screen: String,
+    /// The screen less what nobody typed, when that differs from `screen`.
+    typed: Option<String>,
     title: String,
     title_writes: u64,
     progress: String,
@@ -428,6 +434,10 @@ impl Pane for FakePane {
     fn screen_text(&mut self) -> String {
         self.screen_reads += 1;
         self.screen.clone()
+    }
+    fn drawn_and_typed(&mut self) -> (String, String) {
+        let typed = self.typed.as_ref().unwrap_or(&self.screen);
+        (self.screen.clone(), typed.clone())
     }
     fn title(&self) -> String {
         self.title.clone()
