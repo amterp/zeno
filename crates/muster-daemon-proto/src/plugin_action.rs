@@ -1,8 +1,9 @@
 use muster_core::AgentState;
-use muster_core::composition::DaemonId;
-use muster_core::plugin_action::{ActionPaneKind, ActionTab, ActionWhen};
+use muster_core::composition::{DaemonId, WindowName};
+use muster_core::mirror::backend::PaneId;
+use muster_core::plugin_action::{ActionPaneKind, ActionTab, ActionWhen, ActionWindow};
 
-use crate::{PluginActionStrings, PluginActionTab, PluginActionWhen};
+use crate::{PluginActionStrings, PluginActionTab, PluginActionWhen, PluginActionWindow};
 
 impl From<ActionWhen> for PluginActionWhen {
     fn from(when: ActionWhen) -> Self {
@@ -60,5 +61,25 @@ impl From<&ActionTab> for PluginActionTab {
 impl From<PluginActionTab> for ActionTab {
     fn from(tab: PluginActionTab) -> Self {
         Self { id: tab.id.into(), daemon: DaemonId::new(tab.daemon) }
+    }
+}
+
+impl From<&ActionWindow> for PluginActionWindow {
+    fn from(window: &ActionWindow) -> Self {
+        Self {
+            id: window.id.to_string(),
+            tab: window.tab.as_ref().map(Into::into),
+            pane: window.pane.as_ref().map(ToString::to_string),
+        }
+    }
+}
+
+impl From<PluginActionWindow> for ActionWindow {
+    fn from(window: PluginActionWindow) -> Self {
+        Self {
+            id: WindowName::new(window.id),
+            tab: window.tab.map(Into::into),
+            pane: window.pane.map(PaneId::new),
+        }
     }
 }

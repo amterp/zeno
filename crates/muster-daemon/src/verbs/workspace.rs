@@ -138,11 +138,11 @@ fn perform(
         | Change::WindowSetFrame { .. } => {
             let state = shared.workspace.now().map_err(|why| refused(Reason::Cannot, why))?;
             window::perform(shared, &state, change, |state| {
-                revalidate_guard(state, change, &before, guarded)
+                revalidate_guard(state, change, before.as_deref(), guarded)
             })
         }
         Change::TabFocus { tab } => update(shared, |_, state| {
-            revalidate_guard(state, change, &before, guarded)?;
+            revalidate_guard(state, change, before.as_deref(), guarded)?;
             state.focus_tab(&TabId::new(tab), None, now_ms())
         }),
         Change::PaneFocus { pane: id } => {
@@ -170,7 +170,7 @@ fn perform(
         }
         Change::TabReorder { tab, window, before: anchor, after, index } => {
             update(shared, |_, state| {
-                revalidate_guard(state, change, &before, guarded)?;
+                revalidate_guard(state, change, before.as_deref(), guarded)?;
                 state.reorder_tab(
                     &TabId::new(tab),
                     window.as_deref().map(WindowName::new).as_ref(),
@@ -182,7 +182,8 @@ fn perform(
         }
         _ => {
             let state = shared.workspace.now().map_err(|why| refused(Reason::Cannot, why))?;
-            revalidate_guard(&state, change, &before, guarded).map_err(state_refusal)?;
+            revalidate_guard(&state, change, before.as_deref(), guarded)
+                .map_err(|why| state_refusal(&why))?;
             layout::perform(shared, &state, change, pane)
         }
     }
@@ -261,10 +262,10 @@ fn validate(change: &Change) -> Result<(), Ending> {
 fn revalidate_guard(
     state: &WorkspaceState,
     change: &Change,
-    before: &Option<String>,
+    before: Option<&str>,
     guarded: bool,
 ) -> Result<(), Refused> {
-    if guarded && change.pane().is_none() && guard_pane(state, change) != *before {
+    if guarded && change.pane().is_none() && guard_pane(state, change).as_deref() != before {
         return Err(Refused::InvalidPlacement(
             "the guarded pane changed during the request".into(),
         ));
@@ -337,13 +338,13 @@ fn update(
     match session_workspace::change(shared, act) {
         Ok(true) => Ok(Ending::done()),
         Ok(false) => Ok(Ending::done().again()),
-        Err(NotChanged::Refused(why)) => Err(state_refusal(why)),
+        Err(NotChanged::Refused(why)) => Err(state_refusal(&why)),
         Err(NotChanged::HandingOver) => Err(refused(Reason::Cannot, session::HANDING_OVER)),
         Err(NotChanged::Off(why) | NotChanged::Malformed(why)) => Err(refused(Reason::Cannot, why)),
     }
 }
 
-fn state_refusal(why: Refused) -> Ending {
+fn state_refusal(why: &Refused) -> Ending {
     let reason = match why {
         Refused::NoSuchPane(_) => Reason::NoPane,
         Refused::NoSuchTab(_) => Reason::NoTab,
@@ -481,7 +482,7 @@ fn local_part(shared: &Shared, mut ask: TabPartRequest) -> TabPartReply {
         create.directory = Some(held.cwd).filter(|cwd| !cwd.is_empty());
         create.directory_inherited = create.directory.is_some();
     }
-    let starting = session.preparing(create);
+    let starting = session.preparing(*create);
     drop(session);
     let mut starting = match starting {
         Ok(starting) => starting,

@@ -195,9 +195,9 @@ tabs it kept. Going to one of its tabs, `muster tab focus <TAB>`, reopens a clos
 it is closed; with no name it closes the window this command is about. The last window open is
 refused rather than closed, because closing it would quit Muster - `cmd+q` does that.
 
-With no app running, `window new` and `window reopen` start one. Quitting is not closing: every
-window open when Muster quits, or crashes, opens again at the next launch, and only a window you
-close stays closed.
+The workstation daemon can record `window new`, `window focus NAME` and `tab focus TAB` while the
+app is off. The next attach shows the result. `window reopen` starts the app when it is off.
+Every window open when Muster quits or crashes opens again at the next launch.
 
 Names are not a window's: every window calls the same pane the same thing, because a name is the
 daemon's. Tabs are a window's, and that follows from the daemon's rule rather than the window's -
@@ -205,8 +205,9 @@ one bridge may draw a pane, so a pane one window is drawing is a pane another ca
 same time. Which window holds each tab is written down in the install's state directory,
 `~/.muster/state/<install>/holding/tabs.toml`, for the next launch to read.
 
-A pane moves to another window with its tab, `muster tab move --tab <TAB> --window <WINDOW>`, and
-never to another machine: a pane is a process and it lives where it lives.
+A pane moves to another window with its tab, `muster tab move --tab <TAB> --window <WINDOW>`.
+`muster tab reorder TAB --before ANCHOR` and `--after ANCHOR` change the order within a window.
+Add `--window WINDOW` to place the tab in another window. Pane processes stay on their daemons.
 
 Muster puts `~/.muster/bin` at the front of the `PATH` of every pane it makes, which is why
 `muster` is there to run at all. That directory holds a link to the command belonging to the

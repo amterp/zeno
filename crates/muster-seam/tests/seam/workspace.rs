@@ -1215,7 +1215,7 @@ fn a_workspace_close_waits_for_the_shell_to_accept_it() {
             assert!(matches!(answered.outcome(), api::Outcome::Done | api::Outcome::AlreadySo));
             let closed = quiet(&mut control);
             assert!(!window(&closed, "window-2").open);
-            assert_eq!(tabs_of(&closed, "window-2"), [second.clone()]);
+            assert_eq!(tabs_of(&closed, "window-2"), std::slice::from_ref(&second));
         } else {
             assert_eq!(answered.outcome(), api::Outcome::Refused);
             assert!(answered.answer.reason.contains("sheet"), "{:?}", answered.answer);

@@ -189,21 +189,28 @@ Under `--json` it is `{"windows": [...]}`, each with `window`, `open`, `here`, `
 ## Opening and closing windows
 
 `muster window new` opens another window and prints its name. A window asked for holds nothing of
-another window's, so it asks for a new tab on the first machine on this computer that the config
-names. `--daemon ID` asks that machine instead, by its id as `daemons[]` names it; one still
-attaching opens the window empty, and its tab arrives when the machine answers. `--tab TAB` opens
-the window onto that tab, which moves out of whichever window held it, open or closed, and no new
-tab is made. A machine or a tab the app has not got is refused, and so is an open window's only
-tab, which would leave that window showing nothing. With no app running, Muster is started as a
-plain launch would start it, reopening its windows, and then asked.
+another window's, so it asks the workstation for a new tab. Use `--daemon ID` to put the first tab
+on another attached machine, by the ID in `daemons[]`. Use `--tab TAB` to move an existing tab
+into the new window. Taking the only tab of an open window is refused. With the app off, the
+workstation daemon can record the new window and its tab. The next app attach shows it.
 
 `muster window close NAME` closes a window as its close button does: it keeps its tabs, its agents
 keep running, and `--closed` lists it. It prints the name once the window has closed. With no name
 it is the window this command is about, as `--window` would name it. Closing a window already
 closed changes nothing and succeeds. The last window open is refused rather than closed, because
 closing it is a quit; `cmd+q` quits, and every window comes back on the next launch. A window with
-a sheet up in it cannot close until the sheet is answered: the command says so after 30 seconds,
-and asking again once it is answered closes it.
+a modal sheet up in it refuses the workspace close. Once the sheet is answered, the close can be
+asked again.
+
+`muster window focus NAME` brings that window forward, reopening it if closed. `muster tab focus
+TAB` also selects its tab. Both can record their selection while the app is off and show it
+on the next attach.
+
+`muster window set-frame NAME --x X --y Y --width W --height H` records a window's position and
+size in logical points from the primary display's top left. Add `--display ID` to record its
+display. The app fits the window onto a reachable display when needed and keeps the recorded
+rectangle. macOS supports recording a frame headlessly. Platforms that cannot position windows
+refuse the request.
 
 ## panes[]
 

@@ -400,7 +400,7 @@ fn workspace_calls_submit_typed_intents_and_resume_with_the_created_ids() {
     use muster_lua::workspace::Change;
 
     let mut bench = Bench::running(
-        r#"
+        r"
 muster.on('pane.opened', function(ev)
   muster.pane.focus(ev.pane)
   muster.pane.move(ev.pane, {tab = 'second', split = 'left'})
@@ -419,7 +419,7 @@ muster.action('make', {title = 'Make a tab'}, function()
   local made = muster.tab.new{window = 'window-2', operation = 'make', await = true}
   return made.tab .. ' ' .. made.pane
 end)
-"#,
+",
     );
     bench.pane("otter");
     assert_eq!(errors(&bench), Vec::<String>::new());
@@ -467,7 +467,7 @@ fn window_calls_submit_intents_and_creation_returns_the_window_id() {
     use muster_lua::workspace::Change;
 
     let mut bench = Bench::running(
-        r#"
+        r"
 muster.on('pane.opened', function()
   muster.window.close('window-1')
   muster.window.focus('window-2')
@@ -480,7 +480,7 @@ muster.action('make', {title = 'Make a window'}, function()
   local made = muster.window.new{tab = 'second', operation = 'make', await = true}
   return made.window
 end)
-"#,
+",
     );
     bench.pane("otter");
     assert_eq!(errors(&bench), Vec::<String>::new());

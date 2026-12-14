@@ -3848,6 +3848,26 @@
       }
     },
     {
+      "name": "focus a recorded window",
+      "why": "Focus changes the workstation's selection and can reopen a closed window.",
+      "given": {
+        "argv": ["window", "focus", "window-2"]
+      },
+      "expect": {
+        "answers_here": {"verb": "window.focus", "window": "window-2"}
+      }
+    },
+    {
+      "name": "set a frame with a negative coordinate",
+      "why": "A display to the left of the primary display has negative x coordinates.",
+      "given": {
+        "argv": ["window", "set-frame", "window-2", "--x", "-120", "--y", "5", "--width", "800", "--height", "600"]
+      },
+      "expect": {
+        "answers_here": {"verb": "window.set_frame", "window": "window-2"}
+      }
+    },
+    {
       "name": "a window to close can be named either way",
       "why": "`--window` names the window any command is about, so it names the one to close as the argument does. The same name twice is one window.",
       "given": {

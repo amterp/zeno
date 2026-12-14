@@ -272,6 +272,31 @@ const VERBS: &[Verb] = &[
         ],
     },
     Verb {
+        call: "muster.window.new",
+        options: items![
+            V05 "tab" "string" "Move this tab into the new window.";
+            V05 "machine" "string" "Daemon for the window's first tab. Pass either machine or tab.";
+        ],
+    },
+    Verb {
+        call: "muster.window.set_frame",
+        options: items![
+            V05 "display" "string" "Display ID from muster.displays().";
+        ],
+    },
+    Verb {
+        call: "muster.tab.new",
+        options: items![
+            V05 "window" "string" "Destination window. Defaults to the focused window.";
+            V05 "machine" "string" "Daemon for the first terminal.";
+            V05 "pane" "string" "Source pane for the daemon and working directory.";
+            V05 "directory" "string" "Absolute directory for the first terminal.";
+            V05 "run" "string" "Command to run in the first terminal.";
+            V05 "name" "string" "Name of the first pane.";
+            V05 "focus" "boolean" "Show the new tab and focus its window.";
+        ],
+    },
+    Verb {
         call: "muster.ring",
         options: items![
             V01 "member" "string" "Member to ring.";
@@ -428,11 +453,33 @@ const RECORDS: &[Record] = &[
         ],
     },
     Record {
+        name: "Workspace window",
+        fields: items![
+            V05 "id" "string" "Stable window ID.";
+            V05 "open" "boolean" "Whether the workspace records this window as open.";
+            V05 "title" "string" "Window title, when recorded.";
+            V05 "active_tab" "string" "ID of the window's shown tab, when it has one.";
+            V05 "frame" "table" "Recorded x, y, w and h in logical points from the primary display's top left.";
+            V05 "display" "string" "Display ID, when recorded.";
+            V05 "full_screen" "boolean" "Whether the window is full-screen.";
+        ],
+    },
+    Record {
+        name: "Workspace tab",
+        fields: items![
+            V05 "id" "string" "Stable tab ID.";
+            V05 "window" "string" "ID of the window holding this tab.";
+            V05 "name" "string" "Tab name, when set.";
+            V05 "color" "string" "Tab palette color or RGB value, when set.";
+            V05 "zoomed" "list of strings" "Ordered tiled pane IDs shown while zoomed. Empty when unzoomed.";
+        ],
+    },
+    Record {
         name: "Action menu options",
         fields: items![
             V05 "menus" "list of strings" "Use any of omni, pane, agent_row, and tab. Omit the list to use only omni. An empty list places the action in no menu.";
             V05 "when" "table" "Show the action when every predicate matches the menu's target. See Action menu predicates.";
-            V05 "run_on" "string" "Routing preference, pane by default or workstation. Workstation routing arrives with the workspace actions.";
+            V05 "run_on" "string" "Pane runs on the target daemon. Workstation runs keybinding, omni bar and menu invocations on the workstation daemon.";
         ],
     },
     Record {
@@ -452,10 +499,11 @@ const RECORDS: &[Record] = &[
         name: "Action context",
         fields: items![
             V01 "args" "map" "Named action arguments.";
-            V01 "pane" "Pane" "Pane this action is about, when given.";
+            V01 "pane" "Pane" "Pane this action is about. For a workstation action, the focused or clicked pane.";
             V02 "caller_pane" "Pane" "Pane the caller sits in, when known.";
-            V05 "tab" "string" "ID of the tab whose menu supplied the action.";
-            V05 "daemon" "string" "ID of the daemon that runs the tab action.";
+            V05 "tab" "string" "ID of the clicked tab or the tab holding a workstation action's pane.";
+            V05 "daemon" "string" "ID of the daemon holding the context pane or tab.";
+            V05 "window" "string" "ID of the window that invoked the workstation action.";
             V01 "interactive" "boolean" "The caller can interact with the action.";
             V01 "caller" "string" "Who invoked the action.";
         ],

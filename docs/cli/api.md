@@ -635,6 +635,12 @@ stays listed with its tabs, as it can be reopened onto them. A frame is in logic
 primary display's top left corner, and is the frame recorded for the window, which is not where
 it sits while the display it was on is unplugged.
 
+`WorkspaceRequest.Change` submits a window, tab or pane workspace verb with the same guards and
+operation ID as other verbs. A linked daemon forwards it to the workstation. The workstation
+keeps membership, order, focus and frames, and asks the daemon that owns the pane or tab to
+change its layout. A disconnected or older link refuses a request it cannot carry. See
+[Workspace verbs](../contracts.md#47-workspace-verbs) for the supported changes and their results.
+
 ## Other machines
 
 Since 0.8, a daemon whose Welcome lists the field `machines.linked` answers for every machine

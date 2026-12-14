@@ -14,7 +14,7 @@ use crate::plugin::Suspending;
 use crate::prompt::{MOST_WAITING, Prompt};
 use muster_core::diagnostics::LogLevel;
 use muster_core::intent::PluginLinkClick;
-use muster_core::plugin_action::ActionTab;
+use muster_core::plugin_action::{ActionRunOn, ActionTab, ActionWindow};
 use muster_msg::GroupDefaults;
 
 use crate::breaker::{self, Breaker};
@@ -355,6 +355,7 @@ pub struct Call {
     /// The pane the caller sits in, by its id.
     pub caller_pane: Option<String>,
     pub tab: Option<ActionTab>,
+    pub window: Option<ActionWindow>,
     pub link: Option<PluginLinkClick>,
     pub interactive: bool,
     pub caller: Caller,
@@ -370,6 +371,7 @@ impl Call {
             pane: None,
             caller_pane: None,
             tab: None,
+            window: None,
             link: None,
             interactive: false,
             caller,
@@ -4030,8 +4032,15 @@ impl Runtime {
                 ),
             );
         }
+        if call.window.is_some() && spec.run_on != ActionRunOn::Workstation {
+            return Ran::failed(
+                2,
+                format!("The action `{action}` is unavailable on the workstation."),
+            );
+        }
+        let window_pane = call.window.as_ref().and_then(|window| window.pane.as_ref());
         match (spec.pane, &call.pane, &call.link) {
-            (PaneUse::Required, None, None) => {
+            (PaneUse::Required, None, None) if window_pane.is_none() => {
                 return Ran::failed(
                     2,
                     format!("The action `{action}` needs a pane. Pass `--pane`."),
@@ -4407,8 +4416,17 @@ impl Runtime {
                 context.set("args", map_to_lua(lua, args)?)?;
                 context.set("pane", call.command_pane.as_deref().or(call.pane.as_deref()))?;
             }
-            context.set("caller_pane", call.caller_pane.as_deref())?;
-            if let Some(tab) = &call.tab {
+            let window = call.window.as_ref();
+            let window_pane = window
+                .and_then(|window| window.pane.as_ref())
+                .map(muster_core::mirror::backend::PaneId::as_str);
+            if let Some(window) = window {
+                context.set("window", window.id.as_str())?;
+                context.set("pane", window_pane)?;
+            }
+            context.set("caller_pane", call.caller_pane.as_deref().or(window_pane))?;
+            let tab = call.tab.as_ref().or_else(|| window.and_then(|window| window.tab.as_ref()));
+            if let Some(tab) = tab {
                 context.set("tab", tab.id.as_str())?;
                 context.set("daemon", tab.daemon.as_str())?;
             }

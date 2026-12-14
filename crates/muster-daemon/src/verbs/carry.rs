@@ -73,7 +73,6 @@ pub(super) fn acting_daemon(shared: &Shared, intent: &Intent) -> Result<String, 
             }
             Ok(home)
         }
-        Intent::Workspace { .. } => here(),
         // A machine is named as a pane's `source.daemon` names it, or by its name here.
         Intent::New { machine: Some(machine), .. }
             if !machine.is_empty() && *machine != shared.api.source().daemon =>
@@ -83,7 +82,7 @@ pub(super) fn acting_daemon(shared: &Shared, intent: &Intent) -> Result<String, 
                 None => linked(machine),
             }
         }
-        Intent::New { .. } => here(),
+        Intent::Workspace { .. } | Intent::New { .. } => here(),
         Intent::Post { .. } if intent.tells_person() && stale => {
             Err("a holding must be current to tell the person")
         }

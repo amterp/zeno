@@ -1,11 +1,18 @@
 use crate::AgentState;
-use crate::composition::DaemonId;
-use crate::mirror::backend::{Pane, PaneKind, PluginAction, PluginPaneUse, Tab, TabId};
+use crate::composition::{DaemonId, WindowName};
+use crate::mirror::backend::{Pane, PaneId, PaneKind, PluginAction, PluginPaneUse, Tab, TabId};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ActionTab {
     pub id: TabId,
     pub daemon: DaemonId,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ActionWindow {
+    pub id: WindowName,
+    pub tab: Option<ActionTab>,
+    pub pane: Option<PaneId>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -885,7 +885,29 @@ impl BackendChannel for DaemonBackend {
             caller: caller.into(),
             caller_pane: caller_pane.map(ToString::to_string),
             tab: tab.map(Into::into),
-            link: None,
+            ..Default::default()
+        }))
+    }
+
+    fn run_workstation_action(
+        &self,
+        action: &str,
+        args_json: &str,
+        caller: ActionCaller,
+        window: &muster_core::plugin_action::ActionWindow,
+    ) -> Result<PluginActionStep, Refusal> {
+        self.speaks_since(proto::version::WORKSTATION_ACTIONS, "run a workstation action")?;
+        let caller = match caller {
+            ActionCaller::Key => proto::PluginCaller::Key,
+            ActionCaller::OmniBar => proto::PluginCaller::Omni,
+            _ => return Err(Refusal::Declined("a workstation action needs a window".into())),
+        };
+        self.step_plugin_action(session_request::Request::RunPluginAction(proto::RunPluginAction {
+            action: action.to_string(),
+            args_json: args_json.to_string(),
+            caller: caller.into(),
+            window: Some(window.into()),
+            ..Default::default()
         }))
     }
 

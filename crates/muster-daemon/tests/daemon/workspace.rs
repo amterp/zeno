@@ -172,7 +172,7 @@ fn lua_reads_windows_tabs_displays_and_the_keyboard_from_the_workspace() {
     assert_eq!(
         eval(
             &mut control,
-            r#"
+            r"
 local focused = muster.window.focused()
 local tabs = muster.tabs()
 local closed = muster.windows()[2]
@@ -183,7 +183,7 @@ return {
   closed = {closed.id, closed.open, muster.tabs(closed.id)[1].window},
   display = {display.id, display.scale, display.primary, display.visible_frame.y}
 }
-"#,
+",
         ),
         serde_json::json!({
             "window": "window-1", "frame": {"x": 40.0, "y": 60.0, "w": 1400.0, "h": 900.0},
@@ -689,6 +689,7 @@ fn workspace_verb(
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "checks one workspace through several verbs and replays")]
 fn the_workstation_applies_tab_and_pane_verbs_with_no_app() {
     use api::workspace_request::{self as request, change::Request as Verb};
 
@@ -1020,7 +1021,7 @@ fn window_frame_validates_before_changing_presentation() {
         let chrome = record.presentation.as_ref().unwrap();
         assert!(chrome.full_screen && chrome.sidebar);
         assert_eq!(record.display_id.as_deref(), Some("side-screen"));
-        assert_eq!(chrome.frame.unwrap().x_points, -30.0);
+        assert_eq!(chrome.frame.unwrap().x_points.to_bits(), (-30.0_f64).to_bits());
     } else {
         assert_eq!(valid.answer.refusal(), api::Refusal::Unsupported);
         assert_eq!(now, old);

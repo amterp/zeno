@@ -364,30 +364,30 @@ impl WorkspaceState {
         created: Option<SavedTab>,
         at_ms: i64,
     ) -> Result<WindowName, Refused> {
-        let name = (1..)
+        let name = (1..=self.parts.windows.len() + 1)
             .map(|n| WindowName::new(format!("window-{n}")))
             .find(|name| self.window(name).is_none())
             .expect("the workspace has finitely many windows");
         self.change(|parts| {
-            let tab = match existing {
-                Some(tab) => {
-                    let holder = parts.windows.iter_mut().find(|window| window.holds(tab))
-                        .ok_or_else(|| Refused::NoSuchTab(tab.clone()))?;
-                    if holder.open && holder.tabs.len() == 1 {
-                        return Err(Refused::InvalidPlacement(format!(
-                            "{tab} is the only tab {} holds. Taking it would leave the window empty.",
-                            holder.window_id
-                        )));
-                    }
-                    holder.release(tab).ok_or_else(|| Refused::NoSuchTab(tab.clone()))?
+            let tab = if let Some(tab) = existing {
+                let holder = parts
+                    .windows
+                    .iter_mut()
+                    .find(|window| window.holds(tab))
+                    .ok_or_else(|| Refused::NoSuchTab(tab.clone()))?;
+                if holder.open && holder.tabs.len() == 1 {
+                    return Err(Refused::InvalidPlacement(format!(
+                        "{tab} is the only tab {} holds. Taking it would leave the window empty.",
+                        holder.window_id
+                    )));
                 }
-                None => {
-                    let tab = created.ok_or(Refused::NoWindows)?;
-                    for window in &mut parts.windows {
-                        window.release(&tab.id);
-                    }
-                    tab
+                holder.release(tab).ok_or_else(|| Refused::NoSuchTab(tab.clone()))?
+            } else {
+                let tab = created.ok_or(Refused::NoWindows)?;
+                for window in &mut parts.windows {
+                    window.release(&tab.id);
                 }
+                tab
             };
             let mut window = WindowRecord::new(name.clone());
             window.active_tab = Some(tab.id.clone());

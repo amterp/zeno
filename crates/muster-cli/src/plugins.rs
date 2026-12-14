@@ -1078,8 +1078,7 @@ fn daemon_run_action(
             pane,
             caller: daemon_proto::PluginCaller::Cli.into(),
             caller_pane,
-            tab: None,
-            link: None,
+            ..Default::default()
         }),
     )?;
     if answer.outcome() != daemon_proto::Outcome::Done {

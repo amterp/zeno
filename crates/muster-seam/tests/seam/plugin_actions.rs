@@ -280,3 +280,137 @@ fn from_socket_as(from_pane: &str, payload: request::Payload) -> Response {
 fn decoded(reply: &[u8]) -> Response {
     Response::decode(reply).expect("the core answers with a response this build knows")
 }
+
+#[test]
+fn workstation_actions_use_the_local_store_and_command_with_a_linked_pane() {
+    use muster::proto::{FocusTab, ReadWindow};
+    use muster_api::{self as api, event::Event as ApiEvent};
+    use muster_daemon_proto::{self as proto, msg_request};
+
+    let _turn = muster::testing::fresh_session();
+    muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
+    let near: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", WORKSTATION_ACTION)];
+    let far: &[(&str, &str)] = &[
+        ("plugin.toml", MANIFEST),
+        (
+            "init.lua",
+            r"
+muster.action('pane_route', {title = 'Pane route', pane = 'required'}, function(ctx)
+  return 'ran on ' .. ctx.pane.pane .. ' at the linked daemon'
+end)
+",
+        ),
+    ];
+    let laptop = Daemon::start_with_plugins(muster_harness::built_daemon(), &[("fixture", near)]);
+    let devenv = Daemon::start_with_plugins(muster_harness::built_daemon(), &[("fixture", far)]);
+    make(&mut laptop.connect(), create("p1", in_new_tab("t1")));
+    make(&mut devenv.connect(), create("p9", in_new_tab("t9")));
+
+    let mut events = laptop.api();
+    events.subscribe(&[api::Topic::Panes]);
+    let mut link = laptop.connect();
+    link.send(proto::request::Service::Msg(proto::MsgRequest {
+        caller: Some(msg_request::Caller { as_name: Some("app".into()), ..Default::default() }),
+        request: Some(msg_request::Request::Peer(msg_request::Peer {
+            name: "devenv".into(),
+            socket: devenv.socket_path().to_string_lossy().into_owned(),
+        })),
+    }));
+    events.event_matching("the linked pane to reach the workstation", |event| {
+        matches!(&event.event, Some(ApiEvent::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "p9"))
+    });
+    assert_ok(&dispatch(request::Payload::Startup(Startup {
+        config_path: laptop
+            .muster_config_naming("laptop", &[("devenv", &devenv)])
+            .to_string_lossy()
+            .into_owned(),
+        state_path: laptop.root().join("windows/window-1.toml").to_string_lossy().into_owned(),
+        tab_holders_path: laptop.root().join("holding/tabs.toml").to_string_lossy().into_owned(),
+        ..Default::default()
+    })));
+    assert_ok(&dispatch(request::Payload::OpenWindow(OpenWindow::default())));
+    until(
+        "both panes to be visible to the shell",
+        || {
+            matches!(dispatch(request::Payload::ReadWindow(ReadWindow::default())).payload,
+            Some(response::Payload::Window(window)) if window.panes.iter().any(|pane| pane.pane_id == "p9"))
+        },
+        String::new,
+    );
+    let focus = |tab: &str| FocusTab { tab_id: tab.into(), ..Default::default() };
+    assert_ok(&dispatch(request::Payload::FocusTab(focus("t9"))));
+
+    until(
+        "the workstation action to match the linked keyboard pane",
+        || workstation_omni().is_some(),
+        String::new,
+    );
+    let run = |request| note(dispatch(request::Payload::RunAction(request)));
+    let key = RunAction { action: "fixture.where".into(), pane: "p9".into(), ..Default::default() };
+    assert_eq!(run(key), "key p9 devenv t9 window-1 1 local-command");
+    let listed = workstation_omni().unwrap();
+    assert_eq!(listed.daemon_id, "laptop");
+    let picked = RunAction { action: listed.id, daemon_id: listed.daemon_id, ..Default::default() };
+    assert_eq!(run(picked), "omni p9 devenv t9 window-1 2 local-command");
+    let pane_route =
+        RunAction { action: "fixture.pane_route".into(), pane: "p9".into(), ..Default::default() };
+    assert_eq!(run(pane_route), "ran on p9 at the linked daemon");
+
+    assert_ok(&dispatch(request::Payload::FocusTab(focus("t1"))));
+    let menu = |kind: ContextMenuKind, pane: &str, tab: &str| {
+        let reply = dispatch(request::Payload::ReadContextMenuActions(ReadContextMenuActions {
+            menu: kind.into(),
+            daemon_id: "devenv".into(),
+            pane_id: pane.into(),
+            tab_id: tab.into(),
+        }));
+        let Some(response::Payload::ContextMenuActions(actions)) = reply.payload else {
+            panic!("expected menu actions, got {reply:?}")
+        };
+        actions
+            .items
+            .into_iter()
+            .filter_map(|item| item.run)
+            .find(|run| run.action == "fixture.where")
+            .expect("workstation action in the menu")
+    };
+    assert_eq!(
+        run(menu(ContextMenuKind::Pane, "p9", "")),
+        "omni p9 devenv t9 window-1 3 local-command"
+    );
+    assert_eq!(
+        run(menu(ContextMenuKind::Tab, "", "t9")),
+        "omni none devenv t9 window-1 4 local-command"
+    );
+}
+
+fn workstation_omni() -> Option<muster::proto::OmniBarPluginAction> {
+    let reply = dispatch(request::Payload::SearchOmniBar(SearchOmniBar {
+        query: ">".into(),
+        ..Default::default()
+    }));
+    let Some(response::Payload::OmniBarResults(found)) = reply.payload else { return None };
+    found.items.into_iter().find_map(|item| match item.item {
+        Some(omni_bar_item::Item::PluginAction(action)) if action.id == "fixture.where" => {
+            Some(action)
+        }
+        _ => None,
+    })
+}
+
+const WORKSTATION_ACTION: &str = r"
+muster.action('where', {
+  title = 'Route to workstation', run_on = 'workstation', menus = {'omni', 'pane', 'tab'},
+  when = {daemon = 'devenv'},
+}, function(ctx)
+  local n = (muster.store:get('calls') or 0) + 1
+  assert(muster.store:set('calls', n))
+  local command = muster.exec({'/usr/bin/printf', 'local-command'})
+  assert(command.ok)
+  return table.concat({
+    ctx.caller, ctx.pane and ctx.pane.pane or 'none', ctx.daemon, ctx.tab, ctx.window,
+    n, command.stdout
+  }, ' ')
+end)
+";

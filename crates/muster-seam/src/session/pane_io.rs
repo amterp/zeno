@@ -10,11 +10,13 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_core::input::{ImageInput, InputEvent, PaneInputSettings};
 use muster_core::intent::{ActionCaller, BackendIntent, PluginActionStep, PluginAnswer, Refusal};
-use muster_core::mirror::backend::{PaneId, TabId};
+use muster_core::mirror::backend::{PaneId, PluginAction, PluginPaneUse, TabId};
 use muster_core::mirror::{Health, Mirror};
 use muster_core::open_url::LoopbackHost;
 use muster_core::pane_text::{MIN_CANONICAL_LINE_BYTES, PaneText, Scope};
-use muster_core::plugin_action::{ActionMenu, ActionMenuContext};
+use muster_core::plugin_action::{
+    ActionMenu, ActionMenuContext, ActionRunOn, ActionTab, ActionWindow,
+};
 
 use crate::ffi;
 use crate::proto::{
@@ -24,7 +26,7 @@ use crate::proto::{
 
 use super::{
     AttachedPane, SESSION, SETTINGS, Session, WindowId, channel, first_local_daemon, machine_links,
-    publish, set_pane_input, submit_on,
+    publish, set_pane_input, submit_on, workspace_sync,
 };
 
 /// The pane a window's keyboard feeds, if it has one.
@@ -207,9 +209,25 @@ pub(crate) fn open_url_context(
     Ok(OpenUrlContext { window: window_name, daemon_id, pane_id, source, remote_pane })
 }
 
+fn workstation_actions(session: &Session) -> Option<(&DaemonId, Vec<PluginAction>)> {
+    let daemon = workspace_sync::owner(session)?;
+    let mirror = poison::lock(&session.backends.get(daemon)?.mirror, "mirror");
+    if mirror.health() != Health::Connected {
+        return None;
+    }
+    let actions = mirror
+        .plugin_actions()
+        .iter()
+        .filter(|action| action.run_on == ActionRunOn::Workstation)
+        .cloned()
+        .collect();
+    Some((daemon, actions))
+}
+
 pub(crate) fn plugin_actions(window: WindowId) -> Vec<crate::proto::OmniBarPluginAction> {
     let session = poison::lock(&SESSION, "session");
     let focused = session.keyboard_key(window);
+    let workstation = workstation_actions(&session);
     let mut actions = Vec::new();
     for daemon in session.windows[window].composition.daemons() {
         let Some(backend) = session.backends.get(&daemon.id) else { continue };
@@ -223,7 +241,10 @@ pub(crate) fn plugin_actions(window: WindowId) -> Vec<crate::proto::OmniBarPlugi
             mirror
                 .plugin_actions()
                 .iter()
-                .filter(|action| action.appears_in(ActionMenu::Omni, context))
+                .filter(|action| {
+                    action.run_on == ActionRunOn::Pane
+                        && action.appears_in(ActionMenu::Omni, context)
+                })
                 .map(|action| crate::proto::OmniBarPluginAction {
                     id: action.id.clone(),
                     title: if action.title.is_empty() {
@@ -238,6 +259,30 @@ pub(crate) fn plugin_actions(window: WindowId) -> Vec<crate::proto::OmniBarPlugi
                         .unwrap_or_else(|| daemon.id.to_string()),
                 }),
         );
+    }
+    if let Some((owner, specs)) = workstation {
+        let target = focused.as_ref().map_or(owner, |key| &key.daemon);
+        if let Some(backend) = session.backends.get(target) {
+            let mirror = poison::lock(&backend.mirror, "mirror");
+            if mirror.health() == Health::Connected {
+                let context = pane_menu_context(&session, &mirror, target, focused.as_ref());
+                actions.extend(
+                    specs
+                        .into_iter()
+                        .filter(|action| action.appears_in(ActionMenu::Omni, context))
+                        .map(|action| crate::proto::OmniBarPluginAction {
+                            title: if action.title.is_empty() {
+                                action.id.clone()
+                            } else {
+                                action.title
+                            },
+                            id: action.id,
+                            daemon_id: owner.to_string(),
+                            source_title: owner.to_string(),
+                        }),
+                );
+            }
+        }
     }
     actions
 }
@@ -281,6 +326,8 @@ pub(crate) fn context_menu_actions(
         }
         ContextMenuKind::Unspecified => return Vec::new(),
     };
+    let workstation = workstation_actions(&session);
+    let mut offered = BTreeSet::new();
     let mut items = Vec::new();
     for daemon in daemons {
         let Some(backend) = session.backends.get(daemon) else { continue };
@@ -304,9 +351,17 @@ pub(crate) fn context_menu_actions(
             }
             context
         };
+        let pane_actions =
+            mirror.plugin_actions().iter().filter(|action| action.run_on == ActionRunOn::Pane);
+        let workstation_actions = workstation.iter().flat_map(|(_, actions)| actions.iter());
         items.extend(
-            mirror.plugin_actions().iter().filter(|action| action.appears_in(menu, context)).map(
-                |action| {
+            pane_actions
+                .chain(workstation_actions)
+                .filter(|action| {
+                    action.appears_in(menu, context)
+                        && (action.run_on == ActionRunOn::Pane || offered.insert(action.id.clone()))
+                })
+                .map(|action| {
                     let title = if action.title.is_empty() { &action.id } else { &action.title };
                     (
                         title.clone(),
@@ -323,8 +378,7 @@ pub(crate) fn context_menu_actions(
                             ..RunAction::default()
                         },
                     )
-                },
-            ),
+                }),
         );
     }
     let mut titles = BTreeMap::new();
@@ -423,9 +477,13 @@ pub(crate) fn run_plugin_action(
     program: bool,
     caller_pane: Option<&PaneId>,
 ) -> Result<(DaemonId, PluginActionStep), Refusal> {
-    use muster_core::mirror::backend::PluginPaneUse;
-    use muster_core::plugin_action::ActionTab;
-
+    if !program && let Some((daemon, channel, context)) = workstation_invocation(window, asked)? {
+        let caller =
+            if asked.daemon_id.is_empty() { ActionCaller::Key } else { ActionCaller::OmniBar };
+        let step =
+            channel.run_workstation_action(&asked.action, &asked.args_json, caller, &context)?;
+        return Ok((daemon, step));
+    }
     let keybinding = asked.daemon_id.is_empty();
     let selected = (!asked.pane.is_empty()).then(|| PaneId::new(&asked.pane));
     let tab = (!asked.tab.is_empty())
@@ -464,6 +522,12 @@ pub(crate) fn run_plugin_action(
                 asked.action
             )));
         };
+        if !program && action.run_on == ActionRunOn::Workstation {
+            return Err(Refusal::Declined(format!(
+                "action {} is unavailable on the workstation",
+                asked.action
+            )));
+        }
         let pane = selected.clone().filter(|_| action.pane != PluginPaneUse::None);
         if action.pane == PluginPaneUse::Required && pane.is_none() {
             return Err(Refusal::Declined(format!(
@@ -491,6 +555,104 @@ pub(crate) fn run_plugin_action(
         tab.as_ref(),
     )?;
     Ok((daemon, step))
+}
+
+type WorkstationInvocation = (DaemonId, Arc<dyn muster_core::intent::BackendChannel>, ActionWindow);
+
+fn workstation_invocation(
+    window: WindowId,
+    asked: &RunAction,
+) -> Result<Option<WorkstationInvocation>, Refusal> {
+    let session = poison::lock(&SESSION, "session");
+    let owner = workspace_sync::owner(&session);
+    let advertised = |id: &DaemonId| {
+        let backend = session.backends.get(id)?;
+        let mirror = poison::lock(&backend.mirror, "mirror");
+        let action = mirror.plugin_actions().iter().find(|action| {
+            action.id == asked.action && action.run_on == ActionRunOn::Workstation
+        })?;
+        Some((action.pane, mirror.health() == Health::Connected))
+    };
+    let unavailable =
+        || Refusal::Declined(format!("action {} is unavailable on the workstation", asked.action));
+    let Some((owner, (pane_use, connected))) =
+        owner.and_then(|owner| Some((owner, advertised(owner)?)))
+    else {
+        let target = if asked.daemon_id.is_empty() {
+            session.keyboard_key(window).map(|key| key.daemon)
+        } else {
+            Some(DaemonId::new(&asked.daemon_id))
+        };
+        if target.as_ref().and_then(advertised).is_some() {
+            return Err(unavailable());
+        }
+        return Ok(None);
+    };
+    if !connected {
+        return Err(unavailable());
+    }
+    let context = workstation_context(&session, window, asked)?;
+    if pane_use == PluginPaneUse::Required && context.pane.is_none() {
+        return Err(Refusal::Declined(format!("action {} needs a focused pane", asked.action)));
+    }
+    let channel = session.backends.get(owner).ok_or_else(unavailable)?.channel.clone();
+    Ok(Some((owner.clone(), channel, context)))
+}
+
+fn workstation_context(
+    session: &Session,
+    window: WindowId,
+    asked: &RunAction,
+) -> Result<ActionWindow, Refusal> {
+    let held = &session.windows[window];
+    let mut context = ActionWindow { id: held.name.clone(), tab: None, pane: None };
+    let key = if !asked.tab.is_empty() {
+        if !asked.pane.is_empty() || asked.daemon_id.is_empty() {
+            return Err(Refusal::Declined("a tab action needs a tab and its daemon".into()));
+        }
+        let tab = TabId::new(&asked.tab);
+        let daemon = DaemonId::new(&asked.daemon_id);
+        if held.composition.tab(&tab).is_none() {
+            return Err(Refusal::Declined(format!("no tab {tab} in {}", held.name)));
+        }
+        let target = session
+            .backends
+            .get(&daemon)
+            .ok_or_else(|| Refusal::Declined(format!("{daemon} is no longer attached")))?;
+        let mirror = poison::lock(&target.mirror, "mirror");
+        if mirror.health() != Health::Connected || mirror.tab(&tab).is_none() {
+            return Err(Refusal::Declined(format!("no reachable tab {tab} on {daemon}")));
+        }
+        context.tab = Some(ActionTab { id: tab, daemon });
+        return Ok(context);
+    } else if asked.pane.is_empty() {
+        session.keyboard_key(window)
+    } else {
+        let pane = PaneId::new(&asked.pane);
+        let daemon = if asked.daemon_id.is_empty() {
+            session
+                .locate(&pane)
+                .map(|(daemon, _)| daemon)
+                .ok_or_else(|| Refusal::Declined(format!("no daemon holds pane {pane}")))?
+        } else {
+            DaemonId::new(&asked.daemon_id)
+        };
+        Some(PaneKey { pane, daemon })
+    };
+    if let Some(key) = key {
+        let target = session
+            .backends
+            .get(&key.daemon)
+            .ok_or_else(|| Refusal::Declined(format!("{} is no longer attached", key.daemon)))?;
+        let mirror = poison::lock(&target.mirror, "mirror");
+        let tab =
+            mirror.pane(&key.pane).filter(|_| mirror.health() == Health::Connected).ok_or_else(
+                || Refusal::Declined(format!("no reachable pane {} on {}", key.pane, key.daemon)),
+            )?;
+        context.tab = Some(ActionTab { id: tab.tab.clone(), daemon: key.daemon });
+        context.pane = Some(key.pane);
+    }
+    Ok(context)
 }
 
 /// The daemon Lua is run on for a program that names `daemon_id`, or for one that names none

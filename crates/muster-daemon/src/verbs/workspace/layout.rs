@@ -24,10 +24,10 @@ pub(super) fn perform(
     match change {
         Change::TabNew { .. } => new_tab(shared, state, change),
         Change::TabRename { tab, name } => {
-            metadata(shared, state, tab, Metadata::Name(name.clone()))
+            metadata(shared, state, tab, &Metadata::Name(name.clone()))
         }
         Change::TabColor { tab, color } => {
-            metadata(shared, state, tab, Metadata::Color(color.clone()))
+            metadata(shared, state, tab, &Metadata::Color(color.clone()))
         }
         Change::TabClose { tab } => close(shared, state, tab),
         Change::TabZoom { tab, panes } => zoom(shared, state, tab, panes),
@@ -79,7 +79,8 @@ fn new_tab(shared: &Shared, state: &WorkspaceState, change: &Change) -> Result<E
             .and_then(|region| region.pane.as_ref())
             .map(ToString::to_string)
     });
-    let (saved, pane, callsign) = create_tab(shared, owner, source, run, directory, name)?;
+    let (saved, pane, callsign) =
+        create_tab(shared, owner, source, run.as_deref(), directory.as_deref(), name.as_deref())?;
     let tab = saved.id.clone();
     update(shared, |_, state| state.add_tab(&window, saved, *focus, now_ms())).map_err(
         |ending| {
@@ -100,9 +101,9 @@ pub(super) fn create_tab(
     shared: &Shared,
     owner: Owner,
     source: Option<String>,
-    run: &Option<String>,
-    directory: &Option<String>,
-    name: &Option<String>,
+    run: Option<&str>,
+    directory: Option<&str>,
+    name: Option<&str>,
 ) -> Result<(SavedTab, PaneId, String), Ending> {
     let mut mint = Minter::new(Mint::Drawn);
     let (tab, pane) = (mint.tab(), mint.pane());
@@ -111,15 +112,15 @@ pub(super) fn create_tab(
         placement: Some(proto::Placement {
             r#where: Some(making::new_tab(tab.to_string(), false)),
         }),
-        command: run.clone(),
-        directory: directory.clone(),
-        name: name.clone(),
+        command: run.map(str::to_owned),
+        directory: directory.map(str::to_owned),
+        name: name.map(str::to_owned),
         ..Default::default()
     };
     let made = owner.send(
         shared,
         proto::TabPartRequest {
-            request: Some(Request::Create(create)),
+            request: Some(Request::Create(Box::new(create))),
             expected: None,
             create_from_pane: source,
         },
@@ -254,7 +255,7 @@ fn write_parts(
         let request = Request::TabWrite(proto::TabRequest { request: Some(write) });
         match copy.owner.ask(shared, request, Some(copy.tab.clone())) {
             Ok(reply) if reply.outcome() == proto::Outcome::Done => {
-                changed.push(copy.owner.id.as_str())
+                changed.push(copy.owner.id.as_str());
             }
             Ok(_) => {}
             Err(ending) if changed.is_empty() => return Err(ending),
@@ -288,7 +289,7 @@ fn metadata(
     shared: &Shared,
     state: &WorkspaceState,
     tab: &str,
-    change: Metadata,
+    change: &Metadata,
 ) -> Result<Ending, Ending> {
     let copies = tab_parts(shared, state, tab)?;
     let newest = copies
@@ -303,7 +304,7 @@ fn metadata(
         .checked_add(1)
         .ok_or_else(|| refused(Reason::Cannot, "tab metadata generation exhausted"))?;
     write_parts(shared, &copies, |_| {
-        Some(match &change {
+        Some(match change {
             Metadata::Name(name) => tab_request::Request::Rename(tab_request::Rename {
                 tab: tab.to_string(),
                 label: Some(proto::Label { text: name.clone(), generation }),
@@ -444,21 +445,7 @@ fn move_pane(
     destination: (Option<&str>, Option<&str>, Option<&str>),
 ) -> Result<Ending, Ending> {
     let (tab, window, split) = destination;
-    let window = window.map(|name| window_id(state, Some(name))).transpose()?;
-    let target =
-        match (tab, &window) {
-            (Some(tab), _) => TabId::new(tab),
-            (None, Some(window)) => state
-                .window(window)
-                .and_then(|window| window.active_tab.clone())
-                .ok_or_else(|| refused(Reason::NoTab, format!("window {window} shows no tab")))?,
-            (None, None) => TabId::new(&source.part.tab),
-        };
-    if let Some(window) = &window
-        && state.holder(&target) != Some(window)
-    {
-        return Err(refused(Reason::NoTab, format!("window {window} does not hold tab {target}")));
-    }
+    let target = move_destination(state, &source.part.tab, tab, window)?;
     let pane = PaneId::new(pane);
     let copies = tab_parts(shared, state, target.as_str())?;
     let (parts, settled) = parts(&copies);
@@ -508,28 +495,7 @@ fn move_pane(
     let Some(write) = layout.writes.iter().find(|write| write.daemon == source.owner.id) else {
         return Ok(Ending::done().again());
     };
-    let label = copies
-        .iter()
-        .filter_map(|copy| copy.tab.label.as_ref())
-        .max_by_key(|label| label.generation)
-        .cloned();
-    let color = copies
-        .iter()
-        .filter_map(|copy| copy.tab.color.as_ref())
-        .max_by_key(|color| color.generation)
-        .cloned();
-    let into = placement::InTree {
-        tab: target.to_string(),
-        label,
-        color,
-        hidden: false,
-        root: write.layout.root.as_ref().map(convert::copy_record),
-        generation: write.generation,
-        based_on: write.based_on,
-        floating: Some(convert::floating_record(&write.layout)),
-        based_on_local_float_revision: write.based_on_local_float_revision,
-        zoomed_panes: write.zoomed.iter().map(ToString::to_string).collect(),
-    };
+    let into = move_tree(&target, &copies, write);
     let moving = pane_request::Move {
         pane: pane.to_string(),
         placement: Some(proto::Placement { r#where: Some(placement::Where::InTree(into)) }),
@@ -542,17 +508,7 @@ fn move_pane(
     } else {
         Vec::new()
     };
-    let replacement = convert::tab(source.part.clone()).and_then(|tab| {
-        tab.root.iter().flat_map(|root| root.panes()).find(|&id| id != &pane).cloned().or_else(
-            || {
-                tab.copy
-                    .floating
-                    .iter()
-                    .find(|float| float.daemon.is_none() && float.pane != pane)
-                    .map(|float| float.pane.clone())
-            },
-        )
-    });
+    let replacement = pane_after_move(&source.part, &pane);
     source.owner.ask(shared, Request::Move(moving), Some(source.part))?;
     let after_move = |ending: Ending| {
         uncertain(format!(
@@ -579,4 +535,67 @@ fn move_pane(
     })
     .map_err(after_move)?;
     Ok(Ending::done())
+}
+
+fn move_destination(
+    state: &WorkspaceState,
+    source_tab: &str,
+    tab: Option<&str>,
+    window: Option<&str>,
+) -> Result<TabId, Ending> {
+    let window = window.map(|name| window_id(state, Some(name))).transpose()?;
+    let target =
+        match (tab, &window) {
+            (Some(tab), _) => TabId::new(tab),
+            (None, Some(window)) => state
+                .window(window)
+                .and_then(|window| window.active_tab.clone())
+                .ok_or_else(|| refused(Reason::NoTab, format!("window {window} shows no tab")))?,
+            (None, None) => TabId::new(source_tab),
+        };
+    if let Some(window) = &window
+        && state.holder(&target) != Some(window)
+    {
+        return Err(refused(Reason::NoTab, format!("window {window} does not hold tab {target}")));
+    }
+    Ok(target)
+}
+
+fn move_tree(target: &TabId, copies: &[Copy], write: &Write) -> placement::InTree {
+    let label = copies
+        .iter()
+        .filter_map(|copy| copy.tab.label.as_ref())
+        .max_by_key(|label| label.generation)
+        .cloned();
+    let color = copies
+        .iter()
+        .filter_map(|copy| copy.tab.color.as_ref())
+        .max_by_key(|color| color.generation)
+        .cloned();
+    placement::InTree {
+        tab: target.to_string(),
+        label,
+        color,
+        hidden: false,
+        root: write.layout.root.as_ref().map(convert::copy_record),
+        generation: write.generation,
+        based_on: write.based_on,
+        floating: Some(convert::floating_record(&write.layout)),
+        based_on_local_float_revision: write.based_on_local_float_revision,
+        zoomed_panes: write.zoomed.iter().map(ToString::to_string).collect(),
+    }
+}
+
+fn pane_after_move(part: &proto::Tab, pane: &PaneId) -> Option<PaneId> {
+    convert::tab(part.clone()).and_then(|tab| {
+        tab.root.iter().flat_map(|root| root.panes()).find(|&id| id != pane).cloned().or_else(
+            || {
+                tab.copy
+                    .floating
+                    .iter()
+                    .find(|float| float.daemon.is_none() && &float.pane != pane)
+                    .map(|float| float.pane.clone())
+            },
+        )
+    })
 }

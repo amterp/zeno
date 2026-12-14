@@ -24,6 +24,9 @@ pub const LUA_SCRIPTS: u32 = 23;
 /// The first minor to pass the clicked tab to an action's Lua handler.
 pub const PLUGIN_ACTION_TABS: u32 = 23;
 
+/// The first minor to run an action on the workstation with a window's focus context.
+pub const WORKSTATION_ACTIONS: u32 = 23;
+
 /// The first minor that reads the global `max_spawns` in pushed plugin settings.
 pub const PLUGIN_SPAWN: u32 = 23;
 

@@ -437,6 +437,7 @@ pub(super) fn run_action(
     asked: api::RunPluginAction,
 ) {
     use crate::plugins::{Asked, actions::Invocation, answer_timed_out};
+    use muster_daemon_proto::RunCoreAction;
 
     let (who, caller_pane, interactive) =
         called_by(caller, &correlation, asked.caller_pane.clone());
@@ -479,6 +480,7 @@ pub(super) fn run_action(
             pane,
             caller_pane,
             tab: None,
+            window: None,
             link: None,
             caller: who,
             interactive,
@@ -489,12 +491,7 @@ pub(super) fn run_action(
     let answer = match reply {
         Err((refusal, reason)) => super::refused(correlation, refusal, reason),
         Ok(Run::Core { action, args_json, pane }) => {
-            let ask = muster_daemon_proto::RunCoreAction {
-                action,
-                args_json,
-                pane,
-                ..Default::default()
-            };
+            let ask = RunCoreAction { action, args_json, pane, ..Default::default() };
             let core = muster_core::input::Action::parse_catalog(&ask.action);
             let answer = run_in_window(shared, correlation, ask);
             if let (Some(core), Some(source)) = (core, crate::plugins::usage::source(who)) {

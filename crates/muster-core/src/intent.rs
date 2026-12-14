@@ -849,6 +849,16 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
         Err(Refusal::Declined("this backend does not run plugin actions".to_string()))
     }
 
+    fn run_workstation_action(
+        &self,
+        _action: &str,
+        _args_json: &str,
+        _caller: ActionCaller,
+        _window: &crate::plugin_action::ActionWindow,
+    ) -> Result<PluginActionStep, Refusal> {
+        Err(Refusal::Declined("this backend does not run workstation actions".to_string()))
+    }
+
     fn run_plugin_link(
         &self,
         _action: &str,

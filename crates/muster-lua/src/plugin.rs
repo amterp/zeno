@@ -1542,9 +1542,14 @@ fn intent_from(
         }
         other => return Err(wrong(format!("`{other}` is not an intent"))),
     };
+    check_intent_guards(name, &intent, &opts.what)?;
+    Ok(intent)
+}
+
+fn check_intent_guards(name: &str, intent: &Intent, what: &str) -> mlua::Result<()> {
     let guards = intent.guards();
     if let Err(guard) = admits(intent.verb(), &guards.expect, &guards.unless) {
-        return Err(wrong(format!("{}: it takes no `{guard}` guard", opts.what)));
+        return Err(wrong(format!("{what}: it takes no `{guard}` guard")));
     }
     // A guard on a pane's fields, or on what the pane has queued or holds, needs a pane to be
     // checked against, and a post or a notice may be about none.
@@ -1557,11 +1562,10 @@ fn intent_from(
             _ => "a pane",
         };
         return Err(wrong(format!(
-            "{}: a guard on a pane needs {how}, the pane the guard is about",
-            opts.what
+            "{what}: a guard on a pane needs {how}, the pane the guard is about"
         )));
     }
-    Ok(intent)
+    Ok(())
 }
 
 fn workspace_change(
@@ -1573,7 +1577,6 @@ fn workspace_change(
     let what = opts.what.clone();
     let target = || {
         target
-            .clone()
             .filter(|id| !id.is_empty())
             .ok_or_else(|| wrong(format!("{what}: a target ID is required")))
     };

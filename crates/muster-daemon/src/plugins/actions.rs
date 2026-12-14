@@ -5,7 +5,7 @@ use muster_core::composition::DaemonId;
 use muster_core::intent::PluginLinkClick;
 use muster_core::link_rules::MAX_ACTION_ARGS_BYTES;
 use muster_core::mirror::backend::PaneId;
-use muster_core::plugin_action::ActionTab;
+use muster_core::plugin_action::{ActionTab, ActionWindow};
 use muster_daemon_proto as proto;
 use muster_lua::command::{ActionSpec, PaneUse, Param};
 use muster_lua::runtime::{Call, Caller, Outcome};
@@ -26,6 +26,7 @@ pub(crate) struct Invocation {
     pub(crate) pane: Option<String>,
     pub(crate) caller_pane: Option<String>,
     pub(crate) tab: Option<ActionTab>,
+    pub(crate) window: Option<Box<ActionWindow>>,
     pub(crate) link: Option<Box<proto::PluginLinkClick>>,
     pub(crate) caller: Caller,
     /// A person at a window asked, so the handler may ask them.
@@ -45,6 +46,7 @@ impl From<proto::RunPluginAction> for Invocation {
             pane: asked.pane,
             caller_pane: asked.caller_pane,
             tab: asked.tab.map(Into::into),
+            window: asked.window.map(|window| Box::new(window.into())),
             link: asked.link.map(Box::new),
             caller,
             interactive: person_at_window(caller),
@@ -180,12 +182,46 @@ impl Invocation {
         call.pane.clone_from(&self.pane);
         call.caller_pane.clone_from(&self.caller_pane);
         call.tab.clone_from(&self.tab);
+        call.window = self.window.as_deref().cloned();
         call.interactive = self.interactive;
         Ok(call)
     }
 }
 
+fn checked_workspace_action(
+    shared: &Shared,
+    asked: &Invocation,
+    window: &ActionWindow,
+) -> Result<(), Reply> {
+    if !matches!(asked.caller, Caller::Key | Caller::Omni)
+        || asked.pane.is_some()
+        || asked.caller_pane.is_some()
+        || asked.tab.is_some()
+        || asked.link.is_some()
+        || shared.lock().workspace().is_none()
+    {
+        return Err(Reply::refused("the workstation action needs a window on its workstation"));
+    }
+    crate::session::valid_name("window", window.id.as_str()).map_err(Reply::refused)?;
+    if let Some(pane) = &window.pane {
+        crate::session::valid_name("pane", pane.as_str()).map_err(Reply::refused)?;
+        if window.tab.is_none() {
+            return Err(Reply::refused("a workstation action's pane needs its tab and daemon"));
+        }
+    }
+    if let Some(tab) = &window.tab {
+        crate::session::valid_name("tab", tab.id.as_str()).map_err(Reply::refused)?;
+        crate::session::valid_name("daemon", tab.daemon.as_str()).map_err(Reply::refused)?;
+    }
+    Ok(())
+}
+
 pub(crate) fn control(shared: &Shared, mut asked: Invocation) -> Reply {
+    if let Some(window) = &asked.window
+        && let Err(reason) = checked_workspace_action(shared, &asked, window)
+    {
+        return reason;
+    }
     if asked.caller == Caller::Canvas
         && let Some(reason) = refused_for_a_canvas(shared, &asked)
     {

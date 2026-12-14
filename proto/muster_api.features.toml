@@ -87,3 +87,13 @@ entry = "workspace"
 field = "muster.api.Answer.workspace"
 minor = 11
 entry = "workspace"
+
+[[fields]]
+field = "muster.api.Answer.made_tab"
+minor = 11
+entry = "workspace.verbs"
+
+[[fields]]
+field = "muster.api.Answer.made_window"
+minor = 11
+entry = "workspace.verbs"

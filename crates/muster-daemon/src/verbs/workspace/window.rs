@@ -16,14 +16,14 @@ pub(super) fn perform(
     change: &Change,
     guard: impl Fn(&WorkspaceState) -> Result<(), Refused>,
 ) -> Result<Ending, Ending> {
-    guard(state).map_err(state_refusal)?;
+    guard(state).map_err(|why| state_refusal(&why))?;
     match change {
         Change::WindowNew { tab, machine } => {
             new(shared, state, tab.as_deref(), machine.as_deref(), guard)
         }
         Change::WindowClose { window } => {
             let window = WindowName::new(window);
-            if !state.can_close(&window).map_err(state_refusal)? {
+            if !state.can_close(&window).map_err(|why| state_refusal(&why))? {
                 return Ok(Ending::done().again());
             }
             let shell_closed = close_in_shell(shared, &window)?;
@@ -73,7 +73,7 @@ fn new(
             Some(name) => Owner::named(shared, state, name)?,
             None => Owner::local(state),
         };
-        let (tab, _, _) = layout::create_tab(shared, owner, None, &None, &None, &None)?;
+        let (tab, _, _) = layout::create_tab(shared, owner, None, None, None, None)?;
         Some(tab)
     } else {
         None

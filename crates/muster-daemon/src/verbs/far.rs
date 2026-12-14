@@ -706,6 +706,7 @@ fn is_pane(shared: &Shared) -> impl Fn(&str) -> bool + '_ {
     |name| shared.lock().runs(name) || shared.api.linked.holding(name).is_some()
 }
 
+#[expect(clippy::too_many_lines, reason = "one mapping per verb in the protocol")]
 fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb_try::Verb {
     let named = |names: &[String]| -> Vec<String> {
         // `@human` is the one person on every machine, which knows where they are homed.

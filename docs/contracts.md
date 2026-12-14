@@ -923,8 +923,8 @@ its own, or a repeat that operations now answer as `done`, `already`.
 A verb about a pane on a linked machine is carried to the daemon that runs it, with every field and
 guard, the use's id, the try's number, its deadline and the time it has left, and its ending comes
 back under that number (4.4). A cancel carries the same id, number and deadline. This holds for
-every verb of 4.1 and for cancel, from a plugin and from a program alike, except the four requests
-4.1 says a program keeps as they were. `new` is carried to the daemon its `machine` names, and
+the pane and conversation verbs of 4.1 and for cancel, from a plugin and from a program alike.
+Section 4.1 names four program requests that keep their existing operation rules. `new` is carried to the daemon its `machine` names, and
 `canvas_open` to the daemon that runs the pane it is opened `beside`. The daemon that was asked never
 acts on such a pane and checks none of its guards, and the daemon that acts never hears the
 operation's name, only the use's id. Today a post with guards whose group is kept elsewhere, a
@@ -947,6 +947,40 @@ and replaced only when a newer app takes over its panes. So:
 - An older daemon's panes and groups are still shown, without the fields it does not send, from the
   first build that has the feed of 6.5. A daemon older than that is shown as `too_old` until it is
   replaced (Fencil: `linked-daemons-older-than-the-feed`).
+
+### 4.7 Workspace verbs
+
+The workstation daemon owns windows, tab membership and order, and focus. The daemon running
+a pane still owns its process and the layout of its tab. Workspace verbs use the operation
+journal. An operation submitted to a linked daemon goes to the workstation over its live home
+link. The workstation checks the request and asks each pane's daemon to change any layout it owns.
+An older peer is refused as `peer_too_old`. A request with no reachable workstation explains
+which link or workstation is missing.
+
+| Verb family | Lua functions under `muster` | What changes |
+|---|---|---|
+| Window | `window.new`, `window.close`, `window.focus`, `window.set_frame` | Create a window, close it and retain its tabs, bring it forward, or record its rectangle |
+| Tab layout | `tab.new`, `tab.focus`, `tab.reorder`, `tab.rename`, `tab.color`, `tab.close` | Create, select, place, name, color, or close a tab |
+| Tab zoom | `tab.zoom`, `tab.unzoom` | Choose ordered tiled panes to show, or show all of them |
+| Pane layout | `pane.focus`, `pane.move` | Select a pane and its tab and window, or move the pane without moving its process |
+
+These verbs accept the operation options of 4.3 and 4.4. A pane guard checks the named pane, the
+selected pane in the addressed tab or window, or the selected pane at a creation target. A guard
+that needs a pane is refused when none is selected. Lua creation calls require `operation`.
+`window.new` returns the window ID. `tab.new` returns the tab ID, pane ID and callsign. Listeners
+hear completion through `intent.ended`, and a yieldable handler may await the same result.
+
+`window.new`, `window.focus` and `tab.focus` can succeed while the app is off. The daemon records
+the change and the next attach applies it. Closing keeps the window's tabs and clears its focus.
+The last open window refuses to close. With an app attached, the command waits for the shell
+to confirm the close, so a modal sheet can keep the window open. A window frame uses logical
+points from the primary display's top left. Its optional display is a display ID. Frame writes
+preserve full-screen state and return `unsupported` on a platform that cannot position windows.
+
+`tab.reorder` accepts one of `before`, `after`, or a one-based final `index`. An omitted selector
+appends. An omitted destination window uses the tab's current holder. Reordering within the same
+window preserves its shown tab. A tab moved to another window keeps its identity. `pane.move`
+accepts a target tab, a window's active tab, or a cardinal split beside the selected pane.
 
 ## 5. The Lua API
 
@@ -1045,6 +1079,18 @@ delivers it no event about that pane and no watch runs for it, and it cancels wh
 has queued for that pane that has not started. Two kinds are held and delivered when the plugin is
 turned on again: `intent.ended` for what had already started, and `banner.answered` (5.9).
 
+The workstation also publishes workspace observations. A shell echo of the same focus leaves
+the focus identity unchanged. A new daemon or a handoff seeds observation from its initial state.
+
+| Event | Fields |
+|---|---|
+| `window.opened`, `window.closed`, `window.focused` | `window` |
+| `window.frame_changed` | `window`, `frame`, `display` |
+| `displays.changed` | `displays` |
+| `tab.opened`, `tab.closed`, `tab.focused` | `window`, `tab` |
+| `tab.reordered` | `window`, ordered `tabs` |
+| `pane.focused` | `pane`, `window`, `tab`, `daemon` |
+
 ### 5.3 Reading
 
 | Call | Answers |
@@ -1063,6 +1109,13 @@ turned on again: `intent.ended` for what had already started, and `banner.answer
 A record is read-only, and every read in one handler run sees the same moment. `muster.busy` is
 gone: whether a post would reach a participant is its pane's `in_reach`. `muster.holding` takes a
 filter table where today it takes a group's name.
+
+`muster.windows()` lists saved windows, including closed ones. `muster.window.focused()` reads the
+focused open window. `muster.tabs(window_id)` lists a window's tabs in order and
+`muster.tab.active(window_id)` reads its shown tab. Omit the argument to use the focused window.
+Each tab carries an ordered `zoomed` array of pane IDs. `muster.pane.focused()` reads the live
+pane with the keyboard, and `muster.displays()` reads the last displays reported by the shell.
+A daemon without a workspace returns empty lists and nil single records.
 
 ### 5.4 Acting
 
@@ -1397,14 +1450,18 @@ right-click items appear below the built-in items, after a divider.
 strings, and any value in a list can match. `state` uses the state the window shows, including
 `done`. `floating`, `hidden`, and `quiet` take booleans. `daemon` takes `local`, `remote`, or
 a configured daemon name. `has_decoration` checks for a decoration key on the pane.
-The omni bar tests the focused pane when it belongs to the action's daemon. A tab menu tests
-the tab's `hidden` flag and the daemon holding that part of the tab. A predicate that needs a
-pane cannot match a tab menu.
+A pane or agent-row menu tests its clicked pane. A tab menu tests each daemon holding part of the
+tab and the tab's `hidden` flag. Predicates that need a pane apply only to menus with one. A tab
+action receives the clicked tab as `ctx.tab` and the daemon that holds that part as `ctx.daemon`.
+An action that requires a pane is omitted from tab menus.
 
-Picking a pane or agent row action targets the pane under the menu, subject to the action's
-`pane` spec. Picking a tab action supplies `ctx.tab` and `ctx.daemon`. An action that requires
-a pane cannot appear in a tab menu. `run_on` accepts `pane` by default or `workstation`. The
-catalog carries this preference. Workstation routing arrives with the workspace actions.
+`run_on = "pane"` is the default and uses the target daemon's catalog. In the omni bar it tests the
+focused pane when that pane belongs to the target daemon. `run_on = "workstation"` uses the
+workstation's catalog for keybindings, the omni bar and context menus. Menu predicates still test
+the focused or clicked target, including on a linked daemon. The workstation action receives
+`ctx.window`, the chosen tab as `ctx.tab` and, when the invocation has a pane, `ctx.pane` and its
+`ctx.daemon`. It uses the workstation's store and runs its commands there. If the workstation
+cannot run the action, the window reports it unavailable.
 
 ### 5.12 Values
 
@@ -1560,12 +1617,14 @@ terminal text out of shell strings.
 | `plugin.run_action` | today | `pane` is the pane acted on and `caller_pane` the caller's; an unknown action is refused `NO_ACTION`, and one that needs a window `NEEDS_WINDOW` |
 | `plugin.list_actions` | new | the catalog of 5.11: each action's id, title, arguments, whether it takes a pane and whether it needs a window |
 | `plugin.run_command` | today | `pane` and `caller_pane` as for `run_action` |
+| `workspace.get` | 0.11 | reads the local workstation's workspace |
+| Workspace verbs in 4.7 | 0.11 | `WorkspaceRequest.Change` takes one typed request and the verb's guards, and answers when it ends |
 
 In a schema, `expect` is a message with one `optional` field for each field of 4.3 and a list,
 `absent`, of the fields expected absent.
 
-Section 4's `operation` is taken by the requests of the first six verbs and by the five requests
-that set something about a pane, and by nothing else. An action or a command takes none: the verbs
+Section 4's `operation` is taken by the requests of the first six verbs, the five requests
+that set something about a pane, and the workspace verbs. An action or a command takes none. The verbs
 its handler calls carry their own, and a program that lost an action's answer has no way to ask for
 it again. The requests marked today that already carry a
 request id of their own, `pane.new` among them, keep it, and `api.operation` and `api.cancel` know
@@ -1603,6 +1662,11 @@ The topics are unchanged. What is new:
   and `pane` (3.6).
 
 `Pane` changes as 3.2 says. A change to `last_input_at_ms` alone publishes no event.
+
+`TOPIC_WORKSPACE` and `workspace.get` expose the workstation's workspace only on the local daemon.
+A subscriber receives a whole `WorkspaceSnapshot` and then whole `workspace_changed` updates.
+Within one connection, the higher `workspace_rev` is newer. A new connection's snapshot replaces
+what the subscriber had. Workspace writes forwarded from a peer do not confer ownership.
 
 ### 6.3 `Features`
 

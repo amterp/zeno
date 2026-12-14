@@ -2544,6 +2544,14 @@ message RunPluginAction {
   PluginActionTab tab = 45;
   // Since 1.23. Link actions run here, even when the terminal belongs to a peer.
   PluginLinkClick link = 46;
+  // Since 1.23. A window invokes a workstation action using this context.
+  PluginActionWindow window = 47;
+}
+
+message PluginActionWindow {
+  string id = 1;
+  PluginActionTab tab = 2;
+  optional string pane = 3;
 }
 
 message PluginLinkClick {

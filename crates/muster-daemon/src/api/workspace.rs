@@ -48,11 +48,7 @@ pub(super) fn handle(
                 );
             }
         }
-        Some(api::workspace_request::Request::Change(_)) => shared.api.answer(
-            caller.connection,
-            super::refused(correlation, api::Refusal::Unsupported, super::NO_SUCH_REQUEST),
-        ),
-        None => shared.api.answer(
+        Some(api::workspace_request::Request::Change(_)) | None => shared.api.answer(
             caller.connection,
             super::refused(correlation, api::Refusal::Unsupported, super::NO_SUCH_REQUEST),
         ),

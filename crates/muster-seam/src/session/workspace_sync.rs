@@ -613,8 +613,12 @@ fn finish_close(session: &mut Session, window: &WindowName, closed: bool) {
     sync.queue.settle_later();
 }
 
+pub(super) fn owner(session: &Session) -> Option<&DaemonId> {
+    session.workspace.daemon.as_ref()
+}
+
 pub(super) fn owns(session: &Session, daemon: &DaemonId) -> bool {
-    session.workspace.daemon.as_ref() == Some(daemon)
+    owner(session) == Some(daemon)
 }
 
 pub(super) fn await_close(session: &mut Session, window: WindowName, asked: CoreActionAsked) {
