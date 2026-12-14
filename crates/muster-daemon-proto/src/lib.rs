@@ -205,6 +205,7 @@ pub fn service_name(service: &request::Service) -> &'static str {
             }
             Some(session_request::Request::SetTelemetry(_)) => "session.set_telemetry",
             Some(session_request::Request::PullTelemetry(_)) => "session.pull_telemetry",
+            Some(session_request::Request::PostFromCanvas(_)) => "session.post_from_canvas",
             Some(session_request::Request::SetCallsignsElsewhere(_)) => {
                 "session.set_callsigns_elsewhere"
             }

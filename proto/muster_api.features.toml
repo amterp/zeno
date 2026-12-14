@@ -38,6 +38,11 @@ field = "muster.api.PluginAction.run_on"
 minor = 11
 entry = "plugin.actions.run_on"
 
+[[fields]]
+field = "muster.api.Post.author_kind"
+minor = 11
+entry = "msg.post.author_kind"
+
 [[options]]
 field = "muster.api.NewPane.env"
 minor = 11

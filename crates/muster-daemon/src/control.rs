@@ -482,6 +482,10 @@ pub(crate) fn serve(
             Some(Service::Session(proto::SessionRequest {
                 request: Some(session_request::Request::ListMachineLinks(_)),
             })) => Handled::Reply(shared.machine_links.list()),
+            // Outside the session's lock, as every post is: messages have their own.
+            Some(Service::Session(proto::SessionRequest {
+                request: Some(session_request::Request::PostFromCanvas(asked)),
+            })) => Handled::Reply(messages::post_from_canvas(shared, &asked)),
             Some(Service::Session(proto::SessionRequest {
                 request: Some(session_request::Request::ReconnectMachineLink(asked)),
             })) => {

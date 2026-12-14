@@ -255,6 +255,11 @@ pub const TELEMETRY: u32 = 23;
 /// not know the request.
 pub const PULL_TELEMETRY: u32 = 23;
 
+/// The first minor whose daemon serves a canvas page's `window.muster`: it takes a canvas's post
+/// (`PostFromCanvas`) and runs a plugin action for a canvas (`PLUGIN_CALLER_CANVAS`). An older
+/// one does not know the request, and reads the caller as a command's.
+pub const CANVAS_BRIDGE: u32 = 23;
+
 /// The refusal for asking `daemon` to do `what` when it greeted with `speaks`, which is older
 /// than `since`, the first minor that does it; nothing when it is not. A greeting that named no
 /// protocol is read as the oldest there is. `done` says what was therefore not done.

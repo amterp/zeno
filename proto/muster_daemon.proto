@@ -256,6 +256,8 @@ message SessionRequest {
     // Since 1.23. Copies out part of this daemon's usage records, for the app to keep beside its
     // own. Answered with TelemetryPull. A read: it changes nothing and produces no event.
     PullTelemetry pull_telemetry = 125;
+    // Since 1.23. Answered with CanvasPosted.
+    PostFromCanvas post_from_canvas = 120;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -1322,6 +1324,32 @@ message TelemetryFileChunk {
   bool has_more = 6;
 }
 
+// A post by a canvas's page, through `window.muster.post`. It is posted as the canvas's pane,
+// with author kind CANVAS, and never as the human. `pane` must be an HTML canvas open on this
+// daemon, and the pane that opened it must still be open here: the post goes to that pane, or
+// to a group it is in. The canvas joins no group. NOT_THERE when no pane is called `pane`;
+// REFUSED, in words a page can show, for a pane that is not an HTML canvas, a canvas no pane
+// opened, an opener that has closed, a group the opener is not in, and an empty or oversized
+// body. Since 1.23.
+message PostFromCanvas {
+  // The canvas's pane, by its id.
+  string pane = 1;
+  string body = 2;
+  // A group the opening pane is in, kept on this daemon. Absent: the group the opening pane
+  // alone is in, made when there is none, with the post addressed to that pane.
+  optional string group = 3;
+  // "now" or "when_idle". Absent: at once in the opener's own group, and as the group delivers
+  // in a group named.
+  optional string delivery = 4;
+}
+
+// Since 1.23. Where a canvas's post was kept.
+message CanvasPosted {
+  string group = 1;
+  // The post's number in the group's log.
+  uint64 seq = 2;
+}
+
 // How long a pane closed from now on can be reopened (`PaneRequest.Reopen`), in minutes; 0
 // remembers none. ALREADY_SO when it already is. Since 1.10.
 message SetReopenClosed {
@@ -2261,6 +2289,8 @@ message Answer {
     PluginActionOutcome lua_ran = 66;
     // Since 1.23.
     TelemetryPull telemetry_pull = 75;
+    // Since 1.23.
+    CanvasPosted canvas_posted = 70;
   }
 }
 

@@ -2067,6 +2067,16 @@ message Post {
   // Since 0.8. For a post by the human, the participant whose pane, with an agent in it, posted
   // it as the human: "Alex (@human) via otter". Absent on the person's own posts.
   optional string via_pane = 21;
+  // Since 0.11. What kind of author wrote it, when `author` alone does not say. A canvas's page
+  // posts as its canvas's pane, which nobody reads at: show it as "sage (canvas)", and address
+  // nothing to it. Absent for an agent, the human and Muster.
+  optional AuthorKind author_kind = 22;
+}
+
+// Since 0.11.
+enum AuthorKind {
+  AUTHOR_KIND_UNSPECIFIED = 0;
+  AUTHOR_KIND_CANVAS = 1;
 }
 
 message Answering {

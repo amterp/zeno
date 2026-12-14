@@ -7,6 +7,7 @@
 
 mod banner_answers;
 mod busy;
+mod canvas_posts;
 mod carry;
 mod compacts;
 mod doorbell;
@@ -27,6 +28,7 @@ mod typist;
 mod waits;
 mod wire;
 
+pub(crate) use canvas_posts::post_from_canvas;
 pub(crate) use doorbell::{Doorbell, read_accepted};
 pub(crate) use helper_facts::RestWitness;
 
@@ -2536,7 +2538,19 @@ fn delivering_caused(
     cause: Option<&Cause>,
     act: impl FnOnce(&mut Messaging<Files>) -> Result<muster_msg::Posted, Refusal>,
 ) -> Result<Delivered, Reply> {
-    let (mut posted, mut rang) = storing(shared, panes, cause, act)?;
+    delivering_checked(shared, panes, cause, |messages| {
+        act(&mut messages.service).map_err(|refusal| refused("", &refusal))
+    })
+}
+
+/// [`delivering_caused`], for a post whose refusals its caller words itself.
+fn delivering_checked(
+    shared: &Shared,
+    panes: &Panes,
+    cause: Option<&Cause>,
+    act: impl FnOnce(&mut Messages) -> Result<muster_msg::Posted, Reply>,
+) -> Result<Delivered, Reply> {
+    let (mut posted, mut rang) = storing_checked(shared, panes, cause, act)?;
     let elsewhere = peer::tell(shared, &posted.tell);
     posted
         .reached

@@ -846,6 +846,7 @@ impl Session {
                 S::SetMachineLinks(_)
                 | S::GetMachineLink(_)
                 | S::ListMachineLinks(_)
+                | S::PostFromCanvas(_)
                 | S::ReconnectMachineLink(_)
                 | S::StopLinkedDaemon(_)
                 | S::Forward(_)

@@ -401,6 +401,7 @@ pub(crate) fn entry_of(
             via,
             via_plugin,
             via_pane,
+            author_kind,
             ..
         } => Is::Post(api::Post {
             author: author.clone(),
@@ -419,6 +420,9 @@ pub(crate) fn entry_of(
             recommended: recommended.clone().unwrap_or_default(),
             via_plugin: via_plugin.clone(),
             via_pane: via_pane.as_deref().map(str::to_string),
+            author_kind: author_kind.map(|kind| match kind {
+                muster_msg::AuthorKind::Canvas => api::AuthorKind::Canvas.into(),
+            }),
         }),
         What::Created { by, .. } => Is::Made(api::Made { by: by.clone() }),
         What::Joined { who } => Is::Joined(api::Joined { who: who.clone() }),

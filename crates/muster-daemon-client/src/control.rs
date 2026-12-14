@@ -395,6 +395,23 @@ impl Control {
         })))
     }
 
+    /// Posts `body` as the canvas `pane`, for its page. Only to a daemon that speaks
+    /// [`proto::version::CANVAS_BRIDGE`]: an older one does not know the request.
+    pub fn post_from_canvas(
+        &self,
+        pane: &str,
+        body: &str,
+        group: Option<&str>,
+        delivery: Option<&str>,
+    ) -> Pending {
+        self.ask(session(session_request::Request::PostFromCanvas(proto::PostFromCanvas {
+            pane: pane.to_string(),
+            body: body.to_string(),
+            group: group.map(str::to_string),
+            delivery: delivery.map(str::to_string),
+        })))
+    }
+
     pub fn set_reopen_closed(&self, minutes: u32) -> Pending {
         self.ask(session(session_request::Request::SetReopenClosed(proto::SetReopenClosed {
             minutes,

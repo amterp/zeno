@@ -867,3 +867,195 @@ fn a_post_addressed_to_a_canvas_is_refused() {
         assert_eq!(refused.answer.reason, words);
     }
 }
+
+fn html(text: &str) -> proto::CanvasDocument {
+    proto::CanvasDocument { kind: proto::CanvasKind::Html.into(), ..markdown("Form", text) }
+}
+
+/// Opens the canvas `name` beside nothing, as the pane `opener` asked for it.
+fn open_for(control: &mut Control, name: &str, opener: Option<&str>, doc: proto::CanvasDocument) {
+    let p::Request::CreateCanvas(mut create) = opening(name, in_new_tab(name), doc) else {
+        unreachable!()
+    };
+    create.opened_by = opener.map(str::to_string);
+    create.name = None;
+    expect(control, pane(p::Request::CreateCanvas(create)), Outcome::Done);
+}
+
+fn posting(pane: &str, body: &str) -> proto::PostFromCanvas {
+    proto::PostFromCanvas { pane: pane.into(), body: body.into(), group: None, delivery: None }
+}
+
+fn from_canvas(post: proto::PostFromCanvas) -> proto::request::Service {
+    session(session_request::Request::PostFromCanvas(post))
+}
+
+fn callsign(control: &mut Control, pane: &str) -> String {
+    record(&snapshot(control), pane).callsign.clone().unwrap()
+}
+
+/// `p1` with an agent in it, which opened the HTML canvas `form`.
+fn an_agent_with_a_form(daemon: &Daemon) -> Control {
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    open_for(&mut control, "form", Some("p1"), html("<button>Send</button>"));
+    control
+}
+
+/// The posts `caller` has not read, as (author, kind, addressees, body).
+fn unread(
+    control: &mut Control,
+    caller: &proto::msg_request::Caller,
+) -> Vec<(String, proto::msg_answer::AuthorKind, Vec<String>, String)> {
+    use proto::msg_answer::{Answer, entry::What};
+    use proto::msg_request::{Read, Request as Asked};
+    let read = msg(caller, Asked::Read(Read { group: None, ..Default::default() }));
+    let asked = expect(control, read, Outcome::Done);
+    let Some(Detail::Msg(proto::MsgAnswer { answer: Some(Answer::Entries(entries)), .. })) =
+        asked.answer.detail
+    else {
+        panic!("expected entries: {:?}", asked.answer);
+    };
+    let entries = entries.groups.into_iter().flat_map(|group| group.entries);
+    entries
+        .filter_map(|entry| match entry.what {
+            Some(What::Post(post)) => {
+                Some((post.author.clone(), post.author_kind(), post.to.clone(), post.body))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+/// A page's post is kept as its canvas's, marked a canvas's, in the group its opener alone is
+/// in, and its opener reads it there. The answer says where it went.
+#[test]
+fn a_canvas_posts_to_the_pane_that_opened_it() {
+    use proto::msg_answer::AuthorKind;
+    let daemon = Daemon::start_detecting();
+    let mut control = an_agent_with_a_form(&daemon);
+    let opener = callsign(&mut control, "p1");
+
+    let asked = expect(&mut control, from_canvas(posting("form", "picked: blue")), Outcome::Done);
+
+    let Some(Detail::CanvasPosted(posted)) = asked.answer.detail else {
+        panic!("expected where it was posted: {:?}", asked.answer);
+    };
+    assert_eq!((posted.group.as_str(), posted.seq > 0), (opener.as_str(), true));
+    let agent = proto::msg_request::Caller { pane: Some("p1".into()), ..Default::default() };
+    assert_eq!(
+        unread(&mut control, &agent),
+        [("form".to_string(), AuthorKind::Canvas, vec!["p1".to_string()], "picked: blue".into())]
+    );
+    assert!(record(&snapshot(&mut control), "form").canvas().is_some(), "and it is still a canvas");
+}
+
+/// A group the opener is in may be named, and the post lands there for its other members too.
+/// One the opener is not in is refused as one that does not exist is.
+#[test]
+fn a_canvas_posts_in_its_openers_groups_and_no_others() {
+    use proto::msg_request::{Caller, Join, Request as Asked};
+    let daemon = Daemon::start_detecting();
+    let mut control = an_agent_with_a_form(&daemon);
+    make(&mut control, create("p2", in_new_tab("t2")));
+    daemon.run_agent("p2");
+    let opener = callsign(&mut control, "p1");
+    let in_pane = |pane: &str| Caller { pane: Some(pane.into()), ..Caller::default() };
+    let join = |group: &str| Asked::Join(Join { name: None, group: Some(group.into()) });
+    expect(&mut control, msg(&in_pane("p1"), join("crew")), Outcome::Done);
+    expect(&mut control, msg(&in_pane("p2"), join("crew")), Outcome::Done);
+    expect(&mut control, msg(&in_pane("p2"), join("others")), Outcome::Done);
+
+    let to_crew = proto::PostFromCanvas { group: Some("crew".into()), ..posting("form", "done") };
+    let asked = expect(&mut control, from_canvas(to_crew), Outcome::Done);
+    let Some(Detail::CanvasPosted(posted)) = asked.answer.detail else { panic!("{asked:?}") };
+    assert_eq!(posted.group, "crew");
+    let read = unread(&mut control, &in_pane("p2"));
+    assert_eq!(read.len(), 1, "{read:?}");
+    assert_eq!((read[0].0.as_str(), read[0].2.len(), read[0].3.as_str()), ("form", 0, "done"));
+
+    for group in ["others", "nowhere"] {
+        let elsewhere = proto::PostFromCanvas { group: Some(group.into()), ..posting("form", "x") };
+        let refused = expect(&mut control, from_canvas(elsewhere), Outcome::Refused);
+        assert_eq!(refused.answer.reason, format!("{group} is not a group {opener} is in"));
+    }
+    assert!(unread(&mut control, &in_pane("p2")).is_empty(), "nothing reached the other group");
+}
+
+/// Only an HTML canvas posts: a Markdown canvas, a terminal pane and a pane that is not there
+/// are each turned away, and so is a post with no body, an oversized one, and a delivery that
+/// is not one.
+#[test]
+fn only_an_html_canvas_posts_and_only_a_message() {
+    let daemon = Daemon::start_detecting();
+    let mut control = an_agent_with_a_form(&daemon);
+    open_for(&mut control, "notes", Some("p1"), markdown("Notes", "plain"));
+
+    for pane in ["notes", "p1"] {
+        let refused = expect(&mut control, from_canvas(posting(pane, "hi")), Outcome::Refused);
+        assert_eq!(refused.answer.reason, format!("pane {pane} is not an HTML canvas"));
+    }
+    expect(&mut control, from_canvas(posting("gone", "hi")), Outcome::NotThere);
+
+    let empty = expect(&mut control, from_canvas(posting("form", " ")), Outcome::Refused);
+    assert_eq!(empty.answer.reason, "the message is empty");
+    let over = "x".repeat(1024 * 1024 + 1);
+    let large = expect(&mut control, from_canvas(posting("form", &over)), Outcome::Refused);
+    assert_eq!(
+        large.answer.reason,
+        "the message is 1048577 bytes, over the 1048576 a message may be"
+    );
+    let odd = proto::PostFromCanvas { delivery: Some("soon".into()), ..posting("form", "hi") };
+    let refused = expect(&mut control, from_canvas(odd), Outcome::Refused);
+    assert_eq!(refused.answer.reason, "delivery is \"now\" or \"when_idle\"");
+
+    let agent = proto::msg_request::Caller { pane: Some("p1".into()), ..Default::default() };
+    assert!(unread(&mut control, &agent).is_empty(), "none of them posted anything");
+    let waiting =
+        proto::PostFromCanvas { delivery: Some("when_idle".into()), ..posting("form", "later") };
+    expect(&mut control, from_canvas(waiting), Outcome::Done);
+}
+
+/// A canvas nobody's pane opened has nobody to post to, and one whose opener has closed has
+/// nobody there to read: each is refused in words a page can show. A closed pane has no
+/// callsign left to be called by, so it is named by its id.
+#[test]
+fn a_canvas_with_no_open_opener_posts_nothing() {
+    let daemon = Daemon::start_detecting();
+    let mut control = an_agent_with_a_form(&daemon);
+    open_for(&mut control, "orphan", None, html("<p>nobody</p>"));
+
+    let refused = expect(&mut control, from_canvas(posting("orphan", "hi")), Outcome::Refused);
+    assert_eq!(refused.answer.reason, "canvas has no opening pane");
+
+    expect(&mut control, close_request("p1"), Outcome::Done);
+    let refused = expect(&mut control, from_canvas(posting("form", "hi")), Outcome::Refused);
+    assert_eq!(refused.answer.reason, "opening pane p1 is closed");
+}
+
+/// A program reading the group over the API is told the post is a canvas's too.
+#[test]
+fn the_api_says_a_post_is_a_canvass() {
+    let daemon = Daemon::start_detecting();
+    let mut control = an_agent_with_a_form(&daemon);
+    let mut program = Api::connect(daemon.socket_path());
+    let fields = program.welcome().machine.as_ref().and_then(|machine| machine.features.clone());
+    assert!(fields.is_some_and(|features| {
+        features.fields.iter().any(|field| field == "msg.post.author_kind")
+    }));
+    program.subscribe(&[api::Topic::Messages]);
+
+    expect(&mut control, from_canvas(posting("form", "sent")), Outcome::Done);
+
+    let post_of = |event: &api::Event| match &event.event {
+        Some(api::event::Event::Logged(logged)) => match logged.entry.as_ref()?.what.as_ref()? {
+            api::entry::What::Post(post) => Some(post.clone()),
+            _ => None,
+        },
+        _ => None,
+    };
+    let logged = program.event_matching("the canvas's post", |event| post_of(event).is_some());
+    let post = post_of(&logged).unwrap();
+    assert_eq!((post.author.as_str(), post.author_kind()), ("form", api::AuthorKind::Canvas));
+}
