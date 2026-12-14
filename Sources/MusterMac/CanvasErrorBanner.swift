@@ -95,6 +95,9 @@ final class CanvasErrorBanner: NSView {
     fatalError("muster builds its views in code")
   }
 
+  // Without this AppKit draws the view with `draw(_:)` and never asks for `updateLayer`.
+  override var wantsUpdateLayer: Bool { true }
+
   override func updateLayer() {
     layer?.backgroundColor = NSColor.systemRed.withAlphaComponent(0.18).cgColor
   }

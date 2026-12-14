@@ -1206,7 +1206,20 @@ fn a_pages_script_errors_are_read_back_until_its_document_is_replaced() {
     assert_eq!(read(&mut control, "form").script_errors, Some(reported.clone()));
 
     expect(&mut control, reporting("form", 2, vec![script_error("early", 1)]), Outcome::Done);
-    assert_eq!(read(&mut control, "form").script_errors, Some(reported), "revision 2 is not it");
+    assert_eq!(
+        read(&mut control, "form").script_errors,
+        Some(reported.clone()),
+        "revision 2 is not it"
+    );
+
+    // The same revision drawn again with its scripts off, as after a change of policy.
+    let scripts_off =
+        proto::ReportCanvasScriptErrors { pane: "form".into(), revision: 1, script_errors: None };
+    let scripts_off = session(session_request::Request::ReportCanvasScriptErrors(scripts_off));
+    expect(&mut control, scripts_off, Outcome::Done);
+    assert_eq!(read(&mut control, "form").script_errors, None, "nothing ran, so nothing is known");
+    expect(&mut control, reporting("form", 1, reported.errors.clone()), Outcome::Done);
+    assert_eq!(read(&mut control, "form").script_errors, Some(reported));
 
     expect(&mut control, writing("form", html("<script>let a = 1;</script>")), Outcome::Done);
     assert_eq!(read(&mut control, "form").script_errors, None, "the new page is not drawn yet");

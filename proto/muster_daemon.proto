@@ -1380,6 +1380,8 @@ message ReportCanvasScriptErrors {
   string pane = 1;
   // The revision of the document whose page had these errors.
   uint64 revision = 2;
+  // Absent to say the page's scripts did not run: the report kept before is forgotten, and
+  // ReadCanvas returns none.
   CanvasScriptErrors script_errors = 3;
 }
 

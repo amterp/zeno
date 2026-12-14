@@ -966,7 +966,7 @@ impl BackendChannel for DaemonBackend {
         &self,
         pane: &PaneId,
         revision: u64,
-        errors: ScriptErrors,
+        errors: Option<ScriptErrors>,
     ) -> Result<(), Refusal> {
         self.speaks_since(
             proto::version::CANVAS_SCRIPT_ERRORS,
@@ -977,7 +977,7 @@ impl BackendChannel for DaemonBackend {
                 proto::ReportCanvasScriptErrors {
                     pane: pane.to_string(),
                     revision,
-                    script_errors: Some(proto::canvas::encode_script_errors(errors)),
+                    script_errors: errors.map(proto::canvas::encode_script_errors),
                 },
             )),
         }))?;

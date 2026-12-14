@@ -884,12 +884,13 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
     }
 
     /// Tells the daemon what went wrong in the scripts of the page drawn for `revision` of the
-    /// HTML canvas `pane`, in place of whatever it was told before.
+    /// HTML canvas `pane`, in place of whatever it was told before. `None` says the page's
+    /// scripts did not run, so nothing is known of them.
     fn report_canvas_script_errors(
         &self,
         _pane: &PaneId,
         _revision: u64,
-        _errors: ScriptErrors,
+        _errors: Option<ScriptErrors>,
     ) -> Result<(), Refusal> {
         Err(Refusal::Declined("this backend keeps no canvas script errors".to_string()))
     }

@@ -122,8 +122,10 @@ The pane shows the same errors to the person: a red line above the page with the
 the first message, which they can dismiss and which returns with the next document's errors.
 
 The errors are kept in memory by the daemon that owns the canvas. After a daemon restart
-`script_errors` is `null` until a window draws the page again. Reading them requires daemon
-protocol 1.23 or later.
+`script_errors` is `null` until a window draws the page again. An error that happens while the
+window cannot reach the daemon, as when an SSH connection is down, is shown in the pane but
+reaches the list only with the page's next different error or its next load. Reading them
+requires daemon protocol 1.23 or later.
 
 You can type into an HTML canvas's inputs, textareas and editable regions, but the typing stays
 in the window. `read` returns the document as it was last written, and the next `write` replaces

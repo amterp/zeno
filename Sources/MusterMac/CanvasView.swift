@@ -243,10 +243,11 @@ final class CanvasView: NSView, PaneContent {
   private let errorLabel = NSTextField(wrappingLabelWithString: "")
   let strip = CanvasStrip(frame: .zero)
   let errorBanner = CanvasErrorBanner(frame: .zero)
-  /// What the scripts of the page being loaded or shown have failed with, and the revision of
-  /// its document. Nil for a page whose errors are not collected: anything but an HTML
-  /// document with its scripts on.
-  private var scriptErrors: (revision: UInt64, errors: CanvasScriptErrors)?
+  /// What the scripts of the HTML page being loaded or shown have failed with, and the revision
+  /// of its document. The errors are nil for an HTML page drawn with its scripts off, which the
+  /// daemon is told too: it may hold a report from when the same revision's scripts ran. All
+  /// of it is nil for any other page.
+  private var scriptErrors: (revision: UInt64, errors: CanvasScriptErrors?)?
   /// Whether the page `scriptErrors` is about has finished loading, which is when the daemon
   /// is first told of it.
   private var reportsScriptErrors = false
@@ -292,7 +293,7 @@ final class CanvasView: NSView, PaneContent {
   /// Tells the canvas's daemon what the scripts of the page drawn for a revision failed with,
   /// which is what `muster canvas read --json` then prints. Every error so far each time, and
   /// none at all for a page that loaded clean.
-  var reportScriptErrors: ((PaneKey, UInt64, CanvasScriptErrors) -> Void)?
+  var reportScriptErrors: ((PaneKey, UInt64, CanvasScriptErrors?) -> Void)?
   /// Sends a step through the core, so that the strip, a chord, the menu and `muster canvas
   /// reload` all arrive the same way. With none set, as in a test, the step is taken here.
   var requestStep: ((CanvasStep) -> Void)?
@@ -645,18 +646,19 @@ final class CanvasView: NSView, PaneContent {
   /// Starts over for the page about to load: what the last page's scripts did says nothing of
   /// this one's, and a banner the person dismissed was that page's.
   private func collectScriptErrors(of page: CanvasPage) {
-    let collected = page.kind == .html && page.policy.scriptsEnabled && page.url == nil
-    scriptErrors = collected ? (page.revision, CanvasScriptErrors()) : nil
+    let authored = page.kind == .html && page.url == nil
+    let none = page.policy.scriptsEnabled ? CanvasScriptErrors() : nil
+    scriptErrors = authored ? (page.revision, none) : nil
     reportsScriptErrors = false
     errorBannerDismissed = false
     showErrorBanner()
   }
 
   private func scriptFailed(_ error: CanvasScriptError, revision: UInt64) {
-    guard !closed, var collected = scriptErrors, collected.revision == revision,
-      collected.errors.add(error)
+    guard !closed, let collected = scriptErrors, collected.revision == revision,
+      var errors = collected.errors, errors.add(error)
     else { return }
-    scriptErrors = collected
+    scriptErrors = (revision, errors)
     showErrorBanner()
     guard reportsScriptErrors, !scriptErrorReportIsDue else { return }
     // A page can fail many times in one turn of its event loop, and each report carries
@@ -677,13 +679,14 @@ final class CanvasView: NSView, PaneContent {
       "canvas.script_errors",
       [
         "pane": pane.pane, "revision": String(collected.revision),
-        "count": String(collected.errors.errors.count),
-        "truncated": String(collected.errors.truncated),
+        "scripts": collected.errors == nil ? "off" : "on",
+        "count": String(collected.errors?.errors.count ?? 0),
+        "truncated": String(collected.errors?.truncated ?? false),
       ])
   }
 
   private func showErrorBanner() {
-    let errors = scriptErrors?.errors
+    let errors = scriptErrors?.errors ?? nil
     let shown = errors.map { !$0.errors.isEmpty } == true && !errorBannerDismissed
     if shown, let errors { errorBanner.show(errors) }
     guard errorBanner.isHidden == shown else { return }

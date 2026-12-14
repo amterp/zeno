@@ -748,6 +748,32 @@ struct CanvasWebKitTests {
         == (row == .unrestricted ? "object" : "undefined"))
   }
 
+  @Test(
+    "a page that reopened its document still has its script errors reported",
+    arguments: [true, false])
+  func scriptErrorsAreReportedAfterReopening(unrestricted: Bool) async throws {
+    // Reopening a document removes every listener on its window, Muster's world's included.
+    let canvas = try await LoadedCanvas(
+      html: """
+        <!doctype html>
+        <script>
+        window.addEventListener("load", () => {
+          // The written document loads too, and this window is still its window.
+          if (window.rewritten) return;
+          window.rewritten = true;
+          document.open();
+          document.write(
+            "<p>written again</p><script>throw new Error('after reopening');<\\/script>");
+          document.close();
+        });
+        </script>
+        """, row: unrestricted ? .unrestricted : .offline)
+    defer { canvas.close() }
+    try await eventually("the failure after reopening") { !canvas.failures.all.isEmpty }
+    #expect(canvas.failures.all.map(\.message) == ["Error: after reopening"])
+    #expect(try await canvas.read("document.querySelector('p').textContent") == "written again")
+  }
+
   @Test("only a real failure of the page's own main frame is reported")
   func onlyTheMainFramesRealFailuresAreReported() async throws {
     let canvas = try await LoadedCanvas(

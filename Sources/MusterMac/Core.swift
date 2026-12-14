@@ -441,18 +441,29 @@ public enum Core {
   }
 
   /// Tells the canvas's daemon what the scripts of the page drawn for `revision` failed with,
-  /// off the main thread. Nothing waits on the answer: a refusal means the canvas has closed
-  /// or its daemon is too old to keep the report, and the pane has drawn its own banner.
+  /// off the main thread, or with no `errors` that its scripts did not run. Nothing waits on
+  /// the answer, and the pane has drawn its own banner: a refusal means the canvas has closed,
+  /// its daemon is too old to keep the report, or its daemon could not be reached, which
+  /// leaves the daemon with the report before this one until the page fails again or reloads.
   @MainActor
   static func reportCanvasScriptErrors(
-    _ errors: CanvasScriptErrors, of pane: PaneKey, revision: UInt64, window: String
+    _ errors: CanvasScriptErrors?, of pane: PaneKey, revision: UInt64, window: String
   ) {
     var report = Muster_ReportCanvasScriptErrors()
     report.daemonID = pane.daemon
     report.paneID = pane.pane
     report.revision = revision
-    report.scriptErrors.truncated = errors.truncated
-    report.scriptErrors.errors = errors.errors.map { error in
+    if let errors { report.scriptErrors = wire(errors) }
+    var request = Muster_Request()
+    request.window = window
+    request.reportCanvasScriptErrors = report
+    sendLater(request, queue: canvasScriptErrorReports) { _ in }
+  }
+
+  private static func wire(_ errors: CanvasScriptErrors) -> Muster_CanvasScriptErrors {
+    var wire = Muster_CanvasScriptErrors()
+    wire.truncated = errors.truncated
+    wire.errors = errors.errors.map { error in
       var reported = Muster_CanvasScriptError()
       switch error.kind {
       case .parse: reported.kind = .parse
@@ -465,10 +476,7 @@ public enum Core {
       reported.source = error.source
       return reported
     }
-    var request = Muster_Request()
-    request.window = window
-    request.reportCanvasScriptErrors = report
-    sendLater(request, queue: canvasScriptErrorReports) { _ in }
+    return wire
   }
 
   /// One at a time: each report replaces the last, so two sent out of order would leave the

@@ -19,7 +19,7 @@ pub(crate) fn report(
     daemon: &DaemonId,
     pane: &PaneId,
     revision: u64,
-    errors: ScriptErrors,
+    errors: Option<ScriptErrors>,
 ) -> Result<(), Refusal> {
     let channel = {
         let session = poison::lock(&SESSION, "session");
@@ -35,5 +35,5 @@ pub(crate) fn report(
         }
         Arc::clone(&backend.channel)
     };
-    channel.report_canvas_script_errors(pane, revision, errors.held())
+    channel.report_canvas_script_errors(pane, revision, errors.map(ScriptErrors::held))
 }

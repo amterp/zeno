@@ -4282,7 +4282,7 @@ fn report_canvas_script_errors(report: proto::ReportCanvasScriptErrors) -> Respo
     if report.daemon_id.is_empty() || report.pane_id.is_empty() {
         return Response::failure("a canvas page's script errors need its daemon and pane IDs");
     }
-    let errors = convert::reported_script_errors(report.script_errors.unwrap_or_default());
+    let errors = report.script_errors.map(convert::reported_script_errors);
     let reported = session::canvas_errors::report(
         &DaemonId::new(&report.daemon_id),
         &PaneId::new(&report.pane_id),

@@ -27,7 +27,7 @@ private func scriptedPage(_ revision: UInt64) -> CanvasPage {
 /// What a canvas told its daemon of one page's scripts.
 private struct ScriptErrorReport: Equatable {
   var revision: UInt64
-  var errors: [CanvasScriptError]
+  var errors: [CanvasScriptError]?
   var more = false
 }
 
@@ -286,7 +286,8 @@ struct CanvasViewTests {
     let reports = Heard<ScriptErrorReport>()
     canvas.reportScriptErrors = { pane, revision, errors in
       #expect(pane == canvasPane)
-      reports.all.append(.init(revision: revision, errors: errors.errors, more: errors.truncated))
+      reports.all.append(
+        .init(revision: revision, errors: errors?.errors, more: errors?.truncated ?? false))
     }
     let failed = try #require(browser.onScriptError)
     let parse = CanvasScriptError(kind: .parse, message: "SyntaxError: Unexpected token '='")
@@ -329,7 +330,7 @@ struct CanvasViewTests {
     await until("the report of many") { reports.all.count == 4 }
     await settle()
     #expect(reports.all.count == 4)
-    #expect(reports.all.last?.errors.count == 20)
+    #expect(reports.all.last?.errors?.count == 20)
     #expect(reports.all.last?.more == true)
 
     // A Markdown page is Muster's own, and nothing is collected or said of it.
@@ -340,6 +341,18 @@ struct CanvasViewTests {
     failed(thrown, 3)
     await settle()
     #expect(reports.all.count == 4)
+    #expect(canvas.errorBanner.isHidden)
+
+    // An HTML page drawn with its scripts off says so: the daemon may hold a report from when
+    // the same revision's scripts ran, as after a change of policy.
+    source.notify(4)
+    await until("the fourth page request") { source.requested == [1, 2, 3, 4] }
+    try source.answer(4, with: page(4, kind: .html))
+    await until("the report of scripts off") { reports.all.count == 5 }
+    #expect(reports.all.last == .init(revision: 4, errors: nil))
+    failed(thrown, 4)
+    await settle()
+    #expect(reports.all.count == 5)
     #expect(canvas.errorBanner.isHidden)
   }
 
@@ -371,6 +384,9 @@ struct CanvasViewTests {
       browser.view.frame.height == 300 - CanvasErrorBanner.height, "beside the page, not over it")
     failed(CanvasScriptError(kind: .exception, message: "TypeError: thrown"), 1)
     #expect(banner.label.stringValue.hasPrefix("2 script errors: SyntaxError: Unexpected"))
+    // Drawn by AppKit rather than by calling `updateLayer`, which is what a person sees.
+    banner.display()
+    #expect(banner.layer?.backgroundColor?.alpha ?? 0 > 0, "the banner is tinted")
 
     // Dismissed is for this page: its later errors do not bring the banner back.
     banner.dismiss.performClick(nil)

@@ -61,8 +61,15 @@ impl Canvas {
         *poison::lock(&self.recovering, "daemon.canvas")
     }
 
-    pub(crate) fn report_script_errors(&self, revision: u64, errors: proto::CanvasScriptErrors) {
-        *poison::lock(&self.script_errors, "daemon.canvas") = Some((revision, errors));
+    /// Keeps `errors` as what is known of `revision`'s page, or nothing of any page when the
+    /// page's scripts did not run.
+    pub(crate) fn report_script_errors(
+        &self,
+        revision: u64,
+        errors: Option<proto::CanvasScriptErrors>,
+    ) {
+        *poison::lock(&self.script_errors, "daemon.canvas") =
+            errors.map(|errors| (revision, errors));
     }
 
     /// What was reported of `revision`'s page, and nothing of any other revision's.

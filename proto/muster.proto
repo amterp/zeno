@@ -1832,6 +1832,8 @@ message ReportCanvasScriptErrors {
   string daemon_id = 1;
   string pane_id = 2;
   uint64 revision = 3;
+  // Absent when the page loaded with its scripts off: the daemon then forgets what it kept,
+  // which a policy change can leave behind for a revision that has not changed.
   CanvasScriptErrors script_errors = 4;
 }
 

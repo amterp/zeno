@@ -27,8 +27,10 @@ pub(crate) fn report(shared: &Shared, asked: proto::ReportCanvasScriptErrors) ->
     // A report on a page that has been replaced: nothing to keep, and nothing its sender did
     // wrong, since the write that replaced the page can pass the report on its way here.
     if asked.revision == current_revision {
-        let errors = proto::canvas::decode_script_errors(asked.script_errors.unwrap_or_default());
-        canvas.report_script_errors(asked.revision, proto::canvas::encode_script_errors(errors));
+        let held = asked.script_errors.map(|errors| {
+            proto::canvas::encode_script_errors(proto::canvas::decode_script_errors(errors))
+        });
+        canvas.report_script_errors(asked.revision, held);
     }
     Reply::done()
 }

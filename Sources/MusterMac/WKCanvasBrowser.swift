@@ -479,6 +479,10 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
 
   private static let pageHardeningScript = """
     (() => {
+      // WebKit runs this again in a document the page reopened, on the same window, where
+      // everything below is already in place and cannot be defined a second time.
+      const submit = Object.getOwnPropertyDescriptor(HTMLFormElement.prototype, "submit");
+      if (!submit.configurable) return;
       Object.defineProperty(HTMLFormElement.prototype, "submit", {
         value: function() {},
         configurable: false,
@@ -516,7 +520,11 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
         window.addEventListener("DOMContentLoaded", disableFileInputs, {once: true});
       """
     return """
+      (() => {
       globalThis.musterCanvasDocument = "\(token)";
+      // WebKit runs this again in a document the page reopened, where this world's globals
+      // are still the first run's: its listeners are put back, and no second set is made.
+      if (globalThis.musterCanvasListens) return globalThis.musterCanvasListens();
 
       // A page allowed the network may route its own links, as a single-page app does. The shell
       // still refuses a navigation that would replace the document.
@@ -576,7 +584,9 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       }
 
       listen();
+      globalThis.musterCanvasListens = listen;
       visualViewport.addEventListener("\(reopenedSignal)", listen);
+      })();
       """
   }
 
@@ -593,8 +603,13 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   /// since nothing ran. One thrown by `JSON.parse` or `eval` has the stack of what called it.
   /// So does a script the page added itself that did not parse, which is therefore reported as
   /// an exception.
+  ///
+  /// WebKit runs it again in a document the page reopened, where this world's globals are
+  /// still the first run's. It keeps the first run's listeners, since a second set would
+  /// report every failure twice.
   private static let scriptErrorScript = """
     (() => {
+      if (globalThis.musterCanvasListensForFailures) return globalThis.musterCanvasListensForFailures();
       const here = location.href.split("#")[0];
 
       function send(kind, message, line, column, source) {
@@ -642,6 +657,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       }
 
       listen();
+      globalThis.musterCanvasListensForFailures = listen;
       visualViewport.addEventListener("\(reopenedSignal)", listen);
     })();
     """
@@ -662,6 +678,10 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     }
     return """
       (() => {
+        // WebKit runs this again in a document the page reopened, on the same window, which
+        // already has its `muster` and cannot be given another.
+        const placed = Object.getOwnPropertyDescriptor(window, "muster");
+        if (placed && !placed.configurable) return;
         const token = \(try literal(token));
         const handler = window.webkit.messageHandlers.\(bridgeMessage);
         const send = handler.postMessage.bind(handler);
