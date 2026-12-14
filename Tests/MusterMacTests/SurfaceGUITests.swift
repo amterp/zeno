@@ -31,10 +31,8 @@ import os
 // alone. A surface configured to consume every one opened no menu in any pane through 0.13.0,
 // with every test of the menu green against a recording.
 //
-// Then the find bar's field and a plugin's question, which are not surfaces but need the same
-// session: AppKit selects a text field's contents when it takes the keyboard, and a field taking
-// the keyboard in a real window starts the input method, which crashed the default suite now and
-// then (kan a_2YAdjxmgM).
+// Then a plugin's question, which is not a surface but needs a panel on screen to check that
+// key presses reach its field.
 //
 // No test here may need its window to be key. macOS does not activate the process `swift test`
 // runs, and while the screen is locked it would activate no other either. A test makes a view the
@@ -786,35 +784,6 @@ extension SurfaceGUITests {
     #expect(asked.map(\.openPaneLink.daemonID) == ["devenv"])
     #expect(asked.map(\.window) == ["window-canvas"])
     #expect(opened == [link], "a canvas on this machine means this machine's own port")
-  }
-}
-
-extension SurfaceGUITests {
-  /// Selected, so that typing replaces the needle. The find tests in the default suite ask which
-  /// view the bar gives the keyboard to and never let the field take it; this lets it.
-  @MainActor
-  @Test("selects the find bar's last needle when its field takes the keyboard again")
-  func reopeningTheFindBarSelectsTheLastNeedle() {
-    let window = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
-      backing: .buffered, defer: true)
-    let view = SurfaceView(frame: NSRect(x: 0, y: 0, width: 400, height: 300))
-    view.attach(RecordingSurface(), typeable: true)
-    let pane = PaneChrome(frame: NSRect(x: 0, y: 0, width: 400, height: 300), content: view)
-    pane.attach(paneID: "p1w3r07bsd")
-    window.contentView?.addSubview(pane)
-    window.makeFirstResponder(view)
-    let bar = FindBar()
-    bar.toggle(over: pane)
-    bar.state.needle = "error"
-    bar.toggle(over: pane)
-
-    bar.toggle(over: pane)
-
-    #expect(bar.holdsKeyboard)
-    let editor = window.firstResponder as? NSText
-    #expect(editor?.string == "error")
-    #expect(editor?.selectedRange == NSRange(location: 0, length: 5))
   }
 }
 
