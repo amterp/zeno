@@ -2257,6 +2257,30 @@ fn machines_json(window: &Window, local: &Local) -> Vec<Value> {
         .collect()
 }
 
+/// Who wants somebody, in the order `muster focus --asking` takes them.
+fn asking_json(window: &Window) -> Vec<Value> {
+    window
+        .asking
+        .iter()
+        .map(|entry| {
+            json!({
+                "daemon": entry.daemon_id,
+                "pane": (!entry.pane_id.is_empty()).then_some(&entry.pane_id),
+                "group": (!entry.group.is_empty()).then_some(&entry.group),
+                // What the strip titles the card with, so a reader need not look the pane up,
+                // which for another window's pane is under `other_windows`; null on a group.
+                "callsign": (!entry.callsign.is_empty()).then_some(&entry.callsign),
+                "label": (!entry.label.is_empty()).then_some(&entry.label),
+                // What a blocked pane says it is blocked on; null for any other entry.
+                "subtitle": (!entry.subtitle.is_empty()).then_some(&entry.subtitle),
+                "alert": entry.alert,
+                "since_ms": entry.since_ms,
+                "preview": entry.preview,
+            })
+        })
+        .collect::<Vec<_>>()
+}
+
 /// A window as a program reads it: one flat list of panes, each carrying where it sits.
 ///
 /// Flat because that is what filtering wants - "every blocked pane" is one pass here and a nested
@@ -2373,20 +2397,7 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
         // `tabs[].on_screen`, which says the same thing.
         "showing": showing(window),
         "conversation": conversation,
-        "asking": window.asking.iter().map(|entry| json!({
-            "daemon": entry.daemon_id,
-            "pane": (!entry.pane_id.is_empty()).then_some(&entry.pane_id),
-            "group": (!entry.group.is_empty()).then_some(&entry.group),
-            // What the strip titles the card with, so a reader need not look the pane up, which for
-            // another window's pane is under `other_windows`; null on a group.
-            "callsign": (!entry.callsign.is_empty()).then_some(&entry.callsign),
-            "label": (!entry.label.is_empty()).then_some(&entry.label),
-            // What a blocked pane says it is blocked on; null for any other entry.
-            "subtitle": (!entry.subtitle.is_empty()).then_some(&entry.subtitle),
-            "alert": entry.alert,
-            "since_ms": entry.since_ms,
-            "preview": entry.preview,
-        })).collect::<Vec<_>>(),
+        "asking": asking_json(window),
         "groups": window.groups.iter().map(|group| json!({
             "daemon": group.daemon_id,
             "group": group.group,
