@@ -240,6 +240,10 @@ pub const REOPENS_PANES: u32 = 10;
 /// saves none and does not know the request.
 pub const PERSISTS_SCROLLBACK: u32 = 22;
 
+/// The first minor whose daemon records how Muster is used, and so can be told not to
+/// (`SetTelemetry`). An older one records nothing and does not know the request.
+pub const TELEMETRY: u32 = 23;
+
 /// The refusal for asking `daemon` to do `what` when it greeted with `speaks`, which is older
 /// than `since`, the first minor that does it; nothing when it is not. A greeting that named no
 /// protocol is read as the oldest there is. `done` says what was therefore not done.

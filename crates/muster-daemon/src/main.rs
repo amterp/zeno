@@ -66,6 +66,7 @@ mod ssh;
 mod state_since;
 mod stream;
 mod tab_layout;
+mod telemetry;
 #[cfg(debug_assertions)]
 mod test_clock;
 mod test_hold;
@@ -318,6 +319,7 @@ fn run(
     let how = if state.is_some() { plugins::Started::Restored } else { plugins::Started::Fresh };
     shared.plugins.start(Arc::downgrade(&shared), how, Vec::new());
     shared.schedules.start(Arc::downgrade(&shared));
+    shared.telemetry.start();
     #[cfg(debug_assertions)]
     test_clock::serves(&shared);
     serve(&shared, signals, stopping).map_err(Failure::Other)?;
@@ -427,6 +429,16 @@ fn wait(shared: &Shared, stop: &Receiver<Stop>, persister: &Persister) {
             fields! {
                 "impact" => "some panes come back with the scrollback of their last save, not \
                              of this moment",
+                "check" => "whether the disk is slow or full",
+            },
+        );
+    }
+    if !shared.telemetry.flush(telemetry::LAST_WRITE) {
+        log::warn(
+            "daemon.telemetry.stopped_unwritten",
+            fields! {
+                "impact" => "the last of what this daemon recorded about how Muster is used is \
+                             lost",
                 "check" => "whether the disk is slow or full",
             },
         );

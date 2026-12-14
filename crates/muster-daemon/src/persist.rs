@@ -1690,7 +1690,7 @@ mod tests {
 
     /// Every fixture, and the settings it holds at something other than their defaults. Each
     /// setting is held by exactly one, the first written after it was added.
-    const FIXTURES: [(&str, &[&str]); 19] = [
+    const FIXTURES: [(&str, &[&str]); 20] = [
         ("state-v1.json", &["shell", "scrollback_bytes", "palette", "clipboard_write", "cursor"]),
         ("state-v1-scroll-multiplier.json", &["scroll_multiplier"]),
         ("state-v1-name-sessions.json", &["name_sessions"]),
@@ -1722,6 +1722,7 @@ mod tests {
         ("state-v6-work-history.json", &[]),
         ("state-v1-program-resume.json", &[]),
         ("state-v6-persist-scrollback.json", &["persist_scrollback"]),
+        ("state-v6-telemetry.json", &["telemetry"]),
     ];
 
     fn fixture(name: &str) -> PathBuf {

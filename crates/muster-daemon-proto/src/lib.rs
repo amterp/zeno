@@ -196,6 +196,7 @@ pub fn service_name(service: &request::Service) -> &'static str {
             Some(session_request::Request::SetPersistScrollback(_)) => {
                 "session.set_persist_scrollback"
             }
+            Some(session_request::Request::SetTelemetry(_)) => "session.set_telemetry",
             Some(session_request::Request::SetCallsignsElsewhere(_)) => {
                 "session.set_callsigns_elsewhere"
             }

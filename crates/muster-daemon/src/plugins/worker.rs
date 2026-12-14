@@ -369,6 +369,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     worker.pushed = worker.last_pushed();
     worker.load();
     worker.publish();
+    worker.tell_telemetry();
     let now_ms = clock::now_ms();
     worker.runtime.deliver(
         Observation::new(Kind::DaemonStarted, Subject::None, now_ms).with("how", how.as_str()),
@@ -915,6 +916,7 @@ impl Worker {
         self.interrupts.hold(false);
         interrupting.release(&self.interrupts);
         self.publish();
+        self.tell_telemetry();
         if let Some(answer) = answer {
             let _ = reply.send(answer);
         }
@@ -1182,6 +1184,21 @@ impl Worker {
             let defaults = self.runtime.group_defaults();
             shared.messages().set_group_defaults(defaults);
         }
+    }
+
+    /// Says which plugins are turned on and which off. One that failed is still turned on.
+    fn tell_telemetry(&self) {
+        let Some(shared) = self.shared.upgrade() else { return };
+        let statuses = self.runtime.status();
+        // The copies a later layer replaced come before the one that runs.
+        let by_name: BTreeMap<&str, Health> =
+            statuses.iter().map(|status| (status.plugin.as_str(), status.health)).collect();
+        let (disabled, enabled): (Vec<_>, Vec<_>) =
+            by_name.into_iter().partition(|(_, health)| *health == Health::Disabled);
+        let names = |plugins: Vec<(&str, Health)>| {
+            plugins.into_iter().map(|(name, _)| name.to_string()).collect()
+        };
+        shared.telemetry.plugins_are(names(enabled), names(disabled));
     }
 
     fn plugins(&self) -> Reply {

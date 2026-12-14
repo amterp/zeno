@@ -46,6 +46,12 @@ pub fn drops_directory(socket: &Path) -> PathBuf {
     socket.with_extension("drops")
 }
 
+/// Where a daemon and the `muster` commands run on its machine record how Muster is used:
+/// `daemon.telemetry` for `daemon.sock`. Both take the path from here.
+pub fn telemetry_directory(socket: &Path) -> PathBuf {
+    socket.with_extension("telemetry")
+}
+
 /// Where a machine keeps the harness directories another machine's app syncs to it, under a
 /// Muster home. Apart from `harnesses/`, which is the machine's own and is never written to by a
 /// sync.

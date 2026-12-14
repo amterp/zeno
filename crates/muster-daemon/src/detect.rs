@@ -20,6 +20,7 @@ use muster_detect::{
 
 use crate::clock::{self, Moment};
 use crate::pane::PaneIo;
+use crate::telemetry::Telemetry;
 
 /// Where the harness directories Muster ships are, when `--extras` said (`set_extras`).
 static EXTRAS: OnceLock<PathBuf> = OnceLock::new();
@@ -161,6 +162,8 @@ pub(crate) struct Detecting {
     loaded: Condvar,
     /// Read again whenever the manifests are.
     directories: Directories,
+    /// Told which harnesses the manifests in use are for.
+    telemetry: Arc<Telemetry>,
 }
 
 /// The manifests in use, what their load ignored, and what a person's directories held when they
@@ -215,16 +218,20 @@ impl Detecting {
     /// Starts loading the manifests on a thread of their own. Compiling every manifest's
     /// patterns takes tens of milliseconds, which a daemon's first answer must not wait for;
     /// until they land, panes simply are not detected yet.
-    pub(crate) fn start(directories: Directories) -> Arc<Detecting> {
-        let detecting =
-            Arc::new(Detecting { in_use: Mutex::new(None), loaded: Condvar::new(), directories });
+    pub(crate) fn start(directories: Directories, telemetry: Arc<Telemetry>) -> Arc<Detecting> {
+        let detecting = Arc::new(Detecting {
+            in_use: Mutex::new(None),
+            loaded: Condvar::new(),
+            directories,
+            telemetry,
+        });
         let loading = Arc::clone(&detecting);
         let started =
             std::thread::Builder::new().name("detect load".to_string()).spawn(move || {
                 let loaded = load(&[], &loading.directories);
+                let mut in_use = poison::lock(&loading.in_use, "daemon.detect.manifests");
                 // An app's manifests that arrived first include these, and win.
-                poison::lock(&loading.in_use, "daemon.detect.manifests")
-                    .get_or_insert_with(|| loaded.into());
+                loading.tell_telemetry(in_use.get_or_insert_with(|| loaded.into()));
                 loading.loaded.notify_all();
             });
         if let Err(error) = started {
@@ -238,6 +245,12 @@ impl Detecting {
             );
         }
         detecting
+    }
+
+    fn tell_telemetry(&self, in_use: &InUse) {
+        let harnesses = in_use.manifests.listing();
+        self.telemetry
+            .harnesses_are(harnesses.iter().map(|listed| listed.agent.id().to_string()).collect());
     }
 
     pub(crate) fn manifests(&self) -> Option<Arc<Manifests>> {
@@ -288,7 +301,7 @@ impl Detecting {
             None => Vec::new(),
             Some(current) => loaded.manifests.changed_since(&current.manifests),
         };
-        *in_use = Some(loaded.into());
+        self.tell_telemetry(in_use.insert(loaded.into()));
         self.loaded.notify_all();
         changed
     }
@@ -1064,6 +1077,12 @@ mod tests {
         dir
     }
 
+    fn detecting(directories: Directories) -> Arc<Detecting> {
+        let settings = muster_core::telemetry::TelemetrySettings::default();
+        let unused = Telemetry::beside(Path::new("/nonexistent/daemon.sock"), settings);
+        Detecting::start(directories, Arc::new(unused))
+    }
+
     /// Every field of a pane's detection, none at its default, so a field this daemon drops or
     /// mixes up on its way through reads differently coming back.
     fn handed_over() -> proto::handoff::Detection {
@@ -1134,10 +1153,8 @@ contains = ["probe-state:working"]
         let overrides = scratch("moved");
         std::fs::create_dir_all(&overrides).unwrap();
         std::fs::write(overrides.join("sprite.toml"), SPRITE).unwrap();
-        let detecting = Detecting::start(Directories {
-            overrides: Some(overrides.clone()),
-            ..Directories::default()
-        });
+        let detecting =
+            detecting(Directories { overrides: Some(overrides.clone()), ..Directories::default() });
         let manifests = detecting.manifests_within(Duration::from_secs(30));
         assert!(manifests.expect("the first load").agent_named("sprite").is_some());
         assert!(!detecting.overrides_moved(), "nothing has changed since the load");
@@ -1180,10 +1197,8 @@ contains = ["probe-state:working"]
                 .unwrap();
         };
         unpack(SPRITE, "first");
-        let detecting = Detecting::start(Directories {
-            synced: Some(synced.clone()),
-            ..Directories::default()
-        });
+        let detecting =
+            detecting(Directories { synced: Some(synced.clone()), ..Directories::default() });
         let manifests = detecting.manifests_within(Duration::from_secs(30));
         assert!(manifests.expect("the first load").agent_named("sprite").is_some());
         assert!(!detecting.overrides_moved(), "nothing has changed since the load");
@@ -1209,10 +1224,8 @@ contains = ["probe-state:working"]
         let synced = root.join("harnesses");
         copy("harnesses.1.first", "first");
         std::os::unix::fs::symlink("harnesses.1.first", &synced).unwrap();
-        let detecting = Detecting::start(Directories {
-            synced: Some(synced.clone()),
-            ..Directories::default()
-        });
+        let detecting =
+            detecting(Directories { synced: Some(synced.clone()), ..Directories::default() });
         let manifests = detecting.manifests_within(Duration::from_secs(30));
         assert!(manifests.expect("the first load").agent_named("sprite").is_some());
         assert!(!detecting.overrides_moved(), "nothing has changed since the load");
@@ -1238,10 +1251,8 @@ contains = ["probe-state:working"]
             "contract = 1\nname = \"Sprite\"\n[install]\nrun = [[\"{dir}/install.sh\"]]\n",
         )
         .unwrap();
-        let detecting = Detecting::start(Directories {
-            harnesses: Some(harnesses.clone()),
-            ..Directories::default()
-        });
+        let detecting =
+            detecting(Directories { harnesses: Some(harnesses.clone()), ..Directories::default() });
         let manifests =
             detecting.manifests_within(Duration::from_secs(30)).expect("the first load");
         assert!(manifests.agent_named("sprite").is_some());
@@ -1290,7 +1301,7 @@ contains = ["probe-state:working"]
         std::fs::write(overrides.join("broken.toml"), "id = ").unwrap();
         // Claude Code's manifest is one of the harness directories Muster ships.
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/harnesses");
-        let detecting = Detecting::start(Directories {
+        let detecting = detecting(Directories {
             shipped: Some(shipped),
             overrides: Some(overrides.clone()),
             ..Directories::default()

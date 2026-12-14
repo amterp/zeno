@@ -172,6 +172,22 @@ impl Session {
         self.settings_changed()
     }
 
+    pub(super) fn set_telemetry(&mut self, set: proto::SetTelemetry) -> Reply {
+        if set.retain_days == 0 || set.max_disk_mb == 0 {
+            return Reply::refused(
+                "a limit of 0 would delete each record as it is made; turn recording off instead",
+            );
+        }
+        let before = crate::telemetry::settings_of(&self.settings);
+        self.settings.telemetry = Some(set);
+        let settings = crate::telemetry::settings_of(&self.settings);
+        if settings == before {
+            return Reply::already();
+        }
+        self.telemetry.configure(settings);
+        self.settings_changed()
+    }
+
     /// Whether a restart brings a pane back running its agent's session (`SetResumeAgents`).
     pub(crate) fn resumes_agents(&self) -> bool {
         self.settings.resume_agents.unwrap_or(true)

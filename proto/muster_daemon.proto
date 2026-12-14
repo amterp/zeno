@@ -245,6 +245,8 @@ message SessionRequest {
     ReconnectMachineLink reconnect_machine_link = 111;
     // Since 1.23. Reconciles only the config schedules of the source named in the request.
     SetConfigSchedules set_config_schedules = 112;
+    // Since 1.23.
+    SetTelemetry set_telemetry = 113;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -1208,6 +1210,18 @@ message SetResumeAgents {
 // Since 1.22.
 message SetPersistScrollback {
   bool persist = 1;
+}
+
+// Whether this daemon, and the `muster` commands run on its machine, record which of Muster's
+// features are used, and how much of that is kept. The records stay on the daemon's machine,
+// beside its socket. Off keeps what was already recorded, and the limits go on applying to it.
+// ALREADY_SO when nothing changes, and REFUSED for a limit of 0. Since 1.23.
+message SetTelemetry {
+  bool enabled = 1;
+  // Records of a month that ended longer ago than this are deleted.
+  uint32 retain_days = 2;
+  // In megabytes. The oldest months are deleted until the rest fit.
+  uint32 max_disk_mb = 3;
 }
 
 // How long a pane closed from now on can be reopened (`PaneRequest.Reopen`), in minutes; 0
@@ -3878,6 +3892,8 @@ message Settings {
   optional uint32 reopen_closed_minutes = 11;
   // Since 1.22. Whether panes' scrollback is saved to disk. Absent: saved.
   optional bool persist_scrollback = 13;
+  // Since 1.23. Absent: recorded, with the limits an app's config defaults to.
+  optional SetTelemetry telemetry = 14;
 }
 
 // ---------------------------------------------------------------------------------------------

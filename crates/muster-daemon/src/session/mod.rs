@@ -95,6 +95,7 @@ use crate::screen::{self, Appearance, Settled};
 use crate::scrollback::{self, Saver};
 use crate::server::Socket;
 use crate::spawn;
+use crate::telemetry::{self, Telemetry};
 use muster_verbs::PaneFacts;
 
 /// Where the daemon finds and is found.
@@ -173,6 +174,7 @@ pub(crate) struct Shared {
     pub(crate) plugins: crate::plugins::Plugins,
     /// The commands this daemon runs at set times, under a lock of their own.
     pub(crate) schedules: crate::schedules::Schedules,
+    pub(crate) telemetry: Arc<Telemetry>,
 }
 
 impl Shared {
@@ -228,7 +230,9 @@ impl Shared {
                 scroll_multiplier: settings.scroll_multiplier.unwrap_or(1.0),
                 commands: crate::command_status::CommandSettings::of(&settings),
             });
-            let detecting = Detecting::start(detection);
+            let telemetry =
+                Arc::new(Telemetry::beside(&socket.path, telemetry::settings_of(&settings)));
+            let detecting = Detecting::start(detection, Arc::clone(&telemetry));
             let api = crate::api::of_daemon(&socket.path, instance);
             api.set_plugin_feed(plugins.feed());
             let mut messages = Messages::load(&socket.path, Arc::clone(&api));
@@ -310,6 +314,7 @@ impl Shared {
                     delegations: crate::delegation::Delegations::default(),
                     plugins: crate::plugins::PaneObserver::new(plugins.feed()),
                     schedules: schedules.observer(),
+                    telemetry: Arc::clone(&telemetry),
                     plugin_actions: proto::PluginActions::default(),
                     plugin_order: Vec::new(),
                     verbs: plugins.verbs(),
@@ -320,6 +325,7 @@ impl Shared {
                 api,
                 plugins,
                 schedules,
+                telemetry,
             }
         });
         // Not from inside `new_cyclic`: until it returns, the weak handle cannot be upgraded, and
@@ -590,6 +596,7 @@ pub(crate) struct Session {
     plugins: crate::plugins::PaneObserver,
     /// Told of each pane nothing can bring back.
     schedules: crate::schedules::Observer,
+    telemetry: Arc<Telemetry>,
     plugin_actions: proto::PluginActions,
     plugin_order: Vec<String>,
     /// The plugins' intents in flight, which learn here how the typing they asked for ended.
@@ -826,6 +833,7 @@ impl Session {
                 S::SetResumeAgents(set) => self.set_resume_agents(set.resume),
                 S::SetReopenClosed(set) => self.set_reopen_closed(set.minutes),
                 S::SetPersistScrollback(set) => self.set_persist_scrollback(set.persist),
+                S::SetTelemetry(set) => self.set_telemetry(set),
                 S::SetHumanName(set) => self.set_human_name(set.name),
                 S::SetCallsignsElsewhere(set) => {
                     self.callsigns_elsewhere = set.callsigns;

@@ -71,6 +71,7 @@ mod ssh_terminfo;
 mod streams;
 mod subscribing;
 mod support;
+mod telemetry;
 mod terminal;
 mod turn;
 mod typing;

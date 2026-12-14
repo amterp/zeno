@@ -18,6 +18,7 @@ const PERSISTED: &[&str] = &[
     ".muster.daemon.Shell",
     ".muster.daemon.Palette",
     ".muster.daemon.Cursor",
+    ".muster.daemon.SetTelemetry",
     ".muster.daemon.Label",
     ".muster.daemon.TabColor",
     ".muster.daemon.SshMachine",
