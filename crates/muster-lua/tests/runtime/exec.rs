@@ -222,9 +222,9 @@ end)
     let Ran::Waits(run) = bench.runtime.start_action("subject.mixed", &call) else {
         panic!("the action should have awaited the verb");
     };
-    assert_eq!(bench.runtime.waiting_exec_runs().next(), None);
+    assert_eq!(bench.runtime.waiting_process_runs().next(), None);
     bench.finish(1, muster_verbs::Ending::done());
-    assert_eq!(bench.runtime.waiting_exec_runs().collect::<Vec<_>>(), [run]);
+    assert_eq!(bench.runtime.waiting_process_runs().collect::<Vec<_>>(), [run]);
     let (id, result) = bench.host.take_exec().unwrap();
     bench.runtime.exec_finished(id, &result);
     let [(finished, ended)] = bench.runtime.take_finished().try_into().unwrap();

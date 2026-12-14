@@ -614,6 +614,7 @@ impl Shared {
                 BTreeMap::from([("reason".into(), reason.into())]),
             );
             if reason == "handoff"
+                && spawn.start_handle.is_none()
                 && let Some(callback) = spawn.exit
             {
                 self.state().handed_off_spawns.push(callback);
@@ -706,17 +707,18 @@ pub(crate) struct Suspending {
     /// The operation and the submission whose ending the handler waits for.
     pub(crate) awaited: Option<(String, u64)>,
     pub(crate) exec: Option<ExecId>,
+    pub(crate) spawn: Option<ProcessId>,
 }
 
 impl Suspending {
     /// Why a verb cannot wait for its ending here, if it cannot.
-    fn refuses_await(suspending: Option<&Suspending>, lua: &Lua) -> Option<String> {
+    pub(crate) fn refuses_await(
+        suspending: Option<&Suspending>,
+        lua: &Lua,
+        outside: &str,
+    ) -> Option<String> {
         let Some(suspending) = suspending else {
-            return Some(
-                "`await` works in an action's or a command's handler; anywhere else, listen \
-                 for `intent.ended`"
-                    .to_string(),
-            );
+            return Some(outside.to_string());
         };
         if suspending.thread != lua.current_thread().to_pointer().addr() {
             return Some("`await` works in the handler itself, not in a coroutine".to_string());
@@ -2380,7 +2382,11 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             let awaits = {
                 let said = opts.said("await")?;
                 let state = this.state();
-                let refusal = Suspending::refuses_await(state.suspending.as_ref(), lua);
+                let refusal = Suspending::refuses_await(
+                    state.suspending.as_ref(),
+                    lua,
+                    "`await` works in an action's or a command's handler; anywhere else, listen for `intent.ended`",
+                );
                 match (said, refusal) {
                     (Some(true), Some(refusal)) => return Err(wrong(format!("{what}: {refusal}"))),
                     (said, refusal) => said.unwrap_or(AWAIT_BY_DEFAULT) && refusal.is_none(),

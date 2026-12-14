@@ -53,6 +53,7 @@ pub struct Spawn {
     pub argv: Vec<String>,
     pub cwd: Option<String>,
     pub env: BTreeMap<String, String>,
+    pub await_start: bool,
     pub streams: SpawnStreams,
     pub pattern: Option<String>,
     pub coalesce: Duration,
@@ -98,6 +99,7 @@ pub struct PidExit {
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum ProcessEvent {
+    SpawnStarted(ProcessId, Result<(), IoFailure>),
     Lines(ProcessId, Vec<SpawnBatch>),
     SpawnExited(ProcessId, SpawnExit),
     PidExited(ProcessId, PidExit),
@@ -106,7 +108,10 @@ pub enum ProcessEvent {
 impl ProcessEvent {
     pub fn id(&self) -> ProcessId {
         match self {
-            Self::Lines(id, _) | Self::SpawnExited(id, _) | Self::PidExited(id, _) => *id,
+            Self::SpawnStarted(id, _)
+            | Self::Lines(id, _)
+            | Self::SpawnExited(id, _)
+            | Self::PidExited(id, _) => *id,
         }
     }
 }
@@ -175,16 +180,20 @@ impl IoFailure {
     pub fn new(reason: &'static str) -> Self {
         Self { reason, error: None }
     }
-}
 
-impl From<std::io::Error> for IoFailure {
-    fn from(error: std::io::Error) -> Self {
+    pub fn from_error(error: &std::io::Error) -> Self {
         let reason = match error.kind() {
             std::io::ErrorKind::NotFound => "not_found",
             std::io::ErrorKind::PermissionDenied => "permission_denied",
             _ => "io_error",
         };
         Self { reason, error: Some(error.to_string()) }
+    }
+}
+
+impl From<std::io::Error> for IoFailure {
+    fn from(error: std::io::Error) -> Self {
+        Self::from_error(&error)
     }
 }
 

@@ -403,15 +403,15 @@ impl Outcome {
         }
     }
 
-    fn exec_cancelled(reason: &'static str) -> Outcome {
+    fn process_cancelled(reason: &'static str, waiting_for: &str) -> Outcome {
         let (exit, stderr) = if reason == "handoff" {
-            (75, HANDING_OVER)
+            (75, HANDING_OVER.to_string())
         } else {
-            (1, "The plugin stopped while its handler waited for muster.exec.")
+            (1, format!("The plugin stopped while its handler waited for {waiting_for}."))
         };
         Outcome {
             exit,
-            stderr: stderr.to_string(),
+            stderr,
             json: Some(serde_json::json!({"ok": false, "reason": reason})),
             ..Outcome::default()
         }
@@ -508,6 +508,7 @@ enum Waits {
     Prompt(Prompt),
     Intent { operation: String, submission: u64 },
     Exec(ExecId),
+    Spawn(ProcessId),
 }
 
 struct Parked {
@@ -519,7 +520,7 @@ impl Parked {
     fn prompt(&self) -> Option<&Prompt> {
         match &self.waits {
             Waits::Prompt(prompt) => Some(prompt),
-            Waits::Intent { .. } | Waits::Exec(_) => None,
+            Waits::Intent { .. } | Waits::Exec(_) | Waits::Spawn(_) => None,
         }
     }
 }
@@ -3413,12 +3414,14 @@ impl Runtime {
             loaded.shared.cancel_pid_watches();
         }
         loaded.parked.retain(|parked| {
-            if !matches!(parked.waits, Waits::Exec(_)) {
-                return true;
-            }
+            let waiting_for = match parked.waits {
+                Waits::Exec(_) => "muster.exec",
+                Waits::Spawn(_) => "muster.spawn",
+                _ => return true,
+            };
             let run = parked.running.run;
             self.awaited.remove(&run);
-            self.finished.push((run, Ran::Done(Outcome::exec_cancelled(reason))));
+            self.finished.push((run, Ran::Done(Outcome::process_cancelled(reason, waiting_for))));
             false
         });
     }
@@ -3453,10 +3456,11 @@ impl Runtime {
         finished
     }
 
-    pub fn waiting_exec_runs(&self) -> impl Iterator<Item = u64> + '_ {
+    pub fn waiting_process_runs(&self) -> impl Iterator<Item = u64> + '_ {
         self.running().flat_map(|loaded| {
             loaded.parked.iter().filter_map(|parked| {
-                matches!(parked.waits, Waits::Exec(_)).then_some(parked.running.run)
+                matches!(parked.waits, Waits::Exec(_) | Waits::Spawn(_))
+                    .then_some(parked.running.run)
             })
         })
     }
@@ -3561,6 +3565,7 @@ impl Runtime {
             return;
         }
         match event {
+            ProcessEvent::SpawnStarted(id, result) => self.spawn_started(id, result),
             ProcessEvent::Lines(id, batches) => {
                 for batch in batches {
                     let Some((index, callback)) = self.spawn_lines(id, batch.dropped) else {
@@ -3610,6 +3615,44 @@ impl Runtime {
         self.settle();
     }
 
+    fn spawn_started(&mut self, id: ProcessId, result: Result<(), crate::host::IoFailure>) {
+        let Some((index, loaded, handle)) =
+            self.slots.iter_mut().enumerate().find_map(|(index, slot)| {
+                let loaded = slot.loaded.as_mut().filter(|loaded| loaded.stopped.is_none())?;
+                let handle = {
+                    let mut state = loaded.shared.state();
+                    let spawn = state.spawns.get_mut(&id)?;
+                    if result.is_err() {
+                        spawn.exit = None;
+                    }
+                    spawn.start_handle.take()?
+                };
+                Some((index, loaded, handle))
+            })
+        else {
+            return;
+        };
+        let Some(at) = loaded
+            .parked
+            .iter()
+            .position(|parked| matches!(parked.waits, Waits::Spawn(job) if job == id))
+        else {
+            loaded.shared.stop_spawn(id, "cancelled");
+            return;
+        };
+        let running = loaded.parked.remove(at).running;
+        let answer = match result {
+            Ok(()) => Ok((Some(handle), None)),
+            Err(failure) => {
+                plugin_io::failure_table(&loaded.lua, &failure).map(|error| (None, Some(error)))
+            }
+        };
+        if let Err(error) = &answer {
+            self.failed_outside_a_handler(index, error);
+        }
+        self.resume_waiting(index, running, answer.map_err(|error| describe(&error)));
+    }
+
     fn spawn_lines(&self, id: ProcessId, dropped: u64) -> Option<(usize, Option<ProcessCallback>)> {
         self.slots.iter().enumerate().find_map(|(index, slot)| {
             let loaded = slot.loaded.as_ref().filter(|loaded| loaded.stopped.is_none())?;
@@ -3654,7 +3697,12 @@ impl Runtime {
         }
     }
 
-    fn resume_waiting(&mut self, index: usize, running: Running, result: Result<Table, String>) {
+    fn resume_waiting(
+        &mut self,
+        index: usize,
+        running: Running,
+        result: Result<impl IntoLuaMulti, String>,
+    ) {
         let run = running.run;
         let ran = match result {
             Ok(table) => {
@@ -3866,8 +3914,10 @@ impl Runtime {
                 if parked.running.run != run {
                     return true;
                 }
-                if let Waits::Exec(id) = parked.waits {
-                    loaded.shared.cancel_exec(id);
+                match parked.waits {
+                    Waits::Exec(id) => loaded.shared.cancel_exec(id),
+                    Waits::Spawn(id) => loaded.shared.stop_spawn(id, "cancelled"),
+                    _ => {}
                 }
                 false
             });
@@ -4059,7 +4109,9 @@ impl Runtime {
                 .position(|parked| parked.prompt().is_some_and(|prompt| prompt.id == id))?;
             match loaded.parked.remove(at) {
                 Parked { waits: Waits::Prompt(prompt), running } => Some((index, prompt, running)),
-                Parked { waits: Waits::Intent { .. } | Waits::Exec(_), .. } => None,
+                Parked {
+                    waits: Waits::Intent { .. } | Waits::Exec(_) | Waits::Spawn(_), ..
+                } => None,
             }
         })
     }
@@ -4085,6 +4137,7 @@ impl Runtime {
             asked: None,
             awaited: None,
             exec: None,
+            spawn: None,
         };
         running.may_ask = may_ask;
         let thread = running.thread.clone();
@@ -4094,11 +4147,12 @@ impl Runtime {
         });
         running.cpu += self.env.clock.thread_cpu().saturating_sub(before);
         let suspended = matches!(thread.status(), ThreadStatus::Resumable);
-        let (asked, awaited, exec) =
-            left.map_or((None, None, None), |left| (left.asked, left.awaited, left.exec));
+        let (asked, awaited, exec, spawn) = left.map_or((None, None, None, None), |left| {
+            (left.asked, left.awaited, left.exec, left.spawn)
+        });
         let call_cpu = self.env.limits().call_cpu;
-        let waits = match (&result, asked, awaited, exec) {
-            (Ok(_), Some(asks), _, _) if suspended => {
+        let waits = match (&result, asked, awaited, exec, spawn) {
+            (Ok(_), Some(asks), _, _, _) if suspended => {
                 self.last_prompt += 1;
                 Some(Waits::Prompt(Prompt {
                     id: self.last_prompt,
@@ -4106,10 +4160,11 @@ impl Runtime {
                     asks,
                 }))
             }
-            (Ok(_), None, Some((operation, submission)), _) if suspended => {
+            (Ok(_), None, Some((operation, submission)), _, _) if suspended => {
                 Some(Waits::Intent { operation, submission })
             }
-            (Ok(_), None, None, Some(id)) if suspended => Some(Waits::Exec(id)),
+            (Ok(_), None, None, Some(id), _) if suspended => Some(Waits::Exec(id)),
+            (Ok(_), None, None, None, Some(id)) if suspended => Some(Waits::Spawn(id)),
             _ => None,
         };
         let outcome = match (result, waits) {
@@ -4124,7 +4179,7 @@ impl Runtime {
             (Ok(_), Some(waits)) => {
                 let ran = match &waits {
                     Waits::Prompt(prompt) => Ran::Asks(prompt.clone()),
-                    Waits::Intent { .. } | Waits::Exec(_) => {
+                    Waits::Intent { .. } | Waits::Exec(_) | Waits::Spawn(_) => {
                         self.awaited.insert(running.run);
                         Ran::Waits(running.run)
                     }

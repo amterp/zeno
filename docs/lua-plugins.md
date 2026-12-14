@@ -716,7 +716,7 @@ code or restarting the daemon resets the counters and history. A handoff starts 
 
 #### Streaming a program's output
 
-`muster.spawn(argv, opts?)` starts a process and returns a handle immediately. It uses the same
+`muster.spawn(argv, opts?)` starts a process and normally returns a handle on admission. It uses the same
 argument vector and daemon login-shell environment as `muster.exec`. The built-in watch plugin's
 `--cmd` uses this environment too. To pass variables set only in the calling shell, supply them
 in `env`.
@@ -724,6 +724,7 @@ in `env`.
 | Option | Meaning |
 |---|---|
 | `cwd` | Working directory. Defaults to the local pane's directory when the handler is for a pane, or the daemon's home otherwise. |
+| `await` | With `true`, suspend the action or command until the OS starts the child. A launch failure returns `nil, err` and skips callbacks. Listeners and timers must omit this option or pass `false`. |
 | `env` | Environment overrides. A spawn for a pane also gets `MUSTER_PANE`, which `env` can override. |
 | `streams` | `"stdout"` by default. Use `"stderr"` or `"both"` to select other streams. |
 | `match` | Rust byte regex applied by the reader before it wakes Lua. It matches the retained part of each line. |

@@ -227,6 +227,9 @@ impl Processes {
                     .collect(),
             },
         );
+        if request.await_start {
+            self.ready.push_back(ProcessEvent::SpawnStarted(id, Ok(())));
+        }
         Ok(())
     }
 
@@ -382,6 +385,7 @@ mod tests {
             argv: vec!["fixture".into()],
             cwd: None,
             env: BTreeMap::new(),
+            await_start: false,
             streams: SpawnStreams::Both,
             pattern: Some("^ok".into()),
             coalesce: ms(10),

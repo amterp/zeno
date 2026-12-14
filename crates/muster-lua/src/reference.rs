@@ -37,7 +37,7 @@ const FUNCTIONS: &[Item] = items![
     V02 "muster.on" "(kind, [opts], fn)" "Register an event handler. Pass a name, a list of names or a prefix ending in .*.";
     V01 "muster.every" "(duration, fn)" "Run a handler at an interval. Returns a cancellable timer.";
     V05 "muster.exec" "(argv, [opts])" "Run a command on this daemon. Pass `on_exit` for a callback, or omit it in an action or command to await the result.";
-    V05 "muster.spawn" "(argv, [opts])" "Start a subprocess on this daemon. Deliver output to `on_lines` and the exit to `on_exit`. Returns a handle with `:stop()`, or nil and an error.";
+    V05 "muster.spawn" "(argv, [opts])" "Start a subprocess on this daemon. Deliver output to `on_lines` and the exit to `on_exit`. Returns a handle with `:stop()`, or nil and an error. Pass `await = true` in an action or command to wait for the child to launch.";
     V05 "muster.proc" "" "Watch a process on the daemon running this plugin.";
     V05 "muster.proc.watch_pid" "(pid, opts)" "Watch a PID until it exits. Pass `on_exit` and an optional `expected_start_time_ns`. Returns a handle and the process identity, or nil and an error.";
     V05 "muster.fs" "" "Read, write and inspect local files on the daemon running this plugin.";

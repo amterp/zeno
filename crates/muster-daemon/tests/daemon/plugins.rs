@@ -3373,6 +3373,48 @@ fn fixture_action(control: &mut Control, name: &str) -> Value {
 }
 
 #[test]
+fn spawn_await_returns_the_os_launch_result_before_output_callbacks() {
+    let init = r#"
+local armed = false
+muster.on("daemon.started", function()
+  local ok, err = pcall(muster.spawn, {"/bin/true"}, {await = true})
+  assert(not ok and tostring(err):find("await", 1, true))
+  muster.store:set("listener_refused", true)
+end)
+muster.action("bad-cwd", {title = "Try bad directory"}, function()
+  local handle, err = muster.spawn({"/bin/true"}, {
+    cwd = "/dev/null", await = true,
+    on_exit = function() muster.store:set("bad_callback", true) end,
+  })
+  assert(handle == nil and err.error ~= nil)
+  return {json = err}
+end)
+muster.action("good", {title = "Launch a shell"}, function()
+  local handle, err = muster.spawn({"/bin/sh", "-c", "echo ready; exit 127"}, {
+    await = true,
+    on_lines = function(batch)
+      muster.store:set("line", { armed = armed, value = batch.lines[1] })
+    end,
+    on_exit = function(result) muster.store:set("exit", result.exit_code) end,
+  })
+  assert(handle and not err)
+  armed = true
+  return {json = {started = true}}
+end)
+"#;
+    let files = &[("plugin.toml", SPAWN_MANIFEST), ("init.lua", init)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    let mut control = daemon.connect();
+    saved_once(&daemon, "listener_refused", &true.into());
+    assert!(fixture_action(&mut control, "bad-cwd")["error"].is_string());
+    assert_eq!(fixture_action(&mut control, "good")["started"], true);
+    let saved = saved_once(&daemon, "exit", &127.into());
+    assert_eq!(saved["global"]["line"], serde_json::json!({ "armed": true, "value": "ready" }));
+    assert!(saved["global"].get("bad_callback").is_none());
+}
+
+#[test]
 fn spawn_streams_selected_lines_from_the_login_path_and_daemon_home() {
     let scratch = crate::claude_code::Scratch::new("spawn-login");
     let shell = scratch.0.join("login");

@@ -821,7 +821,7 @@ impl Worker {
     /// Answers each caller whose handler waited on an intent and has gone on since.
     fn answer_waiting(&mut self) {
         if !self.waiting.is_empty() {
-            for run in self.runtime.waiting_exec_runs() {
+            for run in self.runtime.waiting_process_runs() {
                 if let Some(asker) = self.waiting.get(&run) {
                     asker.waits_exec.store(true, Ordering::Release);
                 }

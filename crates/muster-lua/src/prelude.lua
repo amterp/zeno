@@ -399,7 +399,11 @@ muster = setmetatable_({
     if waits then return yield_() end
     return result
   end,
-  spawn = raw.spawn,
+  spawn = function(argv, opts)
+    local handle, err, waits = raw.spawn(argv, opts)
+    if waits then return yield_() end
+    return handle, err
+  end,
   proc = readonly(raw.proc, "muster.proc"),
 
   post = function(opts)

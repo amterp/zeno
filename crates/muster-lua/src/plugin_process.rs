@@ -10,7 +10,7 @@ use crate::host::{
     MAX_SPAWN_BATCH_BYTES, MAX_SPAWN_COALESCE, MAX_SPAWN_LINE_BYTES, OutputStream, PidExit,
     PidWatch, Spawn, SpawnBatch, SpawnExit, SpawnStreams,
 };
-use crate::plugin::{Shared, caller, located};
+use crate::plugin::{Shared, Suspending, caller, located};
 use crate::plugin_io::{argv_of, byte_limit, env_of, failure_table, io_error, text_of};
 
 static LAST_PROCESS: AtomicU64 = AtomicU64::new(0);
@@ -46,6 +46,7 @@ pub(crate) struct SpawnHandlers {
     pub(crate) pane: Option<String>,
     pub(crate) lines: Option<ProcessCallback>,
     pub(crate) exit: Option<ProcessCallback>,
+    pub(crate) start_handle: Option<Table>,
 }
 
 pub(crate) fn register_spawn(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlua::Result<()> {
@@ -55,6 +56,16 @@ pub(crate) fn register_spawn(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> ml
         located(lua, move |lua, (argv, opts): (Value, Option<Table>)| {
             let argv = argv_of(SPAWN, argv)?;
             let (mut request, lines, exit) = spawn_of(argv, opts)?;
+            let waits = request.await_start;
+            if waits
+                && let Some(reason) = Suspending::refuses_await(
+                    shared.state().suspending.as_ref(),
+                    lua,
+                    "`await` works in an action's or a command's handler; anywhere else, use `on_exit` to hear of a launch failure",
+                )
+            {
+                return Err(io_error(SPAWN, reason));
+            }
             let world = shared.world();
             let pane = shared
                 .state()
@@ -88,15 +99,19 @@ pub(crate) fn register_spawn(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> ml
             let exit = exit.map(|function| callback(function, ProcessCallbackKind::SpawnExit));
 
             if let Err(failure) = shared.env.host().spawn(shared.identity(), id, request) {
-                return Ok((None, Some(failure_table(lua, &failure)?)));
+                return Ok((None, Some(failure_table(lua, &failure)?), false));
             }
             {
                 let mut state = shared.state();
-                state.spawns.insert(id, SpawnHandlers { pane, lines, exit });
+                let start_handle = waits.then(|| handle.clone());
+                state.spawns.insert(id, SpawnHandlers { pane, lines, exit, start_handle });
                 state.spawn_total = state.spawn_total.saturating_add(1);
+                if let Some(suspending) = state.suspending.as_mut().filter(|_| waits) {
+                    suspending.spawn = Some(id);
+                }
             }
             shared.log_spawn("plugin.spawn.started", id, BTreeMap::new());
-            Ok((Some(handle), None))
+            Ok((Some(handle), None, waits))
         })?,
     )
 }
@@ -198,6 +213,7 @@ fn spawn_of(
         argv,
         cwd: None,
         env: BTreeMap::new(),
+        await_start: false,
         streams: SpawnStreams::default(),
         pattern: None,
         coalesce: DEFAULT_SPAWN_COALESCE,
@@ -220,6 +236,8 @@ fn spawn_of(
                 ("cwd", _) => return Err(io_error(SPAWN, "cwd must be a non-empty string")),
                 ("env", Value::Table(value)) => request.env = env_of(SPAWN, &value)?,
                 ("env", _) => return Err(io_error(SPAWN, "env must be a table of strings")),
+                ("await", Value::Boolean(value)) => request.await_start = value,
+                ("await", _) => return Err(io_error(SPAWN, "await must be a boolean")),
                 ("streams", value) => request.streams = streams(&value)?,
                 ("match", Value::String(value)) => {
                     request.pattern = Some(text_of(SPAWN, &value, "match")?);

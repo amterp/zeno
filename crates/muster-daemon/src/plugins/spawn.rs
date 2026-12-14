@@ -51,6 +51,7 @@ impl Job {
 
 struct Pending {
     output: SpawnOutput,
+    start: Option<Result<(), IoFailure>>,
     batches: Vec<SpawnBatch>,
     exit: Option<SpawnExit>,
     notified: bool,
@@ -100,6 +101,7 @@ impl Spawns {
         let output = SpawnOutput::new(&request)?;
         let pending = Arc::new(Mutex::new(Pending {
             output,
+            start: None,
             batches: Vec::new(),
             exit: None,
             notified: false,
@@ -137,12 +139,15 @@ impl Spawns {
     pub(super) fn take(&self, id: ProcessId) -> Vec<ProcessEvent> {
         let mut state = poison::lock(&self.state, "plugin.spawn");
         let Some(job) = state.jobs.get(&id) else { return Vec::new() };
-        let (batches, exit) = {
+        let (start, batches, exit) = {
             let mut pending = poison::lock(&job.pending, "plugin.spawn.output");
             pending.notified = false;
-            (std::mem::take(&mut pending.batches), pending.exit.take())
+            (pending.start.take(), std::mem::take(&mut pending.batches), pending.exit.take())
         };
-        let mut events = Vec::with_capacity(2);
+        let mut events = Vec::with_capacity(3);
+        if let Some(start) = start {
+            events.push(ProcessEvent::SpawnStarted(id, start));
+        }
         if !batches.is_empty() {
             events.push(ProcessEvent::Lines(id, batches));
         }
@@ -172,6 +177,9 @@ impl Drop for Spawns {
 impl Reader {
     fn run(&self, request: &Spawn, environment: &Environment) -> io::Result<SpawnExit> {
         if self.cancelled.load(Ordering::Acquire) {
+            if request.await_start {
+                self.started(Err(IoFailure::new("cancelled")));
+            }
             return Ok(SpawnExit { reason: Some("killed"), ..SpawnExit::default() });
         }
         let pipe =
@@ -182,7 +190,11 @@ impl Reader {
             .stdin(Stdio::null())
             .stdout(pipe(OutputStream::Stdout))
             .stderr(pipe(OutputStream::Stderr));
-        let mut group = Group::new(command.spawn()?);
+        let child = command.spawn();
+        if request.await_start {
+            self.started(child.as_ref().map(|_| ()).map_err(IoFailure::from_error));
+        }
+        let mut group = Group::new(child?);
         let mut stdout = group.child.stdout.take();
         let mut stderr = group.child.stderr.take();
         for fd in [fd_of(stdout.as_ref()), fd_of(stderr.as_ref())].into_iter().filter(|fd| *fd >= 0)
@@ -224,6 +236,12 @@ impl Reader {
                 self.read(&mut stderr, OutputStream::Stderr, &mut bytes)?;
             }
         }
+    }
+
+    fn started(&self, start: Result<(), IoFailure>) {
+        let mut pending = poison::lock(&self.pending, "plugin.spawn.output");
+        pending.start = Some(start);
+        self.notify(&mut pending);
     }
 
     fn read(
