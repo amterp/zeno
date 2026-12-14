@@ -2,8 +2,8 @@
 //! whom it wakes, and that nothing may be posted to a canvas in return.
 
 use muster_msg::{
-    AuthorKind, Caller, CanvasPost, Delivery, LARGEST_BODY, Memory, Messaging, Participant, Policy,
-    Presence, Refusal, What,
+    AuthorKind, Caller, CanvasPost, Delivery, Draft, HUMAN, LARGEST_BODY, Memory, Messaging,
+    MusterPost, Participant, Policy, Presence, Refusal, What,
 };
 
 /// `p1` is otter, which opened the canvas, and `p2` is maple, each with an agent in it. `p7` is
@@ -266,6 +266,81 @@ fn nothing_is_posted_to_a_canvas() {
         from_canvas(&mut messaging, None, &says("a post of its own")).unwrap();
     }
     assert_eq!(groups_of_the_canvas(&messaging), Vec::<String>::new());
+}
+
+/// A post that names who it is `between` makes their group when they share none, and Muster
+/// makes one for what it tells a pane alone. Neither makes a canvas a member: the post is
+/// refused and no group is left behind.
+#[test]
+fn no_group_is_made_with_a_canvas_in_it() {
+    let mut messaging = Messaging::new(Memory::default());
+    let refusal = Refusal::AddressedCanvas { name: "sage".to_string() };
+    let names = |names: &[&str]| names.iter().map(|name| (*name).to_string()).collect::<Vec<_>>();
+
+    let between = names(&[HUMAN, "p7"]);
+    let draft = Draft { between: &between, body: "hello", ..Draft::default() };
+    let person = messaging.post_draft(&Caller::default(), &draft, &Open, 10);
+    assert_eq!(person.unwrap_err(), refusal, "the person, between themselves and the canvas");
+
+    let between = names(&["p1", "p7"]);
+    let draft = Draft { between: &between, body: "hello", ..Draft::default() };
+    let agent = messaging.post_draft(&in_pane("p1"), &draft, &Open, 10);
+    assert_eq!(agent.unwrap_err(), refusal, "an agent, between itself and the canvas");
+
+    let said = MusterPost::new("the form was sent");
+    let between = names(&["p1", "p7"]);
+    let plugin = messaging.post_between_as_muster(&between, &names(&["p7"]), &said, &Open, 10);
+    assert_eq!(plugin.unwrap_err(), refusal, "a plugin, between a pane and the canvas");
+    let alone = messaging.tell_alone_as_muster("p7", &said, &Open, 10);
+    assert_eq!(alone.unwrap_err(), refusal, "Muster, to the canvas alone");
+    let told = messaging.tell_as_muster("p7", "p1", None, &said, &Open, 10);
+    assert_eq!(told.unwrap_err(), refusal, "Muster, to the canvas about a pane");
+
+    assert_eq!(messaging.groups().len(), 0, "{:?}", messaging.groups());
+}
+
+/// What Muster tells somebody about a canvas, as a plugin's banner about the pane that ran its
+/// action does, goes in the group they alone are in. The canvas is named as what it is about
+/// and joins nothing.
+#[test]
+fn what_is_said_about_a_canvas_goes_to_its_reader_alone() {
+    let mut messaging = Messaging::new(Memory::default());
+    let said = MusterPost::new("the form was sent");
+
+    let told = messaging.tell_as_muster("p1", "p7", Some("sage"), &said, &Open, 10).unwrap();
+
+    assert_eq!(members(&messaging, &told.group), ["p1"]);
+    assert_eq!(groups_of_the_canvas(&messaging), Vec::<String>::new());
+    let read = messaging.read(&in_pane("p1"), None, &Open).unwrap();
+    let about: Vec<_> = read
+        .groups
+        .iter()
+        .flat_map(|(_, entries)| entries)
+        .filter_map(|entry| match &entry.what {
+            What::Message { about_pane, body, .. } => Some((about_pane.as_deref(), body.as_str())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(about, [(Some("p7"), "the form was sent")]);
+    // The next one lands in the same group, which a post from the canvas itself uses too.
+    let again = messaging.tell_as_muster("p1", "p7", Some("sage"), &said, &Open, 30).unwrap();
+    let posted = from_canvas(&mut messaging, None, &says("and again")).unwrap();
+    assert_eq!((again.group.as_str(), posted.group.as_str()), (&*told.group, &*told.group));
+}
+
+/// A canvas opened by another canvas has nobody to post to: its opener reads nothing either.
+#[test]
+fn a_canvas_opened_by_a_canvas_posts_nowhere() {
+    let mut messaging = Messaging::new(Memory::default());
+    join(&mut messaging, "p1", "crew");
+    let by_a_canvas = CanvasPost { canvas: "p8", callsign: None, opener: "p7", ..says("hello") };
+    let refusal = Refusal::AddressedCanvas { name: "sage".to_string() };
+
+    assert_eq!(from_canvas(&mut messaging, None, &by_a_canvas).unwrap_err(), refusal);
+    assert_eq!(from_canvas(&mut messaging, Some("crew"), &by_a_canvas).unwrap_err(), refusal);
+
+    assert_eq!(groups_of_the_canvas(&messaging), Vec::<String>::new());
+    assert_eq!(messaging.groups().len(), 1, "{:?}", messaging.groups());
 }
 
 /// A machine asked whom a name means there refuses a canvas the same way, so a post from

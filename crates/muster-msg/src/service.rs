@@ -1642,7 +1642,13 @@ impl<S: Store> Messaging<S> {
         let about = self.party(about, called, presence);
         let about_pane = self.participants.get(&about).and_then(|about| about.pane.clone());
         self.in_one_append(|service| {
-            let group = service.group_of_two(&to, &about, now_ms)?;
+            // A canvas reads nothing, so it is told of where `to` alone reads, not in a group
+            // the two would share.
+            let group = if service.reads_messages(&about, presence).is_ok() {
+                service.group_of_two(&to, &about, presence, now_ms)?
+            } else {
+                service.alone_with(&to, presence, now_ms)?
+            };
             service.post_as_muster_about(&group, vec![to], about_pane, post, presence, now_ms)
         })
     }
@@ -1660,15 +1666,8 @@ impl<S: Store> Messaging<S> {
     ) -> Result<Posted, Refusal> {
         post.check()?;
         let to = self.party(to, None, presence);
-        let own = self
-            .memberships(&to)
-            .into_iter()
-            .find(|group| self.groups[group].members.len() == 1 && self.here(group).is_ok());
         self.in_one_append(|service| {
-            let group = match own {
-                Some(group) => group,
-                None => service.make_conversation(&[&to], now_ms)?,
-            };
+            let group = service.alone_with(&to, presence, now_ms)?;
             service.post_as_muster(&group, vec![to], post, presence, now_ms)
         })
     }
@@ -1683,7 +1682,7 @@ impl<S: Store> Messaging<S> {
     /// The canvas joins nothing. Nobody is in it to read, so as a member it would hold up every
     /// group it was in, and a group with it in would invite replies it never sees. A group that
     /// is unknown, and one the opener is not in, are refused alike, so a page learns of no group
-    /// but its opener's.
+    /// but its opener's. An opener that is itself a canvas is refused, since it reads nothing.
     pub fn post_from_canvas(
         &mut self,
         post: &CanvasPost<'_>,
@@ -1692,6 +1691,7 @@ impl<S: Store> Messaging<S> {
     ) -> Result<Posted, Refusal> {
         check_body(post.body)?;
         let opener = self.party(post.opener, None, presence);
+        self.reads_messages(&opener, presence)?;
         let named = match post.group {
             Some(group) => {
                 let held = self.groups.get(group).filter(|held| held.members.contains(&opener));
@@ -1708,20 +1708,13 @@ impl<S: Store> Messaging<S> {
             None => None,
         };
         let author = self.party(post.canvas, post.callsign, presence);
-        let own = self
-            .memberships(&opener)
-            .into_iter()
-            .find(|group| self.groups[group].members.len() == 1 && self.here(group).is_ok());
         self.in_one_append(|service| {
             let (group, to, delivery) = if let Some(group) = named {
                 let policy = &service.groups[&group].policy;
                 let mode = policy.delivery_for(&group, &author, &[], post.delivery)?;
                 (group, Vec::new(), PostedDelivery::assigned(mode, policy.delivery))
             } else {
-                let group = match own {
-                    Some(group) => group,
-                    None => service.make_conversation(&[&opener], now_ms)?,
-                };
+                let group = service.alone_with(&opener, presence, now_ms)?;
                 // The canvas's own line to its opener is held to no policy, as Muster's is.
                 let policy = service.groups[&group].policy.delivery;
                 let mode = post.delivery.unwrap_or(Delivery::Now);
@@ -1896,7 +1889,7 @@ impl<S: Store> Messaging<S> {
         {
             return Err(home.refusal());
         }
-        self.make_conversation(&everyone, now_ms)
+        self.make_conversation(&everyone, presence, now_ms)
     }
 
     /// Posts what Muster has to say to `to` in the conversation `between` these, made with the
@@ -1946,15 +1939,49 @@ impl<S: Store> Messaging<S> {
 
     /// The group Muster tells `one` about `other` in ([`Self::tell_as_muster`]), made when
     /// there is none to take.
-    fn group_of_two(&mut self, one: &str, other: &str, now_ms: u64) -> Result<String, Refusal> {
+    fn group_of_two(
+        &mut self,
+        one: &str,
+        other: &str,
+        presence: &dyn Presence,
+        now_ms: u64,
+    ) -> Result<String, Refusal> {
         if let Some(group) = self.shared_by_two(one, other) {
             return Ok(group);
         }
-        self.make_conversation(&[one, other], now_ms)
+        self.make_conversation(&[one, other], presence, now_ms)
     }
 
-    /// Makes the group of exactly `everyone` for Muster. Within [`Self::in_one_append`].
-    fn make_conversation(&mut self, everyone: &[&str], now_ms: u64) -> Result<String, Refusal> {
+    /// The group `who` alone is in, kept here, made when there is none. Within
+    /// [`Self::in_one_append`].
+    fn alone_with(
+        &mut self,
+        who: &str,
+        presence: &dyn Presence,
+        now_ms: u64,
+    ) -> Result<String, Refusal> {
+        let own = self
+            .memberships(who)
+            .into_iter()
+            .find(|group| self.groups[group].members.len() == 1 && self.here(group).is_ok());
+        match own {
+            Some(group) => Ok(group),
+            None => self.make_conversation(&[who], presence, now_ms),
+        }
+    }
+
+    /// Makes the group of exactly `everyone` for Muster. Within [`Self::in_one_append`]. A
+    /// canvas among them is refused: every group Muster makes for a post is made here, so this
+    /// is what keeps a canvas, which reads nothing, out of them all.
+    fn make_conversation(
+        &mut self,
+        everyone: &[&str],
+        presence: &dyn Presence,
+        now_ms: u64,
+    ) -> Result<String, Refusal> {
+        for name in everyone {
+            self.reads_messages(name, presence)?;
+        }
         let group = self.pair_name(everyone)?;
         let initial = self.group_defaults.resolve(None);
         self.open(&group, MUSTER, initial, everyone, now_ms)?;

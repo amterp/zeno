@@ -988,6 +988,34 @@ fn a_canvas_posts_in_its_openers_groups_and_no_others() {
     assert!(unread(&mut control, &in_pane("p2")).is_empty(), "nothing reached the other group");
 }
 
+/// The daemon's socket takes any open pane as a canvas's opener, another canvas included. That
+/// canvas's page is told its opener reads nothing, and the opener joins no group.
+#[test]
+fn a_canvas_opened_by_a_canvas_is_told_its_opener_reads_nothing() {
+    use proto::msg_request::{Caller, Groups, Request as Asked};
+    let daemon = Daemon::start_detecting();
+    let mut control = an_agent_with_a_form(&daemon);
+    open_for(&mut control, "inner", Some("form"), html("<button>Send</button>"));
+    let form = callsign(&mut control, "form");
+
+    let refused = expect(&mut control, from_canvas(posting("inner", "picked")), Outcome::Refused);
+
+    assert_eq!(
+        refused.answer.reason,
+        format!("opening pane {form} is a canvas, which reads no messages")
+    );
+    let person = Caller::default();
+    let groups = expect(&mut control, msg(&person, Asked::Groups(Groups {})), Outcome::Done);
+    let Some(Detail::Msg(proto::MsgAnswer {
+        answer: Some(proto::msg_answer::Answer::Groups(kept)),
+        ..
+    })) = groups.answer.detail
+    else {
+        panic!("expected the groups: {:?}", groups.answer);
+    };
+    assert!(kept.groups.is_empty(), "a group was made for a canvas: {kept:?}");
+}
+
 /// Only an HTML canvas posts: a Markdown canvas, a terminal pane and a pane that is not there
 /// are each turned away, and so is a post with no body, an oversized one, and a delivery that
 /// is not one.

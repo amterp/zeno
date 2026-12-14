@@ -100,6 +100,9 @@ fn refused_for_a_page(refusal: &Refusal, opener: &str) -> Reply {
         Refusal::BodyTooLarge { bytes } => {
             format!("the message is {bytes} bytes, over the {LARGEST_BODY} a message may be")
         }
+        Refusal::AddressedCanvas { name } => {
+            format!("opening pane {name} is a canvas, which reads no messages")
+        }
         Refusal::Store { .. } => return Reply::refused(refused("", refusal).reason),
         other => words(other),
     };

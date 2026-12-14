@@ -110,8 +110,10 @@ opened the canvas: `null` when no pane did, and that pane's id once it has close
   only that pane, which Muster makes when there is none. It wakes that pane's agent at once.
   `delivery: "when_idle"` waits until the agent is idle.
 - With `group`, the post goes to that group unaddressed. The group must be one the opening pane
-  is in. It is delivered as the group's policy says, unless `delivery` is `"now"` or
-  `"when_idle"`.
+  is in, kept on the canvas's machine. It is delivered as the group's policy says, unless
+  `delivery` is `"now"` or `"when_idle"`, and a policy that makes posts wait refuses `"now"`. It
+  wakes whoever the group's policy wakes for an unaddressed post. When that includes you, the
+  post raises a banner, and a reply typed there goes to the group.
 
 The Promise resolves with the group's name and the post's number in it. The post's author is the
 canvas and never `@human`: `muster msg read` shows it as `sage (canvas)`, and `--json` gives the
@@ -138,7 +140,10 @@ A call Muster refuses rejects its Promise with an `Error` whose `message` says w
 |---|---|
 | `canvas has no opening pane` | no pane opened the canvas, as when `open` ran in a plain terminal |
 | `opening pane <id> is closed` | the pane that opened it has closed, or is on another machine than the canvas |
+| `opening pane <name> is a canvas, which reads no messages` | a program opened the canvas for another canvas |
 | `<group> is not a group <opener> is in` | `post` named a group the opening pane is not in, or one that does not exist |
+| `<group> is kept on <machine>, where a canvas on this machine cannot post` | `post` named a group another machine keeps |
+| `<group> delivers its posts once idle, and does not let a canvas deliver one at once; leave delivery out` | `post` asked for `"now"` in a group whose policy makes posts wait |
 | `the message is <n> bytes, over the 1048576 a message may be` | `post` with a longer body |
 | `<id> is one of Muster's own actions, and a canvas runs plugin actions only` | `action` with a `core.` id |
 | `no plugin action called <id> on <machine>` | `action` with an id no plugin on the canvas's machine registered |
