@@ -237,6 +237,7 @@ fn describe(change: &Change) -> String {
             )
         }
         Change::RestartSettled => "restartSettled".to_string(),
+        Change::WorkspaceChanged => "workspaceChanged".to_string(),
         Change::PasteHeld { pane, text } => format!("pasteHeld:{pane}:{}", text.len()),
         Change::ClipboardWrite { pane, text } => format!("clipboardWrite:{pane}:{}", text.len()),
         Change::Rang(pane) => format!("rang:{pane}"),

@@ -33,6 +33,8 @@ pub enum BackendEvent {
     /// A tab's whole record: its label, its tree, its zoom.
     TabChanged(Tab),
     TabClosed(TabId),
+    /// What every window of the install holds, whole, as the workstation's daemon now keeps it.
+    WorkspaceChanged(Box<crate::composition::workspace::Workspace>),
     /// The daemon has finished bringing back its saved tabs, and says what it could not.
     Restored(Restored),
     /// The daemon is stopping: what it closes from here on it has written down to bring back.
@@ -89,6 +91,8 @@ pub struct Restored {
 /// intended.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Change {
+    /// The workstation's daemon holds a different workspace: [`super::Mirror::workspace`].
+    WorkspaceChanged,
     MessagingChanged,
     PluginActionsChanged,
     PluginLinkRulesChanged,
@@ -210,6 +214,7 @@ impl Change {
             Change::Restored(_) => "restored",
             Change::Restarted(_) => "restarted",
             Change::RestartSettled => "restart_settled",
+            Change::WorkspaceChanged => "workspace_changed",
             Change::PasteHeld { .. } => "paste_held",
             Change::ClipboardWrite { .. } => "clipboard_write",
             Change::Rang(_) => "rang",
@@ -231,7 +236,8 @@ impl Change {
     pub fn moves_structure(&self) -> bool {
         !matches!(
             self,
-            Change::AgentStateChanged { .. }
+            Change::WorkspaceChanged
+                | Change::AgentStateChanged { .. }
                 | Change::FinishedUnseen { .. }
                 | Change::AgentDescribed(_)
                 | Change::PaneRelabelled(_)

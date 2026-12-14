@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 
 use crate::AgentState;
 use crate::attention::HumanNotice;
+use crate::composition::workspace::Workspace;
 use crate::link_rules::PluginLinkRules;
 use crate::mirror::backend::{
     CLOSED_PANES_KEPT, ClosedPane, Health, LayoutNode, Pane, PaneId, PluginAction, Progress,
@@ -51,6 +52,8 @@ pub struct Mirror {
     closed: Closed,
     plugin_actions: Vec<PluginAction>,
     plugin_link_rules: Option<PluginLinkRules>,
+    /// What the windows hold, as this daemon last said, if it is the one that keeps that.
+    workspace: Option<Workspace>,
     health: Health,
     /// Why the health is what it is, for anyone who has to say so out loud. Empty when
     /// connected, because a live connection needs no excuse.
@@ -87,6 +90,7 @@ impl Mirror {
         self.unplaced.clear();
         let previous_progress = std::mem::take(&mut self.progress);
         let previous_human = std::mem::replace(&mut self.human, snapshot.human);
+        self.workspace = snapshot.workspace;
         self.closed = Closed { panes: snapshot.closed, trimmed: false };
         let new_run = self.instance.is_some_and(|held| held != snapshot.instance);
         self.instance = Some(snapshot.instance);
@@ -227,6 +231,12 @@ impl Mirror {
         &self.plugin_actions
     }
 
+    /// What every window of the install holds, if this daemon is the one that keeps it. Kept
+    /// while the daemon is away, as the rest of the mirror is.
+    pub fn workspace(&self) -> Option<&Workspace> {
+        self.workspace.as_ref()
+    }
+
     pub fn plugin_link_rules(&self) -> Option<&PluginLinkRules> {
         self.plugin_link_rules.as_ref()
     }
@@ -286,6 +296,13 @@ impl Mirror {
             BackendEvent::Stopping => {
                 self.stopping = true;
                 Vec::new()
+            }
+            BackendEvent::WorkspaceChanged(workspace) => {
+                if self.workspace.as_ref() == Some(&*workspace) {
+                    return Vec::new();
+                }
+                self.workspace = Some(*workspace);
+                vec![Change::WorkspaceChanged]
             }
             BackendEvent::PasteHeld { pane, text } => vec![Change::PasteHeld { pane, text }],
             BackendEvent::ClipboardWrite { pane, text } => {

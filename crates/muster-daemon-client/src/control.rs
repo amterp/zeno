@@ -470,6 +470,12 @@ impl Control {
         self.ask(session(session_request::Request::ReportPresence(report)))
     }
 
+    /// Asks the daemon that keeps the windows' workspace to change it. The answer carries the
+    /// workspace as it then stands, changed or not.
+    pub fn workspace(&self, request: proto::WorkspaceRequest) -> Pending {
+        self.ask(session(session_request::Request::Workspace(request)))
+    }
+
     pub fn shown(&self, shown: proto::Shown) -> Pending {
         self.ask(session(session_request::Request::Shown(shown)))
     }

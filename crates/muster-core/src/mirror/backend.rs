@@ -812,6 +812,9 @@ pub struct Snapshot {
     pub closed: Vec<ClosedPane>,
     pub plugin_actions: Vec<PluginAction>,
     pub plugin_link_rules: Option<crate::link_rules::PluginLinkRules>,
+    /// What every window of the install holds, from the daemon that keeps that: the
+    /// workstation's. Absent from every other daemon.
+    pub workspace: Option<crate::composition::workspace::Workspace>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -20,6 +20,7 @@ use muster_core::mirror::{BackendEvent, Restored, Snapshot};
 use muster_daemon_proto::{self as proto, event, input_event, pane_effect};
 
 pub mod messaging;
+pub mod workspace;
 
 /// A snapshot, with any tab whose tree will not read left out and counted.
 pub fn snapshot(snapshot: proto::Snapshot) -> (Snapshot, usize) {
@@ -50,6 +51,7 @@ pub fn snapshot(snapshot: proto::Snapshot) -> (Snapshot, usize) {
         closed: snapshot.closed.into_iter().map(closed).collect(),
         plugin_actions: plugin_actions(plugins.actions),
         plugin_link_rules: plugins.link_rules.map(|rules| plugin_link_rules(*rules)),
+        workspace: snapshot.workspace.map(workspace::read),
     };
     (converted, unreadable)
 }
@@ -86,8 +88,7 @@ pub fn closed(record: proto::ClosedPane) -> ClosedPane {
 /// What an event means to the mirror. None for one the mirror holds nothing about: a setting
 /// changed, which this app sent; a clipboard a Mac does not have; a daemon handing over,
 /// whose connection ends right after, which is what the follower acts on; and what the daemon
-/// keeps of the human's attention, which a window works out for itself (`muster_core::attention`);
-/// and what the workstation's windows hold, which is not the mirror's to keep.
+/// keeps of the human's attention, which a window works out for itself (`muster_core::attention`).
 pub fn event(event: proto::Event) -> Option<BackendEvent> {
     Some(match event.event? {
         event::Event::MessagingChanged(_) => BackendEvent::MessagingChanged,
@@ -136,8 +137,10 @@ pub fn event(event: proto::Event) -> Option<BackendEvent> {
         | event::Event::Replaced(_)
         | event::Event::Asking(_)
         | event::Event::Presence(_)
-        | event::Event::Shown(_)
-        | event::Event::WorkspaceChanged(_) => return None,
+        | event::Event::Shown(_) => return None,
+        event::Event::WorkspaceChanged(changed) => {
+            BackendEvent::WorkspaceChanged(Box::new(workspace::read(changed.workspace?)))
+        }
         event::Event::HumanNotice(notice) => {
             BackendEvent::HumanNotice { group: notice.group.clone(), notice: human(notice) }
         }
