@@ -10,18 +10,19 @@
   "blocked_by": [
     "a_3Gnaap64N"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1797191986907,
   "creator": "Alexander Terp",
   "description": "Add declarative cmd-click link rule configuration in `config.toml` and Lua `muster.link_rule`, enforce template safety, and wire zero-latency hover previews (`programmable-link-rules@gprpw35k`, `lua-ui-and-cli-surfaces@si5z4ay2`).\n\n## Scope\n- **`config.toml` `[[links]]`:** Ordered tables with `pattern` (regex), `url` (URL template with `$0`, `$1`..`$9`, `${1:raw}`), optional `preview` template.\n- **Lua `muster.link_rule(spec)`:** Fields `id` (`[a-z0-9_-]+`), `pattern`, `priority?` (default 100, lower matches earlier), `preview?`, and exactly one of `url` or `action` (registered action name). Collected from workstation daemon plugins (`init.lua`, local plugins, packages) and applied uniformly across every pane in the window.\n- **Precedence \u0026 cap:** OSC 8 first -\u003e `config.toml` `[[links]]` in declaration order -\u003e workstation plugin rules sorted by `(priority asc, layer order, plugin name, rule id)` -\u003e default URL matcher last. Hard cap of **64 active custom rules** (excess rejected loudly at load/reload).\n- **Template safety (enforced at config/plugin load \u0026 `muster plugin check`):**\n  - Every `url` template MUST use a literal `http://` or `https://` scheme and literal host (reject any template containing a capture in the scheme or host).\n  - Captures (`$0`, `$1`..`$9`) are URL-encoded (percent-encoded) by default; `${1:raw}` opts out for intentional path segments.\n- **Hover preview:** Push effective ordered rule list over the seam to `Sources/MusterRenderer/Appearance.swift` (via patch 0005). When Ghostty reports hover with `(rule_index, captures)`, `muster-core` expands `preview` (or `url`) synchronously in-process and shows it in the bottom-left hover banner with zero IPC.\n\n## Verification \u0026 Docs\n- Unit tests in `crates/muster-core` and `crates/muster-lua` for precedence ordering, 64-rule cap, literal scheme/host rejection, percent-encoding default vs `${1:raw}`, and hover preview expansion.\n- Update `docs/configuration.md`, `docs/contracts.md`, and `crates/muster-lua/src/reference.rs`.",
   "id": "a_3GnablVJG",
   "parent": "a_3GezEa0TR",
-  "position": "b3o",
+  "position": "Zk",
   "provenance": "approved",
   "title": "M3.1: config.toml [[links]], Lua muster.link_rule, and safe zero-latency hover preview",
   "type": "feature",
-  "updated_at_millis": 1797191986907,
+  "updated_at_millis": 1797232836288,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797191986907}
+    {"field":"column","value":"backlog-hi","at":1797191986907},
+    {"field":"column","value":"in-progress","at":1797232836288}
   ]
 }
