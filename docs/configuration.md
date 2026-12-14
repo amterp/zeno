@@ -468,19 +468,15 @@ which conversation, the time with seconds, the answers numbered, and a reply fie
 sends on a cap. The first banner is drawn in full; the rest fold into one line, "2 more, from cactus
 and lynx", and Show draws them again. A banner you are writing a reply in is never folded.
 
-A pane on another machine lights nothing, because a pane cannot change machines; drop it on that
-tab's caption instead and it joins the tab as its own machine's part. Dropping on itself, outside
-the window, on a divider or on empty space does nothing, and `Escape` cancels. Ghostty opens a new
-window for a pane dropped outside one; Muster does not yet.
+You can drop a pane on another pane's edge, a pane row, or a tab caption across machines. The
+dragged pane keeps running on its own machine and moves within the layout. You can also drop a
+pane on an edge in another Muster window. Dropping on itself, outside any window, on a divider, or
+on empty space does nothing, and `Escape` cancels.
 
 An exchange rather than an insertion, because an arrangement has no "between": two panes side
 by side can trade places, and there is no other reading of dragging one onto the other. Nothing
 is stored to make this work - the daemon rearranges its own tree and the list is a view of it,
 so the order survives quitting Muster the way the panes themselves do.
-
-A drop onto another machine's row is refused, and the cursor says so while you hover. A pane is
-a process its daemon owns, so moving one across machines would mean killing it here and
-starting a different one there.
 
 The two lines age differently, and that is the point of having both. A name is written down by
 the daemon, so it survives quitting Muster and survives the daemon restarting; a title belongs

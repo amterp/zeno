@@ -301,6 +301,7 @@ fn open_a_window(
             remote_daemons_path: built_linux_daemons().to_string_lossy().into_owned(),
             log_path: log.to_string_lossy().into_owned(),
             command_socket_path: socket.to_string_lossy().into_owned(),
+            daemon_records_path: home.join("records").to_string_lossy().into_owned(),
             ..Startup::default()
         }),
         request::Payload::OpenWindow(OpenWindow::default()),
@@ -818,6 +819,21 @@ fn clicking_a_loopback_link_and_muster_open_in_a_devenv_pane_share_a_forward() {
     assert!(body.ends_with("hello from the devenv"), "{body}");
 
     assert_eq!(click().url, opened.url, "a second click shares the forward");
+    let from_cli = remote_cli::checked_shell(
+        &socket,
+        &pane,
+        "FORWARD_OPEN",
+        &format!("~/.muster/bin/muster forward open --port {port}"),
+    );
+    assert!(from_cli.contains("on the machine the window runs on"), "{from_cli}");
+    let forwarded = until_some("the request to open the pane's forwarded port", || {
+        PROGRAM_OPENED.lock().unwrap().take()
+    });
+    assert_eq!(
+        (forwarded.daemon_id.as_str(), forwarded.pane_id.as_str()),
+        ("devenv", pane.as_str())
+    );
+    assert_eq!(forwarded.url, format!("http://127.0.0.1:{local}/"));
     muster::ffi::muster_set_event_callback(None);
 }
 

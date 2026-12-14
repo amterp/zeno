@@ -1,13 +1,17 @@
 use std::path::Path;
+use std::sync::Mutex;
 
 use super::{
-    LAUNCH_PATIENCE, a_devenv_shell_with_config, assert_ok, devenv, dialed, over_ssh, read_pane,
-    request, scratch_home, type_into, until_within,
+    Finally, LAUNCH_PATIENCE, a_devenv_shell_with_config, a_tab_on_the_devenv, assert_ok, devenv,
+    dialed, on_devenv, over_ssh, read_pane, request, response, scratch_home, type_into,
+    until_shows, until_within,
 };
 
+use muster::proto::{ClosePane, Event, ReloadConfig, ReopenPane, event};
 use muster_daemon_proto as daemon;
 use muster_daemon_proto::session_request::{ListPlugins, Request as SessionRequest};
 use muster_harness::{Control, requests};
+use prost::Message;
 
 #[test]
 #[ignore = "needs the devenv container; run through ./dev --ssh"]
@@ -54,10 +58,7 @@ fn lua_from_a_devenv_pane_reaches_both_daemons_and_owns_its_watch() {
 
     assert_ok(&dialed(
         &socket,
-        request::Payload::ClosePane(muster::proto::ClosePane {
-            daemon_id: "devenv".into(),
-            pane_id: pane,
-        }),
+        request::Payload::ClosePane(ClosePane { daemon_id: "devenv".into(), pane_id: pane }),
     ));
     until_within(
         "the workstation watcher to leave when the devenv pane closes for good",
@@ -75,6 +76,184 @@ fn plugins(control: &mut Control) -> Vec<daemon::PluginReport> {
         Some(daemon::answer::Detail::Plugins(plugins)) => plugins.plugins,
         other => panic!("ListPlugins answered {other:?}"),
     }
+}
+
+#[test]
+#[ignore = "needs the devenv container; run through ./dev --ssh"]
+fn a_reopened_devenv_shell_keeps_browser_routing_and_new_shells_get_the_config() {
+    let _turn = muster::testing::fresh_session();
+    let home = scratch_home();
+    let (host, options) = devenv();
+    let log = home.join("shell-effects.jsonl");
+    let (socket, pane, _stopped) = a_devenv_shell_with_config(
+        &home,
+        &host,
+        &options,
+        "shell-effects.jsonl",
+        "clipboard_write = \"allow\"",
+    );
+    EFFECTS.lock().unwrap().clear();
+    muster::ffi::muster_set_event_callback(Some(effect_seen));
+    let _callback = Finally(Box::new(|| muster::ffi::muster_set_event_callback(None)));
+
+    assert_ok(&dialed(
+        &socket,
+        request::Payload::ClosePane(ClosePane {
+            daemon_id: "devenv".into(),
+            pane_id: pane.clone(),
+        }),
+    ));
+    let reopened = dialed(
+        &socket,
+        request::Payload::ReopenPane(ReopenPane { pane: pane.clone(), take_focus: true }),
+    );
+    assert!(
+        matches!(reopened.payload, Some(response::Payload::Reopened(ref reopened))
+            if reopened.pane_id == pane && reopened.daemon_id == "devenv"),
+        "{reopened:?}"
+    );
+    until_shows(&socket, &log, "the reopened remote pane", |window| {
+        on_devenv(window).contains(&pane)
+    });
+
+    let url = "https://example.invalid/after-reopen";
+    let checked_browser = format!("test \"$BROWSER\" = muster-open && \"$BROWSER\" '{url}'");
+    checked_shell(&socket, &pane, "REOPEN_BROWSER", &checked_browser);
+    await_effect("the reopened shell's browser request", |effect| {
+        matches!(effect, event::Payload::OpenUrlRequested(opened)
+            if opened.daemon_id == "devenv" && opened.pane_id == pane && opened.url == url)
+    });
+    type_into(&socket, &pane, r"printf '\033]52;c;c3NoLWNsaXBib2FyZA==\007'");
+    await_effect("the SSH clipboard write", |effect| {
+        matches!(effect, event::Payload::ClipboardWrite(write)
+            if write.daemon_id == "devenv" && write.pane_id == pane && write.text == "ssh-clipboard")
+    });
+    type_into(&socket, &pane, r"printf '\033]9;ssh body\007'");
+    await_effect("the OSC 9 notification", |effect| {
+        matches!(effect, event::Payload::AttentionChanged(note)
+            if note.daemon_id == "devenv" && note.pane_id == pane && note.state == "notified"
+                && note.note_title.is_empty() && note.note_body == "ssh body")
+    });
+
+    let config = home.join("config.toml");
+    let old = std::fs::read_to_string(&config).unwrap();
+    std::fs::write(config, format!("{old}\n[shell]\ncommand = \"/bin/dash\"\n")).unwrap();
+    assert_ok(&dialed(&socket, request::Payload::ReloadConfig(ReloadConfig {})));
+    let (new, _) = a_tab_on_the_devenv(&socket, &log);
+    assert_eq!(
+        checked_shell(&socket, &new, "CONFIGURED_SHELL", "readlink /proc/$$/exe"),
+        "/usr/bin/dash"
+    );
+    type_into(&socket, &new, r"printf '\033]777;notify;ssh title;titled body\007'");
+    await_effect("the OSC 777 notification", |effect| {
+        matches!(effect, event::Payload::AttentionChanged(note)
+            if note.daemon_id == "devenv" && note.pane_id == new && note.state == "notified"
+                && note.note_title == "ssh title" && note.note_body == "titled body")
+    });
+}
+
+const ACTION: &str = r#"
+muster.action("where", { title = "Where did it run?", pane = "required" }, function(ctx)
+  return muster.machine.home .. "|" .. ctx.pane.pane
+end)
+"#;
+
+#[test]
+#[ignore = "needs the devenv container; run through ./dev --ssh"]
+fn cli_in_a_devenv_pane_reaches_plugins_actions_daemons_and_schedules() {
+    let _turn = muster::testing::fresh_session();
+    let home = scratch_home();
+    std::fs::write(home.join("init.lua"), ACTION).unwrap();
+    let (host, options) = devenv();
+    let (socket, pane, _stopped) = a_devenv_shell_with_config(
+        &home,
+        &host,
+        &options,
+        "remote-cli.jsonl",
+        "[[daemon]]\nid = \"local\"",
+    );
+    let muster = "~/.muster/bin/muster";
+    let plugins =
+        checked_shell(&socket, &pane, "SSH_PLUGINS", &format!("{muster} plugin status user"));
+    assert!(plugins.contains(&format!("{host}\nuser  init.lua")), "{plugins}");
+    let remote_home = over_ssh(&host, &options, "printenv HOME");
+    assert_eq!(
+        checked_shell(
+            &socket,
+            &pane,
+            "SSH_ACTION",
+            &format!("{muster} action run user.where --daemon devenv --pane \"$MUSTER_PANE\""),
+        ),
+        format!("{}|{pane}", remote_home.trim()),
+    );
+
+    let daemons = checked_shell(&socket, &pane, "SSH_DAEMONS", &format!("{muster} daemons"));
+    let local_socket = daemon::install::socket_path(&home).display().to_string();
+    assert!(daemons.lines().collect::<String>().contains(&local_socket), "{daemons}");
+
+    let schedule = format!("ssh-fixture-{}", std::process::id());
+    checked_shell(
+        &socket,
+        &pane,
+        "SSH_SCHEDULE_ADD",
+        &format!("{muster} schedule add --in 1h --id {schedule} -- /usr/bin/true"),
+    );
+    let shown = checked_shell(
+        &socket,
+        &pane,
+        "SSH_SCHEDULE_SHOW",
+        &format!("{muster} schedule show {schedule} --daemon devenv"),
+    );
+    checked_shell(
+        &socket,
+        &pane,
+        "SSH_SCHEDULE_CANCEL",
+        &format!("{muster} schedule cancel {schedule} --daemon devenv"),
+    );
+    assert!(shown.lines().any(|line| line == format!("daemon: {host}")), "{shown}");
+
+    // File copy needs the coordinator's local SSH master. Its refusal still tells a program
+    // running on the devenv why it cannot copy.
+    let (refused, status) = shell_result(
+        &socket,
+        &pane,
+        "SSH_COPY",
+        &format!("{muster} cp devenv:/etc/hostname \"$HOME/{schedule}-copy\""),
+    );
+    assert_eq!(status, 1, "{refused}");
+    assert!(refused.contains("no configured SSH link named devenv"), "{refused}");
+    checked_shell(&socket, &pane, "SSH_NO_COPY", &format!("test ! -e \"$HOME/{schedule}-copy\""));
+}
+
+static EFFECTS: Mutex<Vec<event::Payload>> = Mutex::new(Vec::new());
+
+extern "C" fn effect_seen(bytes: *const u8, len: usize) {
+    // SAFETY: the callback's buffer holds len readable bytes until it returns.
+    let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+    let event = Event::decode(bytes).expect("an event this build can decode");
+    if let Some(
+        payload @ (event::Payload::AttentionChanged(_)
+        | event::Payload::ClipboardWrite(_)
+        | event::Payload::OpenUrlRequested(_)),
+    ) = event.payload
+    {
+        EFFECTS.lock().unwrap().push(payload);
+    }
+}
+
+fn await_effect(label: &str, matches: impl Fn(&event::Payload) -> bool) {
+    until_within(
+        label,
+        LAUNCH_PATIENCE,
+        || EFFECTS.lock().unwrap().iter().any(&matches),
+        || format!("The window heard {:?}", EFFECTS.lock().unwrap()),
+    );
+}
+
+pub(super) fn checked_shell(socket: &Path, pane: &str, label: &str, command: &str) -> String {
+    let (output, status) = shell_result(socket, pane, label, command);
+    assert_eq!(status, 0, "{command}: {output}");
+    output
 }
 
 pub(super) fn shell_result(socket: &Path, pane: &str, label: &str, command: &str) -> (String, i32) {
