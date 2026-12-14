@@ -579,14 +579,17 @@ fn a_plugin_that_cannot_load_is_one_failure_however_often_plugins_are_looked_at(
     let binary = env!("CARGO_BIN_EXE_muster-daemon");
     let mut daemon = Daemon::start_with_plugins(binary, &[("fixture", files)]);
     let mut control = daemon.connect();
+    plugins_settled(&mut control, "fixture");
     expect(&mut control, set(true), proto::Outcome::Done);
     stop(&mut daemon, &mut control);
     daemon.restart();
     let mut control = daemon.connect();
     let disable = session_request::DisablePlugin { name: String::new(), all_user: true };
     expect(&mut control, session(S::DisablePlugin(disable)), proto::Outcome::Done);
+    plugins_settled(&mut control, "fixture");
     make(&mut control, create(PANE, in_new_tab("t1")));
     expect_lives(&daemon, &[(PaneEvent::Created, PANE, PaneKind::Terminal)]);
+    stop(&mut daemon, &mut control);
     expect_failures(&daemon, &[(Subsystem::PluginLoad, ErrorCode::Failed)]);
 }
 
