@@ -396,7 +396,9 @@ shell line `run` would give:
 
 An intent that ended `done` says what the verb made: `pane` and `callsign` for a new pane or
 canvas, `revision` for a canvas opened or written, and `program`, `killed` and `typed` for a
-restart. A canvas's `kind` is `"markdown"` or `"html"`: a plugin writes text. With `beside` the
+restart. A canvas's `kind` is `"markdown"` or `"html"`: a plugin writes text, and makes no
+image or URL canvas, though `muster.canvas.read` reads one, with `kind` `"image"` or `"url"`.
+With `beside` the
 canvas splits that pane, to the right unless `side` says otherwise, and without it the canvas gets
 a tab of its own.
 

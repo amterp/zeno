@@ -184,16 +184,33 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   private var allowsDocumentLoad = false
   private var zoom: CGFloat = 1
   private var background: NSColor?
+  private let websiteData: CanvasWebsiteData?
+  private var observations: [NSKeyValueObservation] = []
+  /// The address a URL canvas last failed to reach, which Reload tries again: WebKit's own
+  /// reload goes to the page still shown.
+  private var unreached: URL?
 
   var focusTarget: NSView? { webView }
   var onLink: ((UInt64, URL) -> Void)?
   var onBlockedNavigation: ((URL?) -> Void)?
   var onContentLost: ((CanvasDocumentVersion) -> Void)?
   var onBridgeCall: ((CanvasBridgeCall, @escaping CanvasBridgeReply) -> Void)?
+  var onWebState: ((CanvasWebState) -> Void)?
+  var onWebNotice: ((CanvasWebNotice) -> Void)?
+  var redirect: ((URL) -> CanvasRedirect)?
 
-  init(dialogs: any CanvasDialogs = SheetCanvasDialogs()) {
+  init(
+    dialogs: any CanvasDialogs = SheetCanvasDialogs(),
+    websiteData: CanvasWebsiteData? = .install
+  ) {
     self.dialogs = dialogs
+    self.websiteData = websiteData
   }
+
+  /// Whether the web view shows the web itself rather than a page Muster serves it. Such a page
+  /// gets nothing a local page is given: no script of Muster's, no handler, no `muster-canvas:`
+  /// origin and no bridge.
+  private var showsWeb: Bool { policy?.allowNavigation == true }
 
   private static let linkMessage = "musterCanvasLink"
   static let bridgeMessage = "musterCanvasBridge"
@@ -235,9 +252,13 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     // A page continues to run under its original rules until its web view is discarded.
     discardWebView()
     let configuration = WKWebViewConfiguration()
-    configuration.websiteDataStore =
-      policy.allowNetwork
-      ? .nonPersistent() : Self.storeWithoutPreconnect() ?? .nonPersistent()
+    if policy.persistentStore, let websiteData {
+      configuration.websiteDataStore = websiteData.store
+    } else {
+      configuration.websiteDataStore =
+        policy.allowNetwork
+        ? .nonPersistent() : Self.storeWithoutPreconnect() ?? .nonPersistent()
+    }
     let preferences: WKWebpagePreferences = configuration.defaultWebpagePreferences
     // The load rules do not cover WebRTC, and Lockdown Mode removes it, so a page kept off the
     // network runs scripts only under it. This is the setting macOS 26.4 also spells
@@ -249,15 +270,17 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       policy.scriptsEnabled && (!policy.lockdownMode || preferences.isLockdownModeEnabled)
     configuration.preferences.javaScriptCanOpenWindowsAutomatically = false
     let controller = configuration.userContentController
-    if let rules { controller.add(rules) }
-    controller.add(LinkHandler(browser: self), contentWorld: world, name: Self.linkMessage)
-    // In the page's own world, since the page is what calls it. Every frame of the page can
-    // reach a handler there, so each message is checked for where it came from.
-    if policy.bridgeEnabled {
-      controller.addScriptMessageHandler(
-        BridgeHandler(browser: self), contentWorld: .page, name: Self.bridgeMessage)
+    if !policy.allowNavigation {
+      if let rules { controller.add(rules) }
+      controller.add(LinkHandler(browser: self), contentWorld: world, name: Self.linkMessage)
+      // In the page's own world, since the page is what calls it. Every frame of the page can
+      // reach a handler there, so each message is checked for where it came from.
+      if policy.bridgeEnabled {
+        controller.addScriptMessageHandler(
+          BridgeHandler(browser: self), contentWorld: .page, name: Self.bridgeMessage)
+      }
+      configuration.setURLSchemeHandler(PageServer(browser: self), forURLScheme: Self.scheme)
     }
-    configuration.setURLSchemeHandler(PageServer(browser: self), forURLScheme: Self.scheme)
 
     let webView = CanvasWebView(frame: view.bounds, configuration: configuration)
     webView.autoresizingMask = [.width, .height]
@@ -271,8 +294,28 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     if let background { webView.underPageBackgroundColor = background }
     self.webView = webView
     self.policy = policy
+    if policy.allowNavigation {
+      let report: (WKWebView) -> Void = { [weak self] webView in
+        MainActor.assumeIsolated { self?.reportWebState(of: webView) }
+      }
+      observations = [
+        webView.observe(\.url) { webView, _ in report(webView) },
+        webView.observe(\.title) { webView, _ in report(webView) },
+        webView.observe(\.canGoBack) { webView, _ in report(webView) },
+        webView.observe(\.canGoForward) { webView, _ in report(webView) },
+        webView.observe(\.isLoading) { webView, _ in report(webView) },
+      ]
+    }
     view.addSubview(webView)
     focusWindow?.makeFirstResponder(webView)
+  }
+
+  private func reportWebState(of webView: WKWebView) {
+    guard webView === self.webView, showsWeb else { return }
+    onWebState?(
+      CanvasWebState(
+        url: webView.url, title: webView.title ?? "", canGoBack: webView.canGoBack,
+        canGoForward: webView.canGoForward, isLoading: webView.isLoading))
   }
 
   /// A store that keeps nothing on disk and in which WebKit does not connect to a link's server
@@ -345,6 +388,17 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     let document = Document(version: .init(revision: page.revision, generation: generation))
     let controller = webView.configuration.userContentController
     controller.removeAllUserScripts()
+    if page.policy.allowNavigation {
+      guard let address = page.url.flatMap(URL.init(string:)), Self.isWeb(address) else {
+        throw Failure.navigationFailed
+      }
+      // Shown before it has loaded: a slow or failing site is still a page the person can
+      // stop, reload or leave, and the web view says for itself how the load went.
+      self.pane = pane
+      displayed = document
+      open(address)
+      return
+    }
     controller.addUserScript(
       WKUserScript(
         source: Self.documentScript(token: document.token, policy: page.policy),
@@ -680,6 +734,10 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       -> Void
   ) {
     let url = action.request.url
+    if webView === self.webView, showsWeb {
+      decisionHandler(decideWebNavigation(action, in: webView), preferences)
+      return
+    }
     let inMainFrame =
       webView === self.webView && action.targetFrame?.isMainFrame == true
       && !action.shouldPerformDownload
@@ -708,6 +766,129 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   /// What a frame inside a page that is allowed the network may load: the web, and the
   /// documents a page makes for itself (`srcdoc`, `data:` and `blob:` URLs).
   private static let frameSchemes: Set<String> = ["http", "https", "about", "data", "blob"]
+
+  static func isWeb(_ url: URL) -> Bool {
+    ["http", "https"].contains(url.scheme?.lowercased() ?? "")
+  }
+
+  /// Where a URL canvas's page may go. The web loads in place, in this one web view: a link
+  /// meant for a new window or tab opens here, since a canvas has neither. A Cmd-click and a
+  /// scheme the Mac has a program for go to `onLink`, and a download is refused.
+  private func decideWebNavigation(_ action: WKNavigationAction, in webView: WKWebView)
+    -> WKNavigationActionPolicy
+  {
+    guard let url = action.request.url else { return .cancel }
+    if action.shouldPerformDownload {
+      onWebNotice?(.unshowable(url))
+      return .cancel
+    }
+    guard let target = action.targetFrame else {
+      openOutsideOrHere(action)
+      return .cancel
+    }
+    guard target.isMainFrame else {
+      return Self.frameSchemes.contains(url.scheme?.lowercased() ?? "") ? .allow : .cancel
+    }
+    guard Self.isWeb(url) else {
+      // `about:blank` is where a web view starts, and a page may go back to it.
+      if url.scheme?.lowercased() == "about" { return .allow }
+      if action.navigationType == .linkActivated, let displayed {
+        onLink?(displayed.version.revision, url)
+      } else {
+        onBlockedNavigation?(url)
+      }
+      return .cancel
+    }
+    if action.navigationType == .linkActivated, action.modifierFlags.contains(.command),
+      let displayed
+    {
+      onLink?(displayed.version.revision, url)
+      return .cancel
+    }
+    switch redirect?(url) ?? .go {
+    case .go:
+      return .allow
+    case .to(let elsewhere):
+      webView.load(URLRequest(url: elsewhere))
+      return .cancel
+    case .wait:
+      return .cancel
+    }
+  }
+
+  /// A navigation that asked for a window of its own.
+  private func openOutsideOrHere(_ action: WKNavigationAction) {
+    guard let url = action.request.url, Self.isWeb(url) else {
+      onBlockedNavigation?(action.request.url)
+      return
+    }
+    if action.modifierFlags.contains(.command), let displayed {
+      onLink?(displayed.version.revision, url)
+    } else {
+      webView?.load(action.request)
+    }
+  }
+
+  func webView(
+    _ webView: WKWebView, decidePolicyFor response: WKNavigationResponse,
+    decisionHandler: @escaping @MainActor @Sendable (WKNavigationResponsePolicy) -> Void
+  ) {
+    guard webView === self.webView, showsWeb else { return decisionHandler(.allow) }
+    let attachment =
+      (response.response as? HTTPURLResponse)?
+      .value(forHTTPHeaderField: "Content-Disposition")?
+      .lowercased().hasPrefix("attachment") == true
+    guard !response.canShowMIMEType || attachment else { return decisionHandler(.allow) }
+    // Allowing it would start a download or draw nothing, and a canvas keeps no downloads.
+    if response.isForMainFrame { onWebNotice?(.unshowable(response.response.url)) }
+    decisionHandler(.cancel)
+  }
+
+  func open(_ url: URL) {
+    guard let webView, showsWeb, Self.isWeb(url) else { return }
+    unreached = nil
+    webView.load(URLRequest(url: url))
+  }
+
+  func step(_ step: CanvasStep) {
+    guard let webView, showsWeb else { return }
+    switch step {
+    case .focusURL:
+      break
+    case .reload:
+      if webView.isLoading {
+        webView.stopLoading()
+      } else if let unreached {
+        open(unreached)
+      } else {
+        webView.reload()
+      }
+    case .back:
+      webView.goBack()
+    case .forward:
+      webView.goForward()
+    }
+  }
+
+  /// A load of a URL canvas's page that ended early. A navigation Muster or the page itself
+  /// stopped is not a failure, and neither is a response refused as unshowable, which has
+  /// been said already.
+  private func webLoadFailed(_ error: any Error) {
+    let failure = error as NSError
+    let stopped =
+      (failure.domain == NSURLErrorDomain && failure.code == NSURLErrorCancelled)
+      || (failure.domain == "WebKitErrorDomain" && [102, 204].contains(failure.code))
+    guard !stopped else { return }
+    let url = failure.userInfo[NSURLErrorFailingURLErrorKey] as? URL
+    unreached = url
+    onWebNotice?(.failed(failure.localizedDescription, url))
+  }
+
+  func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
+    guard webView === self.webView, showsWeb else { return }
+    unreached = nil
+    onWebNotice?(.committed)
+  }
 
   /// Whether going to `url` only moves within the document at `shown`: the same URL apart
   /// from a fragment, which WebKit scrolls to without loading anything.
@@ -741,12 +922,14 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     _ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!,
     withError error: any Error
   ) {
+    if webView === self.webView, showsWeb { return webLoadFailed(error) }
     takeLoad(navigation)?.completion.resume(throwing: Failure.navigationFailed)
   }
 
   func webView(
     _ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error
   ) {
+    if webView === self.webView, showsWeb { return webLoadFailed(error) }
     takeLoad(navigation)?.completion.resume(throwing: Failure.navigationFailed)
   }
 
@@ -771,7 +954,12 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     _ webView: WKWebView, createWebViewWith configuration: WKWebViewConfiguration,
     for action: WKNavigationAction, windowFeatures: WKWindowFeatures
   ) -> WKWebView? {
-    onBlockedNavigation?(action.request.url)
+    // Nil either way: no canvas opens a window. A URL canvas's page goes there itself instead.
+    if webView === self.webView, showsWeb {
+      openOutsideOrHere(action)
+    } else {
+      onBlockedNavigation?(action.request.url)
+    }
     return nil
   }
 
@@ -829,7 +1017,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   }
 
   func scrollPosition() async -> NSPoint? {
-    guard let webView, let displayed else { return nil }
+    guard let webView, let displayed, !showsWeb else { return nil }
     let result = try? await webView.callAsyncJavaScript(
       """
       if (globalThis.musterCanvasDocument === token) return [window.scrollX, window.scrollY];
@@ -841,7 +1029,8 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
 
   func update(appearance: CanvasAppearance, scrollTo: NSPoint?) {
     background = appearance.background.color
-    guard let webView, let displayed else { return }
+    // A site draws itself: none of Muster's colors or fonts are set on it.
+    guard let webView, let displayed, !showsWeb else { return }
     webView.underPageBackgroundColor = appearance.background.color
     var arguments: [String: Any] = ["token": displayed.token, "css": appearance.css]
     if let scrollTo {
@@ -869,7 +1058,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     guard let webView, let displayed else { return }
     webView.callAsyncJavaScript(
       """
-      if (globalThis.musterCanvasDocument !== token) return;
+      if (token !== null && globalThis.musterCanvasDocument !== token) return;
       switch (movement) {
         case "top": window.scrollTo(0, 0); break;
         case "bottom": window.scrollTo(0, document.scrollingElement.scrollHeight); break;
@@ -877,7 +1066,9 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
         case "pageDown": window.scrollBy(0, window.innerHeight); break;
       }
       """,
-      arguments: ["token": displayed.token, "movement": movement.rawValue],
+      arguments: [
+        "token": showsWeb ? NSNull() : displayed.token as Any, "movement": movement.rawValue,
+      ],
       in: nil, in: world)
   }
 
@@ -899,6 +1090,9 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     onBlockedNavigation = nil
     onContentLost = nil
     onBridgeCall = nil
+    onWebState = nil
+    onWebNotice = nil
+    redirect = nil
   }
 
   private func discardWebView() {
@@ -907,6 +1101,9 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     }
     displayed = nil
     policy = nil
+    unreached = nil
+    for observation in observations { observation.invalidate() }
+    observations = []
     guard let webView else { return }
     self.webView = nil
     let controller = webView.configuration.userContentController

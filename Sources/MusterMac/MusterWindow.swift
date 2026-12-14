@@ -508,6 +508,17 @@ public final class MusterWindow: NSObject {
       guard let self else { return reply(.refused("this canvas's window has closed")) }
       self.carryOut(call, from: pane, reply: reply)
     }
+    canvas.requestStep = { [weak self] step in
+      self?.speaking {
+        Core.canvasNavigate(step.wire, pane: pane.key) { [weak self] refused in
+          self?.beepUnless(refused == nil)
+        }
+      }
+    }
+    canvas.forward = { [weak self] url, answered in
+      guard let self else { return answered(.refused("this canvas's window has closed")) }
+      Core.canvasForward(url, from: pane.key, window: self.name, then: answered)
+    }
     return canvas
   }
 
@@ -1046,16 +1057,27 @@ extension MusterWindow: NSMenuItemValidation {
     return Self.isAvailable(
       item.action, keyboard: keyboard,
       replying: banners.holdsKeyboard || focusedConversation?.host.holdsKeyboard == true,
-      conversationFocused: focusedConversation != nil)
+      conversationFocused: focusedConversation != nil,
+      urlCanvasFocused: keyboardKey.flatMap(webCanvas) != nil)
+  }
+
+  /// The pane's canvas, while it shows a URL canvas's page.
+  func webCanvas(_ pane: PaneKey) -> CanvasView? {
+    guard let canvas = surfaces.chrome(for: pane)?.content as? CanvasView, canvas.showsWebPage
+    else { return nil }
+    return canvas
   }
 
   /// `keyboard` is the roster's row for the pane the keyboard is on, if the roster has one.
   static func isAvailable(
     _ action: Selector?, keyboard: Roster.Pane? = nil, replying: Bool = false,
-    conversationFocused: Bool = false
+    conversationFocused: Bool = false, urlCanvasFocused: Bool = false
   ) -> Bool {
     if conversationFocused, let action, terminalActions.contains(action) { return false }
     return switch action {
+    case #selector(canvasFocusURL(_:)), #selector(canvasReload(_:)), #selector(canvasBack(_:)),
+      #selector(canvasForward(_:)):
+      urlCanvasFocused
     case #selector(sendMessage(_:)): replying
     case #selector(closeConversation(_:)): conversationFocused
     case #selector(focusPaneAsking(_:)): Core.anythingAsking
@@ -1112,6 +1134,49 @@ extension MusterWindow: CanvasWindow {
   func apply(pane: PaneKey, canvasRevision: UInt64, reset: Bool) {
     guard surfaces.chrome(for: pane)?.content is CanvasView else { return }
     canvasPages.publish(pane: pane, revision: canvasRevision, reset: reset)
+  }
+
+  func step(canvas pane: PaneKey, _ step: CanvasStep) {
+    (surfaces.chrome(for: pane)?.content as? CanvasView)?.perform(step: step)
+  }
+
+  func forwarded(canvas pane: PaneKey, asked: String, reached: String, error: String) {
+    (surfaces.chrome(for: pane)?.content as? CanvasView)?
+      .forwarded(asked: asked, reached: reached, error: error)
+  }
+
+  /// Clear Website Data, at the foot of the menu of a URL canvas and of its row. Every URL
+  /// canvas of the install shares one store, so the item says it clears them all.
+  func addingWebsiteData(for pane: PaneKey, to menu: NSMenu) -> NSMenu {
+    guard namedPane(pane)?.canvas?.kind == .url else { return menu }
+    let item = NSMenuItem(
+      title: "Clear Website Data…", action: #selector(clearWebsiteData(_:)), keyEquivalent: "")
+    item.target = self
+    // The last block is a separator and Close Pane, which stays at the foot.
+    menu.insertItem(item, at: max(0, menu.items.count - 2))
+    return menu
+  }
+
+  @objc func clearWebsiteData(_ sender: Any?) {
+    ConfirmSheet.ask(
+      on: window, question: "Clear website data?",
+      body: "Removes the cookies, storage and caches of every URL canvas, in every window, "
+        + "which signs you out of the sites they show.",
+      confirm: "Clear Website Data", confirmOnReturn: false,
+      then: {
+        Task { @MainActor in
+          await CanvasWebsiteData.install?.clear()
+          for window in Windows.all { (window as? MusterWindow)?.reloadWebCanvases() }
+        }
+      })
+  }
+
+  /// Reloads every URL canvas this window holds, on screen or not, so none goes on showing a
+  /// page as the person its cookies named.
+  func reloadWebCanvases() {
+    for pane in roster.panes + roster.hiddenPanes where pane.canvas?.kind == .url {
+      webCanvas(pane.key)?.perform(step: .reload)
+    }
   }
 }
 
@@ -1737,7 +1802,9 @@ extension MusterWindow {
       restart: { [weak self] in self?.confirmRestart($0) },
       close: { [weak self] in self?.close(pane: $0) },
       refused: { [weak self] in self?.tell($0, $1) })
-    return addingPluginActions(.pane, to: addingConversations(with: pane, to: menu), pane: pane)
+    return addingPluginActions(
+      .pane, to: addingWebsiteData(for: pane, to: addingConversations(with: pane, to: menu)),
+      pane: pane)
   }
 
   /// The menu of a group, from the envelope on its agent's row.
@@ -1776,7 +1843,9 @@ extension MusterWindow {
         close: { [weak self] in self?.close(pane: $0) },
         refused: { [weak self] in self?.tell($0, $1) })
       return addingPluginActions(
-        .agentRow, to: addingConversations(with: pane, to: menu), pane: pane)
+        .agentRow,
+        to: addingWebsiteData(for: pane, to: addingConversations(with: pane, to: menu)),
+        pane: pane)
     case .tab:
       let tab = roster.tabs.first { $0.id == row.tab }
       let menu = ContextMenus.tab(

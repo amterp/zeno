@@ -576,6 +576,9 @@ static FORWARDED: std::sync::Mutex<Option<muster::proto::PaneLinkOpened>> =
     std::sync::Mutex::new(None);
 static PROGRAM_OPENED: std::sync::Mutex<Option<muster::proto::OpenUrlRequested>> =
     std::sync::Mutex::new(None);
+/// What the window was told about the last forward a URL canvas asked for.
+static CANVAS_FORWARDED: std::sync::Mutex<Option<muster::proto::CanvasForwarded>> =
+    std::sync::Mutex::new(None);
 
 extern "C" fn forwarded_links(bytes: *const u8, len: usize) {
     // SAFETY: the callback owns a readable buffer for this call, as include/muster.h defines.
@@ -587,6 +590,9 @@ extern "C" fn forwarded_links(bytes: *const u8, len: usize) {
         }
         Some(muster::proto::event::Payload::OpenUrlRequested(opened)) => {
             *PROGRAM_OPENED.lock().unwrap() = Some(opened);
+        }
+        Some(muster::proto::event::Payload::CanvasForwarded(forwarded)) => {
+            *CANVAS_FORWARDED.lock().unwrap() = Some(forwarded);
         }
         _ => {}
     }
@@ -809,5 +815,100 @@ fn clicking_a_loopback_link_and_muster_open_in_a_devenv_pane_share_a_forward() {
     assert!(body.ends_with("hello from the devenv"), "{body}");
 
     assert_eq!(click().url, opened.url, "a second click shares the forward");
+    muster::ffi::muster_set_event_callback(None);
+}
+
+#[test]
+#[ignore = "needs the devenv container; run through ./dev --ssh"]
+fn a_url_canvas_on_the_devenv_reaches_its_loopback_page_through_a_forward() {
+    let _turn = muster::testing::fresh_session();
+    *CANVAS_FORWARDED.lock().unwrap() = None;
+    muster::ffi::muster_set_event_callback(Some(forwarded_links));
+    let home = scratch_home();
+    let (host, options) = devenv();
+    let (socket, pane, _stopped) = a_devenv_shell(&home, &host, &options, "canvas-forward.jsonl");
+    // Held for the whole test, so the forward's end on the Mac cannot be the page's own port.
+    let here = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = here.local_addr().unwrap().port();
+    type_into(
+        &socket,
+        &pane,
+        &format!(
+            "perl -MIO::Socket::INET -e '$s = IO::Socket::INET->new(LocalAddr => \"127.0.0.1\", \
+             LocalPort => {port}, Listen => 5, ReuseAddr => 1) or die; $| = 1; print \"\\nPAGE_READY\\n\"; \
+             while ($c = $s->accept) {{ <$c>; print $c \"HTTP/1.0 200 OK\\r\\n\
+             \\r\\nhello from the devenv\"; close $c }}' &"
+        ),
+    );
+    until_within(
+        "the devenv server to be listening",
+        LAUNCH_PATIENCE,
+        || read_pane(&socket, &pane).lines().any(|line| line.trim() == "PAGE_READY"),
+        || read_pane(&socket, &pane),
+    );
+    let url = format!("http://localhost:{port}/app?q=1#top");
+    let opened = answer(request::Payload::OpenCanvas(muster::proto::OpenCanvas {
+        placement: Some(muster::proto::open_canvas::Placement::Beside(
+            muster::proto::open_canvas::Beside {
+                pane_id: pane.clone(),
+                daemon_id: "devenv".into(),
+                side: "right".into(),
+                ratio: 0.5,
+                ..Default::default()
+            },
+        )),
+        document: Some(muster::proto::CanvasDocument {
+            kind: muster::proto::CanvasKind::Url.into(),
+            body: url.clone().into_bytes(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }));
+    let Some(response::Payload::Made(canvas)) = opened.payload else {
+        panic!("opening the URL canvas returned {opened:?}")
+    };
+
+    let ask = |url: &str| {
+        answer(request::Payload::CanvasForward(muster::proto::CanvasForward {
+            daemon_id: "devenv".into(),
+            pane_id: canvas.pane_id.clone(),
+            url: url.into(),
+        }))
+    };
+    let asked = ask(&url);
+    assert!(
+        matches!(asked.payload, Some(response::Payload::CanvasForwarding(ref answer))
+            if answer.forwarding),
+        "{asked:?}"
+    );
+    let forwarded = until_some("the canvas's forward", || CANVAS_FORWARDED.lock().unwrap().clone());
+    assert!(forwarded.error.is_empty(), "{forwarded:?}");
+    assert_eq!(forwarded.pane_id, canvas.pane_id);
+    assert_eq!(forwarded.logical_url, url);
+    let rest = forwarded.url.strip_prefix("http://localhost:").expect("the host is kept");
+    let (local, path) = rest.split_once('/').unwrap();
+    assert_eq!(path, "app?q=1#top");
+    let local: u16 = local.parse().unwrap();
+    assert_ne!(local, port, "the Mac's own port of that number is taken");
+
+    let mut stream = std::net::TcpStream::connect(("127.0.0.1", local)).unwrap();
+    std::io::Write::write_all(&mut stream, b"GET /app HTTP/1.0\r\n\r\n").unwrap();
+    let mut body = String::new();
+    std::io::Read::read_to_string(&mut stream, &mut body).unwrap();
+    assert!(body.ends_with("hello from the devenv"), "{body}");
+
+    // A page somewhere else needs no forward, and asking about it gives the canvas's back.
+    let elsewhere = ask("https://example.com/");
+    assert!(
+        matches!(elsewhere.payload, Some(response::Payload::CanvasForwarding(ref answer))
+            if !answer.forwarding),
+        "{elsewhere:?}"
+    );
+    until_within(
+        "the forward's end on the Mac to close",
+        LAUNCH_PATIENCE,
+        || std::net::TcpStream::connect(("127.0.0.1", local)).is_err(),
+        || format!("port {local} still accepts connections"),
+    );
     muster::ffi::muster_set_event_callback(None);
 }

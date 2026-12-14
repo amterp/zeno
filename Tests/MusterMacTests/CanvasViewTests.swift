@@ -16,6 +16,18 @@ private func page(_ revision: UInt64, kind: CanvasPage.Kind = .markdown) -> Canv
     policy: canvasPolicy)
 }
 
+private let webPolicy = CanvasPolicy(
+  loadSchemes: [], scriptsEnabled: true, externalLinkSchemes: ["http", "https", "mailto"],
+  allowNetwork: true, allowNavigation: true, persistentStore: true)
+
+private func webPage(_ revision: UInt64, _ url: String) -> CanvasPage {
+  CanvasPage(revision: revision, kind: .url, title: nil, html: "", url: url, policy: webPolicy)
+}
+
+private func address(_ text: String) throws -> URL {
+  try #require(URL(string: text))
+}
+
 @Suite("canvas view", .ownsTheSeam)
 @MainActor
 struct CanvasViewTests {
@@ -732,13 +744,232 @@ struct CanvasViewTests {
     #expect(canvas.layer?.backgroundColor == background)
   }
 
+  @Test("only a URL canvas's page has the strip, and its title is the given one, then its own")
+  func stripAndTitle() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser, title: "")
+    defer { canvas.tearDown() }
+    canvas.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+    var titles: [String] = []
+    canvas.onTitleChanged = { titles.append($0) }
+    #expect(!canvas.showsWebPage)
+
+    await until("the page request") { source.requested == [1] }
+    try source.answer(1, with: webPage(1, "https://example.invalid/docs"))
+    await until("the page") { browser.loads.count == 1 }
+    canvas.layoutSubtreeIfNeeded()
+    #expect(canvas.showsWebPage)
+    #expect(browser.view.frame.height == 300 - CanvasStrip.rowHeight)
+    #expect(browser.opened == [try address("https://example.invalid/docs")])
+    #expect(canvas.strip.field.stringValue == "https://example.invalid/docs")
+    #expect(canvas.title == "example.invalid")
+    #expect(!canvas.titleIsFromPage)
+    #expect(!canvas.strip.back.isEnabled)
+
+    browser.onWebState?(
+      CanvasWebState(
+        url: try address("https://example.invalid/docs/next"), title: "Docs", canGoBack: true))
+    #expect(canvas.title == "Docs")
+    #expect(canvas.titleIsFromPage)
+    #expect(canvas.strip.field.stringValue == "https://example.invalid/docs/next")
+    #expect(canvas.strip.back.isEnabled)
+    #expect(!canvas.strip.forward.isEnabled)
+
+    canvas.apply(canvas: CanvasInfo(revision: 1, kind: .url, title: "Staging"))
+    #expect(canvas.title == "Staging")
+    #expect(!canvas.titleIsFromPage)
+    #expect(titles == ["example.invalid", "Docs", "Staging"])
+
+    // What the core renders in a URL canvas's place under a policy that refuses it.
+    source.notify(2)
+    await until("the refusal's request") { source.requested == [1, 2] }
+    try source.answer(
+      2,
+      with: CanvasPage(
+        revision: 2, kind: .url, title: nil, html: "<p>refused</p>", policy: canvasPolicy))
+    await until("the refusal") { browser.loads.count == 2 }
+    canvas.layoutSubtreeIfNeeded()
+    #expect(!canvas.showsWebPage)
+    #expect(browser.view.frame.height == 300)
+    #expect(browser.opened.count == 1)
+  }
+
+  @Test("the strip's buttons, a step from the core and a typed address all move the page")
+  func stepsAndAddress() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser)
+    let window = KeyboardWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
+      backing: .buffered, defer: true)
+    try #require(window.contentView).addSubview(canvas)
+    defer { canvas.tearDown() }
+
+    canvas.perform(step: .reload)
+    #expect(browser.steps.isEmpty)
+    await until("the page request") { source.requested == [1] }
+    try source.answer(1, with: webPage(1, "https://example.invalid/"))
+    await until("the page") { browser.loads.count == 1 }
+
+    canvas.strip.onStep?(.back)
+    canvas.perform(step: .forward)
+    #expect(browser.steps == [.back, .forward])
+    var asked: [CanvasStep] = []
+    canvas.requestStep = { asked.append($0) }
+    canvas.strip.onStep?(.reload)
+    #expect(asked == [.reload])
+    #expect(browser.steps == [.back, .forward])
+
+    canvas.perform(step: .focusURL)
+    #expect(canvas.strip.isEditing)
+    canvas.focus(in: window)
+    #expect(canvas.strip.isEditing)
+    canvas.strip.field.stringValue = "half typed"
+    let left = canvas.strip.control(
+      canvas.strip.field, textView: NSTextView(),
+      doCommandBy: #selector(NSResponder.cancelOperation(_:)))
+    #expect(left)
+    #expect(canvas.strip.field.stringValue == "https://example.invalid/")
+    #expect(window.firstResponder === browser.view)
+
+    canvas.strip.onAddress?("example.invalid/x")
+    canvas.strip.onAddress?("localhost:3000/app")
+    canvas.strip.onAddress?("not an address")
+    #expect(
+      browser.opened.map(\.absoluteString) == [
+        "https://example.invalid/", "https://example.invalid/x", "http://localhost:3000/app",
+      ])
+    #expect(CanvasView.address(typed: "ftp://example.invalid/") == nil)
+    #expect(CanvasView.address(typed: "muster-canvas://pane/") == nil)
+    #expect(
+      CanvasView.address(typed: " HTTPS://Example.invalid/a ")?.absoluteString
+        == "HTTPS://Example.invalid/a")
+  }
+
+  @Test("a loopback address of a canvas on another machine loads through a forward")
+  func forwardsLoopback() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser, title: "")
+    defer { canvas.tearDown() }
+    var asked: [String] = []
+    canvas.forward = { url, answered in
+      asked.append(url.absoluteString)
+      answered(.forwarding)
+    }
+    await until("the page request") { source.requested == [1] }
+    try source.answer(1, with: webPage(1, "http://localhost:3000/app"))
+    await until("the page") { browser.loads.count == 1 }
+    #expect(asked == ["http://localhost:3000/app"])
+    #expect(browser.opened.isEmpty)
+    #expect(canvas.strip.notice.stringValue == "Forwarding localhost:3000…")
+    #expect(!canvas.strip.notice.isHidden)
+
+    canvas.forwarded(
+      asked: "http://localhost:3000/app", reached: "http://localhost:51234/app", error: "")
+    #expect(browser.opened.map(\.absoluteString) == ["http://localhost:51234/app"])
+    #expect(canvas.strip.notice.isHidden)
+    browser.onWebState?(CanvasWebState(url: try address("http://localhost:51234/app")))
+    // The field and the title name the server the page means, not the forward's end.
+    #expect(canvas.strip.field.stringValue == "http://localhost:3000/app")
+    #expect(canvas.title == "localhost")
+
+    browser.open(try address("http://localhost:3000/other"))
+    browser.open(try address("http://localhost:51234/third"))
+    #expect(
+      browser.opened.map(\.absoluteString).suffix(2) == [
+        "http://localhost:51234/other", "http://localhost:51234/third",
+      ])
+    #expect(asked.count == 1)
+
+    browser.open(try address("http://127.0.0.1:4000/"))
+    #expect(asked.count == 2)
+    canvas.forwarded(
+      asked: "http://127.0.0.1:4000/", reached: "", error: "could not forward port 4000: refused")
+    #expect(canvas.strip.notice.stringValue == "could not forward port 4000: refused")
+    #expect(browser.opened.count == 3)
+
+    // A document somewhere else gives the forwards back, by asking about an address that
+    // needs none.
+    source.notify(2)
+    await until("the next request") { source.requested == [1, 2] }
+    try source.answer(2, with: webPage(2, "https://example.invalid/"))
+    await until("the next page") { browser.loads.count == 2 }
+    #expect(asked.last == "https://example.invalid/")
+    #expect(browser.opened.last?.absoluteString == "https://example.invalid/")
+  }
+
+  @Test("a canvas on this machine is told so once and loads its loopback addresses as they are")
+  func localLoopback() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser)
+    defer { canvas.tearDown() }
+    var asked = 0
+    canvas.forward = { _, answered in
+      asked += 1
+      answered(.direct)
+    }
+    await until("the page request") { source.requested == [1] }
+    try source.answer(1, with: webPage(1, "http://localhost:3000/app"))
+    await until("the page") { browser.loads.count == 1 }
+    browser.open(try address("http://localhost:4000/"))
+    #expect(
+      browser.opened.map(\.absoluteString) == [
+        "http://localhost:3000/app", "http://localhost:4000/",
+      ])
+    #expect(asked == 1)
+    #expect(canvas.strip.notice.isHidden)
+  }
+
+  @Test("a load that fails or cannot be shown is said under the strip, with a way outside")
+  func notices() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    var outside: [String] = []
+    let canvas = makeCanvas(source, browser, open: { outside.append($0.absoluteString) })
+    defer { canvas.tearDown() }
+    await until("the page request") { source.requested == [1] }
+    try source.answer(1, with: webPage(1, "https://example.invalid/"))
+    await until("the page") { browser.loads.count == 1 }
+
+    browser.onWebNotice?(.unshowable(try address("https://example.invalid/file.zip")))
+    #expect(!canvas.strip.notice.isHidden)
+    #expect(!canvas.strip.noticeAction.isHidden)
+    canvas.strip.onNoticeAction?()
+    browser.onWebNotice?(.committed)
+    #expect(canvas.strip.notice.isHidden)
+    browser.onWebNotice?(.failed("The server could not be found.", nil))
+    #expect(
+      canvas.strip.notice.stringValue == "This page did not load: The server could not be found.")
+    canvas.strip.onNoticeAction?()
+    canvas.strip.onOpenOutside?()
+    #expect(
+      outside == [
+        "https://example.invalid/file.zip", "https://example.invalid/", "https://example.invalid/",
+      ])
+  }
+
+  @Test("the four URL canvas actions are offered only while a URL canvas has the keyboard")
+  func actionsNeedAURLCanvas() {
+    for action in [
+      #selector(MusterWindow.canvasFocusURL(_:)), #selector(MusterWindow.canvasReload(_:)),
+      #selector(MusterWindow.canvasBack(_:)), #selector(MusterWindow.canvasForward(_:)),
+    ] {
+      #expect(!MusterWindow.isAvailable(action))
+      #expect(MusterWindow.isAvailable(action, urlCanvasFocused: true))
+    }
+  }
+
   private func makeCanvas(
     _ source: TestCanvasSource, _ browser: TestCanvasBrowser,
     now: @escaping () -> ContinuousClock.Instant = { .now },
+    title: String = "Opening",
     open: @escaping (URL) -> Void = { _ in }
   ) -> CanvasView {
     CanvasView(
-      pane: canvasPane, revision: 1, title: "Opening", source: source,
+      pane: canvasPane, revision: 1, title: title, source: source,
       terminalAppearance: Appearance(), browser: browser, now: now, openLink: open)
   }
 }
@@ -819,7 +1050,23 @@ private final class TestCanvasBrowser: CanvasBrowser {
   var onBlockedNavigation: ((URL?) -> Void)?
   var onContentLost: ((CanvasDocumentVersion) -> Void)?
   var onBridgeCall: ((CanvasBridgeCall, @escaping CanvasBridgeReply) -> Void)?
+  var onWebState: ((CanvasWebState) -> Void)?
+  var onWebNotice: ((CanvasWebNotice) -> Void)?
+  var redirect: ((URL) -> CanvasRedirect)?
+  var opened: [URL] = []
+  var steps: [CanvasStep] = []
   private var version: CanvasDocumentVersion?
+
+  /// As the web view does: a page goes where it is sent unless the view redirects it.
+  func open(_ url: URL) {
+    switch redirect?(url) ?? .go {
+    case .go: opened.append(url)
+    case .to(let elsewhere): open(elsewhere)
+    case .wait: break
+    }
+  }
+
+  func step(_ step: CanvasStep) { steps.append(step) }
 
   var holdRules = false
   private var ruleReply: CheckedContinuation<Void, any Error>?
@@ -866,6 +1113,7 @@ private final class TestCanvasBrowser: CanvasBrowser {
     installed = page.policy
     loads.append(page)
     version = CanvasDocumentVersion(revision: page.revision, generation: generation)
+    if page.policy.allowNavigation, let url = page.url.flatMap(URL.init(string:)) { open(url) }
     if holdNavigation {
       holdNavigation = false
       try await withCheckedThrowingContinuation { (reply: CheckedContinuation<Void, any Error>) in

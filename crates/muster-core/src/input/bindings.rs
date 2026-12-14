@@ -769,12 +769,14 @@ impl Action {
             | Action::AddPaneToZoom
             | Action::RemovePaneFromZoom
             | Action::UnzoomTab
-            | Action::ResetTerminal => None,
+            | Action::ResetTerminal
+            | Action::CanvasReload
+            | Action::CanvasBack
+            | Action::CanvasForward => None,
             // Every browser's chord for its address field, and matched only on a key a URL
             // canvas hands over, so it is taken from no terminal. Reload, back and forward ship
             // unbound: ⌘[ and ⌘] already move between panes, and ⌘R is one line in `[keymap]`.
             Action::CanvasFocusUrl => Some(Chord::new(Key::KeyL, command)),
-            Action::CanvasReload | Action::CanvasBack | Action::CanvasForward => None,
             // Muster's own, since Ghostty has no equivalent. ⌘⇧N is free on this platform for
             // a terminal - a command chord never reaches a pane - and naming panes is what
             // somebody does in a window of fifteen agents, which is the size this was built

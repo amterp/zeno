@@ -145,6 +145,16 @@ func focusedHeaderTintFollowsTheRaisedColor() throws {
   }
 }
 
+@Test("a web page's own title gives way to the name somebody gave its pane")
+@MainActor func aPagesOwnTitleYieldsToAGivenName() {
+  for (givenName, text) in [("", "otter  Docs"), ("Release", "otter  Release")] {
+    let header = PaneHeaderView(frame: CGRect(x: 0, y: 0, width: 240, height: 24))
+    header.showCanvas(title: "Docs", fromPage: true)
+    header.show(testHeaderRow("p1", givenName: givenName))
+    #expect(header.shownName == text)
+  }
+}
+
 @MainActor
 private func header(
   width: CGFloat = 480, row: SidebarModel.Row

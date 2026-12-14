@@ -957,8 +957,7 @@ impl BackendChannel for DaemonBackend {
         })?;
         Ok(CanvasRead {
             revision: read.revision,
-            document: proto::canvas::decode(document)
-                .map_err(|detail| Refusal::Declined(detail.into()))?,
+            document: proto::canvas::decode(document).map_err(Refusal::Declined)?,
         })
     }
 

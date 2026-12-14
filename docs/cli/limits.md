@@ -22,6 +22,16 @@ may load from and send to any host, so a document from a source you do not trust
 whatever it holds. It still cannot replace itself by navigating, open a pop-up window, or use the
 camera or microphone.
 
+A URL canvas shows a web page and navigates like one, with a strip of Back, Forward, Reload and
+the address, and it keeps cookies between runs. It is not a browser: no bookmarks, history list,
+password manager, extensions, tabs or downloads. Its page has no `window.muster`. On an SSH
+machine, Muster forwards the page's own `localhost` port, and not a second port the page fetches
+from. `open_urls = "deny"` refuses a URL given to `muster canvas open` and `write`, and does not
+cover a URL canvas a program makes through the daemon's API. The pane's row in the agent list
+shows the title the canvas was given, not the page's own. The strip, the forwarding line and a
+person's clicks in a page were not run in a real window by the suite: its tests load pages in a
+web view with no window, against a listener on 127.0.0.1.
+
 That page also has `window.muster` (`muster docs canvas`), and so does every script it loads. A
 script from anywhere can post a message to the opening pane's agent as the canvas and run any
 plugin's action with arguments of its choosing. It cannot run one of Muster's own actions, post

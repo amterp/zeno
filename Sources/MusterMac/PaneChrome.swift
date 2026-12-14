@@ -337,8 +337,10 @@ public final class PaneChrome: NSView {
       self?.showLink(url)
     }
     if let canvas = content as? CanvasView {
-      header.showCanvas(title: canvas.title)
-      canvas.onTitleChanged = { [weak self] title in self?.header.showCanvas(title: title) }
+      header.showCanvas(title: canvas.title, fromPage: canvas.titleIsFromPage)
+      canvas.onTitleChanged = { [weak self, weak canvas] title in
+        self?.header.showCanvas(title: title, fromPage: canvas?.titleIsFromPage ?? false)
+      }
     } else if let conversation = content as? ConversationPaneView {
       header.showConversation(title: conversation.group.group)
     }

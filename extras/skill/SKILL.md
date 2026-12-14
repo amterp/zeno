@@ -49,7 +49,9 @@ prints its callsign. `muster canvas write FILE` replaces the one canvas your pan
 the callsign and pass `--pane CALLSIGN` when you have several. Use `muster canvas read --pane
 CALLSIGN` for the original document, or `--output FILE` to save it. Unless `canvas_policy`
 restricts it, an HTML canvas is an ordinary web page, and its scripts can message you with
-`window.muster.post("...")`, so a page can hand you the person's choice. See `muster docs canvas`.
+`window.muster.post("...")`, so a page can hand you the person's choice. `muster canvas open
+http://localhost:5173/` shows a live web page instead, such as a dev server's preview, and
+`muster canvas reload` reloads it. See `muster docs canvas`.
 
 ## Rules the reference states once and agents still break
 

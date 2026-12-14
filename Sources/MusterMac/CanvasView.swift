@@ -72,6 +72,80 @@ protocol CanvasPageSource: Sendable {
   func page(for pane: PaneKey, revision: UInt64) async throws -> CanvasPage
 }
 
+/// One of the four things a URL canvas's strip does, as the core names them.
+enum CanvasStep: Equatable, Sendable {
+  case focusURL
+  case reload
+  case back
+  case forward
+}
+
+/// What a URL canvas's web view is showing, as it changes.
+struct CanvasWebState: Equatable {
+  var url: URL?
+  var title = ""
+  var canGoBack = false
+  var canGoForward = false
+  var isLoading = false
+}
+
+/// Something a URL canvas's web view has to say about a load.
+enum CanvasWebNotice: Equatable {
+  /// A page arrived, which ends whatever was said before it.
+  case committed
+  case failed(String, URL?)
+  /// A download, or a file WebKit draws nothing for.
+  case unshowable(URL?)
+}
+
+/// What becomes of a navigation in a URL canvas's main frame.
+enum CanvasRedirect: Equatable {
+  case go
+  case to(URL)
+  /// Not yet: whoever said so calls `open` once it knows where.
+  case wait
+}
+
+/// How the core answered a canvas asking to have a page's port forwarded.
+enum CanvasForwardAnswer: Equatable, Sendable {
+  /// The canvas is on this machine, or the address is no loopback one: it loads as it is.
+  case direct
+  /// A forward is being made; `forwarded` says how it went.
+  case forwarding
+  case refused(String)
+}
+
+/// A host and port, as two URLs are compared for being the same server.
+struct CanvasAuthority: Hashable {
+  let host: String
+  let port: Int
+
+  init(host: String, port: Int) {
+    self.host = host
+    self.port = port
+  }
+
+  init?(_ url: URL) {
+    guard let scheme = url.scheme?.lowercased(), let host = url.host(percentEncoded: false)
+    else { return nil }
+    self.host = host.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+    self.port = url.port ?? (scheme == "https" ? 443 : 80)
+  }
+
+  /// The hosts `muster_core::open_url::loopback_link` forwards, which is the rule the core
+  /// applies to what it is asked.
+  var isLoopback: Bool { ["localhost", "127.0.0.1", "::1"].contains(host) }
+
+  var description: String { host.contains(":") ? "[\(host)]:\(port)" : "\(host):\(port)" }
+
+  func replacing(authorityOf url: URL) -> URL? {
+    guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else { return nil }
+    parts.host = host.contains(":") ? "[\(host)]" : host
+    parts.port = port
+    return parts.url
+  }
+}
+
 enum CanvasScroll: String {
   case top
   case bottom
@@ -129,7 +203,15 @@ protocol CanvasBrowser: AnyObject {
   /// A call the page made through `window.muster`, already checked to come from the page this
   /// browser shows. The reply is called once.
   var onBridgeCall: ((CanvasBridgeCall, @escaping CanvasBridgeReply) -> Void)? { get set }
+  var onWebState: ((CanvasWebState) -> Void)? { get set }
+  var onWebNotice: ((CanvasWebNotice) -> Void)? { get set }
+  /// Asked about each web navigation of a URL canvas's main frame before it starts.
+  var redirect: ((URL) -> CanvasRedirect)? { get set }
 
+  /// Takes a URL canvas's page to `url`. Nothing for any other page.
+  func open(_ url: URL)
+  /// Reload stops a page that is still loading. Nothing for a page that is not a URL canvas's.
+  func step(_ step: CanvasStep)
   func prepare(_ policy: CanvasPolicy) async throws
   func load(_ page: CanvasPage, for pane: PaneKey, generation: UInt64) async throws
   func scrollPosition() async -> NSPoint?
@@ -156,6 +238,19 @@ final class CanvasView: NSView, PaneContent {
   private let now: () -> ContinuousClock.Instant
   private let openLink: (URL) -> Void
   private let errorLabel = NSTextField(wrappingLabelWithString: "")
+  let strip = CanvasStrip(frame: .zero)
+  private var web = CanvasWebState()
+  /// The title the canvas was given, which is empty when it was given none.
+  private var documentTitle: String
+  /// The last address the page was asked to go to, which is what it is at until it says.
+  private var address: URL?
+  private var noticeAddress: URL?
+  /// Where each loopback server the page asked for is reached on this Mac.
+  private var forwards: [CanvasAuthority: CanvasAuthority] = [:]
+  /// The address whose forward is being made, which the page goes to once it is.
+  private var awaitingForward: URL?
+  /// Set once the core has said this canvas's loopback addresses are this Mac's own.
+  private var loadsLoopbackDirectly = false
   private var stopObserving: (@MainActor () -> Void)?
   private var work: Task<Void, Never>?
   private var latest: UInt64?
@@ -175,7 +270,19 @@ final class CanvasView: NSView, PaneContent {
   var sendKey: ((NSEvent) -> Bool)?
   /// Carries out a call this canvas's page made through `window.muster`.
   var onBridgeCall: ((PaneKey, CanvasBridgeCall, @escaping CanvasBridgeReply) -> Void)?
+  /// Sends a step through the core, so that the strip, a chord, the menu and `muster canvas
+  /// reload` all arrive the same way. With none set, as in a test, the step is taken here.
+  var requestStep: ((CanvasStep) -> Void)?
+  /// Asks the core to forward a loopback address of a canvas on an SSH machine. With none set
+  /// every address loads as it is.
+  var forward: ((URL, @escaping @MainActor (CanvasForwardAnswer) -> Void) -> Void)?
+  /// What the header shows: the title the canvas was given, else the page's own, else its host.
   private(set) var title: String
+  /// Whether `title` came from the page rather than from whoever opened the canvas.
+  private(set) var titleIsFromPage = false
+
+  /// Whether a URL canvas's page is shown, with its strip.
+  var showsWebPage: Bool { !strip.isHidden }
 
   init(
     pane: PaneKey, revision: UInt64, title: String, source: any CanvasPageSource,
@@ -188,6 +295,7 @@ final class CanvasView: NSView, PaneContent {
     self.browser = browser
     self.now = now
     self.title = title
+    self.documentTitle = title
     self.terminalAppearance = terminalAppearance
     self.style = .resolved(
       NSApp?.effectiveAppearance ?? .currentDrawing(), terminal: terminalAppearance)
@@ -202,6 +310,22 @@ final class CanvasView: NSView, PaneContent {
     errorLabel.alignment = .center
     errorLabel.isHidden = true
     addSubview(errorLabel)
+    strip.isHidden = true
+    addSubview(strip)
+    strip.onStep = { [weak self] step in self?.ask(step) }
+    strip.onAddress = { [weak self] typed in self?.go(toTyped: typed) }
+    strip.onLeaveField = { [weak self] in self?.focusPage() }
+    strip.onOpenOutside = { [weak self] in
+      guard let self, let url = self.web.url ?? self.address else { return }
+      self.openLink(url)
+    }
+    strip.onNoticeAction = { [weak self] in
+      guard let self, let url = self.noticeAddress else { return }
+      self.openLink(url)
+    }
+    browser.onWebState = { [weak self] state in self?.apply(web: state) }
+    browser.onWebNotice = { [weak self] notice in self?.apply(notice: notice) }
+    browser.redirect = { [weak self] url in self?.redirect(url) ?? .go }
 
     browser.onLink = { [weak self] revision, url in self?.activated(url, revision: revision) }
     browser.onBlockedNavigation = { [weak self] url in self?.blocked(url) }
@@ -228,7 +352,11 @@ final class CanvasView: NSView, PaneContent {
 
   override func layout() {
     super.layout()
-    browser.view.frame = bounds
+    let stripHeight = strip.isHidden ? 0 : min(strip.height, bounds.height)
+    strip.frame = NSRect(
+      x: 0, y: bounds.maxY - stripHeight, width: bounds.width, height: stripHeight)
+    browser.view.frame = NSRect(
+      x: 0, y: 0, width: bounds.width, height: bounds.height - stripHeight)
     errorLabel.frame = bounds.insetBy(dx: min(16, bounds.width / 4), dy: 0)
   }
 
@@ -257,6 +385,10 @@ final class CanvasView: NSView, PaneContent {
 
   func focus(in window: NSWindow) {
     let current = window.firstResponder as? NSView
+    // Somebody typing an address keeps the keyboard: this runs whenever the window is redrawn.
+    if !strip.isHidden, let current, current === strip.field || current.isDescendant(of: strip) {
+      return
+    }
     if !browser.view.isHidden, let target = browser.focusTarget {
       if current !== target, current?.isDescendant(of: target) != true {
         window.makeFirstResponder(target)
@@ -281,7 +413,12 @@ final class CanvasView: NSView, PaneContent {
   func perform(_ action: SurfaceAction) {
     guard displayed != nil, errorLabel.isHidden else { return }
     switch action {
-    case .selectAll: browser.selectAll()
+    case .selectAll:
+      if let editor = strip.field.currentEditor() {
+        editor.selectAll(nil)
+      } else {
+        browser.selectAll()
+      }
     case .scrollToTop: browser.scroll(.top)
     case .scrollToBottom: browser.scroll(.bottom)
     case .scrollPageUp: browser.scroll(.pageUp)
@@ -323,6 +460,8 @@ final class CanvasView: NSView, PaneContent {
     work = nil
     displayed = nil
     onBridgeCall = nil
+    requestStep = nil
+    forward = nil
     browser.tearDown()
   }
 
@@ -416,6 +555,9 @@ final class CanvasView: NSView, PaneContent {
       // The page fetched carries no title, and `window.muster.info` tells the page its own.
       var titled = page
       titled.title = title(for: page)
+      let showsWeb = page.url != nil && page.policy.allowNavigation
+      if showsWeb { startWebPage(at: page.url.flatMap(URL.init(string:))) }
+      setStrip(shown: showsWeb)
       try await browser.load(titled, for: pane, generation: generation)
     } catch {
       if isLatest(page.revision, generation: generation) {
@@ -438,6 +580,7 @@ final class CanvasView: NSView, PaneContent {
     browser.view.isHidden = false
     if let window, window.firstResponder === self { focus(in: window) }
     updateTitle(title(for: page))
+    needsLayout = true
     guard isLatest(page.revision, generation: generation) else { return }
     let duration = started.duration(to: .now).components
     Core.info(
@@ -467,13 +610,185 @@ final class CanvasView: NSView, PaneContent {
   /// is for a revision after the page's.
   private func title(for page: CanvasPage) -> String {
     if let metadata, metadata.revision <= page.revision { return metadata.title }
-    return page.title ?? title
+    return page.title ?? documentTitle
   }
 
-  private func updateTitle(_ title: String) {
-    guard self.title != title else { return }
-    self.title = title
-    onTitleChanged?(title)
+  private func updateTitle(_ given: String) {
+    documentTitle = given
+    showTitle()
+  }
+
+  private func showTitle() {
+    var shown = documentTitle
+    var fromPage = false
+    if documentTitle.isEmpty, showsWebPage {
+      fromPage = !web.title.isEmpty
+      shown = fromPage ? web.title : (web.url ?? address).flatMap(logical)?.host ?? ""
+    }
+    guard title != shown || titleIsFromPage != fromPage else { return }
+    title = shown
+    titleIsFromPage = fromPage
+    onTitleChanged?(shown)
+  }
+
+  private func setStrip(shown: Bool) {
+    guard strip.isHidden == shown else { return }
+    strip.isHidden = !shown
+    needsLayout = true
+    showTitle()
+  }
+
+  /// A step asked of this canvas, from wherever it was asked.
+  func perform(step: CanvasStep) {
+    guard !closed, showsWebPage else { return }
+    if step == .focusURL {
+      if let window { strip.focusField(in: window) }
+    } else {
+      browser.step(step)
+    }
+  }
+
+  private func ask(_ step: CanvasStep) {
+    if let requestStep { requestStep(step) } else { perform(step: step) }
+  }
+
+  private func focusPage() {
+    guard let window, let target = browser.focusTarget else { return }
+    window.makeFirstResponder(target)
+  }
+
+  /// What somebody typed in the address field becomes a web address: one with no scheme gets
+  /// `https://`, or `http://` for a server on this machine, which rarely has a certificate.
+  static func address(typed: String) -> URL? {
+    let text = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !text.isEmpty, !text.contains(" ") else { return nil }
+    let candidates =
+      text.range(of: #"\A[A-Za-z][A-Za-z0-9+.-]*://"#, options: .regularExpression) != nil
+      ? [text] : ["https://\(text)", "http://\(text)"]
+    let urls = candidates.compactMap(URL.init(string:)).filter {
+      WKCanvasBrowser.isWeb($0) && !($0.host ?? "").isEmpty
+    }
+    guard let first = urls.first else { return nil }
+    if urls.count > 1, CanvasAuthority(first)?.isLoopback == true { return urls[1] }
+    return first
+  }
+
+  private func go(toTyped typed: String) {
+    guard showsWebPage, let url = Self.address(typed: typed) else {
+      NSSound.beep()
+      return
+    }
+    address = url
+    strip.field.abortEditing()
+    focusPage()
+    browser.open(url)
+  }
+
+  /// A new document's page: nothing of the last one's load is kept but its forwards, which a
+  /// reload of the same server reuses.
+  private func startWebPage(at url: URL?) {
+    web = CanvasWebState()
+    address = url
+    awaitingForward = nil
+    show(notice: nil)
+    if let url, !forwards.isEmpty, CanvasAuthority(url)?.isLoopback != true {
+      // Asking about an address that needs no forward is how a canvas gives its forwards back.
+      forwards = [:]
+      forward?(url) { _ in }
+    }
+    showWeb()
+  }
+
+  private func apply(web state: CanvasWebState) {
+    guard !closed else { return }
+    web = state
+    showWeb()
+    showTitle()
+  }
+
+  private func showWeb() {
+    let shown = (web.url ?? address).flatMap(logical)
+    strip.show(
+      address: shown?.absoluteString ?? "", canGoBack: web.canGoBack,
+      canGoForward: web.canGoForward, isLoading: web.isLoading)
+  }
+
+  private func show(notice text: String?, browserAddress: URL? = nil) {
+    noticeAddress = browserAddress
+    let before = strip.height
+    strip.show(notice: text, offersBrowser: browserAddress != nil)
+    if strip.height != before { needsLayout = true }
+  }
+
+  private func apply(notice: CanvasWebNotice) {
+    guard !closed, showsWebPage else { return }
+    switch notice {
+    case .committed:
+      if awaitingForward == nil { show(notice: nil) }
+    case .failed(let why, let url):
+      show(notice: "This page did not load: \(why)", browserAddress: url ?? address)
+    case .unshowable(let url):
+      show(
+        notice: "A canvas does not download files or show this kind of file.",
+        browserAddress: url)
+    }
+  }
+
+  /// The address the page asked for, where `url` is that address as this Mac reaches it
+  /// through a forward: what the address field shows, since it is what the page means.
+  private func logical(_ url: URL) -> URL? {
+    guard let authority = CanvasAuthority(url),
+      let asked = forwards.first(where: { $0.value == authority })?.key
+    else { return url }
+    return asked.replacing(authorityOf: url)
+  }
+
+  /// A page on an SSH machine means that machine by `localhost`, so each such address is
+  /// forwarded and the page sent to the forward's end here instead.
+  private func redirect(_ url: URL) -> CanvasRedirect {
+    address = url
+    guard let forward, !loadsLoopbackDirectly, let authority = CanvasAuthority(url),
+      authority.isLoopback, !forwards.values.contains(authority)
+    else { return .go }
+    if let here = forwards[authority], let there = here.replacing(authorityOf: url) {
+      return .to(there)
+    }
+    awaitingForward = url
+    show(notice: "Forwarding \(authority.description)…")
+    forward(url) { [weak self] answer in
+      guard let self, !self.closed, self.awaitingForward == url else { return }
+      switch answer {
+      case .forwarding:
+        break
+      case .direct:
+        self.loadsLoopbackDirectly = true
+        self.awaitingForward = nil
+        self.show(notice: nil)
+        self.browser.open(url)
+      case .refused(let why):
+        self.awaitingForward = nil
+        self.show(notice: why)
+      }
+    }
+    return .wait
+  }
+
+  /// How a forward this canvas asked for went: `asked` is the address it asked about, and
+  /// `reached` is that address as this Mac reaches it, or empty with `error` saying why not.
+  func forwarded(asked: String, reached: String, error: String) {
+    guard !closed, let asked = URL(string: asked) else { return }
+    let waiting = awaitingForward == asked
+    if waiting { awaitingForward = nil }
+    guard error.isEmpty, let reached = URL(string: reached),
+      let there = CanvasAuthority(asked), let here = CanvasAuthority(reached)
+    else {
+      if waiting { show(notice: error.isEmpty ? "The page's port was not forwarded." : error) }
+      return
+    }
+    forwards[there] = here
+    guard waiting, showsWebPage else { return }
+    show(notice: nil)
+    browser.open(reached)
   }
 
   private func activated(_ url: URL, revision: UInt64) {
@@ -498,6 +813,7 @@ final class CanvasView: NSView, PaneContent {
   private func failed(_ reason: String) {
     guard !closed else { return }
     hideBrowser()
+    setStrip(shown: false)
     errorLabel.stringValue = reason
     errorLabel.isHidden = false
     Core.warn("canvas.failed", ["pane": pane.pane, "reason": reason])

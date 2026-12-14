@@ -44,7 +44,8 @@ harness's adapter through the harness's own plugin command, with `muster window`
 a pane's detection explained rule by rule, against a manifest not yet saved too, and its screen captured to a file a
 manifest replays against with no Muster running, a harness written as a variant of another that extends its manifest and is reported for by its hooks, packages of harnesses, plugins and themes fetched only from repositories a person names and pinned to a commit, and a canvas: a pane that draws a Markdown, HTML or image document an agent wrote, beside its terminal, replaced
 whole with `muster canvas write` and kept through a restart, a reopen and a daemon replacement, an HTML canvas's page
-posting a message to the agent that opened it and running a plugin's action through `window.muster`, and commands a daemon
+posting a message to the agent that opened it and running a plugin's action through `window.muster`, a canvas that shows the web page at a URL, with a
+strip to navigate it, cookies it keeps, and a `localhost` page on an SSH machine forwarded to it, and commands a daemon
 runs at a set time or on a cron schedule, kept on disk through a restart and a reboot, each with its last exit code
 and stderr and a banner when one fails.
 

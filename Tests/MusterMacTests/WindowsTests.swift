@@ -344,4 +344,7 @@ extension StandIn: CanvasWindow {
   func apply(pane: PaneKey, canvasRevision: UInt64, reset: Bool) {
     canvasChanges.append((pane, canvasRevision, reset))
   }
+
+  func step(canvas pane: PaneKey, _ step: CanvasStep) {}
+  func forwarded(canvas pane: PaneKey, asked: String, reached: String, error: String) {}
 }

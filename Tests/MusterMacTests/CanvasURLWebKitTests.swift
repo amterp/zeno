@@ -1,0 +1,335 @@
+import AppKit
+import Testing
+import WebKit
+
+@testable import MusterMac
+
+/// A real `WKCanvasBrowser` showing a URL canvas's page, served by a listener on 127.0.0.1 that
+/// the test starts: nothing here reaches the network. Each test keeps its website data in a
+/// store of its own, which it removes.
+@Suite("a URL canvas's web view", .serialized)
+@MainActor
+struct CanvasURLWebKitTests {
+  @Test("a URL canvas's page is given nothing a local canvas's page is")
+  func nothingOfMusters() async throws {
+    let server = try LoopbackServer()
+    defer { server.stop() }
+    server.pages["/"] = .init(body: "<!doctype html><title>Site</title><p>hello</p>")
+    try await LoadedURLCanvas.with(server, "/") { canvas in
+      let color = RGB(red: 0.1, green: 0.2, blue: 0.3)
+      canvas.browser.update(
+        appearance: CanvasAppearance(
+          background: color, foreground: color, accent: color, fontFamily: nil, fontSize: 13,
+          codeColors: [:]),
+        scrollTo: nil)
+
+      #expect(try await canvas.asPage("return location.href") == "\(canvas.origin)/")
+      #expect(try await canvas.asPage("return typeof window.muster") == "undefined")
+      #expect(
+        try await canvas.asPage(
+          """
+          const handlers = window.webkit?.messageHandlers;
+          return String(handlers?.\(WKCanvasBrowser.bridgeMessage) === undefined
+            && handlers?.musterCanvasLink === undefined);
+          """) == "true")
+      #expect(
+        try await canvas.asPage(
+          """
+          return getComputedStyle(document.documentElement).getPropertyValue("--muster-background")
+            + document.documentElement.style.cssText;
+          """) == "")
+      // The world Muster's own scripts run in for a local page holds nothing for this one.
+      let marked = try await canvas.webView.callAsyncJavaScript(
+        "return typeof globalThis.musterCanvasDocument;", arguments: [:], in: nil,
+        contentWorld: .world(name: "Muster Canvas"))
+      #expect(marked as? String == "undefined")
+      #expect(canvas.webView.configuration.userContentController.userScripts.isEmpty)
+      #expect(
+        canvas.webView.configuration.urlSchemeHandler(forURLScheme: WKCanvasBrowser.scheme) == nil)
+      // A local canvas's origin answers nothing here.
+      #expect(
+        try await canvas.asPage(
+          """
+          try {
+            await fetch("muster-canvas://\(LoadedURLCanvas.pane.pane)/");
+            return "answered";
+          } catch { return "refused"; }
+          """) == "refused")
+    }
+  }
+
+  @Test("a link loads in place, and back, forward and reload move through what was shown")
+  func navigatesInPlace() async throws {
+    let server = try LoopbackServer()
+    defer { server.stop() }
+    server.pages["/"] = .init(body: #"<!doctype html><a id="next" href="/next">next</a>"#)
+    server.pages["/next"] = .init(body: "<!doctype html><title>Next</title><p>next</p>")
+    try await LoadedURLCanvas.with(server, "/") { canvas in
+
+      try await canvas.click("next")
+      try await canvas.arrives(at: "/next")
+      try await eventually("the page's title") { canvas.heard.states.last?.title == "Next" }
+      #expect(canvas.heard.states.last?.canGoBack == true)
+
+      canvas.browser.step(.back)
+      try await canvas.arrives(at: "/")
+      #expect(canvas.heard.states.last?.canGoForward == true)
+      canvas.browser.step(.forward)
+      try await canvas.arrives(at: "/next")
+
+      let before = server.paths().filter { $0 == "/next" }.count
+      canvas.browser.step(.reload)
+      try await eventually("the reload") {
+        server.paths().filter { $0 == "/next" }.count == before + 1
+      }
+      #expect(canvas.heard.refused.isEmpty)
+      #expect(canvas.heard.opened.isEmpty)
+    }
+  }
+
+  @Test("a link or a script that asks for a new window gets its page here, and no window")
+  func popupsLoadInPlace() async throws {
+    let server = try LoopbackServer()
+    defer { server.stop() }
+    server.pages["/"] = .init(
+      body: #"<!doctype html><a id="blank" target="_blank" href="/blank">blank</a>"#)
+    server.pages["/blank"] = .init(body: "<!doctype html><p>blank</p>")
+    server.pages["/opened"] = .init(body: "<!doctype html><p>opened</p>")
+    try await LoadedURLCanvas.with(server, "/") { canvas in
+      let views = { canvas.browser.view.subviews.count }
+      #expect(views() == 1)
+
+      try await canvas.click("blank")
+      try await canvas.arrives(at: "/blank")
+      _ = try await canvas.asPage(#"window.open("/opened"); return "asked";"#)
+      try await canvas.arrives(at: "/opened")
+      #expect(views() == 1)
+      #expect(canvas.heard.opened.isEmpty)
+    }
+  }
+
+  @Test("a download and a file WebKit cannot show are refused and said, and the page stays")
+  func downloadsAreRefused() async throws {
+    let server = try LoopbackServer()
+    defer { server.stop() }
+    server.pages["/"] = .init(
+      body: """
+        <!doctype html>
+        <a id="zip" href="/file.zip">zip</a>
+        <a id="attached" href="/attached">attached</a>
+        <a id="saved" download href="/saved">saved</a>
+        """)
+    server.pages["/file.zip"] = .init(body: "PK", type: "application/zip")
+    server.pages["/attached"] = .init(
+      body: "<p>attached</p>", headers: ["Content-Disposition": "attachment; filename=a.html"])
+    try await LoadedURLCanvas.with(server, "/") { canvas in
+
+      for (link, path) in [("zip", "/file.zip"), ("attached", "/attached"), ("saved", "/saved")] {
+        try await canvas.click(link)
+        let refused = CanvasWebNotice.unshowable(URL(string: "\(canvas.origin)\(path)"))
+        try await eventually("\(path) to be refused") { canvas.heard.notices.contains(refused) }
+      }
+      #expect(canvas.webView.url?.path == "/")
+      #expect(try await canvas.asPage("return location.pathname") == "/")
+    }
+  }
+
+  @Test("a page that does not load is said, and Reload tries its address again")
+  func failedLoad() async throws {
+    let server = try LoopbackServer()
+    let dead = server.port
+    server.stop()
+    try await LoadedURLCanvas.with(origin: "http://127.0.0.1:\(dead)", "/gone") { canvas in
+      let failures = {
+        canvas.heard.notices.filter {
+          if case .failed(_, let url) = $0 { return url?.path == "/gone" }
+          return false
+        }.count
+      }
+      try await eventually("the failure") { failures() == 1 }
+      canvas.browser.step(.reload)
+      try await eventually("the second failure") { failures() == 2 }
+    }
+  }
+
+  @Test("a navigation the view redirects goes there instead, and one it holds goes nowhere")
+  func redirects() async throws {
+    let server = try LoopbackServer()
+    defer { server.stop() }
+    try await LoadedURLCanvas.with(server, "/") { canvas in
+      let elsewhere = try #require(URL(string: "\(canvas.origin)/elsewhere"))
+      canvas.browser.redirect = { url in
+        switch url.path {
+        case "/asked": .to(elsewhere)
+        case "/held": .wait
+        default: .go
+        }
+      }
+      canvas.browser.open(try #require(URL(string: "\(canvas.origin)/asked")))
+      try await canvas.arrives(at: "/elsewhere")
+      canvas.browser.open(try #require(URL(string: "\(canvas.origin)/held")))
+      canvas.browser.open(try #require(URL(string: "\(canvas.origin)/after")))
+      try await canvas.arrives(at: "/after")
+      #expect(!server.paths().contains("/asked"))
+      #expect(!server.paths().contains("/held"))
+    }
+  }
+
+  @Test("only web addresses load: any other scheme is refused, typed or linked")
+  func otherSchemes() async throws {
+    let server = try LoopbackServer()
+    defer { server.stop() }
+    server.pages["/"] = .init(
+      body: #"<!doctype html><a id="mail" href="mailto:somebody@example.invalid">mail</a>"#)
+    try await LoadedURLCanvas.with(server, "/") { canvas in
+      canvas.browser.open(try #require(URL(string: "file:///etc/hosts")))
+      canvas.browser.open(
+        try #require(URL(string: "muster-canvas://\(LoadedURLCanvas.pane.pane)/")))
+      try await canvas.click("mail")
+      try await eventually("the mail link to leave the page") {
+        !(canvas.heard.opened + canvas.heard.refused).isEmpty
+      }
+      #expect(canvas.heard.opened + canvas.heard.refused == ["mailto:somebody@example.invalid"])
+      #expect(canvas.webView.url?.path == "/")
+    }
+  }
+
+  @Test("a cookie outlives its web view in the canvases' store, until the data is cleared")
+  func persistentStore() async throws {
+    let server = try LoopbackServer()
+    defer { server.stop() }
+    server.pages["/set"] = .init(
+      body: "<!doctype html><p>set</p>", headers: ["Set-Cookie": "seen=yes; Max-Age=3600"])
+    let data = CanvasWebsiteData(identifier: UUID())
+    try await LoadedURLCanvas.with(server, "/set", data: data, removesData: false) { _ in }
+    try await LoadedURLCanvas.with(server, "/kept", data: data) { second in
+      #expect(server.header("cookie", of: "/kept") == "seen=yes")
+      await data.clear()
+      second.browser.open(try #require(URL(string: "\(second.origin)/cleared")))
+      try await second.arrives(at: "/cleared")
+      #expect(server.header("cookie", of: "/cleared") == nil)
+    }
+  }
+
+  @Test("the canvases' store is named by the install's home, so two installs share none")
+  func storeIdentity() {
+    let one = CanvasWebsiteData.identifier(forHome: "/Users/somebody/.muster")
+    #expect(one == CanvasWebsiteData.identifier(forHome: "/Users/somebody/.muster"))
+    #expect(one != CanvasWebsiteData.identifier(forHome: "/Users/somebody/.muster-dev"))
+    #expect(UUID(uuidString: one.uuidString) == one)
+  }
+}
+
+@MainActor
+private struct LoadedURLCanvas {
+  static let pane = PaneKey(daemon: "local", pane: "p1w3r07bsd")
+  static let policy = CanvasPolicy(
+    loadSchemes: [], scriptsEnabled: true, externalLinkSchemes: ["http", "https", "mailto"],
+    allowNetwork: true, allowNavigation: true, persistentStore: true)
+
+  /// What the browser told its view, in order.
+  final class Heard {
+    var states: [CanvasWebState] = []
+    var notices: [CanvasWebNotice] = []
+    var refused: [String] = []
+    var opened: [String] = []
+  }
+
+  let browser: WKCanvasBrowser
+  let webView: WKWebView
+  let heard = Heard()
+  let origin: String
+
+  /// Runs `body` with a canvas showing `path` of `server`, once that page has arrived.
+  static func with(
+    _ server: LoopbackServer, _ path: String, data: CanvasWebsiteData? = nil,
+    removesData: Bool = true, _ body: @MainActor (LoadedURLCanvas) async throws -> Void
+  ) async throws {
+    try await with(
+      origin: "http://127.0.0.1:\(server.port)", path, data: data, removesData: removesData
+    ) { canvas in
+      try await canvas.arrives(at: path)
+      try await body(canvas)
+    }
+  }
+
+  /// Runs `body` with a canvas sent to `path` of `origin`, then removes its website data: WebKit
+  /// refuses to remove a store a web view still holds, so the canvas is let go of first.
+  static func with(
+    origin: String, _ path: String, data: CanvasWebsiteData? = nil, removesData: Bool = true,
+    _ body: @MainActor (LoadedURLCanvas) async throws -> Void
+  ) async throws {
+    let data = data ?? CanvasWebsiteData(identifier: UUID())
+    let ended: Result<Void, any Error>
+    do {
+      let canvas = try await LoadedURLCanvas(origin: origin, path, data: data)
+      do {
+        try await body(canvas)
+        ended = .success(())
+      } catch {
+        ended = .failure(error)
+      }
+      canvas.browser.tearDown()
+    }
+    if removesData { await remove(data) }
+    try ended.get()
+  }
+
+  private init(origin: String, _ path: String, data: CanvasWebsiteData) async throws {
+    self.origin = origin
+    browser = WKCanvasBrowser(websiteData: data)
+    let heard = self.heard
+    browser.onWebState = { heard.states.append($0) }
+    browser.onWebNotice = { heard.notices.append($0) }
+    browser.onBlockedNavigation = { heard.refused.append($0?.absoluteString ?? "nil") }
+    browser.onLink = { _, url in heard.opened.append(url.absoluteString) }
+    browser.onBridgeCall = { _, _ in Issue.record("a URL canvas's page reached the bridge") }
+    browser.view.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+    do {
+      try await browser.prepare(Self.policy)
+      try await browser.load(
+        CanvasPage(
+          revision: 1, kind: .url, title: nil, html: "", url: "\(origin)\(path)",
+          policy: Self.policy, callsign: "otter", opener: "p1opener"),
+        for: Self.pane, generation: 1)
+      webView = try #require(browser.focusTarget as? WKWebView)
+    } catch {
+      browser.tearDown()
+      throw error
+    }
+    #expect(webView.configuration.websiteDataStore.identifier == data.identifier)
+  }
+
+  func arrives(at path: String) async throws {
+    try await eventually("the page at \(path)") {
+      webView.url?.path == path && !webView.isLoading
+    }
+  }
+
+  /// The string a function body returns when run in the page's own world, as its scripts run.
+  func asPage(_ body: String) async throws -> String? {
+    try await webView.callAsyncJavaScript(body, arguments: [:], in: nil, contentWorld: .page)
+      as? String
+  }
+
+  func click(_ id: String) async throws {
+    _ = try await webView.callAsyncJavaScript(
+      "document.getElementById(id).click();", arguments: ["id": id], in: nil,
+      contentWorld: .page)
+  }
+
+  /// WebKit lets go of a store a moment after its last web view has gone.
+  static func remove(_ data: CanvasWebsiteData) async {
+    var refusal = ""
+    for _ in 0..<200 {
+      do {
+        try await WKWebsiteDataStore.remove(forIdentifier: data.identifier)
+        return
+      } catch {
+        refusal = String(describing: error)
+      }
+      try? await Task.sleep(for: .milliseconds(50))
+    }
+    Issue.record("the test's website data store \(data.identifier) was not removed: \(refusal)")
+  }
+}

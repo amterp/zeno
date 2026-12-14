@@ -153,7 +153,8 @@ direction, `numbered_chord_1` to
 `numbered_chord_9`, `focus_asking`, `focus_back`, `focus_forward`, `omni_bar`, `omni_bar_actions`, `rename_pane`, `compact_pane`, `clear_pane`, `restart_agent`, `hide_pane`, `quiet_pane`, `rename_tab`, `close_tab`, `hide_tab`, `move_pane_to_new_tab`, `find`,
 `find_next`, `find_previous`, `send_message`, `close_conversation`, `zoom`, `equalize_panes`, `scroll_to_top`, `scroll_to_bottom`, `scroll_page_up`,
 `scroll_page_down`, `jump_to_previous_prompt`, `jump_to_next_prompt`, `select_all`,
-`clear_screen`, `reset_terminal`, `increase_font_size`, `decrease_font_size`, `reset_font_size`, `toggle_sidebar`,
+`clear_screen`, `reset_terminal`, `increase_font_size`, `decrease_font_size`, `reset_font_size`, `canvas_focus_url`,
+`canvas_reload`, `canvas_back`, `canvas_forward`, `toggle_sidebar`,
 `reload_config`, `reconnect_ssh`, `show_shortcuts`, `quit_and_close_sessions`, and `upgrade_muster`. On macOS these become menu items, which is where the
 platform dispatches a key equivalent from - so a rebound action moves in the menu too, and
 System Settings can move it again. A chord with `cmd` or `ctrl` works from the numeric keypad as
@@ -489,12 +490,15 @@ a program may set your clipboard, which is how `tmux`, `vim` and an agent over s
 52); `deny` drops those writes. Reading the clipboard is never offered to a program, since
 that would hand any process in a pane whatever you copied last. `open_urls` decides whether
 `muster open` (including from an attached SSH machine) may open `http://` or `https://` URLs in
-your browser; it defaults to `"allow"`, and `"deny"` refuses those requests. `canvas_policy`
+your browser; it defaults to `"allow"`, and `"deny"` refuses those requests, along with a URL
+given to `muster canvas open` or `write`. `canvas_policy`
 decides what an HTML canvas may do. `"unrestricted"`, the default, runs the document's scripts and
 lets the page use the network like a page in a browser. `"offline"` runs its scripts under WebKit's
 Lockdown Mode and blocks every load from the network. `"no-scripts"` blocks the network and the
 scripts too. Saving a change reloads the HTML canvases already open. Markdown and image canvases
 never run scripts and never load from the network, whatever the setting (`muster docs canvas`).
+A URL canvas, which shows a web page, loads only under `"unrestricted"`; under the other two it
+shows a page saying so.
 `canvas_policy` replaced `canvas_scripts`, and a file that still has `canvas_scripts` is refused:
 write `"no-scripts"` where it said `false`, and `"offline"` to keep what `true` did. While the
 file Muster launched with is refused, for this or any other reason, an HTML canvas gets

@@ -1,10 +1,12 @@
 # Canvas panes
 
-A canvas shows one Markdown, HTML, or image document in a Muster pane. Open one to show a report,
-diagram, or preview beside the work that produced it. The pane stays open when its opener closes.
+A canvas shows one Markdown, HTML, or image document in a Muster pane, or the web page at a URL.
+Open one to show a report, diagram, or preview beside the work that produced it. The pane stays
+open when its opener closes.
 
 ```sh
 muster canvas open report.md --title "Test results"
+muster canvas open http://localhost:5173/
 muster canvas write revised.md --title "Test results"
 muster canvas read --pane otter --json
 muster canvas read --pane otter --output report.md
@@ -22,6 +24,8 @@ named daemon.
 `--kind html`, or `--kind image` overrides the file extension. Input without a recognized extension
 defaults to Markdown. Markdown and HTML use UTF-8. Image input can be PNG, JPEG, GIF, WebP, or SVG.
 The document limit is 4 MiB. A title can be up to 256 UTF-8 bytes and contains no control characters.
+An argument that starts `http://` or `https://` is a URL rather than a file, and makes a
+[URL canvas](#url-canvases); `--url URL` says the same explicitly.
 
 Markdown colors fenced code blocks by the language named after the opening fence: `diff` (or
 `patch`), `rust`, `swift`, `python`, `js`, `ts`, `go`, `json`, `toml`, `sql`, and `bash` (also
@@ -84,12 +88,81 @@ If a directory sync fails after the daemon replaces the document file, `write` e
 prints the daemon's durability message. The daemon rereads the file and publishes the revision
 it finds. Read the canvas before sending another write.
 
+## URL canvases
+
+A URL canvas shows the page at an `http://` or `https://` URL: a dev server's preview, a
+dashboard, a pull request. The document it keeps is the URL, so the page comes back after a
+restart, and `read` prints the URL.
+
+```sh
+muster canvas open http://localhost:5173/ --title "Preview"
+muster canvas write https://example.com/docs      # go somewhere else
+muster canvas reload
+muster canvas back --pane otter
+muster canvas forward --pane otter
+```
+
+The URL is checked as `muster open` checks one: `http` or `https`, at most 8192 bytes, and no
+user name or password in it. `reload`, `back` and `forward` step the one URL canvas the calling
+pane opened, or the one `--pane` names, and are refused for any other pane. All of these need a
+window, since the window holds the settings that decide whether a URL may load.
+
+A strip above the page has Back, Forward, Reload (Stop while the page loads), the address, and
+Open in Browser. Links load in the canvas. A link that asks for a new tab or window loads in the
+canvas too, because a canvas has neither, and Cmd-click opens a link in your browser. Typing an
+address and pressing Return goes there without changing the stored URL, so `read` still prints
+what was last written; Esc puts the address back. Four actions drive the strip from the keyboard,
+the Pane menu and the omni bar, and act only while a URL canvas has the keyboard:
+
+| Action | Default chord | Does |
+|---|---|---|
+| `canvas_focus_url` | `cmd+l` | puts the keyboard in the address field |
+| `canvas_reload` | none | reloads the page, or stops it while it loads |
+| `canvas_back` | none | goes back one page |
+| `canvas_forward` | none | goes forward one page |
+
+A pane's title is the `--title` it was given. Without one it is the page's own title, and the
+URL's host until the page has one.
+
+A URL canvas is a page beside a terminal, not a browser. It has no bookmarks, history list,
+password manager, extensions or tabs, and it downloads nothing: a download, or a file the web
+view cannot draw, is refused with a line under the strip that offers Open in Browser. A
+certificate error fails the load, and nothing offers to continue past it.
+
+**What the page gets.** A URL canvas's page is somebody else's site, so it gets none of what
+Muster gives a document an agent wrote: no `window.muster`, no `muster-canvas://` origin, and
+none of Muster's colors or fonts. It cannot post a message or run a plugin's action.
+
+**Website data.** URL canvases keep cookies, local storage and caches, so a site you signed in
+to stays signed in. Every URL canvas of one Muster install shares one store, and no other canvas
+kind reads it. WebKit keeps the store under `~/Library/WebKit/dev.amterp.muster/WebsiteDataStore/`,
+in a directory named by an identifier derived from the install's home, so a second install with
+its own `MUSTER_HOME` has a store of its own. Clear Website Data, in the right-click menu of a
+URL canvas's header and of its row in the agent list, removes all of it for every site and
+reloads the open URL canvases. Deleting that directory while Muster is not running does the
+same.
+
+**Settings.** A URL canvas loads only under `canvas_policy = "unrestricted"`. Under `"offline"`
+or `"no-scripts"`, `open` and `write` refuse a URL, and a URL canvas already open shows a page
+saying which setting refused it until the setting changes back. `open_urls = "deny"` refuses a
+URL from `open` and `write`, as it refuses `muster open`. It does not cover a program that makes
+a URL canvas through the daemon's API (`muster docs api`), which never passes through the
+window that holds the setting.
+
+**A page on an SSH machine.** For a URL canvas whose pane is on an SSH machine, `localhost`,
+`127.0.0.1` and `[::1]` mean that machine. Muster forwards the port to the Mac and loads the
+page through the forward, with "Forwarding localhost:5173…" under the strip while it is made.
+The address field keeps showing the address you gave. The forward lasts until the canvas closes
+or is written a URL that is not a loopback one. Only the page's own address, and addresses it
+navigates to, are forwarded: a page that fetches from a second port on that machine does not
+reach it, and `muster forward` is how to forward that port yourself.
+
 ## `window.muster`: a page that reaches Muster
 
 An HTML canvas shown under `canvas_policy = "unrestricted"` has a `window.muster` object, defined
 before the page's own scripts run. A page uses it to tell the agent that opened it what the person
-did there, or to run a plugin's action. No other canvas has it: not a Markdown or image canvas,
-and not an HTML canvas under `"offline"` or `"no-scripts"`.
+did there, or to run a plugin's action. No other canvas has it: not a Markdown, image or URL
+canvas, and not an HTML canvas under `"offline"` or `"no-scripts"`.
 
 ```js
 window.muster.info

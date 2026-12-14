@@ -440,6 +440,30 @@ public enum Core {
     sendLater(request, then: then)
   }
 
+  /// Asks for the port a URL canvas's page names on its own machine to be forwarded here. Off
+  /// the main thread, and `CanvasForwarded` says later how a forward went: making one waits on
+  /// the machine's SSH connection.
+  @MainActor
+  static func canvasForward(
+    _ url: URL, from pane: PaneKey, window: String,
+    then: @escaping @MainActor @Sendable (CanvasForwardAnswer) -> Void
+  ) {
+    var forward = Muster_CanvasForward()
+    forward.daemonID = pane.daemon
+    forward.paneID = pane.pane
+    forward.url = url.absoluteString
+    var request = Muster_Request()
+    request.window = window
+    request.canvasForward = forward
+    sendLater(request) { payload in
+      switch payload {
+      case .canvasForwarding(let answer): then(answer.forwarding ? .forwarding : .direct)
+      case .failure(let failure): then(.refused(failure.reason))
+      default: then(.refused("The page's port was not forwarded."))
+      }
+    }
+  }
+
   private struct CanvasPageUnavailable: Error {}
 
   public static func send(text: String) {
@@ -3083,8 +3107,20 @@ public enum Core {
         (window as? CanvasWindow)?.apply(
           pane: pane, canvasRevision: changed.revision, reset: changed.reset)
       }
-    case .canvasStepRequested, .canvasForwarded:
-      break
+    case .canvasStepRequested(let asked):
+      // The event names no window: the pane is drawn by one, and only it has a page to step.
+      guard let step = CanvasStep(asked.step) else { break }
+      let pane = PaneKey(daemon: asked.daemonID, pane: asked.paneID)
+      for window in Windows.all {
+        (window as? CanvasWindow)?.step(canvas: pane, step)
+      }
+    case .canvasForwarded(let forwarded):
+      let pane = PaneKey(daemon: forwarded.daemonID, pane: forwarded.paneID)
+      for window in Windows.all {
+        (window as? CanvasWindow)?.forwarded(
+          canvas: pane, asked: forwarded.logicalURL, reached: forwarded.url,
+          error: forwarded.error)
+      }
     case .openURLRequested(let asked):
       let isVisible: (ShellWindow) -> Bool = {
         $0.platformWindow.isVisible && !$0.platformWindow.isMiniaturized

@@ -49,6 +49,27 @@ extension CanvasInfo.Kind {
   }
 }
 
+extension CanvasStep {
+  init?(_ step: Muster_CanvasStep) {
+    switch step {
+    case .focusURL: self = .focusURL
+    case .reload: self = .reload
+    case .back: self = .back
+    case .forward: self = .forward
+    case .unspecified, .UNRECOGNIZED: return nil
+    }
+  }
+
+  var wire: Muster_CanvasStep {
+    switch self {
+    case .focusURL: .focusURL
+    case .reload: .reload
+    case .back: .back
+    case .forward: .forward
+    }
+  }
+}
+
 extension CanvasInfo {
   init(_ info: Muster_CanvasInfo) {
     self.init(revision: info.revision, kind: Kind(info.kind), title: info.title)

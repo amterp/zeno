@@ -112,7 +112,28 @@ For a page allowed the network, the shell registers a `WKScriptMessageHandlerWit
 | A page under Lockdown Mode, or with scripts off, where the handler was not registered | `window.webkit.messageHandlers.<name>` is `undefined` |
 | A one-megabyte string as a message's field | arrives whole |
 
-## 7. Not measured
+## 7. A page loaded from the web, with an identified data store
+
+`Tests/MusterMacTests/CanvasURLWebKitTests.swift` loads `http://127.0.0.1:<port>/` pages from a
+listener the test starts, in a web view whose configuration has
+`WKWebsiteDataStore(forIdentifier:)`, no scheme handler, no user script and no message handler.
+
+| Question | Measured |
+|---|---|
+| Where an identified store is kept | `~/Library/WebKit/<bundle id>/WebsiteDataStore/<uuid>/`; under `swift test` the bundle id's place is taken by the process name, `swiftpm-testing-helper`. The public API gives no way to choose the directory |
+| A cookie set through one web view, read by a later one on the same identifier | sent with the later request |
+| The same after `removeData(ofTypes: allWebsiteDataTypes(), modifiedSince: .distantPast)` | not sent |
+| `WKWebsiteDataStore.remove(forIdentifier:)` while a web view on that store is alive | fails, `Data store is in use`; it succeeds once the web view has been released |
+| `window.webkit.messageHandlers.<name>` with no handler registered | `undefined` |
+| A click on `<a target="_blank">` | `decidePolicyFor` is asked with a nil `targetFrame`; cancelling it and loading the request in the same web view shows the page, and `createWebViewWith` is not needed |
+| `window.open(url)` from `callAsyncJavaScript` | `createWebViewWith` is called; returning nil after loading the request in the same web view shows the page there |
+| A click on `<a download>` | `shouldPerformDownload` is true on the navigation action |
+| A response of `application/zip`, and one with `Content-Disposition: attachment` | `canShowMIMEType` is false for the first; cancelling either in `decidePolicyFor navigationResponse` leaves the shown page in place and ends the navigation with `WebKitErrorDomain` 102 |
+| A script sets `location` to a `file:` URL | nothing happens, and the delegate is not asked |
+| A click on a `mailto:` link | `decidePolicyFor` is asked once, in the main frame |
+| A load of a port nothing listens on | `didFailProvisionalNavigation` with `NSURLErrorDomain`; `reload()` afterwards reloads the page still shown, not the address that failed |
+
+## 8. Not measured
 
 - Whether a message an inline script sends while the page loads reaches the handler before
   `didFinish`. The shell takes the token of a load still pending, so either order works.
@@ -123,3 +144,6 @@ For a page allowed the network, the shell registers a `WKScriptMessageHandlerWit
   needs a key window, and the tests have none.
 - DNS, as in the earlier file: a loopback listener cannot see a lookup.
 - A Mac in system-wide Lockdown Mode, where a page allowed the network would still run under it.
+- A URL canvas in a real window: a Cmd-click, a certificate error, WebKit's own context menu on
+  a web page (its Download Linked File item included), and where the store lands for the bundled
+  app, which is inferred from the path measured under `swift test`.

@@ -86,6 +86,9 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   private var shown: SidebarModel.Row?
   private var focused = false
   private var canvasTitle: String?
+  /// Whether the title is a web page's own, which changes as the page does and so gives way to
+  /// a name somebody gave the pane.
+  private var canvasTitleIsFromPage = false
   private var documentKind = "Canvas"
   private var hovering = false
   private(set) var dragging = false
@@ -159,9 +162,10 @@ final class PaneHeaderView: NSView, NSDraggingSource {
     draw()
   }
 
-  func showCanvas(title: String) {
-    guard canvasTitle != title else { return }
+  func showCanvas(title: String, fromPage: Bool = false) {
+    guard canvasTitle != title || canvasTitleIsFromPage != fromPage else { return }
     canvasTitle = title
+    canvasTitleIsFromPage = fromPage
     redrawCount += 1
     draw()
   }
@@ -221,7 +225,9 @@ final class PaneHeaderView: NSView, NSDraggingSource {
       let title: String
       if given.isEmpty {
         title = canvasTitle
-      } else if documentKind == "Conversation" || canvasTitle.isEmpty || given == canvasTitle {
+      } else if documentKind == "Conversation" || canvasTitle.isEmpty || given == canvasTitle
+        || canvasTitleIsFromPage
+      {
         title = given
       } else {
         title = "\(given) · \(canvasTitle)"

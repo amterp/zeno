@@ -75,7 +75,7 @@ struct CanvasWebKitTests {
     #expect(try await canvas.read("location.origin") == "muster-canvas://\(LoadedCanvas.pane.pane)")
     #expect(try await canvas.read("document.URL") == "muster-canvas://\(LoadedCanvas.pane.pane)/")
     #expect(try await canvas.read("document.documentElement.dataset.stored") == "yes")
-    try await answered("the page's fetches to settle") {
+    try await eventually("the page's fetches to settle") {
       (try? await canvas.read("document.documentElement.dataset.fetched")) != nil
     }
     // The document is handed over once, to the load that asked for it, so the page's own
@@ -96,7 +96,7 @@ struct CanvasWebKitTests {
       scripts: false)
     defer { canvas.close() }
     try await canvas.clickAsPage("place")
-    try await answered("the fragment to be reached") {
+    try await eventually("the fragment to be reached") {
       (try? await canvas.read("location.hash")) == "#target"
     }
     #expect(canvas.seen.refused.isEmpty)
@@ -175,7 +175,7 @@ struct CanvasWebKitTests {
         """,
       row: .unrestricted)
     defer { canvas.close() }
-    try await answered("the page's fetch and its frame") {
+    try await eventually("the page's fetch and its frame") {
       let fetched = try? await canvas.read("document.documentElement.dataset.fetched")
       return fetched != nil && server.paths().contains("/frame")
     }
@@ -197,7 +197,7 @@ struct CanvasWebKitTests {
     // The page may load anything into itself and still may not replace itself.
     _ = try await canvas.webView.callAsyncJavaScript(
       "location.href = url;", arguments: ["url": "\(host)/away"], in: nil, contentWorld: .page)
-    try await answered("the navigation to be refused") { !canvas.seen.refused.isEmpty }
+    try await eventually("the navigation to be refused") { !canvas.seen.refused.isEmpty }
     #expect(canvas.seen.refused == ["\(host)/away"])
     #expect(try await canvas.read("document.URL") == "muster-canvas://\(LoadedCanvas.pane.pane)/")
     #expect(canvas.seen.opened.isEmpty)
@@ -211,7 +211,7 @@ struct CanvasWebKitTests {
     defer { canvas.close() }
     _ = try await canvas.webView.callAsyncJavaScript(
       "document.getElementById('form').submit();", arguments: [:], in: nil, contentWorld: .page)
-    try await answered("the post to be refused") { !canvas.seen.refused.isEmpty }
+    try await eventually("the post to be refused") { !canvas.seen.refused.isEmpty }
     #expect(canvas.seen.refused == ["muster-canvas://\(LoadedCanvas.pane.pane)/#"])
     #expect(try await canvas.read("document.getElementById('x').textContent") == "Kept")
   }
@@ -229,7 +229,7 @@ struct CanvasWebKitTests {
     _ = try await canvas.webView.callAsyncJavaScript(
       "document.querySelector('iframe').contentDocument.getElementById('link').click();",
       arguments: [:], in: nil, contentWorld: .page)
-    try await answered("the frame to load the link") { server.paths().contains("/framed") }
+    try await eventually("the frame to load the link") { server.paths().contains("/framed") }
     #expect(canvas.seen.refused.isEmpty)
     #expect(canvas.seen.opened.isEmpty)
   }
@@ -406,7 +406,7 @@ struct CanvasWebKitTests {
     let canvas = try await LoadedCanvas(
       html: isolationProbe(tcp: tcp.port, udp: udp.port), scripts: true)
     defer { canvas.close() }
-    try await answered("the page to settle every attempt") {
+    try await eventually("the page to settle every attempt") {
       (try? await canvas.read("document.documentElement.dataset.settled")) == "yes"
     }
     #expect(
@@ -532,7 +532,7 @@ struct CanvasWebKitTests {
         }
       })
     defer { canvas.close() }
-    try await answered("the page's calls to settle") {
+    try await eventually("the page's calls to settle") {
       (try? await canvas.read("document.documentElement.dataset.answers")) != nil
     }
     #expect(
@@ -659,7 +659,7 @@ struct CanvasWebKitTests {
       return [found, through.seq].join("|");
       """, ["probe": probe])
     #expect(own == "undefined|window.muster is for the canvas's page, not a frame in it|3")
-    try await answered("the other frame's answer") {
+    try await eventually("the other frame's answer") {
       (try? await canvas.read("document.documentElement.dataset.foreign")) != nil
     }
     #expect(
@@ -969,159 +969,4 @@ private final class RecordingDialogs: CanvasDialogs {
     calls.append("files")
     done(nil)
   }
-}
-
-/// A port on 127.0.0.1 that counts what reaches it: connections accepted, or datagrams received.
-private final class LoopbackListener {
-  let port: UInt16
-  private let descriptor: Int32
-  private let isStream: Bool
-  private var arrivals = 0
-
-  init(stream: Bool) throws {
-    let descriptor = socket(AF_INET, stream ? SOCK_STREAM : SOCK_DGRAM, 0)
-    guard descriptor >= 0 else { throw POSIXError(.EIO) }
-    var address = sockaddr_in()
-    address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-    address.sin_family = sa_family_t(AF_INET)
-    address.sin_addr.s_addr = inet_addr("127.0.0.1")
-    var length = socklen_t(MemoryLayout<sockaddr_in>.size)
-    let ready = withUnsafeMutablePointer(to: &address) {
-      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { address in
-        bind(descriptor, address, length) == 0 && (!stream || listen(descriptor, 64) == 0)
-          && fcntl(descriptor, F_SETFL, O_NONBLOCK) == 0
-          && getsockname(descriptor, address, &length) == 0
-      }
-    }
-    guard ready else {
-      close(descriptor)
-      throw POSIXError(.EADDRNOTAVAIL)
-    }
-    self.descriptor = descriptor
-    isStream = stream
-    port = UInt16(bigEndian: address.sin_port)
-  }
-
-  deinit { close(descriptor) }
-
-  /// How many connections or datagrams have arrived so far, each counted once.
-  func count() -> Int {
-    while true {
-      if isStream {
-        let connection = accept(descriptor, nil, nil)
-        guard connection >= 0 else { break }
-        close(connection)
-      } else {
-        var byte: UInt8 = 0
-        guard recv(descriptor, &byte, 1, 0) >= 0 else { break }
-      }
-      arrivals += 1
-    }
-    return arrivals
-  }
-}
-
-/// A server on 127.0.0.1 that answers every request `ok`, allows any origin, and keeps what
-/// it was asked. It answers from a task on the main actor rather than a thread: a page's load
-/// does not finish until its images and frames are answered, so the test cannot be the one
-/// to prompt it.
-@MainActor
-private final class LoopbackServer {
-  let port: UInt16
-  private let descriptor: Int32
-  private var requests: [String] = []
-  private var answering: Task<Void, Never>?
-
-  init() throws {
-    let descriptor = socket(AF_INET, SOCK_STREAM, 0)
-    guard descriptor >= 0 else { throw POSIXError(.EIO) }
-    var address = sockaddr_in()
-    address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-    address.sin_family = sa_family_t(AF_INET)
-    address.sin_addr.s_addr = inet_addr("127.0.0.1")
-    var length = socklen_t(MemoryLayout<sockaddr_in>.size)
-    let ready = withUnsafeMutablePointer(to: &address) {
-      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { address in
-        bind(descriptor, address, length) == 0 && listen(descriptor, 64) == 0
-          && fcntl(descriptor, F_SETFL, O_NONBLOCK) == 0
-          && getsockname(descriptor, address, &length) == 0
-      }
-    }
-    guard ready else {
-      close(descriptor)
-      throw POSIXError(.EADDRNOTAVAIL)
-    }
-    self.descriptor = descriptor
-    port = UInt16(bigEndian: address.sin_port)
-    answering = Task { [weak self] in
-      while !Task.isCancelled, let self {
-        self.answerWaiting()
-        try? await Task.sleep(for: .milliseconds(5))
-      }
-    }
-  }
-
-  func stop() {
-    answering?.cancel()
-    answering = nil
-    close(descriptor)
-  }
-
-  private func answerWaiting() {
-    while true {
-      let connection = accept(descriptor, nil, nil)
-      guard connection >= 0 else { return }
-      // The listener is nonblocking and macOS hands that on; a request's bytes may trail its
-      // connection, so wait for them, and not forever.
-      _ = fcntl(connection, F_SETFL, 0)
-      var patience = timeval(tv_sec: 2, tv_usec: 0)
-      setsockopt(
-        connection, SOL_SOCKET, SO_RCVTIMEO, &patience, socklen_t(MemoryLayout<timeval>.size))
-      var request = Data()
-      var buffer = [UInt8](repeating: 0, count: 4096)
-      while request.range(of: Data("\r\n\r\n".utf8)) == nil {
-        let count = recv(connection, &buffer, buffer.count, 0)
-        guard count > 0 else { break }
-        request.append(buffer, count: count)
-      }
-      requests.append(String(decoding: request, as: UTF8.self))
-      let reply =
-        "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: text/plain\r\n"
-        + "Content-Length: 2\r\nConnection: close\r\n\r\nok"
-      _ = reply.withCString { send(connection, $0, strlen($0), 0) }
-      close(connection)
-    }
-  }
-
-  /// The path of each request so far, in the order they arrived.
-  func paths() -> [String] {
-    requests.compactMap { request in
-      request.split(separator: " ", maxSplits: 2).dropFirst().first.map(String.init)
-    }
-  }
-
-  /// A header of the first request for `path`, by its lowercased name.
-  func header(_ name: String, of path: String) -> String? {
-    let request = requests.first { $0.hasPrefix("GET \(path) ") }
-    for line in request?.components(separatedBy: "\r\n").dropFirst() ?? [] {
-      let parts = line.split(separator: ":", maxSplits: 1)
-      if parts.count == 2, parts[0].lowercased() == name {
-        return parts[1].trimmingCharacters(in: .whitespaces)
-      }
-    }
-    return nil
-  }
-}
-
-@MainActor
-private func answered(
-  _ what: String, within: Duration = .seconds(15), _ ready: @MainActor () async -> Bool
-) async throws {
-  let deadline = ContinuousClock.now + within
-  while ContinuousClock.now < deadline {
-    if await ready() { return }
-    try await Task.sleep(for: .milliseconds(20))
-  }
-  Issue.record("timed out after \(within) waiting for \(what)")
-  throw CancellationError()
 }

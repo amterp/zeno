@@ -1531,7 +1531,7 @@ together for restart, handoff, and reopen.
 The group log stays with the messaging service, and the shell renders its conversation inside the
 pane. See the [conversation target decision](../.fencil/decisions/conversation-pane-target.toml).
 
-A canvas holds one Markdown, HTML, or image document, with a title and revision. A canvas stays
+A canvas holds one Markdown, HTML, or image document, or a URL, with a title and revision. A canvas stays
 open when the pane that opened it
 closes. The daemon remembers the opener so that pane can update the canvas without naming it.
 The person can select and copy from the page. The CLI replaces the document.
@@ -1553,6 +1553,22 @@ scripts, the network and the bridge under `unrestricted`, scripts in the strict 
 `offline`, nothing under `no-scripts`. A Markdown or image page gets nothing under any setting,
 because Muster builds it, often from a file nobody vetted. A page kept off the network may load
 only from `muster-canvas:`, `about:`, `blob:`, and `data:`.
+
+A URL document is the one kind whose page Muster does not build. Under `unrestricted` the core
+returns the URL in place of a page, with scripts, the network, navigation and persistent storage
+allowed and the bridge refused; under any other setting it returns a page of its own saying which
+setting refused the URL, with a Markdown page's policy. The shell loads the URL in the same web
+view with none of what it installs for a local page: no scheme handler, no user script, no
+message handler, no content rules. Website data goes to one `WKWebsiteDataStore` per install,
+identified by a UUID derived from the Muster home. The four navigation actions are core actions
+that end as a `CanvasStepRequested` event to the window drawing the pane, so a chord, the menu,
+the strip's buttons and `muster canvas reload` take one path. For a canvas on an SSH machine the
+shell asks the core, with `CanvasForward`, to forward the port of each loopback address the main
+frame goes to. The coordinator tags the forward with the canvas's pane and frees it when the
+pane closes, as it does for a link clicked in a terminal. `CanvasForward` is refused from the
+command socket, and a URL from that socket is refused while `open_urls` is `deny`. No URL is
+written to the run log or to telemetry: `canvas_url.requested` carries the scheme, host and
+origin, as `open_url.requested` does.
 
 The macOS shell serves each page from `muster-canvas://<pane-id>/` through a URL scheme handler,
 which gives the page an origin of its own. For a page kept off the network it installs the
