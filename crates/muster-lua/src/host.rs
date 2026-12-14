@@ -1262,6 +1262,9 @@ impl Intent {
                 fields.retain(|name, value| {
                     !value.is_null() && name != "raised" && name != "program"
                 });
+                // Two verbs share a variant, told apart by a flag, so the variant's own tag
+                // would call `hide` and `show` both `hidden`.
+                fields.insert("intent".to_string(), Json::String(self.name().to_string()));
                 fields
             }
             _ => JsonMap::new(),
@@ -1766,6 +1769,15 @@ mod tests {
             Json::Object(unguarded.described()),
             serde_json::json!({ "intent": "clear", "pane": "p1" })
         );
+        let named = |intent: Intent| intent.described()["intent"].clone();
+        let (pane, guards) = (|| "p1".to_string(), Guards::default);
+        assert_eq!(named(Intent::Seen { pane: pane(), seen: true, guards: guards() }), "mark_seen");
+        assert_eq!(
+            named(Intent::Seen { pane: pane(), seen: false, guards: guards() }),
+            "mark_unread"
+        );
+        assert_eq!(named(Intent::Hidden { pane: pane(), hidden: true, guards: guards() }), "hide");
+        assert_eq!(named(Intent::Hidden { pane: pane(), hidden: false, guards: guards() }), "show");
     }
 
     #[test]
