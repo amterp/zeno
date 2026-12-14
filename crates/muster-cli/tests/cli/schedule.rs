@@ -9,11 +9,16 @@ use muster_harness::{Daemon, until_some};
 use serde_json::Value;
 
 fn muster(daemon: &Daemon, arguments: &[&str]) -> Output {
+    muster_with(daemon, arguments, &[])
+}
+
+fn muster_with(daemon: &Daemon, arguments: &[&str], environment: &[(&str, &str)]) -> Output {
     Command::new(env!("CARGO_BIN_EXE_muster"))
         .args(arguments)
         .env_clear()
         .env("HOME", daemon.root().join("home"))
         .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
+        .envs(environment.iter().copied())
         .current_dir(daemon.root())
         .stdin(Stdio::null())
         .output()
@@ -60,6 +65,7 @@ fn a_schedule_is_added_listed_run_shown_and_cancelled() {
     let one = &listed["schedules"][0];
     assert_eq!((&one["id"], &one["state"]), (&Value::from("later"), &Value::from("pending")));
     assert_eq!(one["argv"][0], "sh");
+    assert_eq!(one["source"], "runtime");
     assert_eq!(
         std::path::Path::new(one["cwd"].as_str().unwrap()).canonicalize().unwrap(),
         daemon.root().canonicalize().unwrap()
@@ -86,6 +92,95 @@ fn a_schedule_is_added_listed_run_shown_and_cancelled() {
     assert_eq!(gone.status.code(), Some(1), "{gone:?}");
     assert!(complained(&gone).contains("no schedule is called later"), "{}", complained(&gone));
     assert_eq!(ok(&muster(&daemon, &["schedule", "list"])), "");
+}
+
+#[test]
+fn a_headless_reload_pushes_plugins_and_reconciles_included_schedules() {
+    let daemon = Daemon::start_detecting();
+    let home = daemon.root().join("home/.muster");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(home.join("config.toml"), "include = ['schedules.toml']\n").unwrap();
+    std::fs::write(home.join("init.lua"), "return\n").unwrap();
+    let included = home.join("schedules.toml");
+    let schedule = |cron: &str, enabled| {
+        format!(
+            "[[schedule]]\nid = 'nightly'\ncron = '{cron}'\ncommand = ['true']\n\
+             cwd = '~/'\nenabled = {enabled}\n"
+        )
+    };
+    std::fs::write(&included, schedule("0 3 * * *", true)).unwrap();
+
+    let reload = || muster(&daemon, &["reload"]);
+    let list = || json(&muster(&daemon, &["schedule", "list", "--json"]));
+    ok(&muster_with(&daemon, &["reload"], &[("MUSTER_DISABLE_CONFIG_SCHEDULES", "1")]));
+    assert_eq!(list()["schedules"].as_array().unwrap().len(), 0);
+
+    ok(&reload());
+    let first = list();
+    let nightly = &first["schedules"][0];
+    assert_eq!(
+        (&nightly["id"], &nightly["source"]),
+        (&Value::from("nightly"), &Value::from("config"))
+    );
+    assert_eq!(nightly["when"]["cron"], "0 3 * * *");
+    assert!(nightly["source_install"].is_string());
+    let listed = ok(&muster(&daemon, &["schedule", "list"]));
+    assert!(listed.contains("config"), "{listed}");
+    let status = ok(&muster(&daemon, &["plugin", "list"]));
+    assert!(status.contains("user"), "{status}");
+
+    std::fs::write(&included, schedule("broken", true)).unwrap();
+    assert_eq!(reload().status.code(), Some(1));
+    assert_eq!(list(), first);
+
+    std::fs::write(&included, schedule("0 4 * * *", true)).unwrap();
+    ok(&reload());
+    let current = list();
+    assert_eq!(current["schedules"][0]["when"]["cron"], "0 4 * * *");
+    assert_eq!(current["schedules"][0]["source_install"], nightly["source_install"]);
+    let cancel = muster(&daemon, &["schedule", "cancel", "nightly"]);
+    assert_eq!(cancel.status.code(), Some(1));
+    assert!(complained(&cancel).contains("is declared in config.toml"));
+
+    let mut control = daemon.connect();
+    let another = |schedules| {
+        session(session_request::Request::SetConfigSchedules(proto::SetConfigSchedules {
+            source_install: "another-install".into(),
+            schedules,
+        }))
+    };
+    expect(
+        &mut control,
+        another(vec![proto::ConfigSchedule {
+            id: "nightly".into(),
+            cron: "0 5 * * *".into(),
+            argv: vec!["true".into()],
+            ..Default::default()
+        }]),
+        proto::Outcome::Done,
+    );
+    assert!(ok(&muster(&daemon, &["schedule", "list"])).contains("nightly (another-install)"));
+    let shown =
+        json(&muster(&daemon, &["schedule", "show", "nightly (another-install)", "--json"]));
+    assert_eq!(shown["source_install"], "another-install");
+    expect(&mut control, another(vec![]), proto::Outcome::Done);
+
+    std::fs::write(&included, schedule("0 4 * * *", false)).unwrap();
+    ok(&muster_with(&daemon, &["reload"], &[("MUSTER_DISABLE_CONFIG_SCHEDULES", "1")]));
+    assert_eq!(list(), current);
+    ok(&reload());
+    assert_eq!(list()["schedules"].as_array().unwrap().len(), 0);
+
+    std::fs::write(
+        home.join("config.toml"),
+        "include = ['schedules.toml']\n[[daemon]]\nid = 'away'\nhost = 'test-away'\n",
+    )
+    .unwrap();
+    std::fs::write(&included, schedule("0 6 * * *", true)).unwrap();
+    let reload_all = muster(&daemon, &["reload", "--all", "--no-window"]);
+    assert_eq!(reload_all.status.code(), Some(1));
+    assert!(complained(&reload_all).contains("away"));
+    assert_eq!(list()["schedules"][0]["when"]["cron"], "0 6 * * *");
 }
 
 /// What the daemon refuses reaches the person in its words, with exit 1; what cannot be a

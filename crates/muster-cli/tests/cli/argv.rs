@@ -43,6 +43,7 @@ fn cli_conformance() {
                     "request",
                     match &invocation.asking {
                         Asking::Send(request)
+                        | Asking::Reload { request, .. }
                         | Asking::CanvasFrom { request, .. }
                         | Asking::ReadCanvas { request, .. }
                         | Asking::Capture { request, .. }
@@ -79,6 +80,7 @@ fn cli_conformance() {
                     "window",
                     match &invocation.asking {
                         Asking::Send(request)
+                        | Asking::Reload { request, .. }
                         | Asking::CanvasFrom { request, .. }
                         | Asking::ReadCanvas { request, .. }
                         | Asking::Capture { request, .. }
@@ -573,6 +575,7 @@ fn reads_from(asking: &Asking) -> Option<Value> {
 fn answers_here(asking: &Asking) -> Option<Value> {
     match asking {
         Asking::Send(_)
+        | Asking::Reload { .. }
         | Asking::SendFrom { .. }
         | Asking::CanvasFrom { .. }
         | Asking::ReadCanvas { .. }

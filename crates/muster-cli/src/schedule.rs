@@ -442,6 +442,8 @@ fn as_json(kept: &Kept) -> Value {
     };
     json!({
         "id": schedule.id,
+        "source": source_name(schedule),
+        "source_install": schedule.source_install,
         "machine": kept.machine,
         "state": state_name(schedule),
         "when": when,
@@ -470,6 +472,13 @@ fn as_json(kept: &Kept) -> Value {
         "created_at_ms": schedule.created_at_ms,
         "utc_offset_s": schedule.utc_offset_s,
     })
+}
+
+fn source_name(schedule: &daemon_proto::Schedule) -> &'static str {
+    match schedule.source() {
+        schedule::Source::Runtime => "runtime",
+        schedule::Source::Config => "config",
+    }
 }
 
 /// A command as somebody could type it again: a word a shell would split or expand is quoted.
@@ -523,6 +532,10 @@ fn standing(schedule: &daemon_proto::Schedule) -> String {
 
 fn table(kept: &[Kept]) -> String {
     let several = kept.iter().any(|row| row.machine != kept[0].machine);
+    let mut counts = BTreeMap::new();
+    for row in kept {
+        *counts.entry((&row.machine, &row.schedule.id)).or_insert(0) += 1;
+    }
     let rows: Vec<[String; 5]> = kept
         .iter()
         .map(|row| {
@@ -544,28 +557,32 @@ fn table(kept: &[Kept]) -> String {
             if let Some(pane) = &schedule.pane {
                 command = format!("[{pane}] {command}");
             }
-            let id = if several {
-                format!("{}  {}", row.machine, schedule.id)
+            let duplicate = counts[&(&row.machine, &schedule.id)] > 1;
+            let id = if duplicate && let Some(source) = &schedule.source_install {
+                format!("{} ({source})", schedule.id)
             } else {
                 schedule.id.clone()
             };
-            [id, standing(schedule), when, command, String::new()]
+            let id = if several { format!("{}  {id}", row.machine) } else { id };
+            [id, standing(schedule), when, source_name(schedule).to_string(), command]
         })
         .collect();
     let width =
         |column: usize| rows.iter().map(|row| row[column].chars().count()).max().unwrap_or(0);
-    let widths = [width(0), width(1), width(2)];
+    let widths = [width(0), width(1), width(2), width(3)];
     rows.iter()
         .map(|row| {
             format!(
-                "{:<w0$}  {:<w1$}  {:<w2$}  {}",
+                "{:<w0$}  {:<w1$}  {:<w2$}  {:<w3$}  {}",
                 row[0],
                 row[1],
                 row[2],
                 row[3],
+                row[4],
                 w0 = widths[0],
                 w1 = widths[1],
-                w2 = widths[2]
+                w2 = widths[2],
+                w3 = widths[3],
             )
             .trim_end()
             .to_string()
@@ -582,11 +599,15 @@ fn shown(kept: &Kept, json: bool) -> String {
     let at = |at_ms: u64| format_local(at_ms, schedule.utc_offset_s);
     let mut lines = vec![
         format!("id: {}", schedule.id),
+        format!("source: {}", source_name(schedule)),
         format!(
             "state: {}",
             if schedule.running.is_some() { "running" } else { state_name(schedule) }
         ),
     ];
+    if let Some(source) = &schedule.source_install {
+        lines.push(format!("source install: {source}"));
+    }
     match &schedule.when {
         Some(schedule::When::Cron(cron)) => lines.push(format!("when: cron {cron}")),
         Some(schedule::When::OnceAtMs(at_ms)) => lines.push(format!("when: once, {}", at(*at_ms))),
@@ -691,8 +712,8 @@ mod tests {
         };
         assert_eq!(
             table(&[kept(pending), kept(failed)]),
-            "nightly   2026-12-10 04:00  cron 0 3 * * *  make clean\n\
-             s_k3f9a2  failed (exit 1)   once            [p1] false"
+            "nightly   2026-12-10 04:00  cron 0 3 * * *  runtime  make clean\n\
+             s_k3f9a2  failed (exit 1)   once            runtime  [p1] false"
         );
     }
 
@@ -720,6 +741,7 @@ mod tests {
         assert_eq!(
             shown(&kept(schedule), false),
             "id: nightly\n\
+             source: runtime\n\
              state: pending\n\
              when: cron 0 3 * * *\n\
              next: 2026-12-10 03:00:00 +00:00\n\

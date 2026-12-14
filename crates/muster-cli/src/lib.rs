@@ -38,6 +38,7 @@ pub mod opening;
 mod package;
 mod plugins;
 mod redraw;
+mod reload;
 pub mod render;
 mod schedule;
 mod starting;
@@ -218,6 +219,22 @@ fn run_command<W: Write>(
             let asked =
                 schedule::Asked { socket: named.as_deref(), no_window, environment, here, json };
             return schedule::run(&task, &asked, out, errors);
+        }
+        args::Asking::Reload { request, all } => {
+            let result = if no_window {
+                reload::headless(environment, all, json)
+            } else {
+                match dial::ask(&request, named.as_deref(), environment) {
+                    Err(Trouble::NoWindow { silent, .. })
+                        if named.is_none() && request.window.is_empty() && silent.is_empty() =>
+                    {
+                        reload::headless(environment, all, json)
+                    }
+                    Ok(response) => answer_here(&response, json, environment),
+                    Err(trouble) => Err(trouble),
+                }
+            };
+            return finish(result, json, out, errors);
         }
         args::Asking::PluginCommand(words) => {
             return plugins::command(&words, environment, here, json, out, errors);

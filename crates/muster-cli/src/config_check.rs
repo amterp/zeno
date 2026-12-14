@@ -15,7 +15,7 @@ use crate::Trouble;
 
 /// What `MUSTER_CONFIG` is called: a config file named outright, as the app honors it
 /// (`ConfigLocation.swift`).
-const CONFIG: &str = "MUSTER_CONFIG";
+pub(crate) const CONFIG: &str = "MUSTER_CONFIG";
 
 pub(crate) fn run(
     named: Option<&Path>,
@@ -84,7 +84,7 @@ pub(crate) fn run(
 
 /// The config file a window of this install reads: `$MUSTER_CONFIG`, else `config.toml` in the
 /// Muster home.
-fn this_installs(environment: &BTreeMap<String, String>) -> Option<PathBuf> {
+pub(crate) fn this_installs(environment: &BTreeMap<String, String>) -> Option<PathBuf> {
     if let Some(named) = environment.get(CONFIG).filter(|named| !named.is_empty()) {
         return Some(PathBuf::from(named));
     }
@@ -93,7 +93,7 @@ fn this_installs(environment: &BTreeMap<String, String>) -> Option<PathBuf> {
 
 /// The built-in plugins of the daemon that ships with this CLI, if it can find that daemon and
 /// they are there.
-fn built_in_plugins(environment: &BTreeMap<String, String>) -> Option<PathBuf> {
+pub(crate) fn built_in_plugins(environment: &BTreeMap<String, String>) -> Option<PathBuf> {
     let cli = crate::starting::this_executable().ok()?;
     let daemon = crate::starting::daemon_beside(&cli, environment, Path::is_file).ok()?;
     let plugins = muster_daemon_proto::install::daemon_data_beside(&daemon).join("plugins");

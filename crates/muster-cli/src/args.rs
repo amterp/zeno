@@ -106,6 +106,10 @@ pub enum Asking {
     ListThemes,
     Action(ActionTask),
     Schedule(ScheduleTask),
+    Reload {
+        request: Box<Request>,
+        all: bool,
+    },
     PluginCommand(Vec<String>),
     Forward(crate::forward::Command),
     OpenForward(Box<Request>),
@@ -443,8 +447,12 @@ enum What {
         pane: Option<String>,
     },
 
-    /// Read ~/.muster/config.toml again, and apply what changed
-    Reload,
+    /// Apply config changes, including daemon settings and schedules
+    Reload {
+        /// With no window, also push plugins and schedules to reachable SSH daemons
+        #[arg(long)]
+        all: bool,
+    },
 
     /// Check the config file as a window would read it
     Config {
@@ -2313,7 +2321,10 @@ pub fn parse(
             pane_id: pane_ref(pane.as_ref(), environment),
             ..ZoomPane::default()
         })),
-        What::Reload => send(request::Payload::ReloadConfig(ReloadConfig {})),
+        What::Reload { all } => Asking::Reload {
+            request: Box::new(Request::new(request::Payload::ReloadConfig(ReloadConfig {}))),
+            all: *all,
+        },
         What::Sidebar => send(request::Payload::ToggleSidebar(ToggleSidebar {})),
         What::Font { change } => send(request::Payload::AdjustFontSize(AdjustFontSize {
             change: change.wire().to_string(),
@@ -2492,6 +2503,9 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
     // make any of the others take --window.
     let instead = match asking {
         Asking::Send(request) => return Ok(Asking::Send(Box::new(request.for_window(window)))),
+        Asking::Reload { request, all } => {
+            return Ok(Asking::Reload { request: Box::new(request.for_window(window)), all });
+        }
         Asking::SendFrom { request, from } => {
             return Ok(Asking::SendFrom { request: Box::new(request.for_window(window)), from });
         }
