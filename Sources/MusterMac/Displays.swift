@@ -152,20 +152,13 @@ protocol PlacedWindow: AnyObject {
   func place(at rect: NSRect, fullScreen: Bool)
 }
 
-/// What a window was last told to be (`WindowFrameChanged`), for telling its own report of
-/// having done so from a person moving it.
-struct Placement: Equatable {
-  let rect: NSRect
-  let fullScreen: Bool
-
-  /// Whether a frame report is of a move nobody made: the window is exactly where the core
-  /// put it, or the platform is rearranging windows around a change of displays.
-  static func bySystem(
-    rect: NSRect?, fullScreen: Bool, placed: Placement?, rearranging: Bool
-  ) -> Bool {
-    if let placed, let rect, placed == Placement(rect: rect, fullScreen: fullScreen) {
-      return true
-    }
-    return rearranging
+/// Whether a window's frame report is of a move nobody made: the window is exactly where the
+/// core put it or where it opened, or the platform is rearranging windows around a change of
+/// displays. Whether the window is full-screen does not enter into it: the core takes that
+/// from every report, and a window changing space does not change its rectangle.
+func frameMovedByNobody(rect: NSRect?, placed: NSRect?, rearranging: Bool) -> Bool {
+  if let placed, let rect, placed == rect {
+    return true
   }
+  return rearranging
 }

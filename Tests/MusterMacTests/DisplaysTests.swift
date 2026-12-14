@@ -103,7 +103,7 @@ struct DisplaysTests {
     #expect(first.placed.isEmpty)
     #expect(
       second.placed == [
-        Placement(rect: NSRect(x: 100, y: 82, width: 800, height: 600), fullScreen: true)
+        Placed(rect: NSRect(x: 100, y: 82, width: 800, height: 600), fullScreen: true)
       ])
     // Applying a frame is the window's to report, marked as nobody's move. Nothing here says
     // the window moved on the core's behalf.
@@ -115,16 +115,13 @@ struct DisplaysTests {
 
   @Test("a window's report of being where the core put it is nobody's move")
   func beingWhereTheCorePutItIsNobodysMove() {
-    let rect = NSRect(x: 100, y: 82, width: 800, height: 600)
-    let placed = Placement(rect: rect, fullScreen: false)
+    let placed = NSRect(x: 100, y: 82, width: 800, height: 600)
 
-    #expect(Placement.bySystem(rect: rect, fullScreen: false, placed: placed, rearranging: false))
-    // Dragged somewhere else, or taken full-screen from where it was put: a person did that.
-    let dragged = rect.offsetBy(dx: 40, dy: 0)
-    #expect(
-      !Placement.bySystem(rect: dragged, fullScreen: false, placed: placed, rearranging: false))
-    #expect(!Placement.bySystem(rect: rect, fullScreen: true, placed: placed, rearranging: false))
-    #expect(!Placement.bySystem(rect: rect, fullScreen: false, placed: nil, rearranging: false))
+    #expect(frameMovedByNobody(rect: placed, placed: placed, rearranging: false))
+    // Dragged somewhere else, or never placed at all: a person did that.
+    let dragged = placed.offsetBy(dx: 40, dy: 0)
+    #expect(!frameMovedByNobody(rect: dragged, placed: placed, rearranging: false))
+    #expect(!frameMovedByNobody(rect: placed, placed: nil, rearranging: false))
   }
 
   @Test("a move just after the displays change is the platform's, and later ones a person's")
@@ -137,9 +134,8 @@ struct DisplaysTests {
     #expect(Displays.rearranging(at: changed.addingTimeInterval(0.5)))
     #expect(!Displays.rearranging(at: changed.addingTimeInterval(Displays.rearrangingFor + 1)))
     #expect(
-      Placement.bySystem(
-        rect: NSRect(x: 0, y: 0, width: 10, height: 10), fullScreen: false, placed: nil,
-        rearranging: true))
+      frameMovedByNobody(
+        rect: NSRect(x: 0, y: 0, width: 10, height: 10), placed: nil, rearranging: true))
 
     // The displays as they are when the app starts are no change.
     Displays.take([laptop], at: nil)
@@ -175,6 +171,11 @@ private func wire(_ rect: NSRect) -> Muster_WindowRect {
   return wire
 }
 
+private struct Placed: Equatable {
+  let rect: NSRect
+  let fullScreen: Bool
+}
+
 /// A window that records where it was told to go.
 @MainActor
 private final class Placeable: ShellWindow, PlacedWindow {
@@ -182,14 +183,14 @@ private final class Placeable: ShellWindow, PlacedWindow {
   let platformWindow = NSWindow(
     contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.titled],
     backing: .buffered, defer: true)
-  var placed: [Placement] = []
+  var placed: [Placed] = []
 
   init(_ name: String) {
     self.name = name
   }
 
   func place(at rect: NSRect, fullScreen: Bool) {
-    placed.append(Placement(rect: rect, fullScreen: fullScreen))
+    placed.append(Placed(rect: rect, fullScreen: fullScreen))
   }
 
   func apply(_ contents: WindowContents) {}

@@ -21,7 +21,8 @@
 //!
 //! The workstation's daemon is the first one on this machine to report a workspace. Until one
 //! does, as with a daemon from before workspaces, nothing here runs and the arrangement files
-//! are the only record, as they were.
+//! are the only record, as they were. Nothing runs either in a Muster given nowhere to keep
+//! which window holds each tab: its windows share their tabs, and the workspace cannot say so.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -488,8 +489,11 @@ pub(super) fn heard(daemon: &DaemonId, connected: bool) {
         .workspace()
         .filter(|_| backend.follower.speaks_workspaces())
         .cloned();
+    // A Muster with no record of holders lets its windows share every tab. The workspace puts
+    // each tab in one window, so following it would take tabs out of windows that show them.
+    let exclusive = session.holding.keeps_record();
     let sync = &mut session.workspace;
-    if sync.daemon.is_none() && local && said.is_some() {
+    if sync.daemon.is_none() && local && exclusive && said.is_some() {
         sync.daemon = Some(daemon.clone());
         log::info("workspace.attached", fields! { "daemon" => daemon.to_string() });
     }
@@ -731,7 +735,7 @@ fn settle(queue: &Arc<Queue>) {
     };
     let moved = {
         let mut session = poison::lock(&SESSION, "session");
-        if !idle(&session) {
+        if !idle(&session) || owes_unsaved(&mut session, queue) {
             return;
         }
         adopt_windows(&mut session);
@@ -742,7 +746,7 @@ fn settle(queue: &Arc<Queue>) {
     }
     let (mut changed, events) = {
         let mut session = poison::lock(&SESSION, "session");
-        if !idle(&session) {
+        if !idle(&session) || (!moved && owes_unsaved(&mut session, queue)) {
             // Asked for again by the answer to whatever is now owed.
             return;
         }
@@ -759,6 +763,25 @@ fn settle(queue: &Arc<Queue>) {
     for event in &events {
         ffi::emit(event);
     }
+}
+
+/// Owes the daemon whatever the windows hold that has not been saved yet, and says whether
+/// anything is now owed.
+///
+/// A window changes when a person acts and is saved a moment later, at the next publish. In
+/// between it differs from the daemon's account by a change the daemon was never sent, and
+/// applying that account would undo it: the tab somebody just opened would be switched away
+/// from. Sent first, the change is answered before the account is applied.
+fn owes_unsaved(session: &mut Session, queue: &Arc<Queue>) -> bool {
+    if !session.workspace.taken {
+        return false;
+    }
+    for id in session.windows.opened() {
+        let saved = publish::arrangement_of(session, id);
+        note(session, id, &saved);
+    }
+    owe_differences(session, false);
+    queue.lock().pending()
 }
 
 /// Enters each window the daemon holds and the record of holders has never known in that

@@ -138,6 +138,12 @@ impl Holding {
         self.here.iter().filter(|(_, here)| here.open).map(|(name, _)| name.clone()).collect()
     }
 
+    /// Whether this process keeps the record in a file. One that does not lets its windows
+    /// share every tab, which is not a state the record describes.
+    pub(crate) fn keeps_record(&self) -> bool {
+        self.record.is_some()
+    }
+
     pub(crate) fn holders(&self) -> &Holders {
         &self.holders
     }
