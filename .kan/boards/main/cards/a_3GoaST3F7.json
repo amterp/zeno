@@ -5,13 +5,19 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3GtQHOSKf",
       "body": "2026-12-13: the field is 'repeatable', not 'repeat': repeat is a reserved word in Lua, so { repeat = true } is a syntax error (muster plugin check: unexpected symbol near 'repeat'). T2.3 a_3GoaTzZMT and the Fencil text of plugin-command-targeting need the same correction.",
       "author": "Alexander Terp",
       "created_at_millis": 1797205889343
+    },
+    {
+      "id": "c_3GuExekic",
+      "body": "Landed on main (five commits, feat(lua): let a command take repeated flags and trailing words ...). repeatable = true on a flag gives the handler a list; variadic = true on the last argument takes every word left and everything after --; target = 'caller' or a repeatable --pane runs the command on the caller's daemon. A caller-targeted command whose caller_pane the asked daemon does not own is refused (only an API program can meet this). In a caller-targeted command ctx.flags.pane holds what was typed, so T2.3 resolves each with muster.pane.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797207837549
     }
   ],
   "created_at_millis": 1797194364425,
@@ -19,13 +25,14 @@
   "description": "Extend `muster.command` in `crates/muster-lua/src/command.rs` and `crates/muster-daemon/src/plugins/commands.rs` with repeatable flags, variadic trailing positional args, and caller-daemon command targeting (`plugin-command-targeting@r2` / `w6wtlqfb`).\n\n## Scope\n- **`Param.repeat = true`:** Allows repeating any flag (e.g. `--pane otter --pane heron`, `--file a --file b`), passing an array in `ctx.flags.\u003cname\u003e` (empty array when omitted unless `required = true`).\n- **`Param.variadic = true`:** Allowed only on the final positional `Param`; collects all remaining positional arguments (including everything after `--`, preserving flags meant for an inner command like `-- make deploy`), passing a string array in `ctx.args.\u003cname\u003e`. `muster plugin check` rejects `variadic = true` on non-final args.\n- **Help rendering:** `--help` prints `[repeatable]` and `\u003carg\u003e...` clearly.\n- **`CommandSpec.target = \"caller\" | \"pane\"` (`plugin-command-targeting@r2`):**\n  - Default remains `\"pane\"` when `--pane` is a single non-repeatable `type = \"pane\"` flag (backwards compatible).\n  - When `target = \"caller\"` is declared OR `--pane` has `repeat = true`, `command_target` returns `None` so the command always executes on the caller pane's daemon (or the receiving daemon when called outside a pane) rather than forwarding to a watched pane's daemon.\n- Gate new fields behind `PLUGIN_API \u003e= 0.5` (align with T2.1 if landing in parallel).\n\n## Verification \u0026 Docs\n- Unit tests in `crates/muster-lua/src/command.rs` for repeatable flags, variadic trailing args (including `--` passthrough and non-final rejection), `--help` output, and `target = \"caller\"` / repeatable `--pane` targeting.\n- Daemon integration test verifying a `target = \"caller\"` plugin command naming a linked remote `--pane` executes on the caller's daemon rather than forwarding to the remote daemon.\n- Update `crates/muster-lua/src/reference.rs`, `docs/contracts.md`, and `docs/lua-plugins.md`.",
   "id": "a_3GoaST3F7",
   "parent": "a_3GezHCwgW",
-  "position": "Zx",
+  "position": "ZW",
   "provenance": "approved",
   "title": "T2.2: Repeatable flags, variadic args, and caller targeting on muster.command",
   "type": "feature",
-  "updated_at_millis": 1797205889453,
+  "updated_at_millis": 1797207837725,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797194364425},
-    {"field":"column","value":"in-progress","at":1797205321079}
+    {"field":"column","value":"in-progress","at":1797205321079},
+    {"field":"column","value":"review","at":1797207837187}
   ]
 }

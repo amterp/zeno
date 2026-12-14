@@ -6,18 +6,27 @@
     "backend",
     "shell"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
+  "comments": [
+    {
+      "id": "c_3GuEzHRQR",
+      "body": "2026-12-13: split for building. Part one (core schema, writer, reader, pruning, [telemetry], SetTelemetry, ConfigSnapshot only) is in progress; the instrumentation bullets are a second assignment.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797207838553
+    }
+  ],
   "created_at_millis": 1797196945087,
   "creator": "Alexander Terp",
   "description": "Build the core typed local usage telemetry engine, `\u003csocket\u003e.telemetry/` and app writers, `[telemetry]` config + `SetTelemetry`, macOS `ActionUsed` attribution, and daemon/seam/CLI instrumentation (`local-usage-telemetry@r1` / `kov0eu9x`).\n\n## Scope\n- **Core schema \u0026 writer (`crates/muster-core/src/telemetry.rs`):**\n  - Each UTC monthly JSONL file starts with a header line: `{\"header\":1,\"file_id\":\"\u003crandom-hex\u003e\",\"role\":\"daemon|cli|app\",\"install\":\"\u003cINSTALL\u003e\"}`.\n  - Typed `Envelope { v: 1, ts_ms, event }` (`\u003c= 4 KiB` enforced before serialization; timestamps from `crate::clock` in UTC; **no `machine` field stored** — readers inject `machine` from directory name).\n  - Typed `TelemetryEvent` enum enforcing privacy structurally (NEVER record keystrokes, pane text, message bodies, raw argv/flag values, free-text error strings, paths, cwd, user-given pane/tab names, or URLs):\n    - `Action { action: Core(bindings::Action) | Plugin { plugin, name }, source: Chord|Menu|OmniBar|Plugin|Api|CanvasBridge, outcome: Ok|Refused, pane_kind? }`\n    - `CliCommand { command: Core { path } | Plugin { plugin, command } | Unknown, flag_names, usage_error, blocking, in_pane, pane_id?, caller: Agent|Human|Unknown, harness?, exit_code, duration_ms }`\n    - `ConfigSnapshot { trigger: Launch|Reload, canvas_policy, open_urls, theme_custom, include_count, config_schedule_count, custom_keymap_count, daemon_count, enabled_plugins, disabled_plugins, configured_harnesses }` (deduped if unchanged)\n    - `PaneLifecycle { event: Created|Closed|Reopened|Hidden|Shown|Zoomed|Crashed|Stuck|Compacted|Restarted|Unreachable|HarnessDetected, pane_id, pane_kind, harness?, remote, duration_ms?, exit_code?, signal? }`\n    - `FeatureError { subsystem: TelemetrySubsystem, code: TelemetryErrorCode }` (typed enums only)\n  - Non-blocking bounded async background writer (drops newest with drop counter if disk stalls); CLI uses single-syscall `O_APPEND` writes (`\u003c= 4 KiB`).\n  - Tolerant reader skipping and counting unknown `v`, unknown `kind`, malformed lines, and truncated trailing lines.\n  - UTC monthly pruning (`retain_days`, default 365) + `max_disk_mb` (default 256) enforced strictly by a single owner per directory (each daemon prunes `\u003csocket\u003e.telemetry/`; the app prunes `Startup.telemetry_dir`).\n- **Storage isolation \u0026 config (`crates/muster-core/src/config.rs`, `proto/muster.proto`, `proto/muster_daemon.proto`, `crates/muster-baseline`):**\n  - `[telemetry]` table in `config.toml`: `enabled = true`, `retain_days = 365`, `max_disk_mb = 256` (hot-reloadable).\n  - Daemon + CLI write to `\u003csocket\u003e.telemetry/` (mode `0700`/`0600`; CLI resolves `\u003csocket\u003e` from `$MUSTER_DAEMON_SOCKET` handed to `run`, never process env fallback to `~/.muster` in tests!).\n  - `Startup.telemetry_dir` in `proto/muster.proto` for app telemetry (`app-YYYY-MM.jsonl`); seam tests passing empty string record nothing.\n  - `SetTelemetry { enabled, retain_days }` daemon control request (version-gated via `speaks_since`, mirrored in `Settings`, persisted by daemon, last-push wins on shared remote daemon). When disabled, daemon writes a zero-byte `\u003csocket\u003e.telemetry/disabled` sentinel checked by CLI with one `stat`.\n- **Instrumentation (no double counting):**\n  - Add `ActionUsed { action, source }` in `proto/muster.proto`, emitted by `Sources/MusterMac/AppMenu.swift` (`LoggedMenu.performActionForItem` distinguishing chords vs menus), omni bar picks, and context menus. Record `Action` ONLY from `ActionUsed`, `RunAction` (`Plugin`/`Api`/`CanvasBridge`), and daemon `RunCoreAction` (`Plugin`); typed socket requests (`muster pane new`) are counted by `CliCommand` only.\n  - CLI (`crates/muster-cli/src/main.rs`): write `CliCommand` in `main` after `run` returns. Extract `flag_names` ONLY from clap matched `ArgId`s with `ValueSource::CommandLine` (on usage error record `{ command: known_core_or_unknown, usage_error: true }` with empty flags). Mark blocking commands (`pane wait`, `events`, `msg wait`) with `blocking = true`. Record zero-RTT `in_pane`, minted `pane_id`, and env harness hint (`caller: Agent|Human|Unknown`). Do NOT record `muster-daemon report` per hook call.\n  - Plugin CLI commands (`muster \u003cplugin-cmd\u003e`): recorded on the **daemon** side ONLY when matching a registered `CommandSpec` (never raw mistyped words from `PluginCommand(Vec\u003cString\u003e)`).\n  - Daemon instruments `PaneLifecycle` (including `HarnessDetected` with `pane_id` + `harness`) and `FeatureError`.\n\n## Verification\n- Unit tests in `muster-core` (serde round-trip, `\u003c= 4 KiB` guard, `file_id` header, clap `ArgId` privacy tests verifying `--flag=value` and `-- '--token=abc'` never leak, usage-error stripping, tolerant reader skipping unknown/truncated lines, UTC pruning \u0026 `max_disk_mb`).\n- Integration tests in `muster-daemon`, `muster-seam`, `muster-cli`, Swift, and `./dev --linux` (verifying test daemons never touch `~/.muster/`, `SetTelemetry` live toggle + `disabled` sentinel `stat`, `ActionUsed` without double-counting, plugin command matching).\n- Update `docs/configuration.md` with `[telemetry]`.",
   "id": "a_3Gpfax3Lq",
   "parent": "a_2die8Xhxs",
-  "position": "b45",
+  "position": "Zv",
   "provenance": "approved",
   "title": "T5.1: Local usage telemetry core, \u003csocket\u003e.telemetry/ writers, SetTelemetry, and instrumentation",
   "type": "feature",
-  "updated_at_millis": 1797196945087,
+  "updated_at_millis": 1797207839079,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797196945087}
+    {"field":"column","value":"backlog-hi","at":1797196945087},
+    {"field":"column","value":"in-progress","at":1797207839079}
   ]
 }

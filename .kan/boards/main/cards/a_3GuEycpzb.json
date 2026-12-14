@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "carry-a-caller",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797207838291,
+  "creator": "Alexander Terp",
+  "description": "T2.2 (a_3GoaST3F7) refuses a target = 'caller' command that arrives with a caller_pane the receiving daemon does not own, to stay inside Fencil plugin-command-targeting. A carried command must name a target pane today, so carrying it needs a schema change. Only a program on the API meets the refusal in practice.",
+  "id": "a_3GuEycpzb",
+  "position": "b6J",
+  "provenance": "ai-proposed",
+  "title": "Carry a caller-targeted plugin command to the caller pane's daemon instead of refusing it",
+  "type": "enhancement",
+  "updated_at_millis": 1797207838291,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797207838291}
+  ]
+}
