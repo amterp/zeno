@@ -253,7 +253,7 @@ fn float_placement(placed: muster_core::floating::Placement) -> proto::FloatPlac
     }
 }
 
-fn tree(tree: &ViewTree) -> proto::ViewTree {
+pub(crate) fn tree(tree: &ViewTree) -> proto::ViewTree {
     let node = match tree {
         ViewTree::Pane { daemon, pane } => proto::view_tree::Node::Pane(proto::ViewTreePane {
             daemon_id: daemon.to_string(),

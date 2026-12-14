@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::sync::{LazyLock, Mutex};
+use std::sync::{Arc, LazyLock, Mutex, Weak};
 
 use muster_core::composition::{DaemonId, PaneKey, View};
 use muster_core::diagnostics::{log, poison};
@@ -7,7 +7,7 @@ use muster_core::fields;
 use muster_core::intent::{BackendIntent, Refusal};
 use muster_core::mirror::backend::{LayoutNode, PaneId, TabId};
 use muster_core::spanning;
-use muster_core::zoom::normalize_zoom;
+use muster_core::zoom::{ZoomFocus, normalize_zoom};
 
 use crate::proto::{ZoomMode, zoom_selection};
 
@@ -49,6 +49,21 @@ fn tiles(session: &Session, window: WindowId, tab: &TabId) -> Option<Tiles> {
     })
 }
 
+pub(super) fn split_tab(window: WindowId, daemon: &DaemonId, pane: &PaneId) -> Option<TabId> {
+    let session = poison::lock(&SESSION, "session");
+    let (holder, tab) = session.locate(pane)?;
+    if holder != *daemon || session.tree_cannot_place(window, &tab, daemon).is_some() {
+        return None;
+    }
+    let view = session.view(window);
+    let joins = if view.tab.as_ref() == Some(&tab) {
+        view.zoomed_panes.contains(pane)
+    } else {
+        tiles(&session, window, &tab).is_some_and(|tiles| tiles.recorded.contains(pane))
+    };
+    joins.then_some(tab)
+}
+
 pub(crate) fn select(
     window: WindowId,
     key: &PaneKey,
@@ -82,8 +97,8 @@ pub(crate) fn select(
     Ok(())
 }
 
-pub(crate) fn take_selection(window: WindowId) -> Vec<PaneId> {
-    let mut session = poison::lock(&SESSION, "session");
+pub(crate) fn selection(window: WindowId) -> Vec<PaneId> {
+    let session = poison::lock(&SESSION, "session");
     let composition = &session.windows[window].composition;
     let selection = &composition.zoom_selection;
     let Some(tab) = selection.tab() else { return Vec::new() };
@@ -97,7 +112,6 @@ pub(crate) fn take_selection(window: WindowId) -> Vec<PaneId> {
     if selected.len() < 2 {
         return Vec::new();
     }
-    session.windows[window].composition.zoom_selection.clear();
     selected
 }
 
@@ -147,30 +161,40 @@ pub(super) fn prune_selection(session: &mut Session, window: WindowId) {
 
 impl Write {
     fn send(&self) -> Result<(), Refusal> {
-        submit(
+        let lock = write_lock(&self.tab);
+        let _write = poison::lock(&lock, "tab zoom write");
+        {
+            let mut session = poison::lock(&SESSION, "session");
+            let Some(focus) = self.focus(&mut session).filter(|focus| focus.wants(&self.panes))
+            else {
+                return Ok(());
+            };
+            focus.begin_write(&self.panes);
+        }
+        let result = submit(
             self.window,
             &self.anchor.daemon,
             &BackendIntent::SetZoom { pane: self.anchor.pane.clone(), panes: self.panes.clone() },
             Keyboard::StaysPut,
         )
-        .map(drop)
+        .map(drop);
+        if let Some(focus) = self.focus(&mut poison::lock(&SESSION, "session")) {
+            focus.end_write(result.is_ok());
+        }
+        result
     }
 
-    fn is_current(&self, session: &Session) -> bool {
-        session
-            .windows
-            .iter()
-            .find(|(id, window)| *id == self.window && window.is_open())
-            .and_then(|(_, window)| window.composition.tab(&self.tab))
-            .is_some_and(|tab| tab.zoom_focus.wants(&self.panes))
+    fn focus<'a>(&self, session: &'a mut Session) -> Option<&'a mut ZoomFocus> {
+        if !session.windows.iter().any(|(id, window)| id == self.window && window.is_open()) {
+            return None;
+        }
+        session.windows[self.window].composition.tab_mut(&self.tab).map(|tab| &mut tab.zoom_focus)
     }
 
     fn restore_focus(&self, previous: Option<&PaneKey>) {
         let mut session = poison::lock(&SESSION, "session");
-        if self.is_current(&session) {
-            if let Some(tab) = session.windows[self.window].composition.tab_mut(&self.tab) {
-                tab.zoom_focus.clear();
-            }
+        if let Some(focus) = self.focus(&mut session).filter(|focus| focus.wants(&self.panes)) {
+            focus.clear();
             if let Some(previous) = previous {
                 let _ = session.point_keyboard_at(self.window, &previous.daemon, &previous.pane);
             }
@@ -178,6 +202,30 @@ impl Write {
         drop(session);
         publish("zoom refused");
     }
+}
+
+pub(super) fn write_lock(tab: &TabId) -> Arc<Mutex<()>> {
+    static LOCKS: LazyLock<Mutex<BTreeMap<TabId, Weak<Mutex<()>>>>> =
+        LazyLock::new(|| Mutex::new(BTreeMap::new()));
+    let mut locks = poison::lock(&LOCKS, "tab zoom locks");
+    if let Some(lock) = locks.get(tab).and_then(Weak::upgrade) {
+        return lock;
+    }
+    locks.retain(|_, held| held.strong_count() > 0);
+    let lock = Arc::new(Mutex::new(()));
+    locks.insert(tab.clone(), Arc::downgrade(&lock));
+    lock
+}
+
+fn missing_pane(key: &PaneKey) -> Refusal {
+    Refusal::NotThere(format!(
+        concat!(
+            "no daemon this window is following holds a pane called {}, so nothing was zoomed. ",
+            "Either it closed while this was in flight, or the name came from an older window. ",
+            "`muster window` lists the panes this one has."
+        ),
+        key.pane
+    ))
 }
 
 fn toggle_hidden(asked: WindowId, key: &PaneKey) -> Result<bool, Refusal> {
@@ -209,8 +257,7 @@ pub(crate) fn change(
     }
     let (write, previous) = {
         let mut session = poison::lock(&SESSION, "session");
-        let (_, tab) =
-            session.locate(&key.pane).ok_or_else(|| Refusal::NotThere(key.to_string()))?;
+        let (_, tab) = session.locate(&key.pane).ok_or_else(|| missing_pane(key))?;
         let window = session.window_holding(&tab).unwrap_or(asked);
         let held =
             tiles(&session, window, &tab).ok_or_else(|| Refusal::NotThere(tab.to_string()))?;
@@ -349,8 +396,7 @@ fn send_focus_changes_for(tab: &TabId) {
             };
             write
         };
-        let current = write.is_current(&poison::lock(&SESSION, "session"));
-        if current && let Err(refusal) = write.send() {
+        if let Err(refusal) = write.send() {
             log::warn(
                 "tab.zoom.write_refused",
                 fields! { "tab" => tab.to_string(), "detail" => refusal.to_string() },

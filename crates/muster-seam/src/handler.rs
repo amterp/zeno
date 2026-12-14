@@ -3129,15 +3129,26 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
             })
         }
         Action::Zoom => {
-            let selected = session::zoom::take_selection(window);
-            let mode =
-                if selected.is_empty() { proto::ZoomMode::Toggle } else { proto::ZoomMode::Set };
-            request::Payload::ZoomPane(proto::ZoomPane {
-                daemon_id: if selected.is_empty() { daemon_id } else { String::new() },
-                pane_id,
-                pane_ids: selected.iter().map(ToString::to_string).collect(),
-                mode: mode.into(),
-            })
+            let selected = session::zoom::selection(window);
+            if selected.is_empty() {
+                return zoom_pane(
+                    window,
+                    &proto::ZoomPane { daemon_id, pane_id, ..Default::default() },
+                );
+            }
+            let response = zoom_pane(
+                window,
+                &proto::ZoomPane {
+                    pane_id,
+                    pane_ids: selected.iter().map(ToString::to_string).collect(),
+                    mode: proto::ZoomMode::Set.into(),
+                    ..Default::default()
+                },
+            );
+            if is_ok(&response) {
+                session::zoom::clear_selection(window);
+            }
+            return response;
         }
         Action::AddPaneToZoom | Action::RemovePaneFromZoom | Action::UnzoomTab => {
             let mode = match action {
@@ -3323,6 +3334,7 @@ fn read_window(window: WindowId, layout: bool) -> Response {
     Response {
         payload: Some(response::Payload::Window(proto::Window {
             view: Some(Box::new(convert::view(&now.view))),
+            arranged_tree: now.arranged_tree.as_ref().map(convert::tree),
             roster: Some(convert::roster(&now.roster, &now.numbering, &colors)),
             panes: now.agents.iter().map(convert::pane_state).collect(),
             daemons: now

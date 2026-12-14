@@ -160,18 +160,26 @@ impl Session {
         let composition = &self.windows[window].composition;
         composition
             .tabs()
-            .filter_map(|tab| {
-                View::arranged(
-                    composition,
-                    &tab.id,
-                    |daemon| mirrors.get(daemon).map(|held| &**held),
-                    |daemon| attaching.contains(daemon),
-                    |daemon| self.daemon_socket(daemon),
-                    |daemon| self.remote(daemon),
-                    |daemon, pane| self.view_pane(window, daemon, pane, &mirrors),
-                )
-            })
+            .filter_map(|tab| self.arranged_with(window, &tab.id, &mirrors, &attaching))
             .collect()
+    }
+
+    pub(super) fn arranged_with(
+        &self,
+        window: WindowId,
+        tab: &TabId,
+        mirrors: &BTreeMap<&DaemonId, MutexGuard<'_, Mirror>>,
+        attaching: &BTreeSet<DaemonId>,
+    ) -> Option<View> {
+        View::arranged(
+            &self.windows[window].composition,
+            tab,
+            |daemon| mirrors.get(daemon).map(|held| &**held),
+            |daemon| attaching.contains(daemon),
+            |daemon| self.daemon_socket(daemon),
+            |daemon| self.remote(daemon),
+            |daemon, pane| self.view_pane(window, daemon, pane, mirrors),
+        )
     }
 
     fn view_pane(
@@ -777,8 +785,8 @@ pub(super) fn publish(cause: &str) {
     // A follow thread can publish immediately after sync. The shell needs the new leaves first.
     let conversations =
         conversation::sync(&mut poison::lock(&SESSION, "session"), conversation_placements);
-    drop(publishing);
     super::zoom::send_focus_changes(zoom_writes);
+    drop(publishing);
     conversations.publish();
     // Every change to an arrangement ends in a publish, including one to a tab no window shows,
     // so a watcher drawing the layout hears of each. Many publishes change nothing it draws;

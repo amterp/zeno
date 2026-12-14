@@ -1023,8 +1023,8 @@ fn changed(
                     return Err(format!("{pane} cannot go beside itself"));
                 }
                 named(near)?;
-                if *join_zoom && zoomed.contains(near) {
-                    zoomed.push(pane.clone());
+                if *join_zoom && shown.contains(near) {
+                    zoomed = shown.iter().cloned().chain(std::iter::once(pane.clone())).collect();
                 }
             }
             let Some(rest) = drawn(tree, &|leaf: &PaneId| leaf != pane) else {

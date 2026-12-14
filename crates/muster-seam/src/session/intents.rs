@@ -83,33 +83,18 @@ pub(crate) fn submit_from(
     keyboard: Keyboard,
     split: Option<&Beside>,
 ) -> Result<Outcome, Refusal> {
-    let joined = if keyboard == Keyboard::Follows
+    if keyboard == Keyboard::Follows
         && let BackendIntent::CreatePane {
             placement: PanePlacement::Beside { pane, side, ratio, .. },
             new,
         } = intent
+        && let Some(tab) = super::zoom::split_tab(window, daemon, pane)
     {
-        let session = poison::lock(&SESSION, "session");
-        let join_zoom = session.backends.get(daemon).is_some_and(|backend| {
-            let mirror = poison::lock(&backend.mirror, "mirror");
-            mirror
-                .pane(pane)
-                .and_then(|record| mirror.tab(&record.tab))
-                .is_some_and(|tab| tab.zoomed.contains(pane))
-        });
-        join_zoom.then(|| BackendIntent::CreatePane {
-            placement: PanePlacement::Beside {
-                pane: pane.clone(),
-                side: *side,
-                ratio: *ratio,
-                join_zoom,
-            },
-            new: new.clone(),
-        })
-    } else {
-        None
-    };
-    let intent = joined.as_ref().unwrap_or(intent);
+        let from = Beside { pane: PaneKey::new(daemon, pane), side: *side };
+        let at = spanning::Spot::Beside { pane: pane.clone(), side: *side, ratio: *ratio };
+        let arriving = Arriving::Made { new: new.clone(), keyboard, split: split.or(Some(&from)) };
+        return arrive(window, daemon, &tab, at, &arriving);
+    }
     let split_of = split_of(daemon, intent, split);
     if let Some(from) = &split_of {
         unconfirmed_panes::refuse_split_again(from)?;

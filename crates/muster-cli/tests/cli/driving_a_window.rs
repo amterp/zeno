@@ -45,6 +45,7 @@ fn zoom_flags_resolve_panes_and_report_the_active_set() {
     assert_eq!(tab["zoomed_pane_ids"], json!([second, third]));
     assert_eq!(tab["zoomed_count"], 2);
     assert_eq!(tab["tab_tile_count"], 3);
+    assert!(tab["layout"].to_string().contains(first));
 
     let tab = zoom(&["zoom", "--remove", &second]);
     assert_eq!(tab["zoomed"], third);

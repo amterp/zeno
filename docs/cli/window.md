@@ -385,9 +385,8 @@ other way to tell where each pane sits.
   being the machine running the pane; a divider is `{"axis": "columns"|"rows", "ratio": 0.5,
   "first": …, "second": …}`, where `columns` puts its children side by side and `rows` stacks
   them - so a row of panes is a `columns` split. `ratio` is the first child's share of what the
-  divider divides. The ordinary read describes the tree on screen. `--layout` gives the full
-  arrangement so a zoom's covered tiles also have a place. `null` while no machine has said
-  how the tab is arranged, which is different from a tab holding no panes.
+  divider divides. This is the whole tree, including any tiles covered by zoom. `null` while
+  no machine has said how the tab is arranged, which is different from a tab holding no panes.
   A leaf with `"unreachable": true` is a pane on a machine this window has not reached since it
   opened, kept in its place until that machine answers; it has no row in `panes[]`.
 - `zoomed` - the pane filling a single-pane zoom, or `null`. For every tab, `zoomed_pane_ids`

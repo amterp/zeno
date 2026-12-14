@@ -552,6 +552,47 @@ fn zooming_two_tiles_shares_the_tree_for_focus_resize_and_even() {
 }
 
 #[test]
+fn a_foreground_split_joins_the_zoom_shown_by_the_window() {
+    use muster_daemon_proto::pane_request::{Request, Zoom};
+    use muster_harness::requests::{expect, pane};
+
+    const THIRD: &str = "p3";
+    let _turn = muster::testing::fresh_session();
+    let Open { daemon } = a_window_onto(|daemon| {
+        make(&mut daemon.connect(), create(THIRD, beside(SECOND, Side::Down)));
+    });
+    attach(FIRST);
+    let mut control = daemon.connect();
+    let recorded = [SECOND, THIRD];
+    expect(
+        &mut control,
+        pane(Request::Zoom(Zoom {
+            pane: SECOND.into(),
+            zoomed: false,
+            panes: recorded.map(str::to_string).to_vec(),
+        })),
+        muster_daemon_proto::Outcome::Done,
+    );
+    until(
+        "the window to keep the keyboard in the new zoom",
+        || latest_view().is_some_and(|view| view.zoomed_pane_ids == [FIRST, THIRD]),
+        || format!("{:?}", latest_view()),
+    );
+    assert_eq!(snapshot(&mut control).tabs[0].zoomed_panes, recorded);
+
+    assert_ok(&answer(request::Payload::SplitPane(SplitPane {
+        side: "down".into(),
+        take_focus: true,
+        ..Default::default()
+    })));
+    let view = latest_view().unwrap();
+    assert_ne!(view.keyboard_pane_id, FIRST);
+    let zoomed = [FIRST, THIRD, view.keyboard_pane_id.as_str()];
+    assert_eq!(view.zoomed_pane_ids, zoomed);
+    assert_eq!(snapshot(&mut control).tabs[0].zoomed_panes, zoomed);
+}
+
+#[test]
 fn zoom_selection_owns_escape_and_the_zoom_action() {
     use muster::proto::{KeyDown, KeyEvent, RunAction, ZoomSelection};
 
@@ -645,7 +686,8 @@ fn program_zoom_of_other_pane_moves_keyboard_switches_zoom_and_refuses_unknown()
         ..ZoomPane::default()
     }));
     assert!(
-        matches!(refused.payload, Some(response::Payload::Failure(_))),
+        matches!(refused.payload, Some(response::Payload::Failure(ref why))
+            if why.reason.contains("p-missing") && why.reason.contains("muster window")),
         "expected refusal for unknown pane, got {:?}",
         refused.payload
     );
@@ -681,6 +723,40 @@ fn program_zoom_of_other_pane_moves_keyboard_switches_zoom_and_refuses_unknown()
         },
         || format!("the last view the core published: {:?}", latest_view()),
     );
+}
+
+#[test]
+fn a_foreground_split_on_an_older_daemon_keeps_single_pane_zoom() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    a_session_with_work_already_in_it(&daemon);
+    let relay = daemon.saying_protocol_minor(22);
+    let config = daemon.muster_config();
+    let text = std::fs::read_to_string(&config)
+        .unwrap()
+        .replace(daemon.socket_path().to_str().unwrap(), relay.socket_path().to_str().unwrap());
+    std::fs::write(&config, text).unwrap();
+    watch();
+    assert_ok(&answer(request::Payload::Startup(Startup {
+        config_path: config.to_string_lossy().into_owned(),
+        ..Default::default()
+    })));
+    until(
+        "the older daemon's panes to reach the core",
+        || known_panes().len() == 2,
+        || format!("the core knows of {:?}", known_panes()),
+    );
+    attach(FIRST);
+    assert_ok(&answer(request::Payload::ZoomPane(ZoomPane::default())));
+    assert_ok(&answer(request::Payload::SplitPane(SplitPane {
+        side: "down".into(),
+        take_focus: true,
+        ..Default::default()
+    })));
+    let view = latest_view().unwrap();
+    assert!(!view.keyboard_pane_id.is_empty() && view.keyboard_pane_id != FIRST);
+    assert_eq!(view.zoomed_pane_id, view.keyboard_pane_id);
+    assert_eq!(view.tab_tile_count, 3);
 }
 
 /// After a program zooms a pane other than the keyboard's, restore (unzoom), splitting in the

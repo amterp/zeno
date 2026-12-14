@@ -1164,8 +1164,8 @@ pub(crate) enum Arriving<'a> {
 /// other part that can take it is written the same tree (MIP-8, section 6). Nothing is written
 /// to the others when the pane's machine refuses, so no copy names a pane that was never placed.
 ///
-/// For a place only a tree over every machine can say, such as below another machine's pane;
-/// [`Session::tree_cannot_place`] says when the machines involved cannot keep one.
+/// Used for a place below another machine's pane and for splits that carry a new zoom set.
+/// [`Session::tree_cannot_place`] says when the machines involved cannot keep the shared tree.
 pub(crate) fn arrive(
     window: WindowId,
     daemon: &DaemonId,
@@ -1182,7 +1182,10 @@ pub(crate) fn arrive(
     if let spanning::Spot::Beside { pane: near, .. } = &spot {
         take_in_the_part_holding(window, tab, near);
     }
-    let join_zoom = matches!(arriving, Arriving::Made { keyboard: Keyboard::Follows, .. });
+    let join_zoom = matches!(arriving, Arriving::Made { keyboard: Keyboard::Follows, .. })
+        && matches!(spot, spanning::Spot::Beside { .. });
+    let lock = join_zoom.then(|| super::zoom::write_lock(tab));
+    let _zoom_write = lock.as_ref().map(|lock| poison::lock(lock, "tab zoom write"));
     let Arrival { at, mut writes, read, mut pending } =
         arrival(window, daemon, tab, &pane, spot.clone(), join_zoom)?;
     // The pane's own machine refused, which is what it says when a newer write landed after its
@@ -1295,6 +1298,10 @@ fn arrival(
                 )
             })
             .collect();
+        let mut participants = std::iter::once(daemon)
+            .chain(parts.iter().filter(|part| part.writable).map(|part| &part.daemon));
+        let join_zoom = join_zoom
+            && participants.clone().any(|machine| session.multi_zoom_refusal(machine).is_none());
         let change = spanning::Change::Place {
             pane: pane.clone(),
             daemon: daemon.clone(),
@@ -1307,11 +1314,15 @@ fn arrival(
             metadata.observe(part);
         }
         let new_part = mirrors.get(daemon).is_none_or(|mirror| mirror.tab(tab).is_none());
-        let worked_out = spanning::rearrange(&parts, &settled, &change);
+        let view = join_zoom.then(|| session.view_with(window, &mirrors));
+        let shown = view
+            .as_ref()
+            .filter(|view| view.tab.as_ref() == Some(tab))
+            .map(|view| view.zoomed_panes.as_slice());
+        let worked_out = spanning::rearrange_with_zoom(&parts, &settled, &change, shown);
         if worked_out.as_ref().is_ok_and(|merged| merged.zoomed.len() > 1)
-            && let Some(refusal) = std::iter::once(daemon)
-                .chain(parts.iter().filter(|part| part.writable).map(|part| &part.daemon))
-                .find_map(|machine| session.multi_zoom_refusal(machine))
+            && let Some(refusal) =
+                participants.find_map(|machine| session.multi_zoom_refusal(machine))
         {
             return Err(refusal);
         }

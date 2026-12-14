@@ -3586,6 +3586,37 @@ fn spanning_zoom_maps_the_drawn_divider_and_keeps_a_focused_split() {
 }
 
 #[test]
+fn spanning_zoom_keeps_a_focused_split_on_its_own_machine() {
+    let _turn = muster::testing::fresh_session();
+    let machines = a_tab_spanning_two_machines(
+        &["A", "B"],
+        ("[[A/B 0.50]|~X@devenv 0.50] zoomed X", 1),
+        ("[[~A@laptop/~B@laptop 0.50]|X 0.50] zoomed X", 1),
+    );
+    put_the_keyboard_on(SPAN_X);
+    let new = made(answer(request::Payload::SplitPane(SplitPane {
+        pane_id: SPAN_X.to_string(),
+        side: "down".to_string(),
+        take_focus: true,
+        ..Default::default()
+    })));
+    let zoomed = |daemon: &Daemon| {
+        snapshot(daemon).tabs.into_iter().find(|tab| tab.tab == SPANNING_TAB).unwrap().zoomed_panes
+    };
+    until(
+        "the focused same-machine split to join both copies of the zoom",
+        || {
+            zoomed(&machines.laptop) == [SPAN_X, new.as_str()]
+                && zoomed(&machines.devenv) == [SPAN_X, new.as_str()]
+        },
+        || format!("{:?} / {:?}", zoomed(&machines.laptop), zoomed(&machines.devenv)),
+    );
+    let view = VIEW.lock().unwrap().clone().unwrap();
+    assert_eq!(view.keyboard_pane_id, new);
+    assert_eq!(view.zoomed_pane_ids, [SPAN_X, new.as_str()]);
+}
+
+#[test]
 fn a_mixed_version_tab_refuses_multi_pane_zoom_before_writing_any_copy() {
     let _turn = muster::testing::fresh_session();
     let laptop = Daemon::start_built();
@@ -3631,13 +3662,39 @@ fn a_mixed_version_tab_refuses_multi_pane_zoom_before_writing_any_copy() {
         assert!(why.contains("devenv") && why.contains("1.22"), "{why}");
         assert_eq!([spanning_copy(&laptop), spanning_copy(&devenv)], before);
     }
+    a_refused_zoom_keeps_selection_until_escape();
 
-    let mut seeded = seeded(&local_tree, 2);
+    assert_ok(&answer(request::Payload::ZoomPane(ZoomPane {
+        pane_id: SPAN_A.to_string(),
+        ..Default::default()
+    })));
+    until(
+        "the singleton zoom to reach both daemons",
+        || {
+            [&laptop, &devenv].iter().all(|daemon| {
+                spanning_copy(daemon).is_some_and(|(tree, generation)| {
+                    tree.ends_with(" zoomed A") && generation == 2
+                })
+            })
+        },
+        || format!("{:?} / {:?}", spanning_copy(&laptop), spanning_copy(&devenv)),
+    );
+    let single = [spanning_copy(&laptop), spanning_copy(&devenv)];
+    let why = refusal(request::Payload::SplitPane(SplitPane {
+        pane_id: SPAN_A.to_string(),
+        side: "down".to_string(),
+        take_focus: true,
+        ..Default::default()
+    }));
+    assert!(why.contains("devenv") && why.contains("1.22"), "{why}");
+    assert_eq!([spanning_copy(&laptop), spanning_copy(&devenv)], single);
+
+    let mut seeded = seeded(&local_tree, 3);
     let daemon_proto::request::Service::Tab(request) = &mut seeded else { unreachable!() };
     let Some(daemon_proto::tab_request::Request::SetTree(set)) = &mut request.request else {
         unreachable!()
     };
-    set.based_on = 1;
+    set.based_on = 2;
     set.zoomed_panes = [SPAN_A, SPAN_X].map(str::to_string).to_vec();
     expect(&mut local, seeded, daemon_proto::Outcome::Done);
     put_the_keyboard_on(SPAN_A);
@@ -3655,8 +3712,36 @@ fn a_mixed_version_tab_refuses_multi_pane_zoom_before_writing_any_copy() {
     assert_eq!(VIEW.lock().unwrap().as_ref().unwrap().zoomed_pane_ids, [SPAN_B, SPAN_X]);
     let recorded = snapshot(&laptop).tabs.into_iter().find(|tab| tab.tab == SPANNING_TAB).unwrap();
     assert_eq!(recorded.zoomed_panes, [SPAN_A, SPAN_X]);
-    assert_eq!(recorded.layout_generation, 2);
-    assert_eq!(spanning_copy(&devenv), before[1]);
+    assert_eq!(recorded.layout_generation, 3);
+    assert_eq!(spanning_copy(&devenv), single[1]);
+}
+
+fn a_refused_zoom_keeps_selection_until_escape() {
+    use muster::proto::{KeyDown, KeyEvent, RunAction, ZoomSelection};
+
+    put_the_keyboard_on(SPAN_A);
+    for pane in [SPAN_A, SPAN_B] {
+        assert_ok(&answer(request::Payload::ZoomSelection(ZoomSelection {
+            pane_id: pane.to_string(),
+            ..Default::default()
+        })));
+    }
+    let why = refusal(request::Payload::RunAction(RunAction {
+        action: "core.zoom".into(),
+        ..Default::default()
+    }));
+    assert!(why.contains("devenv") && why.contains("1.22"), "{why}");
+    let selected = || {
+        let view = VIEW.lock().unwrap().clone().unwrap();
+        crate::view::find_pane(&view, SPAN_A).unwrap().zoom_selected
+    };
+    assert!(selected());
+    let escaped = answer(request::Payload::KeyDown(KeyDown {
+        key: Some(KeyEvent { key: "Escape".into(), action: "press".into(), ..Default::default() }),
+        ..Default::default()
+    }));
+    assert!(matches!(escaped.payload, Some(response::Payload::KeyHandled(key)) if !key.to_pane));
+    assert!(!selected());
 }
 
 // --- a machine whose daemon hands over --------------------------------------------------

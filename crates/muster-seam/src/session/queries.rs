@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use muster_core::composition::{DaemonId, Endpoint, MusterTab, View, WindowName};
+use muster_core::composition::{DaemonId, Endpoint, MusterTab, View, ViewTree, WindowName};
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_core::intent::{BackendChannel, Grid, Parent};
@@ -175,6 +175,7 @@ pub(crate) fn attached_daemons(window: WindowId) -> Vec<DaemonId> {
 /// [`publish`], so the answer cannot contradict what the window is drawing.
 pub(crate) struct WindowNow {
     pub view: View,
+    pub arranged_tree: Option<ViewTree>,
     pub roster: Roster,
     /// What the numbered chords name at this moment, so the answer carries the same numbers
     /// the sidebar is drawing rather than leaving a reader to guess them.
@@ -317,11 +318,15 @@ pub(crate) fn window(window: WindowId, layout: bool) -> WindowNow {
     // must not be able to move the keyboard or open a region by asking, and anything that
     // needed reconciling has already published.
     // Text combines helpers across windows, so they need ranks from the same mirror snapshot.
-    let (view, roster, others) = {
+    let (view, roster, others, arranged_tree) = {
         let mirrors = session.mirrors();
         let view = session.view_with(window, &mirrors);
         let roster = session.roster_with(window, &view, &mirrors);
-        (view, roster, session.other_windows(window, &mirrors))
+        let arranged_tree =
+            view.tab.as_ref().filter(|_| !layout && !view.zoomed_panes.is_empty()).and_then(
+                |tab| session.arranged_with(window, tab, &mirrors, &session.attaching())?.tree,
+            );
+        (view, roster, session.other_windows(window, &mirrors), arranged_tree)
     };
     let numbering = session.numbering(window, &roster);
 
@@ -400,6 +405,7 @@ pub(crate) fn window(window: WindowId, layout: bool) -> WindowNow {
 
     WindowNow {
         view,
+        arranged_tree,
         roster,
         numbering,
         agents,

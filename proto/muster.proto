@@ -2882,6 +2882,8 @@ message Window {
   string install = 10;
   repeated AskingEntry asking = 11;
   repeated MessageGroup groups = 12;
+  // The active tab's whole tree when zoom covers part of it and layouts was not requested.
+  ViewTree arranged_tree = 13;
 }
 
 // One tab's arrangement, as it is drawn when the tab is on screen.

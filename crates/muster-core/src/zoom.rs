@@ -79,21 +79,33 @@ impl ZoomSelection {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ZoomFocus {
     last: Option<PaneId>,
-    pending: Option<(Vec<PaneId>, Vec<PaneId>)>,
+    keyboard: Option<PaneId>,
+    pending: Option<PendingZoom>,
+    writing: Option<Vec<PaneId>>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+struct PendingZoom {
+    before: Vec<PaneId>,
+    wanted: Vec<PaneId>,
 }
 
 impl ZoomFocus {
+    fn pending_for(&self, recorded: &[PaneId]) -> Option<&PendingZoom> {
+        self.pending.as_ref().filter(|pending| {
+            pending.before == recorded
+                || pending.wanted == recorded
+                || self.writing.as_deref() == Some(recorded)
+        })
+    }
+
     pub fn zoom_filling(
         &self,
         recorded: &[PaneId],
         keyboard: Option<&PaneId>,
         tiles: &[&PaneId],
     ) -> Vec<PaneId> {
-        let wanted = self
-            .pending
-            .as_ref()
-            .filter(|(before, _)| !recorded.is_empty() || before.is_empty())
-            .map_or(recorded, |(_, wanted)| wanted);
+        let wanted = self.pending_for(recorded).map_or(recorded, |pending| &pending.wanted);
         let mut shown = normalize_zoom(wanted.to_vec(), tiles.iter().copied());
         if let Some(keyboard) = keyboard
             && !shown.is_empty()
@@ -116,26 +128,31 @@ impl ZoomFocus {
         shown: &[PaneId],
         keyboard: Option<&PaneId>,
     ) -> bool {
+        // Two windows can show the same daemon tab. Only the one that moved its keyboard
+        // writes its substitution, even if the windows show different tiles.
+        let moved = self.keyboard.as_ref().is_some_and(|previous| Some(previous) != keyboard);
+        if let Some(keyboard) = keyboard {
+            self.keyboard = Some(keyboard.clone());
+        }
         if let Some(keyboard) = keyboard.filter(|pane| shown.contains(pane)) {
             self.last = Some(keyboard.clone());
         }
-        if shown == recorded {
+        if self.pending_for(recorded).is_none() {
+            self.pending = None;
+        }
+        if shown == recorded && self.writing.is_none() {
             self.pending = None;
             return false;
         }
-        if self
-            .pending
-            .as_ref()
-            .is_some_and(|(before, wanted)| before == recorded && wanted == shown)
-        {
+        if !moved || keyboard.is_none() || self.wants(shown) {
             return false;
         }
-        self.pending = Some((recorded.to_vec(), shown.to_vec()));
+        self.expect(recorded, shown.to_vec());
         true
     }
 
     pub fn expect(&mut self, recorded: &[PaneId], requested: Vec<PaneId>) {
-        self.pending = Some((recorded.to_vec(), requested));
+        self.pending = Some(PendingZoom { before: recorded.to_vec(), wanted: requested });
     }
 
     pub fn clear(&mut self) {
@@ -143,7 +160,25 @@ impl ZoomFocus {
     }
 
     pub fn wants(&self, requested: &[PaneId]) -> bool {
-        self.pending.as_ref().is_some_and(|(_, wanted)| wanted == requested)
+        self.pending.as_ref().is_some_and(|pending| pending.wanted == requested)
+    }
+
+    pub fn begin_write(&mut self, requested: &[PaneId]) {
+        self.writing = Some(requested.to_vec());
+    }
+
+    pub fn end_write(&mut self, accepted: bool) {
+        let written = self.writing.take();
+        if accepted
+            && let Some(pending) = &mut self.pending
+            && let Some(written) = written
+        {
+            if pending.wanted == written {
+                self.pending = None;
+            } else {
+                pending.before = written;
+            }
+        }
     }
 }
 
@@ -204,6 +239,38 @@ mod tests {
         assert_eq!(focus.zoom_filling(&recorded, Some(&c), &tiles), shown);
         assert!(!focus.observe(&recorded, &shown, Some(&c)));
         assert!(!focus.observe(&shown, &shown, Some(&c)));
+    }
+
+    #[test]
+    fn returning_to_the_previous_pane_keeps_its_zoom_slot_during_a_write() {
+        let [a, b, c] = ["a", "b", "c"].map(PaneId::new);
+        let original = [a.clone(), b.clone()];
+        let away = [a.clone(), c.clone()];
+        let tiles = [&a, &b, &c];
+        let mut focus = ZoomFocus::default();
+        assert!(!focus.observe(&original, &original, Some(&b)));
+        assert!(focus.observe(&original, &away, Some(&c)));
+        focus.begin_write(&away);
+        assert_eq!(focus.zoom_filling(&original, Some(&b), &tiles), original);
+        assert!(focus.observe(&original, &original, Some(&b)));
+        assert_eq!(focus.zoom_filling(&away, Some(&b), &tiles), original);
+        assert!(!focus.observe(&away, &original, Some(&b)));
+        focus.end_write(true);
+        assert!(focus.wants(&original));
+    }
+
+    #[test]
+    fn an_external_zoom_does_not_move_this_windows_keyboard_or_start_a_write() {
+        let [a, b, c] = ["a", "b", "c"].map(PaneId::new);
+        let tiles = [&a, &b, &c];
+        let mut focus = ZoomFocus::default();
+        assert!(!focus.observe(&[], &[], Some(&b)));
+        let elsewhere = [a.clone()];
+        let shown = focus.zoom_filling(&elsewhere, Some(&b), &tiles);
+        assert_eq!(shown, std::slice::from_ref(&b));
+        assert!(!focus.observe(&elsewhere, &shown, Some(&b)));
+        let shown = focus.zoom_filling(&elsewhere, Some(&c), &tiles);
+        assert!(focus.observe(&elsewhere, &shown, Some(&c)));
     }
 
     #[test]
