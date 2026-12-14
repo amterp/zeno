@@ -640,6 +640,11 @@ test's fake clock governs them.
 refuses anything else, including `..`, an absolute path and a symlink that leaves the directory.
 `require("muster.test")` resolves to the test library, and only under `muster plugin test`.
 
+`muster watch` is the CLI condition-monitoring plugin, `muster.watch` and `muster.watch_panes`
+react to changes inside a Lua plugin, and `muster lua --watch` runs an ephemeral Lua script.
+Use `muster pane wait` to block a command until a pane matches, or `muster watch add --pane` to
+return and wake a pane by message later.
+
 Plugins can run programs with `muster.exec` and `muster.spawn`, watch a local process with
 `muster.proc.watch_pid`, and read, write or inspect local files with `muster.fs`. These calls go
 through the daemon that runs the plugin. Lua's standard libraries keep

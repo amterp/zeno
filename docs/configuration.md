@@ -942,6 +942,21 @@ every plugin again, with its store.
 default is 32. Zero refuses all new spawns. Changing this limit reloads plugins and stops their
 old spawns. An ordinary settings edit keeps a plugin's children running.
 
+The built-in `watch` plugin reads its settings at the root of `[plugins.watch]`.
+`muster docs watch` describes the command. Set `enabled = false` in that table to disable it.
+
+| Key | Default | What it controls |
+|---|---|---|
+| `max_per_pane` | `8` | Active watches owned by one pane. |
+| `max_total` | `32` | Active watches on one daemon, including detached watches. |
+| `stream_min_interval_ms` | `5000` | Minimum time between wakes from one stream. `--throttle` overrides it for that watch. |
+| `stream_buffer_lines` | `200` | Number of matching lines held while a stream waits to send its next wake. |
+| `stream_max_bytes` | `8192` | Bytes held in the same buffer, including line breaks. |
+| `unreachable_fail_after` | `"5m"` | How long a watched linked pane may be unreachable before the watch fails. `"0s"` waits indefinitely. |
+
+Edits apply live. Caps affect admission of new watches. Stream buffers and wake intervals, and the
+deadlines for lost links, take the new settings while watches are running.
+
 The built-in `stalls` plugin reads these durations at the root, under `[plugins.stalls]`. The
 group's home uses them for every member, including members on linked daemons.
 

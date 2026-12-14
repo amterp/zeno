@@ -58,6 +58,11 @@ pub const TOPICS: &[Topic] = &[
         text: include_str!("../../../docs/cli/telemetry.md"),
     },
     Topic {
+        name: "watch",
+        about: "wake when a command or pane meets a condition",
+        text: include_str!("../../../docs/cli/watch.md"),
+    },
+    Topic {
         name: "api",
         about: "the daemon's API, for a program rather than an agent; --schema prints it",
         text: include_str!("../../../docs/cli/api.md"),
