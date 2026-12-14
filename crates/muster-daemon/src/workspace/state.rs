@@ -87,6 +87,13 @@ impl WindowRecord {
     }
 
     fn check(&self) -> Result<(), Refused> {
+        let Presentation { sidebar_width, frame, .. } = &self.presentation;
+        if !sidebar_width.is_finite() || frame.is_some_and(|frame| !is_finite(frame)) {
+            return Err(Refused::NumberNotFinite(format!(
+                "window {}'s frame or sidebar width",
+                self.window_id
+            )));
+        }
         let mut seen = BTreeSet::new();
         for tab in &self.tabs {
             check_tab(tab)?;
@@ -120,7 +127,14 @@ impl WindowRecord {
     }
 }
 
+fn is_finite(frame: Frame) -> bool {
+    [frame.x, frame.y, frame.width, frame.height].iter().all(|number| number.is_finite())
+}
+
 fn check_tab(tab: &SavedTab) -> Result<(), Refused> {
+    if tab.regions.iter().any(|region| region.weight.is_some_and(|weight| !weight.is_finite())) {
+        return Err(Refused::NumberNotFinite(format!("a region's weight in tab {}", tab.id)));
+    }
     if tab.regions.iter().filter(|region| region.keyboard).count() > 1 {
         return Err(Refused::TwoKeyboardRegions(tab.id.clone()));
     }
@@ -149,12 +163,20 @@ pub(crate) enum Refused {
     NoSuchTab(TabId),
     TabListedTwice(TabId),
     TabInTwoWindows(TabId),
-    ActiveTabNotHeld { window: WindowName, tab: TabId },
+    ActiveTabNotHeld {
+        window: WindowName,
+        tab: TabId,
+    },
     FocusedWindowNotThere(WindowName),
     TwoKeyboardRegions(TabId),
     FloatListedTwice(PaneId),
     BoundsNotNumbers(PaneId),
-    BeforeNotInWindow { window: WindowName, tab: TabId },
+    /// Names what holds a number that is infinite or not a number at all.
+    NumberNotFinite(String),
+    BeforeNotInWindow {
+        window: WindowName,
+        tab: TabId,
+    },
     DaemonListedTwice(DaemonId),
     DisplayListedTwice(String),
 }
@@ -182,6 +204,9 @@ impl fmt::Display for Refused {
             }
             Refused::BoundsNotNumbers(pane) => {
                 write!(f, "the bounds of floating pane {pane} are not numbers")
+            }
+            Refused::NumberNotFinite(what) => {
+                write!(f, "{what} holds a number that is not finite")
             }
             Refused::BeforeNotInWindow { window, tab } => {
                 write!(f, "window {window} does not hold tab {tab} to put another before")
@@ -343,16 +368,26 @@ impl WorkspaceState {
             if !parts.windows.iter().any(|record| &record.window_id == window) {
                 return Err(Refused::NoSuchWindow(window.clone()));
             }
-            let moved = parts
+            let source = parts
                 .windows
                 .iter_mut()
-                .find_map(|record| record.release(tab))
+                .find(|record| record.holds(tab))
                 .ok_or_else(|| Refused::NoSuchTab(tab.clone()))?;
+            let within = &source.window_id == window;
+            if within && before == Some(tab) {
+                return Ok(());
+            }
+            // A tab moved within its window has not left it, so the window shows what it did.
+            let shown = within.then(|| source.active_tab.clone());
+            let moved = source.release(tab).ok_or_else(|| Refused::NoSuchTab(tab.clone()))?;
             let target = parts
                 .windows
                 .iter_mut()
                 .find(|record| &record.window_id == window)
                 .ok_or_else(|| Refused::NoSuchWindow(window.clone()))?;
+            if let Some(shown) = shown {
+                target.active_tab = shown;
+            }
             let index = match before {
                 Some(before) => {
                     target.tabs.iter().position(|held| &held.id == before).ok_or_else(|| {
@@ -450,6 +485,12 @@ fn check_daemons(daemons: &[Daemon]) -> Result<(), Refused> {
 }
 
 fn check_displays(displays: &[DisplayInfo]) -> Result<(), Refused> {
+    let finite = |display: &&DisplayInfo| {
+        is_finite(display.frame) && is_finite(display.visible_frame) && display.scale.is_finite()
+    };
+    if let Some(display) = displays.iter().find(|display| !finite(display)) {
+        return Err(Refused::NumberNotFinite(format!("display {}", display.display_id)));
+    }
     let mut seen = BTreeSet::new();
     match displays.iter().find(|display| !seen.insert(&display.display_id)) {
         Some(twice) => Err(Refused::DisplayListedTwice(twice.display_id.clone())),
@@ -569,6 +610,52 @@ mod tests {
             .move_tab(&TabId::new("b"), &WindowName::new("window-2"), Some(&TabId::new("d")))
             .expect("across");
         assert_eq!(tabs_of(&state, "window-2"), ["b", "d"]);
+    }
+
+    #[test]
+    fn a_tab_moved_within_its_window_leaves_the_window_showing_what_it_did() {
+        let mut state = two_windows();
+        let window = WindowName::new("window-1");
+        let (a, b) = (TabId::new("a"), TabId::new("b"));
+        let showing = state.window(&window).expect("window-1").active_tab.clone();
+        assert_eq!(showing, Some(a.clone()), "the fixture shows a");
+
+        assert_eq!(state.move_tab(&a, &window, None), Ok(true));
+        assert_eq!(*tabs_of(&state, "window-1").last().expect("tabs"), "a");
+        assert_eq!(state.window(&window).expect("window-1").active_tab, showing);
+
+        let rev = state.workspace_rev();
+        assert_eq!(state.move_tab(&a, &window, None), Ok(false), "already last");
+        assert_eq!(state.move_tab(&b, &window, Some(&b)), Ok(false), "before itself");
+        assert_eq!(state.workspace_rev(), rev);
+        assert_eq!(state.window(&window).expect("window-1").active_tab, showing);
+    }
+
+    #[test]
+    fn a_number_that_is_not_finite_is_refused_wherever_it_is() {
+        let mut state = two_windows();
+        let before = state.clone();
+        let window = WindowName::new("window-1");
+
+        let mut wide = state.window(&window).expect("window-1").clone();
+        wide.presentation.sidebar_width = f64::NAN;
+        assert!(matches!(state.put_window(wide), Err(Refused::NumberNotFinite(_))));
+
+        let mut framed = state.window(&window).expect("window-1").clone();
+        framed.presentation.frame =
+            Some(Frame { x: 0.0, y: 0.0, width: f64::INFINITY, height: 10.0 });
+        assert!(matches!(state.put_window(framed), Err(Refused::NumberNotFinite(_))));
+
+        let mut weighted = state.window(&window).expect("window-1").clone();
+        weighted.tabs[0].regions.push(SavedRegion {
+            daemon: DaemonId::new("local"),
+            weight: Some(f32::NAN),
+            pane: None,
+            keyboard: false,
+        });
+        assert!(matches!(state.put_window(weighted), Err(Refused::NumberNotFinite(_))));
+
+        assert_eq!(state, before);
     }
 
     #[test]
