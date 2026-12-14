@@ -2658,6 +2658,7 @@ public enum Core {
     case .compactPane: return "compact_pane"
     case .clearAgent_p: return "clear_agent"
     case .markUnread: return "mark_unread"
+    case .markSeen: return "mark_seen"
     case .restartAgent: return "restart_agent"
     case .reopenPane: return "reopen_pane"
     case .readClosedPanes: return "read_closed_panes"
