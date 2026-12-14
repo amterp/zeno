@@ -381,6 +381,39 @@ fn a_pane_that_cannot_start_is_refused_and_leaves_nothing_behind() {
     assert!(snapshot(&mut control).tabs.is_empty());
 }
 
+#[test]
+fn an_ssh_daemon_uses_its_default_shell_if_the_configured_one_is_missing() {
+    use muster_daemon_client::environment::SSH_DAEMON;
+    use std::os::unix::fs::PermissionsExt;
+
+    let daemon = daemon_with(&[(SSH_DAEMON, "1"), ("SHELL", "/bin/sh")]);
+    let mut control = daemon.connect();
+    let missing = daemon.root().join("missing-shell");
+    use_shell(&mut control, missing.to_str().unwrap(), proto::ShellMode::NonLogin);
+    for (pane, tab) in [("p1", "t1"), ("p2", "t2")] {
+        let out = daemon.root().join(pane);
+        let mut asked = create(pane, in_new_tab(tab));
+        asked.command = Some(format!("echo fallback > {}", out.display()));
+        make(&mut control, asked);
+        assert_eq!(written(&out), "fallback\n");
+    }
+    let log = daemon.root().join("daemon.log");
+    let log = written(&log);
+    assert_eq!(log.matches("daemon.pane.shell_gone").count(), 1, "{log}");
+
+    let configured = daemon.root().join("chosen-shell");
+    let out = daemon.root().join("chosen");
+    std::fs::write(
+        &configured,
+        format!("#!/bin/sh\necho configured > {}\nexec /bin/sh \"$@\"\n", out.display()),
+    )
+    .unwrap();
+    std::fs::set_permissions(&configured, std::fs::Permissions::from_mode(0o755)).unwrap();
+    use_shell(&mut control, configured.to_str().unwrap(), proto::ShellMode::NonLogin);
+    make(&mut control, create("p3", in_new_tab("t3")));
+    assert_eq!(written(&out), "configured\n");
+}
+
 /// Every pane after this runs `command` as its shell, in `mode`.
 fn use_shell(control: &mut Control, command: &str, mode: proto::ShellMode) {
     let shell = proto::Shell {
