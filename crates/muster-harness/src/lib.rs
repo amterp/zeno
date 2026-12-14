@@ -7,6 +7,7 @@ mod clock;
 mod control;
 mod daemon;
 mod input;
+mod readable;
 mod relay;
 mod relay_daemon;
 pub mod requests;

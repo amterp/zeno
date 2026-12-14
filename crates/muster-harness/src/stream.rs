@@ -3,10 +3,13 @@
 
 use std::os::unix::net::UnixStream;
 use std::path::Path;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use muster_daemon_proto::connection;
 use muster_daemon_proto::{self as proto, ConnectionKind, stream_message, stream_request};
+
+use crate::readable::readable_before;
+use crate::until::PATIENCE;
 
 /// A welcomed stream connection.
 #[derive(Debug)]
@@ -58,12 +61,15 @@ impl Stream {
     /// within `within`.
     #[allow(clippy::option_option)] // three answers: a message, a hang-up, or nothing yet
     pub fn next_within(&mut self, within: Duration) -> Option<Option<stream_message::Message>> {
+        if !readable_before(&self.stream, Instant::now() + within) {
+            return None;
+        }
+        // Something has arrived, and the daemon writes a frame whole, so the rest of it follows.
         // macOS refuses the option once the daemon has hung up; what it sent is still there to
         // read, and then the end.
-        let _ = self.stream.set_read_timeout(Some(within));
+        let _ = self.stream.set_read_timeout(Some(PATIENCE));
         match connection::receive::<proto::StreamMessage>(&mut self.stream) {
             Ok(Some(message)) => Some(message.message),
-            Err(error) if error.contains("timed out") || error.contains("temporarily") => None,
             Ok(None) | Err(_) => Some(None),
         }
     }
@@ -73,5 +79,40 @@ impl Stream {
     fn send(&mut self, request: stream_request::Request) {
         let _ =
             connection::send(&mut self.stream, &proto::StreamRequest { request: Some(request) });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+    use std::sync::mpsc;
+
+    use super::*;
+
+    #[test]
+    fn a_message_that_arrives_in_two_parts_is_read_whole() {
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        let mut sent = Vec::new();
+        let output = stream_message::Message::Output(vec![b'x'; 100]);
+        let message = proto::StreamMessage { message: Some(output.clone()) };
+        connection::send(&mut sent, &message).unwrap();
+        let (begun, rest) = sent.split_at(sent.len() / 2);
+        theirs.write_all(begun).unwrap();
+
+        let (said, heard) = mpsc::channel();
+        let reading = std::thread::spawn(move || {
+            let mut stream = Stream { stream: ours };
+            loop {
+                let message = stream.next_within(Duration::from_millis(10));
+                if said.send(message.clone()).is_err() || message.is_some() {
+                    return message;
+                }
+            }
+        });
+        // Long enough for the wait to run out with half the message read.
+        let early = heard.recv_timeout(Duration::from_millis(500));
+        theirs.write_all(rest).unwrap();
+        drop(theirs);
+        assert_eq!(reading.join().unwrap(), Some(Some(output)), "after {early:?}");
     }
 }

@@ -11,6 +11,7 @@ use std::time::{Duration, Instant};
 use muster_daemon_proto::connection::{self, HandshakeError};
 use muster_daemon_proto::{self as proto, ConnectionKind, control_message, request::Service};
 
+use crate::readable::readable_before;
 use crate::until::{PATIENCE, wait_over};
 
 /// A welcomed control connection.
@@ -147,13 +148,13 @@ impl Control {
 
     /// The next frame to arrive before `deadline`, keeping a log line rather than returning it.
     fn next_frame(&mut self, deadline: Instant) -> Option<Frame> {
-        let left = deadline.saturating_duration_since(Instant::now());
-        if left.is_zero() {
+        if Instant::now() >= deadline || !readable_before(&self.stream, deadline) {
             return None;
         }
+        // Something has arrived, and the daemon writes a frame whole, so the rest of it follows.
         // macOS refuses a timeout on a socket whose peer has hung up, and reading one never
         // blocks: what was sent before it hung up still arrives, then the end.
-        let _ = self.stream.set_read_timeout(Some(left));
+        let _ = self.stream.set_read_timeout(Some(PATIENCE));
         match connection::receive::<proto::ControlMessage>(&mut self.stream) {
             Ok(Some(proto::ControlMessage {
                 message: Some(control_message::Message::LogLine(line)),

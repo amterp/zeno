@@ -21,6 +21,13 @@ fn raise(flag: &std::path::Path) {
     std::fs::write(flag, "").expect("a flag file");
 }
 
+/// Waits for a stream just attached to bring its pane's screen, so that what the pane prints from
+/// now on comes as output rather than as part of that replay.
+fn until_replayed(stream: &mut Stream) {
+    let mut surface = Surface::new(80, 24);
+    surface.follow(stream, "the first replay", false, |surface| surface.replays > 0);
+}
+
 #[test]
 fn a_bridge_is_brought_to_the_pane_by_a_replay_and_then_follows_it() {
     let daemon = daemon();
@@ -350,6 +357,7 @@ fn a_bridge_that_stops_acknowledging_is_behind_after_a_grace_and_the_program_goe
         running("p1", "t1", &after(&flag, "yes | head -c 3000000; echo; echo flooded")),
     );
     let mut stream = attached(&daemon, "p1", false);
+    until_replayed(&mut stream);
     raise(&flag);
     let mut owed = 0;
     loop {
@@ -395,6 +403,7 @@ fn a_slow_bridge_crediting_in_batches_is_not_thrashed() {
         running("p1", "t1", &after(&flag, "yes | head -c 3000000; echo; echo flooded")),
     );
     let mut stream = attached(&daemon, "p1", false);
+    until_replayed(&mut stream);
     raise(&flag);
 
     let (mut received, mut credited, mut owed) = (0, 0, 0);
@@ -459,6 +468,7 @@ fn a_bridge_is_sent_the_window_it_asked_for_before_it_falls_behind() {
         make(&mut control, running("p1", "t1", &after(&flag, "yes | head -c 3000000")));
         let mut stream = Stream::connect(daemon.socket_path());
         stream.attach_with_window("p1", None, false, asked);
+        until_replayed(&mut stream);
         raise(&flag);
         let mut sent = 0;
         loop {

@@ -5,7 +5,6 @@
 //! including the events that arrived before an answer, and it runs in the test's process, apart
 //! from the daemon's, as any program using the API does.
 
-use std::os::fd::AsRawFd;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
 use std::time::{Duration, Instant};
@@ -14,6 +13,7 @@ use muster_api as api;
 use muster_api::connection::{self, HandshakeError};
 use prost::Message;
 
+use crate::readable::readable_before;
 use crate::until::{PATIENCE, wait_over};
 
 /// A welcomed API connection.
@@ -380,7 +380,7 @@ impl Api {
     }
 
     fn read(&mut self, deadline: Instant) -> Read {
-        if !self.readable_before(deadline) {
+        if !readable_before(&self.stream, deadline) {
             return Read::TimedOut;
         }
         // Something has arrived, and the daemon writes a frame whole, so the rest of it follows.
@@ -394,23 +394,6 @@ impl Api {
                 Err(error) => panic!("a {}-byte frame did not decode: {error}", frame.len()),
             },
             Ok(None) | Err(_) => Read::HungUp,
-        }
-    }
-
-    /// Whether the socket has something to read, the end included, before `deadline`.
-    fn readable_before(&self, deadline: Instant) -> bool {
-        loop {
-            let left = deadline.saturating_duration_since(Instant::now());
-            let ms = i32::try_from(left.as_millis()).unwrap_or(i32::MAX);
-            let mut watched =
-                libc::pollfd { fd: self.stream.as_raw_fd(), events: libc::POLLIN, revents: 0 };
-            // SAFETY: `watched` is one valid pollfd, for the length given.
-            match unsafe { libc::poll(&raw mut watched, 1, ms) } {
-                0 => return false,
-                -1 if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted => {
-                }
-                _ => return true,
-            }
         }
     }
 }
