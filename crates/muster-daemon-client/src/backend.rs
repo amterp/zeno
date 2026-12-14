@@ -83,13 +83,17 @@ impl DaemonBackend {
         &self,
         request: session_request::Request,
     ) -> Result<PluginActionStep, Refusal> {
-        let answer =
-            self.ask(Service::Session(proto::SessionRequest { request: Some(request) })).map_err(
-                |refusal| match refusal.detail().strip_prefix(proto::PLUGIN_ACTION_UNKNOWN) {
+        let answer = self
+            .ask_within(
+                Service::Session(proto::SessionRequest { request: Some(request) }),
+                proto::PLUGIN_RUN_PATIENCE,
+            )
+            .map_err(|refusal| {
+                match refusal.detail().strip_prefix(proto::PLUGIN_ACTION_UNKNOWN) {
                     Some(detail) => Refusal::Unanswered { detail: detail.to_string(), made: None },
                     None => refusal,
-                },
-            )?;
+                }
+            })?;
         let unreadable = |detail: &str| Refusal::Unanswered { detail: detail.into(), made: None };
         match answer.detail {
             Some(answer::Detail::PluginActionOutcome(outcome)) => {

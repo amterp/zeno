@@ -3,7 +3,7 @@ use muster_daemon_proto as proto;
 use muster_lua::command::{CommandSpec, RunsOn};
 use muster_lua::runtime::{Call, Caller};
 
-use super::{ASK_TIMED_OUT, Asked, actions};
+use super::{Asked, actions, answer_timed_out};
 use crate::api::Cause;
 use crate::session::{Reply, Shared};
 
@@ -117,7 +117,7 @@ pub(crate) fn control(shared: &Shared, mut asked: Invocation) -> Reply {
         return reply;
     }
     let answer = shared.plugins.ask(Asked::RunCommand(asked));
-    if answer.reason == ASK_TIMED_OUT { unknown(&answer.reason) } else { answer }
+    if answer_timed_out(&answer.reason) { unknown(&answer.reason) } else { answer }
 }
 
 pub(crate) fn check_local_target(shared: &Shared, asked: &Invocation) -> Result<(), Reply> {

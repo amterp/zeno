@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
@@ -11,7 +12,9 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto as proto;
 use muster_lua::command::RunsOn;
-use muster_lua::host::{Kind, Machine, Observation, PluginId, PluginIdentity, Settings, Subject};
+use muster_lua::host::{
+    ExecId, ExecResult, Kind, Machine, Observation, PluginId, PluginIdentity, Settings, Subject,
+};
 use muster_lua::loader::{Layer, Manifest, PluginSource};
 use muster_lua::runtime::{Health, LoadOutcome, PluginStatus, Stopped};
 use muster_lua::{Limits, Runtime};
@@ -19,7 +22,7 @@ use muster_lua::{Limits, Runtime};
 use super::host::{DaemonHost, PluginClock};
 use super::pushed::{Code, Push, Rejected};
 use super::store::FilePluginStore;
-use super::{Asked, Feed, Started};
+use super::{Asked, Feed, Started, WorkerSender};
 use crate::clock::{self, Moment};
 use crate::session::{Reply, Shared};
 use crate::settle::Round;
@@ -50,6 +53,7 @@ pub(crate) enum ToWorker {
         reply: Sender<Reply>,
         /// The plugins the asker stopped, which the worker releases once it has answered.
         interrupting: super::Interrupting,
+        waits_exec: Arc<AtomicBool>,
     },
     /// Loads a push that has been written as the generation that runs.
     Load {
@@ -72,6 +76,10 @@ pub(crate) enum ToWorker {
     },
     /// An intent's `intent.done`, for the one plugin that submitted it.
     Completed(Observation),
+    ExecFinished {
+        id: ExecId,
+        result: ExecResult,
+    },
     /// Answers to banners plugins here raised in groups `home`, another machine, keeps. `all`
     /// says these are every answer `home` holds for this machine's plugins.
     BannerAnswers {
@@ -97,6 +105,7 @@ impl std::fmt::Debug for ToWorker {
             ToWorker::Resume => "Resume",
             ToWorker::Stop { .. } => "Stop",
             ToWorker::Completed(_) => "Completed",
+            ToWorker::ExecFinished { .. } => "ExecFinished",
             ToWorker::BannerAnswers { .. } => "BannerAnswers",
             ToWorker::CarryBannerAnswer(_) => "CarryBannerAnswer",
             ToWorker::ConnectionClosed(_) => "ConnectionClosed",
@@ -106,6 +115,7 @@ impl std::fmt::Debug for ToWorker {
 
 pub(super) struct Starting {
     pub(super) shared: Weak<Shared>,
+    pub(super) sender: WorkerSender,
     pub(super) feed: Arc<Feed>,
     pub(super) state: PathBuf,
     pub(super) builtin: PathBuf,
@@ -136,6 +146,7 @@ impl Unreadable {
 /// Who asked for a run of an action or a command.
 struct Asker {
     reply: Sender<Reply>,
+    waits_exec: Arc<AtomicBool>,
     /// The control connection that shows the person a question, if one asked.
     connection: Option<u64>,
     /// Whether a command was run, which answers under its own detail.
@@ -152,6 +163,7 @@ enum Phase {
 
 struct Worker {
     runtime: Runtime,
+    exec: Option<Arc<super::exec::Pool>>,
     cause: Arc<std::sync::Mutex<Option<crate::api::Cause>>>,
     action_revision: u64,
     group_defaults_revision: u64,
@@ -259,6 +271,7 @@ fn mark_loading(runtime: &mut Runtime, mark: &Path) {
 pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     let Starting {
         shared,
+        sender,
         feed,
         state,
         builtin,
@@ -290,7 +303,9 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     }
     let clock = Arc::new(PluginClock::new());
     let cause = Arc::new(std::sync::Mutex::new(None));
+    let exec = Arc::new(super::exec::Pool::start(sender));
     let host = DaemonHost {
+        exec: Arc::clone(&exec),
         shared: shared.clone(),
         machine: machine_of(&shared),
         verbs,
@@ -304,6 +319,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     mark_loading(&mut runtime, &state.with_file_name(LOADING));
     let mut worker = Worker {
         runtime,
+        exec: Some(exec),
         cause,
         action_revision: 0,
         group_defaults_revision: 0,
@@ -766,9 +782,9 @@ impl Worker {
     fn take(&mut self, message: ToWorker) {
         match message {
             ToWorker::Wake => {}
-            ToWorker::Ask { asked, reply, interrupting } => {
+            ToWorker::Ask { asked, reply, interrupting, waits_exec } => {
                 let loads = matches!(asked, Asked::Enable(_) | Asked::Disable { .. });
-                let answer = |worker: &mut Worker| worker.answer(asked, &reply);
+                let answer = |worker: &mut Worker| worker.answer(asked, &reply, waits_exec);
                 self.carry_out(&reply, &interrupting, loads, answer);
             }
             ToWorker::Load { push, rejected, reply, interrupting } => {
@@ -811,6 +827,15 @@ impl Worker {
                     self.resync(0, None);
                 }
             }
+            ToWorker::ExecFinished { id, result } => {
+                if let Some(exec) = &self.exec {
+                    exec.finished(id);
+                }
+                if self.phase == Phase::Serving {
+                    self.runtime.exec_finished(id, result);
+                    self.publish();
+                }
+            }
             ToWorker::Completed(done) => match self.phase {
                 Phase::Serving => self.runtime.deliver(done),
                 Phase::Quiesced => self.held.push(done),
@@ -847,6 +872,7 @@ impl Worker {
                 }
             }
             ToWorker::Stop { save } => {
+                self.runtime.stop_execs();
                 if save {
                     self.save_everything();
                 }
@@ -897,6 +923,9 @@ impl Worker {
                 return Some(Reply::refused("the action asked a caller that cannot be asked"));
             }
             (Ran::Waits(run), _) => {
+                if self.runtime.waiting_on_exec(run) {
+                    asker.waits_exec.store(true, Ordering::Release);
+                }
                 self.waiting.insert(run, asker);
                 return None;
             }
@@ -922,6 +951,7 @@ impl Worker {
         window_closed: bool,
         connection: u64,
         reply: &Sender<Reply>,
+        waits_exec: Arc<AtomicBool>,
     ) -> Option<Reply> {
         if self.prompts.get(&id) != Some(&connection) {
             return Some(Reply::refused(
@@ -943,12 +973,25 @@ impl Worker {
         } else {
             self.runtime.answer_prompt(id, answer)
         };
-        self.ran(ran, Asker { reply: reply.clone(), connection: Some(connection), command: false })
+        self.ran(
+            ran,
+            Asker {
+                reply: reply.clone(),
+                waits_exec,
+                connection: Some(connection),
+                command: false,
+            },
+        )
     }
 
     /// The answer to a request, or none for one whose handler waits on an intent: its asker is
     /// kept, and answered once the handler has gone on.
-    fn answer(&mut self, asked: Asked, reply: &Sender<Reply>) -> Option<Reply> {
+    fn answer(
+        &mut self,
+        asked: Asked,
+        reply: &Sender<Reply>,
+        waits_exec: Arc<AtomicBool>,
+    ) -> Option<Reply> {
         match asked {
             Asked::RunAction(asked) => {
                 let call = match asked.call() {
@@ -962,17 +1005,23 @@ impl Worker {
                 };
                 *poison::lock(&self.cause, "daemon.plugin.action_cause") = None;
                 let connection = asked.connection;
-                self.ran(ran, Asker { reply: reply.clone(), connection, command: false })
+                self.ran(
+                    ran,
+                    Asker { reply: reply.clone(), waits_exec, connection, command: false },
+                )
             }
             Asked::AnswerPrompt { id, answer, window_closed, connection } => {
-                self.answer_prompt(id, answer, window_closed, connection, reply)
+                self.answer_prompt(id, answer, window_closed, connection, reply, waits_exec)
             }
             Asked::RunCommand(asked) => {
                 let call = asked.call();
                 *poison::lock(&self.cause, "daemon.plugin.command_cause") = asked.cause;
                 let ran = self.runtime.start_command(&asked.argv, &call);
                 *poison::lock(&self.cause, "daemon.plugin.command_cause") = None;
-                self.ran(ran, Asker { reply: reply.clone(), connection: None, command: true })
+                self.ran(
+                    ran,
+                    Asker { reply: reply.clone(), waits_exec, connection: None, command: true },
+                )
             }
             other => Some(self.answer_now(other)),
         }
@@ -1401,6 +1450,7 @@ end)
         let runtime =
             Runtime::new(Box::new(RestoredHost), clock, Box::new(store.clone()), Limits::default());
         let mut worker = Worker {
+            exec: None,
             runtime,
             cause,
             action_revision: 0,
@@ -1480,6 +1530,7 @@ muster.watch_panes({ "pane.facts", "pane.session" }, {}, function() record("watc
         let runtime =
             Runtime::new(Box::new(RestoredHost), clock, Box::new(store.clone()), Limits::default());
         let mut worker = Worker {
+            exec: None,
             runtime,
             cause,
             action_revision: 0,

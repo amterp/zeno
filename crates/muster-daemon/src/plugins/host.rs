@@ -7,8 +7,8 @@ use std::time::Duration;
 use muster_core::diagnostics::poison;
 
 use muster_lua::host::{
-    Bound, Called, Clock, Host, Intent, JsonMap, Machine, MachineStatus, PanePlacement, PluginId,
-    PluginIdentity, Publication, RecordPane, Refused, SystemClock, World,
+    Bound, Called, Clock, Exec, ExecId, Host, Intent, IoFailure, JsonMap, Machine, MachineStatus,
+    PanePlacement, PluginId, PluginIdentity, Publication, RecordPane, Refused, SystemClock, World,
 };
 
 use crate::clock::{self, Moment};
@@ -50,11 +50,20 @@ pub(super) struct DaemonHost {
     pub(super) shared: Weak<Shared>,
     pub(super) machine: Machine,
     pub(super) verbs: Arc<Verbs>,
+    pub(super) exec: Arc<super::exec::Pool>,
     pub(super) clock: Arc<dyn Clock>,
     pub(super) cause: Arc<Mutex<Option<crate::api::Cause>>>,
 }
 
 impl Host for DaemonHost {
+    fn exec(&self, plugin: &PluginIdentity, id: ExecId, exec: Exec) -> Result<(), IoFailure> {
+        self.exec.submit(plugin, id, exec)
+    }
+
+    fn cancel_exec(&self, id: ExecId) {
+        self.exec.cancel(id);
+    }
+
     fn world(&self) -> World {
         let Some(shared) = self.shared.upgrade() else { return World::default() };
         // One lock at a time, each let go before the next is taken.

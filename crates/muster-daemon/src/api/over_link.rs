@@ -722,6 +722,11 @@ impl Carrier for Follower {
             }
             pending.waiting.insert(correlation.clone(), Waiting { answer, cause });
         }
+        let patience = if carried.is_some() {
+            proto::PLUGIN_RUN_PATIENCE.saturating_sub(Duration::from_secs(5))
+        } else {
+            CARRYING
+        };
         let frame = proto::ApiFrame {
             channel: self.channel,
             yours: false,
@@ -733,11 +738,11 @@ impl Carrier for Follower {
             self.pending().waiting.remove(&correlation);
             return Err(Lost::NotSent(format!("it could not be sent over the link: {error}")));
         }
-        match answered.recv_timeout(CARRYING) {
+        match answered.recv_timeout(patience) {
             Ok(answer) => Ok(answer),
             Err(RecvTimeoutError::Timeout) => {
                 self.pending().waiting.remove(&correlation);
-                Err(Lost::Unknown(format!("it was sent and no answer came within {CARRYING:?}")))
+                Err(Lost::Unknown(format!("it was sent and no answer came within {patience:?}")))
             }
             Err(RecvTimeoutError::Disconnected) => Err(Lost::Unknown(
                 "it was sent and the link to that machine ended before its answer came".to_string(),

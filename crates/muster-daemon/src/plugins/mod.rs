@@ -10,6 +10,7 @@
 
 pub(crate) mod actions;
 pub(crate) mod commands;
+mod exec;
 mod host;
 pub(crate) use host::banner_answer;
 mod observe;
@@ -52,6 +53,7 @@ const QUEUE: usize = 4096;
 /// How long a request waits for the worker's answer. A handler runs to its own budget, so this
 /// is reached only by a worker stuck in native code or a long queue of timers.
 const ASKING: Duration = Duration::from_secs(30);
+const ASKING_EXEC: Duration = muster_lua::host::MAX_EXEC_TIMEOUT.saturating_add(ASKING);
 
 /// How long a handoff waits for the worker to stop and hand over every plugin's state.
 const QUIESCING: Duration = Duration::from_secs(5);
@@ -90,6 +92,13 @@ pub(crate) const BUILTIN_COMMANDS: &[&str] = &[];
 
 pub(crate) const ASK_TIMED_OUT: &str =
     "this daemon's plugins did not answer within 30 s; the queued request's outcome is unknown";
+
+const EXEC_TIMED_OUT: &str =
+    "this daemon's plugin did not finish its handler after waiting on exec; its outcome is unknown";
+
+pub(crate) fn answer_timed_out(reason: &str) -> bool {
+    matches!(reason, ASK_TIMED_OUT | EXEC_TIMED_OUT)
+}
 
 pub(crate) const NOT_STARTED: &str = "this daemon has not started its plugins yet, which it does \
     as it begins to serve; ask again in a moment";
@@ -467,6 +476,7 @@ impl Plugins {
             carried,
             interrupts: Arc::clone(&self.interrupts),
             round: self.round.clone(),
+            sender: self.sender.clone(),
         };
         let entry = self.round.start();
         let spawned = std::thread::Builder::new().name("plugins".to_string()).spawn(move || {
@@ -518,16 +528,28 @@ impl Plugins {
         let interrupting = Interrupting::of(&asked);
         interrupting.stop(&self.interrupts);
         let (reply, answer) = mpsc::channel();
-        if let Err(unsent) = self.sender.send(ToWorker::Ask { asked, reply, interrupting }) {
+        let waits_exec = Arc::new(AtomicBool::new(false));
+        if let Err(unsent) = self.sender.send(ToWorker::Ask {
+            asked,
+            reply,
+            interrupting,
+            waits_exec: Arc::clone(&waits_exec),
+        }) {
             if let ToWorker::Ask { interrupting, .. } = unsent.0 {
                 interrupting.release(&self.interrupts);
             }
             return Reply::refused(STOPPED);
         }
-        answer.recv_timeout(ASKING).unwrap_or_else(|_| match turning_off {
-            Some(plugin) => self.turn_off_at_next_start(&plugin),
-            None => Reply::refused(ASK_TIMED_OUT),
-        })
+        match answer.recv_timeout(ASKING) {
+            Ok(answer) => answer,
+            Err(mpsc::RecvTimeoutError::Timeout) if waits_exec.load(Ordering::Acquire) => answer
+                .recv_timeout(ASKING_EXEC.saturating_sub(ASKING))
+                .unwrap_or_else(|_| Reply::refused(EXEC_TIMED_OUT)),
+            Err(_) => turning_off.as_deref().map_or_else(
+                || Reply::refused(ASK_TIMED_OUT),
+                |plugin| self.turn_off_at_next_start(plugin),
+            ),
+        }
     }
 
     /// Takes what an app pushed: checks it and writes it as the generation that runs, on this

@@ -158,7 +158,7 @@ pub(crate) fn control(shared: &Shared, mut asked: Invocation) -> Reply {
 /// answer in time may still run, so it is reported as unknown rather than refused.
 pub(crate) fn ask(shared: &Shared, asked: Asked) -> Reply {
     let answer = shared.plugins.ask(asked);
-    if answer.reason == super::ASK_TIMED_OUT {
+    if super::answer_timed_out(&answer.reason) {
         return Reply::refused(format!("{}{}", proto::PLUGIN_ACTION_UNKNOWN, answer.reason));
     }
     answer

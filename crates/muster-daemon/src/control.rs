@@ -694,18 +694,19 @@ pub(crate) fn serve(
             Handled::ReopenConversation(starting) => locked().reopen_conversation(*starting),
             Handled::Read(reading) => reading.read(),
             Handled::Capture(capturing) => capturing.capture(),
-            Handled::Plugin(asked) => match asked.over(outbox.id) {
-                crate::plugins::Asked::RunAction(asked) => {
-                    crate::plugins::actions::control(shared, asked)
-                }
-                crate::plugins::Asked::RunCommand(asked) => {
-                    crate::plugins::commands::control(shared, asked)
-                }
-                asked @ crate::plugins::Asked::AnswerPrompt { .. } => {
-                    crate::plugins::actions::ask(shared, asked)
-                }
-                asked => shared.plugins.ask(asked),
-            },
+            Handled::Plugin(asked)
+                if matches!(
+                    asked,
+                    crate::plugins::Asked::RunAction(_)
+                        | crate::plugins::Asked::RunCommand(_)
+                        | crate::plugins::Asked::AnswerPrompt { .. }
+                ) =>
+            {
+                let answered = Answered::after(request.id, name, received, lock);
+                run_plugin_later(shared, &outbox, asked.over(outbox.id), &reader_ended, answered);
+                continue;
+            }
+            Handled::Plugin(asked) => shared.plugins.ask(asked),
             Handled::PushPlugins(set) => shared.plugins.push(*set),
             Handled::PluginLog(reading) => reading.read(),
             Handled::Schedule(asked) => shared.schedules.ask(shared, *asked),
@@ -1177,6 +1178,36 @@ fn answer_later(shared: &Arc<Shared>, outbox: &Outbox, restarting: Restarting, a
 
 /// Starts a pane on a thread of its own, and answers once it is placed. Without a thread the
 /// start is refused, which leaves a reopened pane remembered as it was.
+fn run_plugin_later(
+    shared: &Arc<Shared>,
+    outbox: &Outbox,
+    asked: crate::plugins::Asked,
+    reader_ended: &Arc<AtomicBool>,
+    answered: Answered,
+) {
+    use crate::plugins::{Asked, actions, commands};
+
+    let started = std::thread::Builder::new().name("plugin-call".to_string()).spawn({
+        let (shared, outbox) = (Arc::clone(shared), outbox.clone());
+        let reader_ended = Arc::clone(reader_ended);
+        move || {
+            let reply = match asked {
+                Asked::RunAction(asked) => actions::control(&shared, asked),
+                Asked::RunCommand(asked) => commands::control(&shared, asked),
+                asked => actions::ask(&shared, asked),
+            };
+            if reader_ended.load(Ordering::Acquire) {
+                shared.plugins.connection_closed(outbox.id);
+            }
+            answer(&shared.lock(), &outbox, reply, answered);
+        }
+    });
+    if let Err(error) = started {
+        let reply = Reply::refused(format!("could not run the plugin request: {error}"));
+        answer(&shared.lock(), outbox, reply, answered);
+    }
+}
+
 fn start_later(shared: &Arc<Shared>, outbox: &Outbox, starting: Box<Starting>, answered: Answered) {
     let slot = Arc::new(Mutex::new(Some(starting)));
     let started = std::thread::Builder::new().name("start".to_string()).spawn({

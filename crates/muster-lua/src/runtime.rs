@@ -2845,6 +2845,15 @@ impl Runtime {
         finished
     }
 
+    pub fn waiting_on_exec(&self, run: u64) -> bool {
+        self.running().any(|loaded| {
+            loaded
+                .parked
+                .iter()
+                .any(|parked| parked.running.run == run && matches!(parked.waits, Waits::Exec(_)))
+        })
+    }
+
     /// Resumes the handler waiting on the ending an `intent.ended` tells of, with the intent as
     /// it ended.
     fn resume_awaiting(&mut self, observation: &Observation, ended: Option<Operation>) {

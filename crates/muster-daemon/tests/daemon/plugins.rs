@@ -2492,3 +2492,176 @@ fn an_action_and_a_command_that_await_a_verb_answer_once_it_ends() {
     };
     assert_eq!((outcome.exit, outcome.stdout.as_str()), (0, "done line"), "{outcome:?}");
 }
+
+const EXEC_MANIFEST: &str = r#"
+name = "fixture"
+version = "1.2.0"
+api = "0.5"
+
+[settings]
+exec_concurrency = { type = "int", optional = true }
+exec_timeout_ms = { type = "int", optional = true }
+"#;
+
+const EXEC_INIT: &str = r#"
+local home = muster.machine.home
+muster.action("run", { title = "Run" }, function()
+  local result = muster.exec({"/bin/sh", home .. "/fixture", "one argument"}, {
+    cwd = home, stdin = "input", env = { FIXTURE = "env" }, max_output_bytes = 12
+  })
+  return { json = result }
+end)
+muster.action("timeout", { title = "Timeout" }, function()
+  local result = muster.exec({"/bin/sh", home .. "/long"}, {cwd = home, timeout_ms = 500})
+  return { json = result }
+end)
+muster.action("long", { title = "Long" }, function()
+  return { json = muster.exec({"/bin/sh", home .. "/long"}, {cwd = home}) }
+end)
+muster.action("ping", { title = "Ping" }, function() return "pong" end)
+"#;
+
+fn with_exec_plugin() -> Daemon {
+    let files: &[(&str, &str)] = &[("plugin.toml", EXEC_MANIFEST), ("init.lua", EXEC_INIT)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    let home = daemon.root().join("home");
+    std::fs::write(
+        home.join("fixture"),
+        r#"input=$(/bin/cat)
+test -f "./fixture" || exit 2
+printf '%s|%s|%s' "$1" "$input" "$FIXTURE"
+printf 'stderr is longer than twelve bytes' >&2
+exit 7
+"#,
+    )
+    .unwrap();
+    std::fs::write(
+        home.join("long"),
+        r#"trap '' TERM
+printf '%s\n' "$$" > child.pid
+/bin/sleep 30 &
+wait
+"#,
+    )
+    .unwrap();
+    let mut control = daemon.connect();
+    expect(
+        &mut control,
+        session(S::SetPlugins(proto::session_request::SetPlugins {
+            settings_json: r#"{"plugins":{"fixture":{"exec_concurrency":1}}}"#.into(),
+            ..Default::default()
+        })),
+        proto::Outcome::Done,
+    );
+    daemon
+}
+
+fn exec_action(name: &str) -> proto::request::Service {
+    session(S::RunPluginAction(proto::RunPluginAction {
+        action: format!("fixture.{name}"),
+        ..Default::default()
+    }))
+}
+
+fn exec_outcome(answer: proto::Answer) -> proto::PluginActionOutcome {
+    match answer.detail {
+        Some(proto::answer::Detail::PluginActionOutcome(outcome)) => outcome,
+        other => panic!("expected a plugin action outcome, got {other:?}: {}", answer.reason),
+    }
+}
+
+fn exec_json(answer: proto::Answer) -> Value {
+    let outcome = exec_outcome(answer);
+    let json = outcome.json.as_deref().unwrap_or_else(|| panic!("no JSON in {outcome:?}"));
+    serde_json::from_str(json).unwrap()
+}
+
+fn next_exec_answer(control: &mut Control) -> proto::Answer {
+    until_some("the next exec reply", || {
+        match control.next_message(std::time::Duration::from_millis(50)) {
+            Some(proto::control_message::Message::Answer(answer)) => Some(answer),
+            _ => None,
+        }
+    })
+}
+
+#[test]
+fn exec_passes_argv_stdin_and_env_and_caps_each_output() {
+    let daemon = with_exec_plugin();
+    let result = exec_json(daemon.connect().ask(exec_action("run")).answer);
+    assert_eq!(result["exit_code"], 7);
+    assert_eq!(result["ok"], false);
+    assert_eq!(result["stdout"], "one argument");
+    assert_eq!(result["stderr"], "stderr is lo");
+    assert_eq!(result["stdout_truncated"], true);
+    assert_eq!(result["stderr_truncated"], true);
+    assert_eq!(result["timed_out"], false);
+    assert!(result["duration_ms"].is_u64(), "{result:?}");
+}
+
+#[test]
+fn exec_times_out_while_the_group_holds_the_pipes_open() {
+    let daemon = with_exec_plugin();
+    let mut control = daemon.connect();
+    let request = control.send(exec_action("timeout"));
+    let result = next_exec_answer(&mut control);
+    assert_eq!(result.id, request);
+    let result = exec_json(result);
+    assert_eq!(result["timed_out"], true);
+    assert_eq!(result["signal"], libc::SIGKILL);
+}
+
+#[test]
+fn exec_wait_leaves_control_responsive_and_disable_reaps_the_child() {
+    let daemon = with_exec_plugin();
+    let mut control = daemon.connect();
+    let running = control.send(exec_action("long"));
+    let pid = until_some("the subprocess to start", || {
+        let bytes = std::fs::read_to_string(daemon.root().join("home/child.pid")).ok()?;
+        bytes.trim().parse::<i32>().ok().filter(|pid| *pid > 1)
+    });
+    let ping = control.send(exec_action("ping"));
+    let reply = next_exec_answer(&mut control);
+    assert_eq!(reply.id, ping);
+    assert_eq!(exec_outcome(reply).stdout, "pong");
+    let limit = control.send(exec_action("long"));
+    let reply = next_exec_answer(&mut control);
+    assert_eq!(reply.id, limit);
+    assert_eq!(exec_json(reply)["reason"], "exec_limit");
+
+    let _ = control
+        .send(session(S::DisablePlugin(DisablePlugin { name: "fixture".into(), all_user: false })));
+    let result = until_some("the cancelled caller's reply", || {
+        let reply = next_exec_answer(&mut control);
+        (reply.id == running).then_some(reply)
+    });
+    assert_eq!(exec_json(result)["reason"], "cancelled");
+    until_some("the cancelled process to be reaped", || {
+        // SAFETY: signal zero only checks whether the fixture's PID exists.
+        let gone = unsafe { libc::kill(pid, 0) } == -1;
+        gone.then_some(())
+    });
+}
+
+#[test]
+fn exec_handoff_answers_the_waiter_and_reaps_the_old_child() {
+    let mut daemon = with_exec_plugin();
+    let mut control = daemon.connect();
+    let running = control.send(exec_action("long"));
+    let pid = until_some("the subprocess to start", || {
+        let bytes = std::fs::read_to_string(daemon.root().join("home/child.pid")).ok()?;
+        bytes.trim().parse::<i32>().ok().filter(|pid| *pid > 1)
+    });
+    let answer = daemon.replace(None);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    let reply = next_exec_answer(&mut control);
+    assert_eq!(reply.id, running);
+    assert_eq!(exec_outcome(reply.clone()).exit, 75);
+    assert_eq!(exec_json(reply)["reason"], "handoff");
+    until_some("the old daemon's subprocess to be reaped", || {
+        // SAFETY: signal zero only checks whether the fixture's PID exists.
+        let gone = unsafe { libc::kill(pid, 0) } == -1;
+        gone.then_some(())
+    });
+}

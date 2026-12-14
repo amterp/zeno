@@ -38,6 +38,9 @@ pub const CANCEL_ALREADY_TYPED: &str = "already_typed";
 /// A control refusal carrying an action result that could not be learned.
 pub const PLUGIN_ACTION_UNKNOWN: &str = "plugin action outcome unknown: ";
 
+/// A slow plugin run can wait up to five minutes for a subprocess.
+pub const PLUGIN_RUN_PATIENCE: std::time::Duration = std::time::Duration::from_secs(340);
+
 include!(concat!(env!("OUT_DIR"), "/muster.daemon.rs"));
 
 macro_rules! redact_resume_debug {

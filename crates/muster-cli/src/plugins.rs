@@ -206,10 +206,21 @@ fn ask_since(
     {
         return Err(Trouble::Refused(refused));
     }
+    use daemon_proto::session_request::Request as S;
+    let runs_handler = matches!(request, S::RunPluginAction(_) | S::RunPluginCommand(_));
     let service = daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
         request: Some(request),
     });
-    windowless::answered(stream, &target.socket, service)
+    if runs_handler {
+        windowless::answered_within(
+            stream,
+            &target.socket,
+            service,
+            daemon_proto::PLUGIN_RUN_PATIENCE,
+        )
+    } else {
+        windowless::answered(stream, &target.socket, service)
+    }
 }
 
 fn request_of(task: &PluginTask) -> daemon_proto::session_request::Request {

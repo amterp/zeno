@@ -434,7 +434,7 @@ pub(super) fn run_action(
     correlation: String,
     asked: api::RunPluginAction,
 ) {
-    use crate::plugins::{ASK_TIMED_OUT, Asked, actions::Invocation};
+    use crate::plugins::{Asked, actions::Invocation, answer_timed_out};
 
     let (who, caller_pane, interactive) =
         called_by(caller, &correlation, asked.caller_pane.clone());
@@ -508,7 +508,7 @@ pub(super) fn run_action(
                         ..api::Answer::default()
                     }
                 }
-                _ if reply.reason == ASK_TIMED_OUT => api::Answer {
+                _ if answer_timed_out(&reply.reason) => api::Answer {
                     correlation,
                     outcome: api::Outcome::Unknown.into(),
                     reason: reply.reason,
@@ -632,7 +632,7 @@ pub(super) fn run_command(
     correlation: String,
     asked: api::RunPluginCommand,
 ) {
-    use crate::plugins::{ASK_TIMED_OUT, Asked, commands};
+    use crate::plugins::{Asked, answer_timed_out, commands};
 
     // Taken first, so a refusal leaves no carried call behind for the channel to hold.
     let (who, caller_pane, _) = called_by(caller, &correlation, asked.caller_pane.clone());
@@ -678,7 +678,7 @@ pub(super) fn run_command(
                         ..api::Answer::default()
                     }
                 }
-                _ if reply.reason == ASK_TIMED_OUT => api::Answer {
+                _ if answer_timed_out(&reply.reason) => api::Answer {
                     correlation,
                     outcome: api::Outcome::Unknown.into(),
                     reason: reply.reason,
