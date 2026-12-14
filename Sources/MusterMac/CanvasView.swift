@@ -208,6 +208,12 @@ final class CanvasView: NSView, PaneContent {
     return nil
   }
 
+  /// Whether a right-click over this pane belongs to its page rather than to Muster's pane
+  /// menu: a page allowed the network gets WebKit's own menu, with Copy and Inspect Element.
+  var pageTakesContextMenu: Bool {
+    displayed?.policy.allowNetwork == true && errorLabel.isHidden && !browser.view.isHidden
+  }
+
   func contains(_ view: NSView?) -> Bool {
     guard let view else { return false }
     return view === self || view.isDescendant(of: self)

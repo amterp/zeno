@@ -2,6 +2,70 @@ import AppKit
 import CryptoKit
 import WebKit
 
+/// The dialogs a page allowed the network may raise, each answered through `done`. Behind a
+/// protocol because a sheet needs a window on screen, which no test has.
+@MainActor
+protocol CanvasDialogs {
+  func alert(_ message: String, in window: NSWindow?, done: @escaping @MainActor () -> Void)
+  func confirm(_ message: String, in window: NSWindow?, done: @escaping @MainActor (Bool) -> Void)
+  func prompt(
+    _ message: String, defaultText: String?, in window: NSWindow?,
+    done: @escaping @MainActor (String?) -> Void)
+  func chooseFiles(
+    multiple: Bool, directories: Bool, in window: NSWindow?,
+    done: @escaping @MainActor ([URL]?) -> Void)
+}
+
+/// Sheets on the pane's window. A page in no window is answered as if the person dismissed
+/// the dialog, since there is nowhere to ask.
+struct SheetCanvasDialogs: CanvasDialogs {
+  func alert(_ message: String, in window: NSWindow?, done: @escaping @MainActor () -> Void) {
+    guard let window else { return done() }
+    let alert = NSAlert()
+    alert.messageText = message
+    alert.beginSheetModal(for: window) { _ in done() }
+  }
+
+  func confirm(_ message: String, in window: NSWindow?, done: @escaping @MainActor (Bool) -> Void) {
+    guard let window else { return done(false) }
+    let alert = NSAlert()
+    alert.messageText = message
+    alert.addButton(withTitle: "OK")
+    alert.addButton(withTitle: "Cancel")
+    alert.beginSheetModal(for: window) { done($0 == .alertFirstButtonReturn) }
+  }
+
+  func prompt(
+    _ message: String, defaultText: String?, in window: NSWindow?,
+    done: @escaping @MainActor (String?) -> Void
+  ) {
+    guard let window else { return done(nil) }
+    let alert = NSAlert()
+    alert.messageText = message
+    alert.addButton(withTitle: "OK")
+    alert.addButton(withTitle: "Cancel")
+    let field = NSTextField(string: defaultText ?? "")
+    field.frame = NSRect(x: 0, y: 0, width: 260, height: 24)
+    alert.accessoryView = field
+    alert.window.initialFirstResponder = field
+    alert.beginSheetModal(for: window) {
+      done($0 == .alertFirstButtonReturn ? field.stringValue : nil)
+    }
+  }
+
+  func chooseFiles(
+    multiple: Bool, directories: Bool, in window: NSWindow?,
+    done: @escaping @MainActor ([URL]?) -> Void
+  ) {
+    guard let window else { return done(nil) }
+    let panel = NSOpenPanel()
+    panel.allowsMultipleSelection = multiple
+    panel.canChooseDirectories = directories
+    panel.canChooseFiles = true
+    panel.beginSheetModal(for: window) { done($0 == .OK ? panel.urls : nil) }
+  }
+}
+
 @MainActor
 final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUIDelegate {
   private final class CanvasWebView: WKWebView {
@@ -73,6 +137,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   }
 
   let view = NSView(frame: .zero)
+  private let dialogs: any CanvasDialogs
   private let world = WKContentWorld.world(name: "Muster Canvas")
   private var webView: WKWebView?
   private var policy: CanvasPolicy?
@@ -91,6 +156,10 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   var onLink: ((UInt64, URL) -> Void)?
   var onBlockedNavigation: ((URL?) -> Void)?
   var onContentLost: ((CanvasDocumentVersion) -> Void)?
+
+  init(dialogs: any CanvasDialogs = SheetCanvasDialogs()) {
+    self.dialogs = dialogs
+  }
 
   private static let linkMessage = "musterCanvasLink"
   static let scheme = "muster-canvas"
@@ -239,7 +308,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   /// page kept off the network, the ways a document sends something out without a script.
   private static func documentScript(token: String, policy: CanvasPolicy) -> String {
     let offline = """
-      for (const type of ["drop", "dragover", "submit"]) {
+      for (const type of ["contextmenu", "drop", "dragover", "submit"]) {
         window.addEventListener(type, event => event.preventDefault(), true);
       }
       window.addEventListener("DOMContentLoaded", () => {
@@ -290,8 +359,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
 
       window.addEventListener("click", interceptLink, true);
       window.addEventListener("auxclick", interceptLink, true);
-      window.addEventListener("contextmenu", event => event.preventDefault(), true);
-      \(policy.allowNetwork ? "" : offline)
+        \(policy.allowNetwork ? "" : offline)
       """
   }
 
@@ -405,12 +473,19 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     return nil
   }
 
+  /// Whether `webView` shows a page that may ask the person something. Only a page allowed
+  /// the network may: for any other, a dialog is answered as dismissed without being shown.
+  private func asksThePerson(_ webView: WKWebView) -> Bool {
+    webView === self.webView && policy?.allowNetwork == true
+  }
+
   func webView(
     _ webView: WKWebView, runJavaScriptAlertPanelWithMessage message: String,
     initiatedByFrame frame: WKFrameInfo,
     completionHandler: @escaping @MainActor @Sendable () -> Void
   ) {
-    completionHandler()
+    guard asksThePerson(webView) else { return completionHandler() }
+    dialogs.alert(message, in: webView.window, done: completionHandler)
   }
 
   func webView(
@@ -418,7 +493,8 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     initiatedByFrame frame: WKFrameInfo,
     completionHandler: @escaping @MainActor @Sendable (Bool) -> Void
   ) {
-    completionHandler(false)
+    guard asksThePerson(webView) else { return completionHandler(false) }
+    dialogs.confirm(message, in: webView.window, done: completionHandler)
   }
 
   func webView(
@@ -426,7 +502,8 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     defaultText: String?, initiatedByFrame frame: WKFrameInfo,
     completionHandler: @escaping @MainActor @Sendable (String?) -> Void
   ) {
-    completionHandler(nil)
+    guard asksThePerson(webView) else { return completionHandler(nil) }
+    dialogs.prompt(prompt, defaultText: defaultText, in: webView.window, done: completionHandler)
   }
 
   func webView(
@@ -434,7 +511,19 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     initiatedByFrame frame: WKFrameInfo,
     completionHandler: @escaping @MainActor @Sendable ([URL]?) -> Void
   ) {
-    completionHandler(nil)
+    guard asksThePerson(webView) else { return completionHandler(nil) }
+    dialogs.chooseFiles(
+      multiple: parameters.allowsMultipleSelection, directories: parameters.allowsDirectories,
+      in: webView.window, done: completionHandler)
+  }
+
+  /// No canvas gets the camera or the microphone, and none is asked about.
+  func webView(
+    _ webView: WKWebView, requestMediaCapturePermissionFor origin: WKSecurityOrigin,
+    initiatedByFrame frame: WKFrameInfo, type: WKMediaCaptureType,
+    decisionHandler: @escaping @MainActor @Sendable (WKPermissionDecision) -> Void
+  ) {
+    decisionHandler(.deny)
   }
 
   func scrollPosition() async -> NSPoint? {

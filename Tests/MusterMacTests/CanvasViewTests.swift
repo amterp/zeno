@@ -408,6 +408,48 @@ struct CanvasViewTests {
     #expect(browser.loads.map(\.revision) == [1, 2, 3])
   }
 
+  @Test("a right-click is Muster's pane menu unless the page shown is allowed the network")
+  func rightClickFollowsThePolicy() async throws {
+    var unrestricted = canvasPolicy
+    unrestricted.allowNetwork = true
+    for (policy, asksMuster) in [(canvasPolicy, 1), (unrestricted, 0)] {
+      let source = TestCanvasSource()
+      let browser = TestCanvasBrowser()
+      let canvas = makeCanvas(source, browser)
+      defer { canvas.tearDown() }
+      let bounds = NSRect(x: 0, y: 0, width: 400, height: 300)
+      let window = KeyboardWindow(
+        contentRect: bounds, styleMask: [.titled], backing: .buffered, defer: true)
+      canvas.frame = bounds
+      try #require(window.contentView).addSubview(canvas)
+      var clicks = 0
+      var menus = 0
+      canvas.onClick = { clicks += 1 }
+      // No menu to show, so nothing pops up: being asked for one is what is counted.
+      canvas.onMenu = {
+        menus += 1
+        return nil
+      }
+      let rightClick = try #require(
+        NSEvent.mouseEvent(
+          with: .rightMouseDown, location: NSPoint(x: 200, y: 150), modifierFlags: [],
+          timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+          clickCount: 1, pressure: 1))
+
+      // Before any page is shown there is no page to take the click.
+      #expect(!canvas.pageTakesContextMenu)
+      await until("the initial page request") { source.requested == [1] }
+      try source.answer(
+        1,
+        with: CanvasPage(revision: 1, kind: .html, title: nil, html: "", policy: policy))
+      await until("the displayed page") { !browser.view.isHidden }
+      window.sendEvent(rightClick)
+      #expect(clicks == 1, "the click focuses the pane either way")
+      #expect(menus == asksMuster)
+      #expect(canvas.pageTakesContextMenu == (asksMuster == 0))
+    }
+  }
+
   @Test("window key routing follows the canvas's actual first responder")
   func keysFollowAppKitFocus() async throws {
     let source = TestCanvasSource()

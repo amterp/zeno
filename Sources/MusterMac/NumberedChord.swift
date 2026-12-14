@@ -114,6 +114,7 @@ public final class KeyboardWindow: NSWindow {
         guard event.type == .rightMouseDown || event.modifierFlags.contains(.control) else {
           return false
         }
+        if let canvas = view as? CanvasView, canvas.pageTakesContextMenu { return false }
         if let menu = content.onMenu?() { NSMenu.popUpContextMenu(menu, with: event, for: view) }
         return true
       }

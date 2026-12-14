@@ -227,6 +227,48 @@ struct CanvasWebKitTests {
     }
   }
 
+  @Test("only an unrestricted page's dialogs reach the person")
+  func dialogsFollowThePolicy() async throws {
+    let html = """
+      <script>
+      const result = document.documentElement.dataset;
+      alert("saved");
+      result.confirmed = String(confirm("discard?"));
+      result.prompted = String(prompt("name?", "untitled"));
+      </script>
+      """
+    let asked = RecordingDialogs()
+    let unrestricted = try await LoadedCanvas(html: html, row: .unrestricted, dialogs: asked)
+    defer { unrestricted.close() }
+    #expect(asked.calls == ["alert saved", "confirm discard?", "prompt name? untitled"])
+    #expect(try await unrestricted.read("document.documentElement.dataset.confirmed") == "true")
+    #expect(try await unrestricted.read("document.documentElement.dataset.prompted") == "typed")
+
+    let unasked = RecordingDialogs()
+    let offline = try await LoadedCanvas(html: html, row: .offline, dialogs: unasked)
+    defer { offline.close() }
+    #expect(unasked.calls.isEmpty)
+    #expect(try await offline.read("document.documentElement.dataset.confirmed") == "false")
+    #expect(try await offline.read("document.documentElement.dataset.prompted") == "null")
+  }
+
+  @Test("only a page kept off the network has its context menu taken from it")
+  func contextMenuFollowsThePolicy() async throws {
+    let html = """
+      <p id="x">Text</p>
+      <script>
+      const event = new MouseEvent("contextmenu", {bubbles: true, cancelable: true});
+      x.dispatchEvent(event);
+      document.documentElement.dataset.taken = String(event.defaultPrevented);
+      </script>
+      """
+    for (row, taken) in [(LoadedCanvas.Row.unrestricted, "false"), (.offline, "true")] {
+      let canvas = try await LoadedCanvas(html: html, row: row)
+      defer { canvas.close() }
+      #expect(try await canvas.read("document.documentElement.dataset.taken") == taken, "\(row)")
+    }
+  }
+
   /// The rows with every permission off: an HTML page under `no-scripts`, and a Markdown or
   /// image page under any setting, which is a page Muster built from a file nobody vetted.
   @Test(
@@ -417,8 +459,11 @@ private struct LoadedCanvas {
     try await self.init(html: html, row: scripts ? .offline : .nothing)
   }
 
-  init(html: String, row: Row, kind: CanvasPage.Kind = .html) async throws {
-    let browser = WKCanvasBrowser()
+  init(
+    html: String, row: Row, kind: CanvasPage.Kind = .html,
+    dialogs: any CanvasDialogs = RecordingDialogs()
+  ) async throws {
+    let browser = WKCanvasBrowser(dialogs: dialogs)
     let seen = Seen()
     browser.onBlockedNavigation = { seen.refused.append($0?.absoluteString ?? "nil") }
     browser.onLink = { _, url in seen.opened.append(url.absoluteString) }
@@ -455,6 +500,38 @@ private struct LoadedCanvas {
 
   func close() {
     browser.tearDown()
+  }
+}
+
+/// Answers each dialog at once, as a person agreeing would, and keeps what was asked.
+@MainActor
+private final class RecordingDialogs: CanvasDialogs {
+  var calls: [String] = []
+
+  func alert(_ message: String, in window: NSWindow?, done: @escaping @MainActor () -> Void) {
+    calls.append("alert \(message)")
+    done()
+  }
+
+  func confirm(_ message: String, in window: NSWindow?, done: @escaping @MainActor (Bool) -> Void) {
+    calls.append("confirm \(message)")
+    done(true)
+  }
+
+  func prompt(
+    _ message: String, defaultText: String?, in window: NSWindow?,
+    done: @escaping @MainActor (String?) -> Void
+  ) {
+    calls.append("prompt \(message) \(defaultText ?? "nil")")
+    done("typed")
+  }
+
+  func chooseFiles(
+    multiple: Bool, directories: Bool, in window: NSWindow?,
+    done: @escaping @MainActor ([URL]?) -> Void
+  ) {
+    calls.append("files")
+    done(nil)
   }
 }
 
