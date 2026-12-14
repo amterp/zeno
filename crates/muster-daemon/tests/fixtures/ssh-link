@@ -25,8 +25,16 @@ case "$operation" in
 esac
 
 # A command over the master runs here, in the far machine's home, when a test names one; the
-# far machine is this one.
+# far machine is this one. The first environment query of a test that makes a `hold` file under
+# MUSTER_TEST_HELD_QUERY waits until that file is gone, then answers with a home of its own.
 if [ "$master" != yes ]; then
+    held="$MUSTER_TEST_HELD_QUERY"
+    if [ "$2" = env ] && [ -n "$held" ] && [ -e "$held/hold" ] && mkdir "$held/waiting" 2>/dev/null
+    then
+        while [ -e "$held/hold" ]; do sleep 0.02; done
+        : > "$held/answered"
+        HOME="$held/home" exec env
+    fi
     if [ -n "$MUSTER_TEST_FAR_HOME" ] && [ "$#" -gt 1 ]; then
         shift
         HOME="$MUSTER_TEST_FAR_HOME" exec /bin/sh -c "$*"

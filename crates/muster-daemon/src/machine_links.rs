@@ -765,7 +765,6 @@ impl Worker {
     }
 
     fn connect(self: &Arc<Self>, shared: &Arc<Shared>, paths: &Paths) -> Result<(), Failure> {
-        let claim = paths.claim()?;
         let machine = &self.machine;
         let (far_socket, managed) = if let Some(socket) = &machine.socket {
             (socket.clone(), None)
@@ -777,9 +776,12 @@ impl Worker {
             let socket = installed.socket.to_string_lossy().into_owned();
             (socket, Some(Managed { installed, environment }))
         };
+        // Asking for the environment can take as long as ssh's connect timeout and cannot be
+        // cancelled, so the lock is taken after it, and never by a worker replaced meanwhile.
         if self.stopped() {
             return Ok(());
         }
+        let claim = paths.claim()?;
         let forward = Forward {
             host: machine.host.clone(),
             options: machine.options.clone(),

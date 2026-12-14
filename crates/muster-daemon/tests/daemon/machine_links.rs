@@ -1110,9 +1110,40 @@ impl ManagedLink {
                 ("PATH", &path),
                 ("MUSTER_TEST_SSH_LOG", log.to_str().unwrap()),
                 ("MUSTER_TEST_FAR_HOME", far_home.to_str().unwrap()),
+                ("MUSTER_TEST_HELD_QUERY", far.root().join("held-query").to_str().unwrap()),
             ],
         );
         ManagedLink { far, near }
+    }
+
+    /// Reconnects while the link's first environment query hangs, and returns the link the second
+    /// connection made once it is up, with that query still hanging.
+    fn reconnected_while_connecting(&self, control: &mut Control) -> proto::MachineLinkInfo {
+        let held = self.far.root().join("held-query");
+        std::fs::create_dir(&held).unwrap();
+        std::fs::write(held.join("hold"), "").unwrap();
+        self.configure(None);
+        until("the query to hang", || held.join("waiting").exists(), String::new);
+
+        reconnect(control, "devenv", proto::Outcome::Done);
+
+        machine_link(control, "devenv")
+    }
+
+    /// Lets the hanging query answer, and gives the connection that asked time to act on it.
+    fn answer_held_query(&self) {
+        let held = self.far.root().join("held-query");
+        std::fs::remove_file(held.join("hold")).unwrap();
+        until("the query to answer", || held.join("answered").exists(), String::new);
+        // Proving a negative: a connection goes on within milliseconds of its answer.
+        std::thread::sleep(Duration::from_millis(500));
+    }
+
+    fn masters_opened(&self) -> usize {
+        std::fs::read_to_string(self.far.root().join("ssh-calls"))
+            .unwrap_or_default()
+            .lines()
+            .count()
     }
 
     fn far_home(&self) -> PathBuf {
@@ -1355,4 +1386,38 @@ fn reconnecting_tries_a_refused_login_again() {
     reconnect(&mut control, "auth", proto::Outcome::Done);
     refused(&mut control, 2);
     reconnect(&mut control, "elsewhere", proto::Outcome::NotThere);
+}
+
+#[test]
+fn reconnecting_does_not_wait_for_a_connection_still_being_made() {
+    let link = ManagedLink::start(&[]);
+    let mut control = link.near.connect();
+    let made = link.reconnected_while_connecting(&mut control);
+    let far_home = link.far_home().join(".muster").to_string_lossy().into_owned();
+    assert_eq!(made.remote_home.as_deref(), Some(far_home.as_str()));
+    let master = std::fs::read_to_string(&made.control_socket).expect("the stand-in's master");
+
+    link.answer_held_query();
+
+    assert_eq!(link.masters_opened(), 1, "the replaced connection opened a master");
+    assert_eq!(std::fs::read_to_string(&made.control_socket).ok(), Some(master));
+    assert_eq!(machine_link(&mut control, "devenv"), made);
+    assert_eq!(links(&mut control)["devenv"].state, "connected");
+}
+
+/// Taking the lock ends whatever master is at the link's socket, so a connection that was replaced
+/// must not take it even when nothing else holds it.
+#[test]
+fn a_connection_replaced_before_it_was_made_takes_no_lock() {
+    let link = ManagedLink::start(&[]);
+    let mut control = link.near.connect();
+    let made = link.reconnected_while_connecting(&mut control);
+    set(&mut control, vec![], false);
+    let lock = Path::new(&made.control_socket).with_extension("lock");
+    std::fs::remove_file(&lock).expect("the second connection's lock");
+
+    link.answer_held_query();
+
+    assert!(!lock.exists(), "the replaced connection took the link's lock");
+    assert_eq!(link.masters_opened(), 1);
 }
