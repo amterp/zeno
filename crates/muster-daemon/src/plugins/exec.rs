@@ -1,6 +1,8 @@
 use std::collections::{HashMap, VecDeque};
+use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
+use std::os::unix::ffi::OsStringExt;
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -16,10 +18,17 @@ use super::{ToWorker, WorkerSender};
 
 const POLL_INTERVAL: Duration = Duration::from_millis(25);
 const TERM_GRACE: Duration = Duration::from_secs(2);
+const LOGIN_TIMEOUT: Duration = Duration::from_secs(2);
+const LOGIN_CAPTURE_BYTES: usize = 1024 * 1024;
+const LOGIN_MARKER: &[u8] = b"\0muster-login-environment\0";
+const LOGIN_CAPTURE: &str = "printf '\\000muster-login-environment\\000'; exec /usr/bin/env -0";
+
+type Environment = Vec<(OsString, OsString)>;
 
 pub(super) struct Pool {
     shared: Arc<Shared>,
     workers: Vec<JoinHandle<()>>,
+    environment: Mutex<Arc<Environment>>,
 }
 
 #[derive(Default)]
@@ -43,6 +52,7 @@ struct Active {
 struct Job {
     id: ExecId,
     request: Exec,
+    environment: Arc<Environment>,
     accepted: Instant,
     cancelled: Arc<AtomicBool>,
 }
@@ -67,7 +77,11 @@ impl Pool {
                 }
             }
         }
-        Self { shared, workers }
+        Self { shared, workers, environment: Mutex::new(Arc::new(login_environment())) }
+    }
+
+    pub(super) fn set_environment(&self, environment: Environment) {
+        *poison::lock(&self.environment, "plugin.exec.environment") = Arc::new(environment);
     }
 
     pub(super) fn submit(
@@ -79,6 +93,7 @@ impl Pool {
         if self.workers.is_empty() {
             return Err(IoFailure::new("exec_unavailable"));
         }
+        let environment = Arc::clone(&poison::lock(&self.environment, "plugin.exec.environment"));
         let mut state = poison::lock(&self.shared.state, "plugin.exec");
         let active = state.active.values().filter(|job| &job.plugin == plugin).count();
         if active >= request.concurrency || state.active.len() >= self.workers.len() {
@@ -88,7 +103,13 @@ impl Pool {
         state
             .active
             .insert(id, Active { plugin: plugin.clone(), cancelled: Arc::clone(&cancelled) });
-        state.queued.push_back(Job { id, request, accepted: Instant::now(), cancelled });
+        state.queued.push_back(Job {
+            id,
+            request,
+            environment,
+            accepted: Instant::now(),
+            cancelled,
+        });
         self.shared.ready.notify_one();
         Ok(())
     }
@@ -133,6 +154,50 @@ impl Drop for Pool {
     }
 }
 
+pub(super) fn login_environment() -> Environment {
+    let inherited = std::env::vars_os().collect();
+    resolve_login(&inherited).unwrap_or(inherited)
+}
+
+fn resolve_login(inherited: &Environment) -> Option<Environment> {
+    let shell = crate::pty::default_shell(inherited);
+    let capture = Job {
+        id: 0,
+        request: Exec {
+            argv: vec![shell, "-l".to_owned(), "-c".to_owned(), LOGIN_CAPTURE.to_owned()],
+            cwd: None,
+            env: Default::default(),
+            stdin: Vec::new(),
+            timeout: LOGIN_TIMEOUT,
+            max_output_bytes: LOGIN_CAPTURE_BYTES,
+            concurrency: 1,
+        },
+        environment: Arc::new(inherited.clone()),
+        accepted: Instant::now(),
+        cancelled: Arc::new(AtomicBool::new(false)),
+    };
+    let result = execute(&capture);
+    if !result.ok || result.stdout_truncated {
+        return None;
+    }
+    parse_environment(&result.stdout)
+}
+
+fn parse_environment(stdout: &[u8]) -> Option<Environment> {
+    // Login profiles sometimes print notices. Read only the NUL-framed env output.
+    let start = stdout.windows(LOGIN_MARKER.len()).rposition(|part| part == LOGIN_MARKER)?;
+    let entries = stdout[start + LOGIN_MARKER.len()..].strip_suffix(b"\0")?;
+    entries
+        .split(|byte| *byte == 0)
+        .map(|entry| {
+            let split = entry.iter().position(|byte| *byte == b'=').filter(|split| *split > 0)?;
+            let key = OsString::from_vec(entry[..split].to_vec());
+            let value = OsString::from_vec(entry[split + 1..].to_vec());
+            Some((key, value))
+        })
+        .collect()
+}
+
 fn execute(job: &Job) -> ExecResult {
     let mut result = ExecResult::default();
     match run(job, &mut result) {
@@ -163,6 +228,8 @@ fn run(job: &Job, result: &mut ExecResult) -> io::Result<Option<ExitStatus>> {
     let mut command = Command::new(&request.argv[0]);
     command
         .args(&request.argv[1..])
+        .env_clear()
+        .envs(job.environment.iter().map(|(key, value)| (key, value)))
         .envs(&request.env)
         .process_group(0)
         .stdin(if request.stdin.is_empty() { Stdio::null() } else { Stdio::piped() })

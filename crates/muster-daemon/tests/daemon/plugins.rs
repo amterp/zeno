@@ -2665,3 +2665,79 @@ fn exec_handoff_answers_the_waiter_and_reaps_the_old_child() {
         gone.then_some(())
     });
 }
+
+#[test]
+fn exec_uses_refreshed_login_path_and_falls_back_when_the_probe_times_out() {
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let scratch =
+        Cleanup(std::env::temp_dir().join(format!("muster-login-{}", std::process::id())));
+    let shell = scratch.0.join("login-shell");
+    let bin = scratch.0.join("bin");
+    let phase = scratch.0.join("phase");
+    std::fs::create_dir_all(&scratch.0).unwrap();
+    muster_harness::write_script(
+        &bin.join("muster-login-fixture"),
+        "printf '%s:%s' \"$PROFILE\" \"$OVERRIDE\"",
+    );
+    muster_harness::write_script(
+        &shell,
+        r#"
+case "$1" in
+  -l) shift ;;
+  *) exit 9 ;;
+esac
+PROFILE=$(/bin/cat "$LOGIN_PHASE")
+test "$PROFILE" != hung || exec /bin/sleep 20
+PATH="$LOGIN_FIXTURES:$PATH"
+OVERRIDE=profile
+export PATH PROFILE OVERRIDE
+printf 'a login profile can print a notice\n'
+exec /bin/sh "$@"
+"#,
+    );
+    std::fs::write(&phase, "initial").unwrap();
+    let files: &[(&str, &str)] = &[
+        ("plugin.toml", MANIFEST),
+        (
+            "init.lua",
+            r#"
+muster.action("run", { title = "Run" }, function()
+  return { json = muster.exec({"muster-login-fixture"}, {env = {OVERRIDE = "given"}}) }
+end)
+"#,
+        ),
+    ];
+    let daemon = Daemon::start_with_plugins_and_environment(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("fixture", files)],
+        &[
+            ("SHELL", shell.to_str().unwrap()),
+            ("PATH", "/usr/bin:/bin"),
+            ("LOGIN_FIXTURES", bin.to_str().unwrap()),
+            ("LOGIN_PHASE", phase.to_str().unwrap()),
+        ],
+    );
+    let mut control = daemon.connect();
+    assert_eq!(exec_json(control.ask(exec_action("run")).answer)["stdout"], "initial:given");
+
+    let reload = |control: &mut Control| {
+        expect(
+            control,
+            session(S::SetPlugins(proto::session_request::SetPlugins::default())),
+            proto::Outcome::Done,
+        );
+    };
+    std::fs::write(&phase, "refreshed").unwrap();
+    reload(&mut control);
+    assert_eq!(exec_json(control.ask(exec_action("run")).answer)["stdout"], "refreshed:given");
+
+    std::fs::write(&phase, "hung").unwrap();
+    reload(&mut control);
+    assert_eq!(exec_json(control.ask(exec_action("run")).answer)["reason"], "not_found");
+}

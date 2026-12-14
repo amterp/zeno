@@ -608,11 +608,18 @@ impl Plugins {
             );
             return Err(format!("the pushed plugins could not be written: {error}"));
         }
+        let environment = exec::login_environment();
         let push = Arc::new(push);
         let interrupting = Interrupting::Replaced(code.run(Arc::clone(&push)));
         interrupting.stop(&self.interrupts);
         let (reply, answer) = mpsc::channel();
-        let load = ToWorker::Load { push, rejected, reply, interrupting: interrupting.clone() };
+        let load = ToWorker::Load {
+            push,
+            rejected,
+            reply,
+            interrupting: interrupting.clone(),
+            environment,
+        };
         if self.sender.send(load).is_err() {
             interrupting.release(&self.interrupts);
             return Err(STOPPED.to_string());

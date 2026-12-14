@@ -61,6 +61,7 @@ pub(crate) enum ToWorker {
         rejected: Vec<Rejected>,
         reply: Sender<Reply>,
         interrupting: super::Interrupting,
+        environment: Vec<(std::ffi::OsString, std::ffi::OsString)>,
     },
     CommandTarget {
         argv: Vec<String>,
@@ -787,8 +788,13 @@ impl Worker {
                 let answer = |worker: &mut Worker| worker.answer(asked, &reply, waits_exec);
                 self.carry_out(&reply, &interrupting, loads, answer);
             }
-            ToWorker::Load { push, rejected, reply, interrupting } => {
-                let load = |worker: &mut Worker| Some(worker.load_push(push, rejected));
+            ToWorker::Load { push, rejected, reply, interrupting, environment } => {
+                let load = |worker: &mut Worker| {
+                    if let Some(exec) = &worker.exec {
+                        exec.set_environment(environment);
+                    }
+                    Some(worker.load_push(push, rejected))
+                };
                 self.carry_out(&reply, &interrupting, true, load);
             }
             ToWorker::CommandTarget { argv, caller_pane, reply } => {

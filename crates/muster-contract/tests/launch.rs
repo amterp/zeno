@@ -139,9 +139,30 @@ fn the_app_as_it_ships_paints_every_pane() {
         format!("[[schedule]]\nid = 'nightly'\ncron = '{cron}'\ncommand = ['/usr/bin/true']\n")
     };
     std::fs::write(&included, schedule("0 3 * * *")).unwrap();
+    muster_harness::write_script(
+        &scratch.home().join("login-bin/muster-contract-program"),
+        "printf login-path",
+    );
+    std::fs::write(scratch.home().join(".zprofile"), "export PATH=\"$HOME/login-bin:$PATH\"\n")
+        .unwrap();
+    std::fs::write(
+        scratch.muster_home().join("init.lua"),
+        r#"
+muster.action("login-path", { title = "Login PATH" }, function()
+  local result = muster.exec({ "muster-contract-program" })
+  return { text = result.stdout, stderr = result.error or result.stderr, exit = result.ok and 0 or 1 }
+end)
+"#,
+    ).unwrap();
 
-    let mut app = Running::start(&bundled_app(), &scratch, &[("PATH", LAUNCHD_PATH)], &[]);
+    let mut app = Running::start(
+        &bundled_app(),
+        &scratch,
+        &[("PATH", LAUNCHD_PATH), ("SHELL", "/bin/zsh")],
+        &[],
+    );
     app.until_settled();
+    expect_login_path(&scratch);
     // While the app runs, since once it quits a daemon it spawned is launchd's child as well.
     let daemon_parent = of(&read_log(&app.log), "daemon.started")
         .find_map(|record| field(record, "daemon_pid"))
@@ -208,6 +229,35 @@ fn the_app_as_it_ships_paints_every_pane() {
     expect_nothing_wrong(&records, &[]);
     expect_every_pane_painted(&records);
     expect_no_daemon_left(&scratch);
+}
+
+fn expect_login_path(scratch: &Scratch) {
+    use muster_daemon_proto::session_request::Request as S;
+    use muster_harness::requests::session;
+
+    let socket = proto::install::socket_path(&scratch.muster_home());
+    let mut control = muster_harness::Control::connect(&socket);
+    until_within(
+        "the bundle's Lua action catalog",
+        LAUNCH_PATIENCE,
+        || {
+            let reply = control.ask(session(S::ListPluginActions(proto::ListPluginActions {})));
+            matches!(reply.answer.detail, Some(proto::answer::Detail::PluginActions(actions))
+                if actions.actions.iter().any(|action| action.id == "user.login-path"))
+        },
+        || "the bundle never loaded init.lua".to_string(),
+    );
+    let request = session(S::RunPluginAction(proto::RunPluginAction {
+        action: "user.login-path".into(),
+        ..Default::default()
+    }));
+    let reply = control.ask(request);
+    match reply.answer.detail {
+        Some(proto::answer::Detail::PluginActionOutcome(outcome)) => {
+            assert_eq!((outcome.exit, outcome.stdout.as_str()), (0, "login-path"), "{outcome:?}");
+        }
+        other => panic!("the bundle did not return an exec result: {other:?}"),
+    }
 }
 
 #[test]
