@@ -1368,7 +1368,8 @@ impl Session {
                         || new_dialog
                         || (!again && before.agent_state() != proto::AgentState::Blocked))
                 {
-                    pane.episodes.block(record, true, new_dialog, clock::now_ms());
+                    let opening_at_ms = pane.episodes.opening_at(record, clock::now_ms());
+                    pane.episodes.block(record, true, new_dialog, opening_at_ms);
                     terminal.block = record.block.map(|block| Block {
                         since_ms: block.since_ms,
                         notice: BlockNotice::Unsent,

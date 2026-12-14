@@ -103,6 +103,7 @@ pub(super) fn sync_episodes(pane: &mut Pane, manifests: Option<&Manifests>, now_
     if !starting && (!has_agent || state != proto::PaneState::Unknown) {
         pane.episodes.established(record, terminal.io.turn_serial());
     }
+    let opening_at_ms = pane.episodes.opening_at(record, now_ms);
     let was_at_rest = record.rest.is_some();
     let at_rest = !starting
         && record.unread_input.is_none()
@@ -111,7 +112,7 @@ pub(super) fn sync_episodes(pane: &mut Pane, manifests: Option<&Manifests>, now_
         } else {
             terminal.has_shell_in_foreground()
         };
-    pane.episodes.rest(record, at_rest, now_ms);
+    pane.episodes.rest(record, at_rest, opening_at_ms);
     if at_rest && !was_at_rest {
         record.compacting_itself = false;
     }
@@ -119,7 +120,7 @@ pub(super) fn sync_episodes(pane: &mut Pane, manifests: Option<&Manifests>, now_
         record,
         state == proto::PaneState::Blocked || terminal.answering,
         false,
-        now_ms,
+        opening_at_ms,
     );
     let turn_changed = has_agent
         && pane.episodes.turn(

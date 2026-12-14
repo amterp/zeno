@@ -163,9 +163,18 @@ pub(crate) struct Episodes {
     posts_generation: u64,
     last_post_turn: Option<u64>,
     recovered: Option<Saved>,
+    /// The date of the state that was last looked at for what it opens.
+    state_seen_ms: Option<u64>,
 }
 
 impl Episodes {
+    /// When whatever opens now began: with the pane's state, if that is new, which was dated a
+    /// moment before `now_ms` was read.
+    pub(crate) fn opening_at(&mut self, pane: &proto::Pane, now_ms: u64) -> u64 {
+        let seen_ms = std::mem::replace(&mut self.state_seen_ms, pane.state_since_ms);
+        pane.state_since_ms.filter(|_| pane.state_since_ms != seen_ms).unwrap_or(now_ms)
+    }
+
     pub(crate) fn saved(&self, pane: &proto::Pane, carry_posts: bool) -> Saved {
         let recovering = self.recovered.as_ref();
         Saved {
@@ -235,6 +244,7 @@ impl Episodes {
             last_post_turn: posts.last_post_turn,
             sampled_turn: turn_serial,
             work_before_turn,
+            state_seen_ms: pane.state_since_ms,
             ..Self::default()
         };
         if let Some(unread) = &mut pane.unread_input {
@@ -254,6 +264,7 @@ impl Episodes {
             let state = pane.shown_state();
             if state as i32 == saved.state {
                 pane.state_since_ms = saved.state_since_ms.or(pane.state_since_ms);
+                self.state_seen_ms = pane.state_since_ms;
                 if pane.turn.is_some() {
                     self.sampled_turn = turn_serial;
                 }
@@ -496,6 +507,26 @@ mod tests {
         let second = pane.block.unwrap();
         assert_eq!(second.since_ms, first.since_ms);
         assert_eq!(second.number, first.number + 1);
+    }
+
+    #[test]
+    fn what_a_new_state_opens_has_the_states_date_and_nothing_else_does() {
+        let mut episodes = Episodes::default();
+        let mut pane = proto::Pane { state_since_ms: Some(20), ..proto::Pane::default() };
+        assert_eq!(episodes.opening_at(&pane, 21), 20);
+        assert_eq!(episodes.opening_at(&pane, 30), 30, "the state it had before");
+        pane.state_since_ms = Some(40);
+        assert_eq!(episodes.opening_at(&pane, 41), 40);
+        pane.state_since_ms = None;
+        assert_eq!(episodes.opening_at(&pane, 50), 50, "a state nobody saw begin");
+
+        pane.state_since_ms = Some(60);
+        let saved = episodes.saved(&pane, true);
+        let mut adopted = Episodes::handoff(&saved, &mut pane, 0, None, 70);
+        assert_eq!(adopted.opening_at(&pane, 71), 71, "a state carried through a handoff");
+        let mut restored = Episodes::restore(saved, &mut pane);
+        restored.established(&mut pane, 0);
+        assert_eq!(restored.opening_at(&pane, 80), 80, "a state carried through a restart");
     }
 
     #[test]
