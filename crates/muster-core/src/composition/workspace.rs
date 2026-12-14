@@ -581,7 +581,7 @@ mod tests {
 
         assert_eq!(placement(recorded, &[laptop.clone(), beside.clone()]), recorded);
 
-        let alone = placement(recorded, &[laptop.clone()]);
+        let alone = placement(recorded, std::slice::from_ref(&laptop));
         assert_eq!(alone, Frame { x: 350.0, y: 215.0, width: 900.0, height: 600.0 });
 
         assert_eq!(placement(recorded, &[laptop, beside]), recorded);
@@ -593,7 +593,7 @@ mod tests {
         // All but its bottom edge is above the screen: the bar, at the low edge of y, is not on it.
         let recorded = Frame { x: 100.0, y: -500.0, width: 900.0, height: 600.0 };
 
-        assert_ne!(placement(recorded, &[laptop.clone()]), recorded);
+        assert_ne!(placement(recorded, std::slice::from_ref(&laptop)), recorded);
 
         // The mirror image, hanging off the bottom, keeps its bar on the screen and stays.
         let hanging = Frame { x: 100.0, y: 800.0, width: 900.0, height: 600.0 };

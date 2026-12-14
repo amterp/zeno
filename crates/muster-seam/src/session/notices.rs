@@ -26,7 +26,7 @@ use super::{
     clipboard_writes_allowed, conversation, health, human_noticed, now_ms, partners, publish,
     raise_problem, reconcile, release_closed_forwards, report_again, requiet_every_helper,
     requiet_helpers_of, restore_late, settle_what_every_window_shows, ssh_latency, submit,
-    unconfirmed_panes,
+    unconfirmed_panes, workspace_sync,
 };
 
 /// Notes which window showed a pane its daemon has just said it remembers closing. Asked before
@@ -123,6 +123,9 @@ pub(super) fn announce(daemon: &DaemonId, notice: Notice) {
         }
         Notice::Changed(change @ Change::PaneTitleChanged) => {
             return publish::publish_title_change(change.kind());
+        }
+        Notice::Changed(Change::WorkspaceChanged) => {
+            return workspace_sync::heard(daemon, false);
         }
         Notice::Changed(change) => {
             if let Change::TabAdded(tab) | Change::TabRelabelled(tab) | Change::TabRecolored(tab) =
@@ -258,6 +261,7 @@ fn announce_bootstrap(daemon: &DaemonId, changes: Vec<Change>, unreadable: usize
     tell_closed_parents();
     share_callsigns();
     unconfirmed_panes::seen(daemon);
+    workspace_sync::heard(daemon, true);
     // A pane closed and reopened while this window was away is the same pane to the snapshot,
     // and no removal of it is reported.
     cancel_closed_images(daemon);

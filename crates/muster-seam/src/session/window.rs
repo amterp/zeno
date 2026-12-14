@@ -10,7 +10,7 @@ use muster_core::diagnostics::poison;
 use muster_core::focus_history::FocusHistory;
 use muster_core::mirror::backend::{PaneId, TabId};
 
-use super::{Backend, RosterChanged, SESSION, ViewChanged, conversation};
+use super::{Backend, RosterChanged, SESSION, ViewChanged, conversation, workspace_sync};
 
 /// One window's own state: what it holds and shows, beside the daemons every window shares.
 #[derive(Debug)]
@@ -66,6 +66,9 @@ pub(crate) struct Window {
 
     /// The window's own chrome, which spans the daemons for the same reason attention does.
     pub(super) presentation: Presentation,
+
+    /// Where the workstation's daemon is told this window sits (`workspace_sync`).
+    pub(super) placed: workspace_sync::Placed,
 
     /// The tab a numbered chord has just named.
     ///
@@ -241,6 +244,7 @@ impl Default for Window {
             removed: BTreeSet::new(),
             departed_parts: BTreeSet::new(),
             presentation: Presentation::default(),
+            placed: workspace_sync::Placed::default(),
             armed: None,
             focus_history: FocusHistory::new(),
             last_keyboard: None,

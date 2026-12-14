@@ -129,6 +129,12 @@ pub fn partner_notice_progress(daemon: &str, group: &str) -> u64 {
     session::partner_notice_progress(daemon, group)
 }
 
+/// Sets how long a window's frame goes unchanged before the workstation's daemon is told it,
+/// which is long enough by default that a test would wait on it.
+pub fn set_workspace_frame_settle(after: Duration) {
+    session::set_frame_settle(Some(after));
+}
+
 /// How long a pane may go without its bridge dialing in before it is reported untypeable, in
 /// place of `MUSTER_TYPEABLE_DEADLINE_MS`, until the next reset. Zero switches the watch off.
 pub fn set_typeable_deadline(deadline: Duration) {

@@ -27,7 +27,7 @@ use crate::{convert, ffi, watchdog};
 use super::patience::patience;
 use super::{
     ATTACHES, AttachedPane, SESSION, Session, WindowId, attaching, banners, conversation, publish,
-    starting_again, take_what_nobody_holds,
+    starting_again, take_what_nobody_holds, workspace_sync,
 };
 
 /// Takes the file's answer about which agent states are worth interrupting somebody for.
@@ -1082,6 +1082,7 @@ pub(crate) fn window_focused(window: WindowId, focused: bool) {
             // Coming to the front is what makes this the window a tab nobody holds joins.
             let me = session.windows[window].name.clone();
             session.holding.focused(&me);
+            workspace_sync::focused(&session, &me);
             // And the one whose panes count as seen, which attention and pane focus are told
             // before they hear it has focus, so what they notice is this window's panes.
             if session.front != window {

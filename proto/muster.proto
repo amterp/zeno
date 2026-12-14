@@ -148,6 +148,7 @@ message Request {
     ActionUsed action_used = 187;
     RunLua run_lua = 188;
     SyncTelemetry sync_telemetry = 195;
+    ReportDisplays report_displays = 220;
     CanvasBridgeCall canvas_bridge_call = 190;
     ZoomSelection zoom_selection = 200;
     CanvasNavigate canvas_navigate = 210;
@@ -259,10 +260,10 @@ message ReportFontFamily {
   bool monospaced = 3;
 }
 
-// A rectangle, in whatever coordinates the platform draws windows in.
-//
-// No units and no display. Muster does not convert these or compare them to anything it knows;
-// they go out the way they came in, so what a point is remains the shell's business.
+// A rectangle. Each field that holds one says which coordinates it is in: the platform's own,
+// which Muster stores and hands back without converting, or logical points measured from the
+// primary display's top left corner with y growing downward, which is what a daemon's workspace
+// keeps and what the core compares with the displays a shell reports.
 message WindowRect {
   double x = 1;
   double y = 2;
@@ -288,8 +289,8 @@ message WindowFrame {
 //
 // Asked at launch, before the window is on screen, for the reason ReadAppearance is: an event
 // reaches a shell a run-loop turn later, which is a window that visibly jumps from the middle of
-// the display to where it was left. So this is a question, and there is no matching event -
-// nothing in the core ever needs to move a window, because only a shell can.
+// the display to where it was left. So this is a question. A window already on screen is moved
+// with WindowFrameChanged instead.
 //
 // The screens are the argument because only a shell can ask the platform for them, and the
 // answer is the core's because a rule nobody can reach from a test is a rule that drifts. The
@@ -316,7 +317,37 @@ message ReadWindowFrame {
 // A drag produces one of these per frame of animation, which is why the shell coalesces them:
 // see `LatestRequestSender`. Nothing here is answered with anything but Ok.
 message SetWindowFrame {
+  // In the platform's coordinates. Written to the window's arrangement file.
   WindowFrame frame = 1;
+
+  // The same rectangle measured from the primary display's top left corner, which is what the
+  // workstation's daemon is told. Absent from a shell that cannot convert, and the daemon is
+  // then told no frame.
+  optional WindowRect top_left = 2;
+
+  // The display holding most of the window, by the id ReportDisplays gave it.
+  optional string display_id = 3;
+}
+
+// Says which displays this machine has, for the workstation's daemon to keep and for fitting a
+// window's frame onto them.
+//
+// Sent once the core is open and again whenever the platform says the displays changed. Every
+// rectangle is in logical points from the primary display's top left corner. Answered with Ok.
+message ReportDisplays {
+  repeated Display displays = 1;
+
+  message Display {
+    // Stable across launches and replugs, as far as the platform can say.
+    string id = 1;
+    string name = 2;
+    WindowRect frame = 3;
+    // The frame less the menu bar, the Dock and their kind.
+    WindowRect visible_frame = 4;
+    // Pixels per logical point.
+    double scale = 5;
+    bool primary = 6;
+  }
 }
 
 // Asks for the roster at this width, which is what dragging its edge means.
@@ -3981,6 +4012,7 @@ message Event {
     ConfigRead config_read = 108;
     CanvasStepRequested canvas_step_requested = 109;
     CanvasForwarded canvas_forwarded = 110;
+    WindowFrameChanged window_frame_changed = 130;
   }
 
   // The window this event is for, by its name, or empty for one about the whole app: what the
@@ -3989,6 +4021,19 @@ message Event {
 }
 
 message PluginActionsChanged {}
+
+// Move the window the event names to this frame: the workstation's daemon recorded a frame for
+// it that something other than this shell set, or the displays changed and the frame it holds
+// no longer shows enough of its title bar.
+//
+// The rectangle is in logical points from the primary display's top left corner, already fitted
+// to the displays last reported. A shell applies it and does not report the move back with
+// SetWindowFrame: the core already holds the frame the daemon recorded, which may differ from
+// this one while a display is away.
+message WindowFrameChanged {
+  WindowRect frame = 1;
+  bool full_screen = 2;
+}
 
 // Files and directories that can change the next config read. Sent after a startup or reload
 // attempt, including when the config was refused.

@@ -12,9 +12,9 @@ use super::{
     Window, WindowId, address, announce_presentation, arrangement_path, attaching::APPLIED_DAEMONS,
     catch_up_tab_trees, daemon_holding, daemon_holding_tab, event, ffi, fields, focus, focus_tab,
     follow_implicitly_if_nothing_else, has_spoken, local_daemon_to_fill_from, log, mint_tab,
-    move_tab, poison, publish, reconcile_sidebar_with_problems, save, saved_arrangement,
+    move_tab, poison, publish, reconcile_sidebar_with_problems, save_all, saved_arrangement,
     saved_arrangement_at, saved_presentation, settle_what_the_window_shows, submit,
-    tell_window_each_health,
+    tell_window_each_health, workspace_sync,
 };
 
 /// Takes the panes of every machine this window followed when it was last open, and its config no
@@ -144,10 +144,14 @@ pub(crate) fn close_window(window: WindowId) {
         if !session.windows[window].is_open() {
             return;
         }
-        save(session, window);
+        save_all(session);
         let name = session.windows[window].name.clone();
         session.holding.close(&name);
         session.windows[window] = session.windows[window].closed();
+        // Owed before the lock is let go, so that the daemon's older word that this window is
+        // open is not acted on in between.
+        workspace_sync::closed(session, &name);
+        workspace_sync::follow(session);
         if session.front == window {
             session.front = session.front_after_closing(window);
         }

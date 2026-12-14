@@ -26,7 +26,7 @@ use crate::{convert, ffi, watchdog};
 use super::{
     PUBLISHING, SESSION, Session, Window, WindowId, announce_asking, announce_attention,
     announce_state, banners, conversation, machine_colors, move_departed_parts,
-    read_what_is_looked_at, tell_focus,
+    read_what_is_looked_at, tell_focus, workspace_sync,
 };
 
 /// Shows or puts away the roster, without asking what it was.
@@ -447,9 +447,32 @@ fn describe_numbering(numbering: &Numbering) -> String {
 /// this was half-written would otherwise come back to a file that parses as far as the third
 /// region and stops.
 pub(super) fn save(session: &mut Session, window: WindowId) {
-    if !session.windows[window].is_open() || session.windows[window].arrangement.is_none() {
+    if !session.windows[window].is_open() {
         return;
     }
+    let arrangement = arrangement_of(session, window);
+    // Only its chrome: this is called between publishes, when a tab may have moved to a
+    // window whose own account has not been taken yet.
+    workspace_sync::note_chrome(session, window, &arrangement.presentation);
+    write(&mut session.windows[window], &arrangement);
+    workspace_sync::follow(session);
+}
+
+/// Writes every open window's arrangement down, and has the workstation's daemon told what
+/// changed. For a moment at which every window's composition is settled, since a tab that
+/// moved between two windows is one change to the daemon and not two.
+pub(super) fn save_all(session: &mut Session) {
+    for window in session.windows.opened() {
+        let arrangement = arrangement_of(session, window);
+        workspace_sync::note(session, window, &arrangement);
+        write(&mut session.windows[window], &arrangement);
+    }
+    workspace_sync::follow(session);
+}
+
+/// A window's arrangement as it stands: what its file holds, and what the workstation's daemon
+/// is told of it.
+pub(super) fn arrangement_of(session: &Session, window: WindowId) -> Saved {
     // A tab its daemons keep as one tree has its widths in that tree (MIP-8, section 9).
     let kept: BTreeSet<TabId> = {
         let mirrors = session.mirrors();
@@ -461,8 +484,7 @@ pub(super) fn save(session: &mut Session, window: WindowId) {
             .map(|tab| tab.id.clone())
             .collect()
     };
-    let window = &mut session.windows[window];
-    let Some((path, written)) = window.arrangement.as_mut() else { return };
+    let window = &session.windows[window];
     let mut arrangement =
         Saved::of(&window.composition, window.presentation.clone(), &session.font_sizes)
             .forgetting_weights(|tab| kept.contains(tab));
@@ -476,7 +498,12 @@ pub(super) fn save(session: &mut Session, window: WindowId) {
             arrangement.daemons.push(daemon.clone());
         }
     }
-    let text = saved::to_toml(&arrangement);
+    arrangement
+}
+
+fn write(window: &mut Window, arrangement: &Saved) {
+    let Some((path, written)) = window.arrangement.as_mut() else { return };
+    let text = saved::to_toml(arrangement);
     if &text == written {
         return;
     }
@@ -549,7 +576,7 @@ pub(super) fn saved_arrangement_at(path: &str) -> Option<Saved> {
 /// Read on every `muster window` and every redraw of a layout watch, so a file that will not read
 /// is said once per file rather than each time, and in the words of a read: no window opens from
 /// it here.
-fn another_windows_arrangement(path: &str) -> Option<Saved> {
+pub(super) fn another_windows_arrangement(path: &str) -> Option<Saved> {
     static SAID: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
     let text = std::fs::read_to_string(path).ok()?;
     match saved::from_toml(&text) {
@@ -596,10 +623,21 @@ pub(crate) fn saved_presentation(window: WindowId) -> Presentation {
 /// A report that arrives before the window has opened is remembered and not written, which is
 /// the ordinary case at launch: the shell has a frame the moment the window exists, and the
 /// arrangement it would be saved over has not been read yet. `open` writes it a moment later.
-pub(crate) fn set_window_frame(window: WindowId, frame: Option<Frame>, full_screen: bool) {
+///
+/// `frame` is in the platform's coordinates and goes to the arrangement file. `top_left` is the
+/// same rectangle measured from the primary display's top left, with the display it is on, and
+/// goes to the workstation's daemon.
+pub(crate) fn set_window_frame(
+    window: WindowId,
+    frame: Option<Frame>,
+    full_screen: bool,
+    top_left: Option<Frame>,
+    display_id: Option<String>,
+) {
     let mut session = poison::lock(&SESSION, "session");
-    session.windows[window].presentation =
-        session.windows[window].presentation.clone().with_frame(frame, full_screen);
+    let moved = &mut session.windows[window];
+    moved.presentation = moved.presentation.clone().with_frame(frame, full_screen);
+    moved.placed = workspace_sync::Placed::reported(top_left, display_id);
     save(&mut session, window);
 }
 
@@ -755,9 +793,7 @@ pub(super) fn publish(cause: &str) {
         watchdog::showing(shown);
         // Here because this is the moment composition is settled, and because everything that
         // changes it ends up here - so nothing has to remember to save.
-        for (window, ..) in &built {
-            save(session, *window);
-        }
+        save_all(session);
         session.forget_what_closed();
         let colors = machine_colors();
         let published: Vec<Published> = built
@@ -911,15 +947,17 @@ pub(crate) fn toggle_sidebar(window: WindowId) {
 /// its own. A shell that guessed would be a second answer to a question the core owns, and
 /// the two would disagree the first time the default moved.
 pub(super) fn announce_presentation(window: &WindowName, presentation: &Presentation) {
-    ffi::emit(
-        &Event::new(event::Payload::PresentationChanged(PresentationChanged {
-            sidebar: presentation.sidebar,
-            sidebar_width: presentation.sidebar_width,
-            hidden_collapsed: presentation.hidden_collapsed,
-            needs_you_folded: presentation.needs_you_folded,
-        }))
-        .for_window(window.as_str()),
-    );
+    ffi::emit(&presentation_event(window, presentation));
+}
+
+pub(super) fn presentation_event(window: &WindowName, presentation: &Presentation) -> Event {
+    Event::new(event::Payload::PresentationChanged(PresentationChanged {
+        sidebar: presentation.sidebar,
+        sidebar_width: presentation.sidebar_width,
+        hidden_collapsed: presentation.hidden_collapsed,
+        needs_you_folded: presentation.needs_you_folded,
+    }))
+    .for_window(window.as_str())
 }
 
 #[cfg(test)]

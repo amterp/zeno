@@ -2967,6 +2967,7 @@ public enum Core {
     case .watchPanes: return "watch_panes"
     case .readWindowFrame: return "read_window_frame"
     case .setWindowFrame: return "set_window_frame"
+    case .reportDisplays: return "report_displays"
     case .setSidebarWidth: return "set_sidebar_width"
     case .setHiddenCollapsed: return "set_hidden_collapsed"
     case .setTabFolded: return "set_tab_folded"

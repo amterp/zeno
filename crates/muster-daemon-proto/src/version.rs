@@ -30,6 +30,9 @@ pub const PLUGIN_SPAWN: u32 = 23;
 /// The first minor whose workstation daemon publishes custom terminal link rules.
 pub const PLUGIN_LINK_RULES: u32 = 23;
 
+/// The first minor whose daemon keeps a workstation's workspace and takes `WorkspaceRequest`.
+pub const WORKSPACES: u32 = 23;
+
 /// The first minor that can receive a live OSC 7577 credential and a pending launch descriptor.
 pub const PROGRAM_RESUME: u32 = 20;
 

@@ -12,6 +12,7 @@ use muster_core::fields;
 
 use muster_core::attention::Asker;
 use muster_core::canvas::{self, CanvasDocument, CanvasDocumentKind, CanvasKind};
+use muster_core::composition::workspace::Display;
 use muster_core::composition::{DaemonId, FontSizeChange, Frame, Step, View};
 use muster_core::config::{self, CursorStyle};
 use muster_core::daemon_settings::{DEFAULT_SCROLLBACK_BYTES, DaemonSettings};
@@ -467,10 +468,20 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
             Response::ok()
         }
         request::Payload::ReadWindowFrame(read) => read_window_frame(window, &read.screens),
+        request::Payload::ReportDisplays(report) => {
+            session::report_displays(report.displays.into_iter().map(read_display).collect());
+            Response::ok()
+        }
         request::Payload::ReportFontFamily(report) => report_font_family(&report),
         request::Payload::SetWindowFrame(set) => {
             let frame = set.frame.unwrap_or_default();
-            session::set_window_frame(window, frame.rect.map(read_rect), frame.full_screen);
+            session::set_window_frame(
+                window,
+                frame.rect.map(read_rect),
+                frame.full_screen,
+                set.top_left.map(read_rect),
+                set.display_id,
+            );
             // A resize changes every pane's size and nothing a publish would notice.
             watch::publish(&watch::Seen::Layout);
             Response::ok()
@@ -2297,6 +2308,18 @@ fn read_window_frame(window: WindowId, screens: &[proto::WindowRect]) -> Respons
 
 fn read_rect(rect: proto::WindowRect) -> Frame {
     Frame { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
+}
+
+fn read_display(display: proto::report_displays::Display) -> Display {
+    let nowhere = Frame { x: 0.0, y: 0.0, width: 0.0, height: 0.0 };
+    Display {
+        id: display.id,
+        name: display.name,
+        frame: display.frame.map_or(nowhere, read_rect),
+        visible_frame: display.visible_frame.map_or(nowhere, read_rect),
+        scale: display.scale,
+        primary: display.primary,
+    }
 }
 
 fn write_rect(frame: Frame) -> proto::WindowRect {

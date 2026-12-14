@@ -45,8 +45,8 @@ pub fn read(snapshot: proto::WorkspaceSnapshot) -> Workspace {
             .map(|display| Display {
                 id: display.display_id,
                 name: display.name,
-                frame: display.frame.map(read_frame).unwrap_or(NO_FRAME),
-                visible_frame: display.visible_frame.map(read_frame).unwrap_or(NO_FRAME),
+                frame: display.frame.map_or(NO_FRAME, read_frame),
+                visible_frame: display.visible_frame.map_or(NO_FRAME, read_frame),
                 scale: display.scale,
                 primary: display.primary,
             })

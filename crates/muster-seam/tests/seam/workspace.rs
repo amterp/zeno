@@ -1,0 +1,854 @@
+//! The windows and the workspace the workstation's daemon keeps follow each other.
+//!
+//! Every test holds real windows in one session against a real daemon, and reads the daemon's
+//! side over a second connection of its own, which is also how a change is made at the daemon
+//! by something that is not this window.
+
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use muster::proto::{
+    CloseWindow, CreateTab, Event, FocusPane, FocusTab, MoveTab, OpenWindow, ReadWindow,
+    ReportDisplays, Request, Response, SetWindowFrame, SplitPane, Startup, WindowFrame,
+    WindowFrameChanged, WindowRect, event, report_displays, request, response,
+};
+use muster::testing::assert_ok;
+use muster_daemon_proto::workspace_request::{self as ask, Ask};
+use muster_daemon_proto::workspace_snapshot as wire;
+use muster_daemon_proto::{self as daemon_proto, WorkspaceSnapshot, session_request};
+use muster_harness::{Control, Daemon, until};
+use prost::Message;
+
+#[test]
+fn what_a_person_does_in_a_window_reaches_the_daemons_workspace() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let (first, second) = two_windows(&daemon, &daemon.muster_config());
+    let mut control = daemon.connect();
+
+    // Opening: both windows, each with its tab, the one in front shown.
+    until_workspace(&mut control, "both windows to hold their tabs", |workspace| {
+        tabs_of(workspace, "window-1") == [first.clone()]
+            && tabs_of(workspace, "window-2") == [second.clone()]
+            && workspace.windows.iter().all(|window| window.open)
+    });
+
+    // A tab made and switched away from.
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::CreateTab(CreateTab { take_focus: true, ..CreateTab::default() }),
+    )));
+    until("the first window to hold a second tab", || listed("window-1").len() == 2, String::new);
+    let made = listed("window-1").into_iter().find(|tab| tab != &first).expect("the new tab");
+    until_workspace(&mut control, "the new tab to be the one shown", |workspace| {
+        showing(workspace, "window-1") == Some(made.clone())
+    });
+    focus_tab("window-1", &first);
+    until_workspace(&mut control, "the tab switched to to be the one shown", |workspace| {
+        showing(workspace, "window-1") == Some(first.clone())
+    });
+
+    // A pane given the keyboard.
+    let pane = keyboard_in("window-1").expect("the first window's keyboard is on a pane");
+    let panes = || read_window("window-1").panes.into_iter().map(|held| held.pane_id);
+    let before: Vec<String> = panes().collect();
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::SplitPane(SplitPane {
+            pane_id: pane.clone(),
+            side: "right".to_string(),
+            ..SplitPane::default()
+        }),
+    )));
+    let other =
+        until_some("the tab to hold a second pane", || panes().find(|held| !before.contains(held)));
+    for focused in [&other, &pane] {
+        assert_ok(&answer(&in_window(
+            "window-1",
+            request::Payload::FocusPane(FocusPane {
+                pane_id: focused.clone(),
+                ..FocusPane::default()
+            }),
+        )));
+        until_workspace(
+            &mut control,
+            "the tab's keyboard pane to be the one focused",
+            |workspace| keyboard_pane(workspace, &first).as_ref() == Some(focused),
+        );
+    }
+
+    // A tab moved to the other window.
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::MoveTab(MoveTab { tab_id: made.clone(), window: "window-2".to_string() }),
+    )));
+    until_workspace(&mut control, "the moved tab to be the second window's", |workspace| {
+        tabs_of(workspace, "window-1") == [first.clone()]
+            && tabs_of(workspace, "window-2") == [second.clone(), made.clone()]
+    });
+
+    // Where the window sits.
+    report_frame("window-1", rect(40.0, 60.0, 900.0, 700.0), Some("display-1"));
+    until_workspace(&mut control, "the window's frame", |workspace| {
+        let window = window(workspace, "window-1");
+        let frame = window.presentation.as_ref().and_then(|presentation| presentation.frame);
+        frame == Some(self::frame(40.0, 60.0, 900.0, 700.0))
+            && window.display_id.as_deref() == Some("display-1")
+    });
+
+    // Closing: it keeps its tabs and is no longer open.
+    assert_ok(&answer(&in_window("window-2", request::Payload::CloseWindow(CloseWindow {}))));
+    let closed = until_workspace(&mut control, "the closed window to read closed", |workspace| {
+        !window(workspace, "window-2").open
+    });
+    assert_eq!(tabs_of(&closed, "window-2"), [second, made], "a closed window keeps its tabs");
+}
+
+/// The card's first rule: a tab switch and a pane focus change the window at once, whatever
+/// the daemon is doing.
+#[test]
+fn a_tab_switch_shows_at_once_while_the_daemon_holds_every_workspace_request() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let (relay, gate) = daemon.holding_requests_where(changes_the_workspace);
+    let first = one_window(&daemon, &relay.muster_config());
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::CreateTab(CreateTab { take_focus: true, ..CreateTab::default() }),
+    )));
+    until("the window to hold a second tab", || listed("window-1").len() == 2, String::new);
+    let made = listed("window-1").into_iter().find(|tab| tab != &first).expect("the new tab");
+    until("the daemon to be asked something", || gate.held() > 0, String::new);
+
+    // Answered on this thread, with every workspace request still held at the relay.
+    focus_tab("window-1", &first);
+    assert_eq!(showing_in("window-1"), Some(first.clone()), "the switch waited on the daemon");
+    focus_tab("window-1", &made);
+    assert_eq!(showing_in("window-1"), Some(made.clone()), "the switch waited on the daemon");
+    let mut control = daemon.connect();
+    assert!(
+        get(&mut control).windows.is_empty(),
+        "the daemon was told of a window while its requests were held"
+    );
+
+    gate.release_all();
+    until_workspace(&mut control, "the daemon to agree with the window", |workspace| {
+        showing(workspace, "window-1") == Some(made.clone())
+            && tabs_of(workspace, "window-1").len() == 2
+    });
+    assert_eq!(showing_in("window-1"), Some(made), "the daemon's answers moved the window");
+}
+
+/// The daemon reports each switch back after the window has moved on. None of those reports
+/// may put the window back on a tab the person has since left.
+#[test]
+fn quick_tab_switches_end_on_the_last_and_never_step_back() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let first = one_window(&daemon, &daemon.muster_config());
+    let mut tabs = vec![first];
+    for count in 2..=3 {
+        assert_ok(&answer(&in_window(
+            "window-1",
+            request::Payload::CreateTab(CreateTab { take_focus: true, ..CreateTab::default() }),
+        )));
+        until("the window to hold another tab", || listed("window-1").len() == count, String::new);
+        let made = listed("window-1").into_iter().find(|tab| !tabs.contains(tab));
+        tabs.push(made.expect("the new tab"));
+    }
+    let mut control = daemon.connect();
+    until_workspace(&mut control, "the daemon to hold all three", |workspace| {
+        tabs_of(workspace, "window-1").len() == 3
+    });
+
+    forget_events();
+    for _ in 0..20 {
+        for tab in &tabs {
+            focus_tab("window-1", tab);
+        }
+    }
+    let last = tabs.last().expect("three tabs").clone();
+    until_workspace(&mut control, "the daemon to show the last tab", |workspace| {
+        showing(workspace, "window-1") == Some(last.clone())
+    });
+    quiet(&mut control);
+
+    assert_eq!(showing_in("window-1"), Some(last), "an echo put the window on an older tab");
+    let order: Vec<String> = views_sent("window-1");
+    let expected: Vec<String> = (0..20).flat_map(|_| tabs.clone()).collect();
+    assert_eq!(order, expected, "the window showed a tab nobody switched to");
+}
+
+#[test]
+fn a_change_made_at_the_daemon_changes_the_window_and_is_not_sent_back() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let first = one_window(&daemon, &daemon.muster_config());
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::CreateTab(CreateTab { take_focus: true, ..CreateTab::default() }),
+    )));
+    until("the window to hold a second tab", || listed("window-1").len() == 2, String::new);
+    let made = listed("window-1").into_iter().find(|tab| tab != &first).expect("the new tab");
+    let mut control = daemon.connect();
+    until_workspace(&mut control, "the daemon to hold both tabs", |workspace| {
+        tabs_of(workspace, "window-1") == [first.clone(), made.clone()]
+            && showing(workspace, "window-1") == Some(made.clone())
+    });
+    quiet(&mut control);
+
+    // Something else shows the other tab.
+    change(
+        &mut control,
+        Ask::ShowTab(ask::ShowTab { window_id: "window-1".to_string(), tab: first.clone() }),
+    );
+    until(
+        "the window to show the tab the daemon named",
+        || showing_in("window-1") == Some(first.clone()),
+        || format!("it shows {:?}", showing_in("window-1")),
+    );
+
+    // Something else puts the second tab first.
+    change(
+        &mut control,
+        Ask::MoveTab(ask::MoveTab {
+            tab: made.clone(),
+            window_id: "window-1".to_string(),
+            before: Some(first.clone()),
+        }),
+    );
+    until(
+        "the window to list its tabs in the daemon's order",
+        || listed("window-1") == [made.clone(), first.clone()],
+        || format!("it lists {:?}", listed("window-1")),
+    );
+    assert_eq!(showing_in("window-1"), Some(first.clone()), "a reorder changed the tab shown");
+
+    // Something else moves the window.
+    change(
+        &mut control,
+        Ask::SetFrame(ask::SetFrame {
+            window_id: "window-1".to_string(),
+            frame: Some(frame(100.0, 120.0, 800.0, 600.0)),
+            full_screen: false,
+            display_id: None,
+        }),
+    );
+    let moved = until_some("the shell to be told to move the window", || {
+        frames_sent("window-1").last().copied()
+    });
+    assert_eq!(moved.frame, Some(rect(100.0, 120.0, 800.0, 600.0)));
+
+    let settled = quiet(&mut control);
+    let mut again = daemon.connect();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(
+        get(&mut again).workspace_rev,
+        settled.workspace_rev,
+        "the window answered the daemon's own changes with requests of its own"
+    );
+}
+
+/// The integrator's hold on this card: only a change naming focus moves the keyboard.
+#[test]
+fn a_change_at_the_daemon_that_names_no_focus_leaves_the_keyboard_where_it_is() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let (first, second) = two_windows(&daemon, &daemon.muster_config());
+    let mut control = daemon.connect();
+    until_workspace(&mut control, "both windows to hold their tabs", |workspace| {
+        tabs_of(workspace, "window-1") == [first.clone()]
+            && tabs_of(workspace, "window-2") == [second.clone()]
+    });
+    quiet(&mut control);
+    let typing_in = keyboard_in("window-1").expect("the first window's keyboard is on a pane");
+
+    // The other window's tab joins this one, ahead of the tab on screen, and the window is
+    // moved and its sidebar put away.
+    change(
+        &mut control,
+        Ask::MoveTab(ask::MoveTab {
+            tab: second.clone(),
+            window_id: "window-1".to_string(),
+            before: Some(first.clone()),
+        }),
+    );
+    change(
+        &mut control,
+        Ask::SetFrame(ask::SetFrame {
+            window_id: "window-1".to_string(),
+            frame: Some(frame(10.0, 20.0, 700.0, 500.0)),
+            full_screen: false,
+            display_id: None,
+        }),
+    );
+    let chrome = window(&get(&mut control), "window-1").presentation.clone().expect("its chrome");
+    change(
+        &mut control,
+        Ask::SetPresentation(ask::SetPresentation {
+            window_id: "window-1".to_string(),
+            presentation: Some(wire::Presentation { sidebar: false, ..chrome }),
+        }),
+    );
+    until(
+        "the window to list the tab that joined it",
+        || listed("window-1") == [second.clone(), first.clone()],
+        || format!("it lists {:?}", listed("window-1")),
+    );
+    until("the sidebar to be put away", || sidebar_in("window-1") == Some(false), String::new);
+
+    assert_eq!(showing_in("window-1"), Some(first.clone()), "a tab joining took the screen");
+    assert_eq!(
+        keyboard_in("window-1"),
+        Some(typing_in),
+        "the keyboard left the pane somebody was typing in"
+    );
+
+    // A change that does name focus moves it.
+    change(
+        &mut control,
+        Ask::ShowTab(ask::ShowTab { window_id: "window-1".to_string(), tab: second.clone() }),
+    );
+    until(
+        "the window to show the tab the daemon named",
+        || showing_in("window-1") == Some(second.clone()),
+        || format!("it shows {:?}", showing_in("window-1")),
+    );
+}
+
+/// A request the daemon refuses is undone here by the workspace its answer carries.
+#[test]
+fn a_switch_the_daemon_refuses_is_undone() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    // Holds the one request this test is about: showing the tab named below.
+    let held_tab: Arc<Mutex<Option<String>>> = Arc::default();
+    let named = Arc::clone(&held_tab);
+    let (relay, gate) = daemon.holding_requests_where(move |request| {
+        let named = named.lock().expect("the held tab").clone();
+        matches!(
+            &request.service,
+            Some(daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
+                request: Some(session_request::Request::Workspace(asked)),
+            })) if matches!(&asked.ask, Some(Ask::ShowTab(show)) if Some(&show.tab) == named.as_ref())
+        )
+    });
+    let first = one_window(&daemon, &relay.muster_config());
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::CreateTab(CreateTab { take_focus: true, ..CreateTab::default() }),
+    )));
+    until("the window to hold a second tab", || listed("window-1").len() == 2, String::new);
+    let made = listed("window-1").into_iter().find(|tab| tab != &first).expect("the new tab");
+    focus_tab("window-1", &first);
+    let mut control = daemon.connect();
+    until_workspace(&mut control, "the daemon to show the first tab", |workspace| {
+        tabs_of(workspace, "window-1").len() == 2
+            && showing(workspace, "window-1") == Some(first.clone())
+    });
+    quiet(&mut control);
+
+    // The switch is on its way when something else takes the tab out of every window, so the
+    // daemon refuses it: it has no such tab to show.
+    *held_tab.lock().expect("the held tab") = Some(made.clone());
+    forget_events();
+    focus_tab("window-1", &made);
+    assert_eq!(showing_in("window-1"), Some(made.clone()));
+    until("the switch to reach the relay", || gate.held() > 0, String::new);
+    change(&mut control, Ask::DropTabs(ask::DropTabs { tabs: vec![made.clone()] }));
+    gate.release_all();
+
+    until(
+        "the window to go back to the tab the daemon shows",
+        || showing_in("window-1") == Some(first.clone()),
+        || format!("it shows {:?}", showing_in("window-1")),
+    );
+    // The tab itself is still there, so the window tells the daemon it holds it.
+    until_workspace(&mut control, "the daemon to hold the tab again", |workspace| {
+        tabs_of(workspace, "window-1").len() == 2
+            && showing(workspace, "window-1") == Some(first.clone())
+    });
+    assert_eq!(views_sent("window-1"), [made, first]);
+}
+
+#[test]
+fn a_daemon_that_dies_and_comes_back_is_told_what_happened_meanwhile() {
+    let _turn = quiet_session();
+    let mut daemon = Daemon::start_built();
+    let first = one_window(&daemon, &daemon.muster_config());
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::CreateTab(CreateTab { take_focus: true, ..CreateTab::default() }),
+    )));
+    until("the window to hold a second tab", || listed("window-1").len() == 2, String::new);
+    let made = listed("window-1").into_iter().find(|tab| tab != &first).expect("the new tab");
+    {
+        let mut control = daemon.connect();
+        until_workspace(&mut control, "the daemon to show the new tab", |workspace| {
+            showing(workspace, "window-1") == Some(made.clone())
+        });
+        quiet(&mut control);
+    }
+
+    daemon.kill();
+    focus_tab("window-1", &first);
+    assert_eq!(showing_in("window-1"), Some(first.clone()), "the window stopped with its daemon");
+    report_frame("window-1", rect(5.0, 6.0, 640.0, 480.0), None);
+
+    daemon.restart();
+    let mut control = daemon.connect();
+    until_workspace(&mut control, "the daemon to hear of the switch and the frame", |workspace| {
+        let frame = window(workspace, "window-1")
+            .presentation
+            .as_ref()
+            .and_then(|presentation| presentation.frame);
+        showing(workspace, "window-1") == Some(first.clone())
+            && frame == Some(self::frame(5.0, 6.0, 640.0, 480.0))
+    });
+    assert_eq!(showing_in("window-1"), Some(first), "the daemon coming back moved the window");
+}
+
+/// A daemon from before workspaces is asked for none, and the window keeps its arrangement in
+/// its file as it always has.
+#[test]
+fn a_daemon_from_before_workspaces_is_asked_nothing_and_the_file_is_still_written() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let relay = daemon.saying_protocol_minor(daemon_proto::version::WORKSPACES - 1);
+    let first = one_window(&daemon, &relay.muster_config());
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::CreateTab(CreateTab { take_focus: true, ..CreateTab::default() }),
+    )));
+    until("the window to hold a second tab", || listed("window-1").len() == 2, String::new);
+    focus_tab("window-1", &first);
+    assert_eq!(showing_in("window-1"), Some(first.clone()));
+
+    let path = arrangement(&daemon, "window-1");
+    until(
+        "the arrangement file to name the tab shown",
+        || {
+            std::fs::read_to_string(&path)
+                .ok()
+                .and_then(|text| muster_core::composition::saved::from_toml(&text).ok())
+                .is_some_and(|saved| {
+                    saved.showing.as_ref().map(ToString::to_string) == Some(first.clone())
+                })
+        },
+        || format!("{}", path.display()),
+    );
+    let mut control = daemon.connect();
+    assert!(get(&mut control).windows.is_empty(), "an older daemon was sent workspace requests");
+}
+
+/// Once the daemon holds a window, what it holds wins over what the window's file says when the
+/// window attaches.
+#[test]
+fn a_window_takes_what_the_daemon_holds_for_it_when_it_attaches() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let mut control = daemon.connect();
+    let links = session_request::Request::SetMachineLinks(daemon_proto::SetMachineLinks::default());
+    assert_eq!(control.ask(session(links)).outcome(), daemon_proto::Outcome::Done);
+    change(
+        &mut control,
+        Ask::PutWindow(ask::PutWindow {
+            window: Some(wire::Window {
+                window_id: "window-1".to_string(),
+                title: None,
+                tabs: Vec::new(),
+                active_tab: None,
+                presentation: Some(wire::Presentation {
+                    sidebar: false,
+                    sidebar_width_points: 260.0,
+                    frame: Some(frame(300.0, 200.0, 1000.0, 700.0)),
+                    full_screen: false,
+                    hidden_collapsed: false,
+                    folded_tabs: Vec::new(),
+                    needs_you_folded: false,
+                }),
+                display_id: None,
+                last_focused_at_ms: 0,
+                floating: Vec::new(),
+                open: true,
+            }),
+        }),
+    );
+
+    let first = one_window(&daemon, &daemon.muster_config());
+
+    let moved = until_some("the shell to be told where the daemon has the window", || {
+        frames_sent("window-1").last().copied()
+    });
+    assert_eq!(moved.frame, Some(rect(300.0, 200.0, 1000.0, 700.0)));
+    until("the sidebar to be put away", || sidebar_in("window-1") == Some(false), String::new);
+    // The tab the window opened onto is one the daemon had in no window, so the window keeps it.
+    let settled =
+        until_workspace(&mut control, "the daemon to hold the window's tab", |workspace| {
+            tabs_of(workspace, "window-1") == [first.clone()]
+        });
+    let chrome = window(&settled, "window-1").presentation.clone().expect("its chrome");
+    assert!(!chrome.sidebar, "the window's own chrome was written over the daemon's");
+    assert_eq!(chrome.frame, Some(frame(300.0, 200.0, 1000.0, 700.0)));
+}
+
+/// A window whose display is unplugged is brought onto one that is left, and goes back when
+/// the display does. The frame the daemon records for it is not touched by either move.
+#[test]
+fn a_window_follows_its_display_away_and_back_and_its_recorded_frame_stays() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    one_window(&daemon, &daemon.muster_config());
+    let laptop = display("laptop", rect(0.0, 0.0, 1512.0, 982.0), true);
+    let desk = display("desk", rect(1512.0, 0.0, 2560.0, 1440.0), false);
+    report_displays(&[laptop.clone(), desk.clone()]);
+    let on_the_desk = rect(2000.0, 200.0, 1200.0, 800.0);
+    report_frame("window-1", on_the_desk, Some("desk"));
+    let mut control = daemon.connect();
+    until_workspace(&mut control, "the daemon to hold the frame and both displays", |workspace| {
+        workspace.displays.len() == 2
+            && window(workspace, "window-1")
+                .presentation
+                .as_ref()
+                .and_then(|presentation| presentation.frame)
+                == Some(frame(2000.0, 200.0, 1200.0, 800.0))
+    });
+    quiet(&mut control);
+    forget_events();
+
+    report_displays(std::slice::from_ref(&laptop));
+    let fitted = frames_sent("window-1").last().copied().expect("the window was left off screen");
+    let fitted = fitted.frame.expect("a frame to move to");
+    assert!(
+        fitted.x >= 0.0 && fitted.x + fitted.width <= 1512.0,
+        "the window was not brought onto the display that is left: {fitted:?}"
+    );
+    let settled = until_workspace(&mut control, "the daemon to hold one display", |workspace| {
+        workspace.displays.len() == 1
+    });
+    quiet(&mut control);
+    let recorded = window(&settled, "window-1")
+        .presentation
+        .as_ref()
+        .and_then(|presentation| presentation.frame);
+    assert_eq!(recorded, Some(frame(2000.0, 200.0, 1200.0, 800.0)), "the fit was recorded");
+
+    report_displays(&[laptop, desk]);
+    assert_eq!(
+        frames_sent("window-1").last().and_then(|moved| moved.frame),
+        Some(on_the_desk),
+        "the window did not go back to where it was recorded"
+    );
+}
+
+// The session.
+
+/// A session whose panes are not watched for bridges and whose frames are sent without the
+/// wait that makes a drag one request.
+fn quiet_session() -> muster::testing::Turn {
+    let turn = muster::testing::fresh_session();
+    muster::testing::set_typeable_deadline(Duration::ZERO);
+    muster::testing::set_workspace_frame_settle(Duration::ZERO);
+    turn
+}
+
+fn start(daemon: &Daemon, config: &std::path::Path) {
+    forget_events();
+    muster::ffi::muster_set_event_callback(Some(note));
+    assert_ok(&answer(&Request::new(request::Payload::Startup(Startup {
+        config_path: config.to_string_lossy().into_owned(),
+        state_path: arrangement(daemon, "window-1").to_string_lossy().into_owned(),
+        tab_holders_path: daemon.root().join("holding/tabs.toml").to_string_lossy().into_owned(),
+        ..Startup::default()
+    }))));
+}
+
+fn arrangement(daemon: &Daemon, window: &str) -> PathBuf {
+    daemon.root().join(format!("windows/{window}.toml"))
+}
+
+/// Opens `window-1` onto a tab, and answers the tab.
+fn one_window(daemon: &Daemon, config: &std::path::Path) -> String {
+    start(daemon, config);
+    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow::default()))));
+    until("the first window to open onto a tab", || showing_in("window-1").is_some(), String::new);
+    showing_in("window-1").expect("just waited for it")
+}
+
+/// Opens `window-1` and `window-2`, each onto a tab of its own, and answers the two tabs.
+fn two_windows(daemon: &Daemon, config: &std::path::Path) -> (String, String) {
+    let first = one_window(daemon, config);
+    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
+        state_path: arrangement(daemon, "window-2").to_string_lossy().into_owned(),
+        ..OpenWindow::default()
+    }))));
+    until(
+        "the second window to open onto a tab of its own",
+        || showing_in("window-2").is_some_and(|tab| tab != first),
+        String::new,
+    );
+    (first, showing_in("window-2").expect("just waited for it"))
+}
+
+fn in_window(window: &str, payload: request::Payload) -> Request {
+    Request::new(payload).for_window(window)
+}
+
+fn answer(request: &Request) -> Response {
+    let reply = muster::dispatch(&request.encode_to_vec());
+    Response::decode(reply.as_slice()).expect("the core answers with a response this build knows")
+}
+
+fn focus_tab(window: &str, tab: &str) {
+    assert_ok(&answer(&in_window(
+        window,
+        request::Payload::FocusTab(FocusTab { tab_id: tab.to_string(), ..FocusTab::default() }),
+    )));
+}
+
+fn rect(x: f64, y: f64, width: f64, height: f64) -> WindowRect {
+    WindowRect { x, y, width, height }
+}
+
+/// Reports a window's frame as a shell does, the same rectangle in both coordinates.
+fn report_frame(window: &str, at: WindowRect, display: Option<&str>) {
+    assert_ok(&answer(&in_window(
+        window,
+        request::Payload::SetWindowFrame(SetWindowFrame {
+            frame: Some(WindowFrame { rect: Some(at), full_screen: false }),
+            top_left: Some(at),
+            display_id: display.map(ToString::to_string),
+        }),
+    )));
+}
+
+fn display(id: &str, frame: WindowRect, primary: bool) -> report_displays::Display {
+    report_displays::Display {
+        id: id.to_string(),
+        name: id.to_string(),
+        frame: Some(frame),
+        visible_frame: Some(frame),
+        scale: 2.0,
+        primary,
+    }
+}
+
+fn report_displays(displays: &[report_displays::Display]) {
+    assert_ok(&answer(&Request::new(request::Payload::ReportDisplays(ReportDisplays {
+        displays: displays.to_vec(),
+    }))));
+}
+
+fn read_window(window: &str) -> muster::proto::Window {
+    match answer(&in_window(window, request::Payload::ReadWindow(ReadWindow::default()))).payload {
+        Some(response::Payload::Window(answer)) => answer,
+        other => panic!("asking {window} what it shows answered {other:?}"),
+    }
+}
+
+/// The tabs a window lists, in its order.
+fn listed(window: &str) -> Vec<String> {
+    read_window(window)
+        .roster
+        .iter()
+        .flat_map(|roster| roster.tabs.iter())
+        .map(|tab| tab.tab_id.clone())
+        .collect()
+}
+
+// What the shell was sent.
+
+static EVENTS: Mutex<Vec<Event>> = Mutex::new(Vec::new());
+
+extern "C" fn note(bytes: *const u8, len: usize) {
+    // SAFETY: the core guarantees `len` readable bytes for the duration of this call, which
+    // is the contract in include/muster.h.
+    let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+    let event = Event::decode(bytes).expect("the core emits events this build can decode");
+    EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(event);
+}
+
+fn forget_events() {
+    EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+}
+
+fn last_view(window: &str) -> Option<muster::proto::ViewChanged> {
+    let events = EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    events.iter().rev().find_map(|event| match &event.payload {
+        Some(event::Payload::ViewChanged(view)) if event.window == window => Some(view.clone()),
+        _ => None,
+    })
+}
+
+/// The tab a window was last told it shows.
+fn showing_in(window: &str) -> Option<String> {
+    let view = last_view(window)?;
+    view.tree.as_ref()?;
+    Some(view.tab_id)
+}
+
+/// The pane a window's keyboard is on, from the last view sent to it.
+fn keyboard_in(window: &str) -> Option<String> {
+    crate::view::keyboard_pane(&last_view(window)?)
+}
+
+/// Whether a window's sidebar is open, as the shell was last told.
+fn sidebar_in(window: &str) -> Option<bool> {
+    let events = EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    events.iter().rev().find_map(|event| match &event.payload {
+        Some(event::Payload::PresentationChanged(chrome)) if event.window == window => {
+            Some(chrome.sidebar)
+        }
+        _ => None,
+    })
+}
+
+/// The tab each view sent to a window showed, one entry per change of tab.
+fn views_sent(window: &str) -> Vec<String> {
+    let events = EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut tabs: Vec<String> = events
+        .iter()
+        .filter(|event| event.window == window)
+        .filter_map(|event| match &event.payload {
+            Some(event::Payload::ViewChanged(view)) => Some(view.tab_id.clone()),
+            _ => None,
+        })
+        .collect();
+    tabs.dedup();
+    tabs
+}
+
+/// Every frame the shell was told to move a window to.
+fn frames_sent(window: &str) -> Vec<WindowFrameChanged> {
+    let events = EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    events
+        .iter()
+        .filter(|event| event.window == window)
+        .filter_map(|event| match &event.payload {
+            Some(event::Payload::WindowFrameChanged(moved)) => Some(*moved),
+            _ => None,
+        })
+        .collect()
+}
+
+fn until_some<T>(what: &str, mut read: impl FnMut() -> Option<T>) -> T {
+    let mut found = None;
+    until(
+        what,
+        || {
+            found = read();
+            found.is_some()
+        },
+        String::new,
+    );
+    found.expect("just waited for it")
+}
+
+// The daemon's side.
+
+fn session(request: session_request::Request) -> daemon_proto::request::Service {
+    daemon_proto::request::Service::Session(daemon_proto::SessionRequest { request: Some(request) })
+}
+
+fn asking(ask: Ask) -> daemon_proto::request::Service {
+    session(session_request::Request::Workspace(daemon_proto::WorkspaceRequest {
+        base_rev: None,
+        ask: Some(ask),
+    }))
+}
+
+/// The workspace as the daemon holds it, or an empty one while it keeps none.
+fn get(control: &mut Control) -> WorkspaceSnapshot {
+    match control.ask(asking(Ask::Get(ask::Get {}))).answer.detail {
+        Some(daemon_proto::answer::Detail::Workspace(workspace)) => workspace,
+        _ => WorkspaceSnapshot::default(),
+    }
+}
+
+/// Changes the workspace as something other than this window does.
+fn change(control: &mut Control, ask: Ask) {
+    let asked = control.ask(asking(ask));
+    assert_eq!(asked.outcome(), daemon_proto::Outcome::Done, "{}", asked.answer.reason);
+}
+
+fn until_workspace(
+    control: &mut Control,
+    what: &str,
+    reached: impl Fn(&WorkspaceSnapshot) -> bool,
+) -> WorkspaceSnapshot {
+    let mut last = WorkspaceSnapshot::default();
+    until(
+        what,
+        || {
+            last = get(control);
+            reached(&last)
+        },
+        String::new,
+    );
+    last
+}
+
+/// Waits until the workspace has stopped changing, and answers it.
+fn quiet(control: &mut Control) -> WorkspaceSnapshot {
+    let mut last = get(control);
+    let mut still = 0;
+    until(
+        "the workspace to stop changing",
+        || {
+            std::thread::sleep(Duration::from_millis(50));
+            let now = get(control);
+            still = if now.workspace_rev == last.workspace_rev { still + 1 } else { 0 };
+            last = now;
+            still >= 4
+        },
+        String::new,
+    );
+    last
+}
+
+fn window<'a>(workspace: &'a WorkspaceSnapshot, name: &str) -> &'a wire::Window {
+    workspace
+        .windows
+        .iter()
+        .find(|window| window.window_id == name)
+        .unwrap_or_else(|| panic!("the daemon holds no {name}: {workspace:?}"))
+}
+
+fn tabs_of(workspace: &WorkspaceSnapshot, name: &str) -> Vec<String> {
+    let held = workspace.windows.iter().find(|window| window.window_id == name);
+    held.map(|window| window.tabs.iter().map(|tab| tab.id.clone()).collect()).unwrap_or_default()
+}
+
+fn showing(workspace: &WorkspaceSnapshot, name: &str) -> Option<String> {
+    let held = workspace.windows.iter().find(|window| window.window_id == name);
+    held.and_then(|window| window.active_tab.clone())
+}
+
+/// The pane a tab's keyboard region is on, as the daemon holds it.
+fn keyboard_pane(workspace: &WorkspaceSnapshot, tab: &str) -> Option<String> {
+    workspace
+        .windows
+        .iter()
+        .flat_map(|window| &window.tabs)
+        .find(|held| held.id == tab)?
+        .regions
+        .iter()
+        .find(|region| region.keyboard)?
+        .pane
+        .clone()
+}
+
+fn frame(x: f64, y: f64, width: f64, height: f64) -> wire::Frame {
+    wire::Frame { x_points: x, y_points: y, width_points: width, height_points: height }
+}
+
+/// A request that changes the workspace, which is every one of them but a read.
+fn changes_the_workspace(request: &daemon_proto::Request) -> bool {
+    matches!(
+        &request.service,
+        Some(daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
+            request: Some(session_request::Request::Workspace(asked)),
+        })) if !matches!(asked.ask, Some(Ask::Get(_)))
+    )
+}

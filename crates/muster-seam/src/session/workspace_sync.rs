@@ -1,0 +1,1092 @@
+//! Keeps the workspace on the workstation's daemon and the windows here saying the same thing.
+//!
+//! Each window's composition stays the copy a person works on: a chord, a click or a tab switch
+//! changes it at once and waits for no daemon. This module follows behind in both directions.
+//!
+//! **Out.** Whenever the windows' arrangements are saved, [`follow`] compares them with what
+//! the daemon was last sent or said (`mirrored`) and queues one narrow request per difference.
+//! A worker thread sends them one at a time and waits for each answer off the session's lock.
+//! A newer request of the same kind for the same window or tab replaces one not yet sent.
+//!
+//! **In.** The daemon's workspace arrives in events and in every answer, and is kept as
+//! `confirmed`. It is applied to the windows only while nothing is queued and no request is
+//! unanswered ([`settle`]). A daemon sends the event a request caused before it answers the
+//! request, so the echo of a person's own change is never applied over a later one of theirs,
+//! a change made at the daemon by anything else is applied as soon as the queue is empty, and a
+//! request the daemon refused is undone by the workspace its answer carries.
+//!
+//! **Away.** While the daemon is unreachable the queue is kept and the windows keep working.
+//! The workspace a new connection reports replaces `confirmed` whatever its revision, the queue
+//! is sent again, and the windows settle as above.
+//!
+//! The workstation's daemon is the first one on this machine to report a workspace. Until one
+//! does, as with a daemon from before workspaces, nothing here runs and the arrangement files
+//! are the only record, as they were.
+
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use muster_core::composition::workspace::{
+    Display, Workspace, WorkspaceChange, WorkspaceShared, WorkspaceWindow, changes, placement,
+};
+use muster_core::composition::{
+    Composition, DaemonId, Frame, Presentation, Saved, SavedTab, WindowName,
+};
+use muster_core::diagnostics::{log, poison};
+use muster_core::fields;
+use muster_core::mirror::Health;
+use muster_core::mirror::backend::TabId;
+use muster_daemon_client::convert::workspace as wire;
+use muster_daemon_proto as daemon_proto;
+use muster_daemon_proto::install;
+
+use super::{SESSION, Session, WindowId, patience, publish, reconcile_every_daemon};
+use crate::ffi;
+use crate::proto::{Event, ReopenWindow, WindowFrameChanged, WindowRect, event};
+
+/// How long a window's frame must go unchanged before the daemon is told it, so that a drag is
+/// one request and one write of the daemon's file.
+const FRAME_SETTLES_AFTER: Duration = Duration::from_millis(200);
+
+/// How long quitting waits for the queue to empty. Without the wait the last tab switch or
+/// frame before a quit may never reach the daemon, whose older account then replaces the
+/// windows' own at the next launch.
+const QUIT_WAITS: Duration = Duration::from_secs(1);
+
+/// How long the worker waits for one answer before asking again.
+const ANSWER_WITHIN: Duration = Duration::from_secs(10);
+
+/// How long the worker waits before asking again a daemon that is connected and did not answer.
+const AGAIN_AFTER: Duration = Duration::from_millis(250);
+
+/// [`FRAME_SETTLES_AFTER`] as a test set it.
+static FRAME_SETTLES: Mutex<Option<Duration>> = Mutex::new(None);
+
+pub(crate) fn set_frame_settle(after: Option<Duration>) {
+    *poison::lock(&FRAME_SETTLES, "frame-settle") = after;
+}
+
+fn frame_settles_after() -> Duration {
+    poison::lock(&FRAME_SETTLES, "frame-settle").unwrap_or(FRAME_SETTLES_AFTER)
+}
+
+/// Where a window sits, in logical points from the primary display's top left.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub(super) struct Placed {
+    /// The frame the daemon records for the window: what a shell last reported, or what the
+    /// daemon said when something else set it.
+    frame: Option<Frame>,
+    display_id: Option<String>,
+    /// Where the shell has the window, which differs from `frame` while the display the
+    /// recorded frame is on is away.
+    shown_at: Option<Frame>,
+}
+
+impl Placed {
+    /// A frame a shell reported for its window.
+    pub(super) fn reported(frame: Option<Frame>, display_id: Option<String>) -> Placed {
+        Placed { frame, display_id, shown_at: frame }
+    }
+}
+
+/// The session's half of the sync: both accounts of the workspace, and the requests owed.
+#[derive(Debug, Default)]
+pub(super) struct Sync {
+    /// The daemon keeping the workspace. None until one reports a workspace.
+    daemon: Option<DaemonId>,
+    /// The workspace as the daemon last said it was.
+    confirmed: Option<Workspace>,
+    /// The windows as the daemon will hold them once it has taken everything queued.
+    mirrored: Vec<WorkspaceWindow>,
+    /// The windows as they are here: each open window from its arrangement, and each window
+    /// not open here as the daemon or its arrangement file has it.
+    records: BTreeMap<WindowName, WorkspaceWindow>,
+    /// Each open window's part of what the windows share.
+    parts: BTreeMap<WindowName, WorkspaceShared>,
+    shared_sent: Option<WorkspaceShared>,
+    /// The open windows the daemon's account has been applied to at least once. A window that
+    /// opens between two settles sends nothing until it is one of these, so its arrangement
+    /// file does not overwrite what the daemon holds for it.
+    adopted: BTreeSet<WindowName>,
+    /// The steps last sent because the windows could not take the daemon's account whole, kept
+    /// to notice a daemon that keeps saying the same thing back.
+    unsettled: Vec<WorkspaceChange>,
+    displays: Vec<Display>,
+    queue: Arc<Queue>,
+}
+
+impl Sync {
+    fn active(&self) -> bool {
+        self.confirmed.is_some()
+    }
+}
+
+impl Drop for Sync {
+    fn drop(&mut self) {
+        self.queue.close();
+    }
+}
+
+/// One request owed to the daemon.
+#[derive(Debug, Clone, PartialEq)]
+enum Owed {
+    Change(WorkspaceChange),
+    Focus(WindowName),
+    Displays(Vec<Display>),
+    Shared(WorkspaceShared),
+}
+
+impl Owed {
+    /// Whether this makes `older` pointless: the same kind of request about the same thing.
+    fn replaces(&self, older: &Owed) -> bool {
+        use WorkspaceChange::{PutTab, SetFrame, SetOpen, SetPresentation, ShowTab};
+        match (self, older) {
+            (Owed::Focus(_), Owed::Focus(_))
+            | (Owed::Displays(_), Owed::Displays(_))
+            | (Owed::Shared(_), Owed::Shared(_)) => true,
+            (Owed::Change(new), Owed::Change(old)) => match (new, old) {
+                (ShowTab { window: new, .. }, ShowTab { window: old, .. })
+                | (SetFrame { window: new, .. }, SetFrame { window: old, .. })
+                | (SetPresentation { window: new, .. }, SetPresentation { window: old, .. })
+                | (SetOpen { window: new, .. }, SetOpen { window: old, .. }) => new == old,
+                (PutTab(new), PutTab(old)) => new.id == old.id,
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+
+    fn ask(&self) -> daemon_proto::workspace_request::Ask {
+        match self {
+            Owed::Change(change) => wire::ask(change),
+            Owed::Focus(window) => wire::focus_window(window),
+            Owed::Displays(displays) => wire::report_displays(displays),
+            Owed::Shared(shared) => wire::put_shared(shared),
+        }
+    }
+
+    fn kind(&self) -> &'static str {
+        match self {
+            Owed::Change(WorkspaceChange::AddWindow(_)) => "add_window",
+            Owed::Change(WorkspaceChange::ForgetWindow(_)) => "forget_window",
+            Owed::Change(WorkspaceChange::DropTabs(_)) => "drop_tabs",
+            Owed::Change(WorkspaceChange::ClaimTabs { .. }) => "claim_tabs",
+            Owed::Change(WorkspaceChange::MoveTab { .. }) => "move_tab",
+            Owed::Change(WorkspaceChange::PutTab(_)) => "put_tab",
+            Owed::Change(WorkspaceChange::ShowTab { .. }) => "show_tab",
+            Owed::Change(WorkspaceChange::SetFrame { .. }) => "set_frame",
+            Owed::Change(WorkspaceChange::SetPresentation { .. }) => "set_presentation",
+            Owed::Change(WorkspaceChange::SetOpen { .. }) => "set_open",
+            Owed::Focus(_) => "focus_window",
+            Owed::Displays(_) => "report_displays",
+            Owed::Shared(_) => "put_shared",
+        }
+    }
+}
+
+/// The requests owed, and the worker sending them.
+///
+/// Its lock is a leaf: nothing is called while it is held, so it may be taken under `SESSION`.
+#[derive(Debug, Default)]
+struct Queue {
+    state: Mutex<Queued>,
+    moved: Condvar,
+}
+
+#[derive(Debug, Default)]
+#[allow(clippy::struct_excessive_bools, reason = "independent facts about the worker")]
+struct Queued {
+    /// Each request, and for one that waits to settle, when it may be sent.
+    owed: VecDeque<(Owed, Option<Instant>)>,
+    /// A request is with the daemon and not answered.
+    in_flight: bool,
+    /// The daemon's account may differ from the windows', and is to be applied once nothing
+    /// is owed.
+    settle_wanted: bool,
+    /// A worker thread is running; when false, the next thing owed starts one.
+    running: bool,
+    /// Quitting: nothing waits to settle any more.
+    flushing: bool,
+    /// The session ended: nothing more is sent.
+    closed: bool,
+}
+
+impl Queued {
+    fn pending(&self) -> bool {
+        self.in_flight || !self.owed.is_empty()
+    }
+}
+
+/// What the worker does next.
+enum Next {
+    Send(Owed),
+    Settle,
+    Stop,
+}
+
+impl Queue {
+    fn lock(&self) -> MutexGuard<'_, Queued> {
+        poison::lock(&self.state, "workspace-queue")
+    }
+
+    fn close(&self) {
+        let mut state = self.lock();
+        state.closed = true;
+        state.owed.clear();
+        self.moved.notify_all();
+    }
+
+    /// Owes the daemon a request, in place of any of the same kind about the same thing that
+    /// has not been sent.
+    fn owe(self: &Arc<Self>, owed: Owed) {
+        let due = matches!(owed, Owed::Change(WorkspaceChange::SetFrame { .. }))
+            .then(|| Instant::now() + frame_settles_after());
+        {
+            let mut state = self.lock();
+            state.owed.retain(|(older, _)| !owed.replaces(older));
+            state.owed.push_back((owed, due));
+        }
+        self.wake();
+    }
+
+    /// Has the daemon's account applied once nothing is owed.
+    fn settle_later(self: &Arc<Self>) {
+        self.lock().settle_wanted = true;
+        self.wake();
+    }
+
+    fn wake(self: &Arc<Self>) {
+        let start = {
+            let mut state = self.lock();
+            if state.closed {
+                return;
+            }
+            !std::mem::replace(&mut state.running, true)
+        };
+        self.moved.notify_all();
+        if !start {
+            return;
+        }
+        let queue = Arc::clone(self);
+        let spawned =
+            std::thread::Builder::new().name("muster-workspace".into()).spawn(move || work(&queue));
+        if let Err(error) = spawned {
+            self.lock().running = false;
+            log::warn(
+                "workspace.worker_unstarted",
+                fields! {
+                    "error" => error.to_string(),
+                    "impact" => "the workstation's daemon is not told what changed in the \
+                                 windows until the next change starts the worker; the windows \
+                                 themselves are unaffected",
+                    "check" => "how many threads this process has; the system refused one",
+                },
+            );
+        }
+    }
+
+    fn next(&self) -> Next {
+        let mut state = self.lock();
+        loop {
+            if state.closed {
+                break;
+            }
+            let now = Instant::now();
+            let flushing = state.flushing;
+            let ready =
+                state.owed.iter().position(|(_, due)| flushing || due.is_none_or(|due| due <= now));
+            if let Some((owed, _)) = ready.and_then(|at| state.owed.remove(at)) {
+                state.in_flight = true;
+                return Next::Send(owed);
+            }
+            if let Some(earliest) = state.owed.iter().filter_map(|(_, due)| *due).min() {
+                let wait = earliest.saturating_duration_since(now);
+                state =
+                    self.moved.wait_timeout(state, wait).unwrap_or_else(PoisonError::into_inner).0;
+                continue;
+            }
+            if std::mem::take(&mut state.settle_wanted) {
+                return Next::Settle;
+            }
+            break;
+        }
+        state.running = false;
+        self.moved.notify_all();
+        Next::Stop
+    }
+
+    /// Keeps a request the daemon did not answer, to be the next one sent.
+    fn keep(&self, owed: Owed) {
+        let mut state = self.lock();
+        if !state.closed {
+            state.owed.push_front((owed, None));
+        }
+        state.in_flight = false;
+    }
+
+    fn answered(&self) {
+        let mut state = self.lock();
+        state.in_flight = false;
+        state.settle_wanted = true;
+        self.moved.notify_all();
+    }
+
+    fn stop(&self) {
+        self.lock().running = false;
+        self.moved.notify_all();
+    }
+
+    /// Waits until nothing is owed, the worker has stopped because the daemon is away, or
+    /// `within` has passed.
+    fn flush(self: &Arc<Self>, within: Duration) {
+        let until = Instant::now() + within;
+        self.lock().flushing = true;
+        self.wake();
+        let mut state = self.lock();
+        while state.pending() && state.running {
+            let now = Instant::now();
+            if now >= until {
+                break;
+            }
+            state = self
+                .moved
+                .wait_timeout(state, until - now)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+    }
+}
+
+/// Whether `queue` is still the session's: a session a test replaced leaves its worker behind.
+fn current(session: &Session, queue: &Arc<Queue>) -> bool {
+    Arc::ptr_eq(&session.workspace.queue, queue)
+}
+
+fn work(queue: &Arc<Queue>) {
+    loop {
+        match queue.next() {
+            Next::Stop => return,
+            Next::Settle => settle(queue),
+            Next::Send(owed) => match send(queue, &owed) {
+                Sent::Answered => queue.answered(),
+                Sent::Unanswered { connected: true } => {
+                    queue.keep(owed);
+                    std::thread::sleep(AGAIN_AFTER);
+                }
+                // A reconnect starts the worker again (`heard`).
+                Sent::Unanswered { connected: false } => {
+                    queue.keep(owed);
+                    queue.stop();
+                    return;
+                }
+            },
+        }
+    }
+}
+
+enum Sent {
+    Answered,
+    Unanswered { connected: bool },
+}
+
+fn send(queue: &Arc<Queue>, owed: &Owed) -> Sent {
+    let request = daemon_proto::WorkspaceRequest { base_rev: None, ask: Some(owed.ask()) };
+    let pending = {
+        let session = poison::lock(&SESSION, "session");
+        if !current(&session, queue) {
+            return Sent::Unanswered { connected: false };
+        }
+        let backend =
+            session.workspace.daemon.as_ref().and_then(|daemon| session.backends.get(daemon));
+        backend.and_then(|backend| backend.follower.workspace(request))
+    };
+    let answer = pending.and_then(|pending| pending.wait(patience(ANSWER_WITHIN)).ok());
+    let mut session = poison::lock(&SESSION, "session");
+    if !current(&session, queue) {
+        return Sent::Unanswered { connected: false };
+    }
+    let Some(answer) = answer else {
+        let connected = session
+            .workspace
+            .daemon
+            .as_ref()
+            .and_then(|daemon| session.backends.get(daemon))
+            .is_some_and(|backend| {
+                poison::lock(&backend.mirror, "mirror").health() == Health::Connected
+            });
+        return Sent::Unanswered { connected };
+    };
+    let taken = matches!(
+        daemon_proto::Outcome::try_from(answer.outcome),
+        Ok(daemon_proto::Outcome::Done | daemon_proto::Outcome::AlreadySo)
+    );
+    if !taken {
+        log::warn(
+            "workspace.refused",
+            fields! {
+                "request" => owed.kind(),
+                "detail" => answer.reason.clone(),
+                "impact" => "the change stays out of the daemon's workspace, and the window \
+                             goes back to what the daemon holds once nothing else is on its way",
+                "check" => "a refusal naming a tab or a window that is not there is ordinary \
+                            when something closed or moved it first; any other is a disagreement \
+                            between this window and the daemon, and the daemon's log has its side",
+            },
+        );
+    }
+    if let Some(daemon_proto::answer::Detail::Workspace(snapshot)) = answer.detail {
+        let workspace = wire::read(snapshot);
+        let sync = &mut session.workspace;
+        // An event later than this answer may have been taken first, on the reader's thread.
+        if sync.confirmed.as_ref().is_none_or(|confirmed| workspace.rev >= confirmed.rev) {
+            sync.confirmed = Some(workspace);
+        }
+    }
+    Sent::Answered
+}
+
+/// Takes what `daemon` now says of the workspace: at each of its bootstraps, and at each
+/// change it reports.
+///
+/// `connected` is a bootstrap, whose workspace is the daemon's account whatever its revision:
+/// a daemon started again may count from an older file.
+pub(super) fn heard(daemon: &DaemonId, connected: bool) {
+    let mut session = poison::lock(&SESSION, "session");
+    let Some(backend) = session.backends.get(daemon) else { return };
+    let local = backend.remote_host.is_none();
+    let said = poison::lock(&backend.mirror, "mirror")
+        .workspace()
+        .filter(|_| backend.follower.speaks_workspaces())
+        .cloned();
+    let sync = &mut session.workspace;
+    if sync.daemon.is_none() && local && said.is_some() {
+        sync.daemon = Some(daemon.clone());
+        log::info("workspace.attached", fields! { "daemon" => daemon.to_string() });
+    }
+    if sync.daemon.as_ref() != Some(daemon) {
+        // Another machine answering may be what a tab the daemon lists was waiting for.
+        if connected && sync.active() {
+            sync.queue.settle_later();
+        }
+        return;
+    }
+    let Some(said) = said else { return };
+    let first = !sync.active();
+    if first || connected || sync.confirmed.as_ref().is_some_and(|held| said.rev >= held.rev) {
+        if first {
+            sync.mirrored.clone_from(&said.windows);
+        }
+        sync.confirmed = Some(said);
+    }
+    if connected {
+        // A daemon started again may have lost both.
+        sync.shared_sent = None;
+        if !sync.displays.is_empty() {
+            sync.queue.owe(Owed::Displays(sync.displays.clone()));
+        }
+    }
+    sync.queue.settle_later();
+}
+
+/// Remembers an open window as its arrangement has it.
+pub(super) fn note(session: &mut Session, window: WindowId, saved: &Saved) {
+    if !session.workspace.active() {
+        return;
+    }
+    let held = &session.windows[window];
+    let record = WorkspaceWindow::of(
+        held.name.clone(),
+        saved,
+        held.placed.frame,
+        held.placed.display_id.clone(),
+        true,
+    );
+    let part = WorkspaceShared {
+        daemons: saved.daemons.clone(),
+        font_sizes: session.font_sizes.clone(),
+        removed: saved.removed.clone(),
+        departed_parts: saved.departed_parts.clone(),
+    };
+    let name = held.name.clone();
+    session.workspace.parts.insert(name.clone(), part);
+    session.workspace.records.insert(name, record);
+}
+
+/// Remembers an open window's chrome and where it sits, leaving its tabs as they were last
+/// noted: for a change that moved no tab, saved before the windows are next published.
+pub(super) fn note_chrome(session: &mut Session, window: WindowId, presentation: &Presentation) {
+    let held = &session.windows[window];
+    let (frame, display_id) = (held.placed.frame, held.placed.display_id.clone());
+    if let Some(record) = session.workspace.records.get_mut(&held.name) {
+        record.presentation = Presentation { frame, ..presentation.clone() };
+        record.display_id = display_id;
+    }
+}
+
+/// Says a window here closed. It keeps its tabs.
+pub(super) fn closed(session: &mut Session, window: &WindowName) {
+    if let Some(record) = session.workspace.records.get_mut(window) {
+        record.open = false;
+    }
+    session.workspace.adopted.remove(window);
+    session.workspace.parts.remove(window);
+}
+
+/// Says a window came to the front.
+pub(super) fn focused(session: &Session, window: &WindowName) {
+    if session.workspace.active() {
+        session.workspace.queue.owe(Owed::Focus(window.clone()));
+    }
+}
+
+/// Owes the daemon whatever differs between the windows as noted and what it was last sent.
+pub(super) fn follow(session: &mut Session) {
+    owe_differences(session, false);
+}
+
+fn owe_differences(session: &mut Session, settling: bool) {
+    if !session.workspace.active() {
+        return;
+    }
+    let to = account(session);
+    let sync = &mut session.workspace;
+    let steps = changes(&sync.mirrored, &to);
+    if settling {
+        if !steps.is_empty() && steps == sync.unsettled {
+            log::warn(
+                "workspace.unsettled",
+                fields! {
+                    "steps" => steps.len().to_string(),
+                    "impact" => "this window and the workstation's daemon disagree about the \
+                                 windows and stay that way until something changes here; a \
+                                 plugin or a script reading the workspace sees the daemon's side",
+                    "check" => "the daemon's log for the requests it refused or changed. The \
+                                same corrections were sent twice and the daemon's account came \
+                                back the same, which is a bug in one of the two",
+                },
+            );
+            sync.mirrored = to;
+            return;
+        }
+        sync.unsettled.clone_from(&steps);
+    }
+    for step in steps {
+        sync.queue.owe(Owed::Change(step));
+    }
+    sync.mirrored = to;
+
+    let shared = shared(sync, &session.font_sizes);
+    if sync.shared_sent.as_ref() != Some(&shared) {
+        sync.queue.owe(Owed::Shared(shared.clone()));
+        sync.shared_sent = Some(shared);
+    }
+}
+
+/// What the open windows share, each part once.
+fn shared(sync: &Sync, font_sizes: &muster_core::composition::FontSizes) -> WorkspaceShared {
+    let mut shared =
+        WorkspaceShared { font_sizes: font_sizes.clone(), ..WorkspaceShared::default() };
+    for part in sync.parts.values() {
+        for daemon in &part.daemons {
+            if shared.daemons.iter().all(|kept| kept.id != daemon.id) {
+                shared.daemons.push(daemon.clone());
+            }
+        }
+        shared.removed.extend(part.removed.iter().cloned());
+        shared.departed_parts.extend(part.departed_parts.iter().cloned());
+    }
+    shared.removed.sort();
+    shared.removed.dedup();
+    shared.departed_parts.sort();
+    shared.departed_parts.dedup();
+    shared
+}
+
+/// Every window as it is here, each tab in one window.
+fn account(session: &mut Session) -> Vec<WorkspaceWindow> {
+    let open: BTreeSet<WindowName> = session
+        .windows
+        .values()
+        .filter(|window| window.is_open())
+        .map(|window| window.name.clone())
+        .collect();
+    let holders = session.holding.holders();
+    let sync = &mut session.workspace;
+    let confirmed = sync.confirmed.as_ref();
+
+    let mut to: Vec<WorkspaceWindow> = Vec::new();
+    let mut waiting = false;
+    for (name, record) in &sync.records {
+        let said = confirmed.and_then(|confirmed| confirmed.window(name));
+        if open.contains(name) && said.is_some() && !sync.adopted.contains(name) {
+            // Opened since the last settle: what the daemon holds for it is applied first.
+            waiting = true;
+            to.extend(sync.mirrored.iter().find(|mirrored| &mirrored.name == name).cloned());
+        } else {
+            to.push(record.clone());
+        }
+    }
+    if waiting {
+        sync.queue.settle_later();
+    }
+
+    // A tab that left every open window for one that is not open here, which has no
+    // arrangement being saved to say so.
+    let listed: BTreeSet<TabId> =
+        to.iter().flat_map(|window| &window.tabs).map(|tab| tab.id.clone()).collect();
+    for tab in sync.mirrored.iter().flat_map(|window| &window.tabs) {
+        if listed.contains(&tab.id) {
+            continue;
+        }
+        let Some(holder) = holders.holder(&tab.id).filter(|holder| !open.contains(*holder)) else {
+            continue;
+        };
+        if let Some(window) = to.iter_mut().find(|window| &window.name == holder) {
+            window.tabs.push(tab.clone());
+        }
+    }
+
+    // A tab two records list stays with an open window, and of two with the one the record of
+    // holders names.
+    let mut keeper: BTreeMap<TabId, WindowName> = BTreeMap::new();
+    for window in &to {
+        for tab in &window.tabs {
+            let better = match keeper.get(&tab.id) {
+                None => true,
+                Some(kept) => {
+                    let kept_open = open.contains(kept);
+                    let this_open = open.contains(&window.name);
+                    (this_open && !kept_open)
+                        || (this_open == kept_open && holders.holder(&tab.id) == Some(&window.name))
+                }
+            };
+            if better {
+                keeper.insert(tab.id.clone(), window.name.clone());
+            }
+        }
+    }
+    for window in &mut to {
+        window.tabs.retain(|tab| keeper.get(&tab.id) == Some(&window.name));
+        if window.showing.as_ref().is_some_and(|showing| !window.holds_tab(showing)) {
+            window.showing = window.tabs.first().map(|tab| tab.id.clone());
+        }
+    }
+    to
+}
+
+trait HoldsTab {
+    fn holds_tab(&self, tab: &TabId) -> bool;
+}
+
+impl HoldsTab for WorkspaceWindow {
+    fn holds_tab(&self, tab: &TabId) -> bool {
+        self.tabs.iter().any(|held| &held.id == tab)
+    }
+}
+
+/// Applies the daemon's account to the windows, if nothing is owed to it.
+///
+/// In two steps with the session's lock let go between them, because a tab a window newly
+/// holds has no region until the daemons are reconciled, and a reconcile takes the lock itself.
+/// A change a person makes in the gap is owed to the daemon, and the second step then leaves
+/// the windows alone until that is answered.
+fn settle(queue: &Arc<Queue>) {
+    let idle = |session: &Session| {
+        current(session, queue)
+            && !session.quitting
+            && session.workspace.active()
+            && !queue.lock().pending()
+    };
+    let moved = {
+        let mut session = poison::lock(&SESSION, "session");
+        if !idle(&session) {
+            return;
+        }
+        give_tabs(&mut session)
+    };
+    if moved {
+        reconcile_every_daemon();
+    }
+    let (mut changed, events) = {
+        let mut session = poison::lock(&SESSION, "session");
+        if !idle(&session) {
+            // Asked for again by the answer to whatever is now owed.
+            return;
+        }
+        let (changed, events) = arrange(&mut session);
+        take_account(&mut session);
+        owe_differences(&mut session, true);
+        (changed, events)
+    };
+    changed |= moved;
+    if changed {
+        log::info("workspace.applied", fields! { "events" => events.len().to_string() });
+        publish("workspace");
+    }
+    for event in &events {
+        ffi::emit(event);
+    }
+}
+
+/// Gives each tab to the window the daemon says holds it, and says whether any moved.
+///
+/// A tab the daemon gives to a window the record of holders does not know stays where it is:
+/// nothing here could show that window, so the tab would be out of reach. The windows' own
+/// account of it is then sent back to the daemon.
+fn give_tabs(session: &mut Session) -> bool {
+    let Some(confirmed) = session.workspace.confirmed.clone() else { return false };
+    let mut moved = false;
+    for said in &confirmed.windows {
+        let open_here =
+            session.windows.values().any(|window| window.name == said.name && window.is_open());
+        if !open_here && session.holding.holders().window(&said.name).is_none() {
+            continue;
+        }
+        for tab in &said.tabs {
+            let held_elsewhere = session.windows.values().any(|window| {
+                window.is_open() && window.name != said.name && window.composition.holds(&tab.id)
+            });
+            let held_there = session.windows.values().any(|window| {
+                window.is_open() && window.name == said.name && window.composition.holds(&tab.id)
+            });
+            let in_place = !held_elsewhere && (held_there || !open_here);
+            if in_place {
+                continue;
+            }
+            session.holding.give(&tab.id, &said.name);
+            for window in session.windows.values_mut() {
+                if window.name == said.name && window.is_open() {
+                    window.composition.hold(tab.id.clone());
+                } else {
+                    window.composition.let_go(&tab.id);
+                }
+            }
+            moved = true;
+        }
+    }
+    moved
+}
+
+/// Brings each open window's order, tabs, chrome and frame to what the daemon says, and asks
+/// for a window the daemon has open and this process does not. Answers whether a window's view
+/// changed, and what to tell the shell once the session's lock is let go.
+fn arrange(session: &mut Session) -> (bool, Vec<Event>) {
+    let Some(confirmed) = session.workspace.confirmed.clone() else { return (false, Vec::new()) };
+    let mut changed = false;
+    let mut events = Vec::new();
+    for id in session.windows.opened() {
+        let name = session.windows[id].name.clone();
+        let Some(said) = confirmed.window(&name) else { continue };
+        let local = publish::arrangement_of(session, id);
+        let displays = session.workspace.displays.clone();
+        let window = &mut session.windows[id];
+
+        let before = shape(&window.composition);
+        window.composition.arrange_like(&Saved { tabs: said.tabs.clone(), ..Saved::default() });
+        changed |= shape(&window.composition) != before;
+        for tab in &said.tabs {
+            let had = local.tabs.iter().find(|had| had.id == tab.id);
+            changed |= put_tab(&mut window.composition, had, tab);
+        }
+        // The one place a daemon's account moves what a window shows: a tab that joined or
+        // left, a new order, a frame and the chrome all leave the keyboard where it is.
+        let showing =
+            local.showing.clone().or_else(|| local.tabs.first().map(|tab| tab.id.clone()));
+        if let Some(tab) = &said.showing
+            && showing.as_ref() != Some(tab)
+        {
+            changed |= window.composition.show(tab);
+        }
+
+        let chrome = Presentation {
+            frame: window.presentation.frame,
+            full_screen: said.presentation.full_screen,
+            ..said.presentation.clone()
+        }
+        .with_sidebar_width(said.presentation.sidebar_width);
+        let moved = said.presentation.frame != window.placed.frame
+            || said.presentation.full_screen != window.presentation.full_screen;
+        if chrome != window.presentation {
+            window.presentation = chrome;
+            events.push(publish::presentation_event(&name, &window.presentation));
+        }
+        window.placed.display_id.clone_from(&said.display_id);
+        if moved {
+            window.placed.frame = said.presentation.frame;
+            if let Some(frame) = said.presentation.frame {
+                let fitted = placement(frame, &displays);
+                window.placed.shown_at = Some(fitted);
+                events.push(frame_event(&name, fitted, said.presentation.full_screen));
+            }
+        }
+    }
+
+    if !session.quitting {
+        for said in confirmed.windows.iter().filter(|said| said.open) {
+            let open_here = session.holding.open_here().contains(&said.name);
+            // A row with a process is a window this launch is already opening.
+            let closed = session
+                .holding
+                .holders()
+                .window(&said.name)
+                .is_some_and(|row| row.pid == 0 && row.install == install::INSTALL);
+            if closed && !open_here && session.holding.ask_to_reopen(&said.name) {
+                log::info("workspace.window_opened", fields! { "window" => said.name.to_string() });
+                events.push(Event::new(event::Payload::ReopenWindow(ReopenWindow {
+                    name: said.name.to_string(),
+                    ..ReopenWindow::default()
+                })));
+            }
+        }
+    }
+    (changed, events)
+}
+
+/// The order of a window's tabs and of each tab's regions.
+fn shape(composition: &Composition) -> Vec<(TabId, Vec<DaemonId>)> {
+    composition
+        .tabs()
+        .map(|tab| (tab.id.clone(), tab.regions().map(|region| region.daemon.clone()).collect()))
+        .collect()
+}
+
+/// Brings one tab's regions to what the daemon says of them: each one's width and pane, and
+/// which has the keyboard. The tab is not brought on screen.
+#[allow(clippy::float_cmp, reason = "a width either is the one the daemon holds or is not")]
+fn put_tab(composition: &mut Composition, had: Option<&SavedTab>, said: &SavedTab) -> bool {
+    let mut changed = false;
+    for region in &said.regions {
+        let Some(id) = composition.region_of(&region.daemon, &said.id) else { continue };
+        let had = had.and_then(|tab| tab.regions.iter().find(|had| had.daemon == region.daemon));
+        // A tab its daemons keep as one tree has no widths of its own to set.
+        if let Some(weight) = region.weight
+            && had.is_some_and(|had| had.weight.is_some_and(|held| held != weight))
+        {
+            composition.set_weight(id, weight);
+            changed = true;
+        }
+        if let Some(pane) = &region.pane
+            && had.is_none_or(|had| had.pane.as_ref() != Some(pane))
+        {
+            composition.set_pane(id, pane.clone());
+            changed = true;
+        }
+        if region.keyboard && !had.is_some_and(|had| had.keyboard) {
+            let showing = composition.showing().cloned();
+            composition.focus_region(id);
+            if let Some(showing) = showing {
+                composition.show(&showing);
+            }
+            changed = true;
+        }
+    }
+    changed
+}
+
+/// Takes both accounts afresh once the daemon's has been applied: the open windows as they now
+/// are, the others as the daemon has them, and `mirrored` as the daemon's own, so that whatever
+/// the windows could not take is sent back as a correction.
+fn take_account(session: &mut Session) {
+    let Some(confirmed) = session.workspace.confirmed.clone() else { return };
+    let opened = session.windows.opened();
+    let open: BTreeSet<WindowName> =
+        opened.iter().map(|id| session.windows[*id].name.clone()).collect();
+    session.workspace.records.retain(|name, _| open.contains(name));
+    session.workspace.parts.retain(|name, _| open.contains(name));
+    for id in opened {
+        let saved = publish::arrangement_of(session, id);
+        note(session, id, &saved);
+    }
+    // A window this process has and has not opened yet is one the daemon may already hold.
+    let unopened: Vec<WindowName> = session
+        .windows
+        .values()
+        .filter(|window| !window.is_open())
+        .map(|window| window.name.clone())
+        .collect();
+    for name in unopened {
+        if let Some(record) = confirmed.window(&name) {
+            session.workspace.records.insert(name, record.clone());
+        }
+    }
+    let rows: Vec<_> = session
+        .holding
+        .holders()
+        .windows()
+        .filter(|row| !open.contains(&row.name) && row.install == install::INSTALL)
+        .cloned()
+        .collect();
+    for row in rows {
+        if session.workspace.records.contains_key(&row.name) {
+            continue;
+        }
+        let record = confirmed.window(&row.name).cloned().or_else(|| {
+            let held: Vec<TabId> = session.holding.holders().held_by(&row.name).cloned().collect();
+            from_file(&row.name, &row.arrangement, &held)
+        });
+        if let Some(record) = record {
+            session.workspace.records.insert(row.name.clone(), record);
+        }
+    }
+    let sync = &mut session.workspace;
+    sync.adopted = open;
+    sync.mirrored.clone_from(&confirmed.windows);
+}
+
+/// A window that is not open and that the daemon does not know, from its arrangement file and
+/// the tabs the record of holders gives it.
+fn from_file(name: &WindowName, arrangement: &str, held: &[TabId]) -> Option<WorkspaceWindow> {
+    if arrangement.is_empty() {
+        return None;
+    }
+    let mut saved = publish::another_windows_arrangement(arrangement).unwrap_or_default();
+    saved.tabs.retain(|tab| held.contains(&tab.id));
+    for tab in held {
+        if saved.tabs.iter().all(|listed| &listed.id != tab) {
+            saved.tabs.push(SavedTab { id: tab.clone(), regions: Vec::new() });
+        }
+    }
+    if saved.showing.as_ref().is_some_and(|showing| !held.contains(showing)) {
+        saved.showing = None;
+    }
+    Some(WorkspaceWindow::of(name.clone(), &saved, None, None, false))
+}
+
+fn frame_event(window: &WindowName, frame: Frame, full_screen: bool) -> Event {
+    Event::new(event::Payload::WindowFrameChanged(WindowFrameChanged {
+        frame: Some(WindowRect {
+            x: frame.x,
+            y: frame.y,
+            width: frame.width,
+            height: frame.height,
+        }),
+        full_screen,
+    }))
+    .for_window(window.as_str())
+}
+
+/// Takes the displays a shell reported: the daemon is told, and each window whose recorded
+/// frame no longer fits them, or fits them again, is moved.
+///
+/// The recorded frame is left as it is, so a window pushed onto another display while its own
+/// is unplugged goes back when the display does.
+pub(crate) fn report_displays(displays: Vec<Display>) {
+    let events = {
+        let mut guard = poison::lock(&SESSION, "session");
+        let session = &mut *guard;
+        let mut events = Vec::new();
+        for window in session.windows.values_mut().filter(|window| window.is_open()) {
+            let Some(recorded) = window.placed.frame else { continue };
+            let fitted = placement(recorded, &displays);
+            if window.placed.shown_at != Some(fitted) {
+                window.placed.shown_at = Some(fitted);
+                events.push(frame_event(&window.name, fitted, window.presentation.full_screen));
+            }
+        }
+        if session.workspace.active() {
+            session.workspace.queue.owe(Owed::Displays(displays.clone()));
+        }
+        session.workspace.displays = displays;
+        events
+    };
+    for event in &events {
+        ffi::emit(event);
+    }
+}
+
+/// Gives the daemon up to a second to take what it is owed, as the app quits.
+pub(super) fn flush() {
+    let queue = Arc::clone(&poison::lock(&SESSION, "session").workspace.queue);
+    queue.flush(QUIT_WAITS);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn show(window: &str, tab: &str) -> Owed {
+        Owed::Change(WorkspaceChange::ShowTab {
+            window: WindowName::new(window),
+            tab: TabId::new(tab),
+        })
+    }
+
+    fn frame(window: &str, x: f64) -> Owed {
+        Owed::Change(WorkspaceChange::SetFrame {
+            window: WindowName::new(window),
+            frame: Some(Frame { x, y: 0.0, width: 800.0, height: 600.0 }),
+            full_screen: false,
+            display_id: None,
+        })
+    }
+
+    /// A queue no worker drains, so what is owed can be read back.
+    fn held() -> Arc<Queue> {
+        let queue = Arc::new(Queue::default());
+        queue.lock().running = true;
+        queue
+    }
+
+    fn owed(queue: &Queue) -> Vec<Owed> {
+        queue.lock().owed.iter().map(|(owed, _)| owed.clone()).collect()
+    }
+
+    #[test]
+    fn a_newer_request_about_the_same_thing_replaces_one_not_yet_sent() {
+        let queue = held();
+        queue.owe(show("window-1", "t1"));
+        queue.owe(show("window-2", "t7"));
+        queue.owe(show("window-1", "t2"));
+
+        assert_eq!(
+            owed(&queue),
+            vec![show("window-2", "t7"), show("window-1", "t2")],
+            "one request per window, the newest, after whatever it may depend on"
+        );
+    }
+
+    #[test]
+    fn a_frame_waits_to_settle_and_other_requests_pass_it() {
+        set_frame_settle(Some(Duration::from_mins(1)));
+        let queue = held();
+        queue.owe(frame("window-1", 10.0));
+        queue.owe(frame("window-1", 20.0));
+        queue.owe(show("window-1", "t1"));
+
+        assert!(matches!(queue.next(), Next::Send(sent) if sent == show("window-1", "t1")));
+        queue.lock().in_flight = false;
+        assert_eq!(owed(&queue), vec![frame("window-1", 20.0)], "a drag is one request");
+
+        queue.lock().flushing = true;
+        assert!(
+            matches!(queue.next(), Next::Send(sent) if sent == frame("window-1", 20.0)),
+            "quitting sends a frame without waiting for it to settle"
+        );
+        set_frame_settle(None);
+    }
+
+    #[test]
+    fn the_daemons_account_is_applied_only_once_nothing_is_owed() {
+        let queue = held();
+        queue.owe(show("window-1", "t1"));
+        queue.lock().settle_wanted = true;
+
+        assert!(matches!(queue.next(), Next::Send(_)));
+        assert!(queue.lock().pending(), "a request not answered is still owed");
+        queue.answered();
+        assert!(matches!(queue.next(), Next::Settle));
+        assert!(matches!(queue.next(), Next::Stop));
+    }
+
+    #[test]
+    fn a_request_the_daemon_did_not_answer_is_the_next_one_sent() {
+        let queue = held();
+        queue.owe(show("window-1", "t1"));
+        queue.owe(show("window-2", "t2"));
+        let Next::Send(first) = queue.next() else { panic!("a request is owed") };
+        queue.keep(first.clone());
+
+        assert!(matches!(queue.next(), Next::Send(again) if again == first));
+    }
+}

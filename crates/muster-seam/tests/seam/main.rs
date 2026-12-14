@@ -68,3 +68,4 @@ mod upgrading;
 mod view;
 mod window_frame;
 mod windows;
+mod workspace;

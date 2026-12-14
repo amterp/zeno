@@ -124,7 +124,7 @@ pub(crate) use queries::{
 use queries::{following_anything, has_spoken, local_daemon_to_fill_from, panes_followed};
 
 use publish::{
-    announce_presentation, arrangement_path, publish, save, saved_arrangement,
+    announce_presentation, arrangement_path, publish, save_all, saved_arrangement,
     saved_arrangement_at, set_sidebar,
 };
 pub(crate) use publish::{
@@ -161,6 +161,8 @@ pub(crate) mod startup;
 pub(crate) mod telemetry;
 pub(crate) mod telemetry_gather;
 mod window;
+mod workspace_sync;
+pub(crate) use workspace_sync::{report_displays, set_frame_settle};
 
 use window::{Lifecycle, Sent, Windows};
 pub(crate) use window::{Window, WindowId, has_open_window};
@@ -427,6 +429,9 @@ pub(crate) struct Session {
     /// The window most recently in front: the one a request naming no window is about, and the
     /// one whose panes attention counts as seen.
     front: WindowId,
+
+    /// What the workstation's daemon holds of the windows, and what it is owed.
+    workspace: workspace_sync::Sync,
 }
 
 pub(crate) static SESSION: LazyLock<Mutex<Session>> =
@@ -497,6 +502,7 @@ pub(crate) fn reset() {
     starting_again::forget();
     telemetry::forget();
     telemetry_gather::forget();
+    set_frame_settle(None);
     poison::lock(&DARK, "dark-panes").clear();
 
     // Not this file's, and here anyway: what needs resetting is a property of the process
@@ -1286,10 +1292,9 @@ pub(crate) fn quitting(close_sessions: bool) {
         session.boxes.save();
         // What changed in the last second, a message box's draft above all, is otherwise written
         // down only once it has been still for that second, which a quit does not wait for.
-        for window in session.windows.ids() {
-            save(&mut session, window);
-        }
+        save_all(&mut session);
     }
+    workspace_sync::flush();
     telemetry::flush();
     let coordinator = machine_links::take_coordinator();
     end_window_forwards();

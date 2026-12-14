@@ -70,6 +70,7 @@ fn a_window_comes_back_the_size_it_was_left() {
     // window back on the monitor that is gone.
     assert_ok(&answer(request::Payload::SetWindowFrame(SetWindowFrame {
         frame: Some(WindowFrame { rect: Some(rect), full_screen: false }),
+        ..SetWindowFrame::default()
     })));
     assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
 
@@ -97,6 +98,7 @@ fn a_window_comes_back_the_size_it_was_left() {
     // window that wrote that down would leave full-screen the size of somebody's monitor.
     assert_ok(&answer(request::Payload::SetWindowFrame(SetWindowFrame {
         frame: Some(WindowFrame { rect: Some(rect), full_screen: true }),
+        ..SetWindowFrame::default()
     })));
     let reopening = frame_answer(&[LAPTOP]);
     assert!(reopening.full_screen, "quitting from full-screen was not remembered");
