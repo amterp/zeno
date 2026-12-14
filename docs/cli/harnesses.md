@@ -215,6 +215,12 @@ statusline only from its settings.
 marketplace Claude Code already has from elsewhere, such as an earlier Muster's `<extras>`, makes
 the first command fail; `claude plugin marketplace remove muster` makes room for this one.
 
+A session keeps the plugin path it loaded, and Muster 0.31 moved the plugin from
+`<extras>/claude-code`, so a session left running across the upgrade from 0.30 or earlier prints
+`Plugin directory does not exist` and its hooks stop. If `claude plugin marketplace list` still
+shows `muster` at the old path, run `claude plugin marketplace remove muster`, then `muster harness
+install claude-code`. Either way, restart the session with `muster pane restart`.
+
 **Codex**: a plugin for its hooks, and its shared app-server turned off.
 
     codex plugin marketplace add <extras>/harnesses/codex
