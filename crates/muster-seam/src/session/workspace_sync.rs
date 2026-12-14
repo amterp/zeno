@@ -1437,28 +1437,52 @@ mod tests {
 
     use super::*;
 
+    fn ssh_daemon(id: &str, host: &str) -> Daemon {
+        Daemon {
+            id: DaemonId::new(id),
+            endpoint: Endpoint::Ssh {
+                host: host.to_string(),
+                options: Vec::new(),
+                socket_path: None,
+            },
+        }
+    }
+
     #[test]
     fn shared_daemons_name_a_renamed_ssh_endpoint_before_it_connects() {
         let _turn = crate::testing::fresh_session();
         let local =
             Daemon { id: DaemonId::new("local"), endpoint: Endpoint::Local { socket_path: None } };
-        let before = Daemon {
-            id: DaemonId::new("devenv"),
-            endpoint: Endpoint::Ssh {
-                host: "work.example".to_string(),
-                options: Vec::new(),
-                socket_path: None,
-            },
-        };
+        let before = ssh_daemon("devenv", "work.example");
         let after = Daemon { id: DaemonId::new("work"), ..before.clone() };
         *poison::lock(&APPLIED_DAEMONS, "applied-daemons") = vec![local.clone(), after.clone()];
         let mut sync = Sync::default();
         sync.parts.insert(
             WindowName::new("window-1"),
-            WorkspaceShared { daemons: vec![local.clone(), before], ..WorkspaceShared::default() },
+            WorkspaceShared {
+                daemons: vec![local.clone(), before, ssh_daemon("work", "replaced.example")],
+                ..WorkspaceShared::default()
+            },
         );
 
         assert_eq!(shared(&sync, &FontSizes::default()).daemons, [local, after]);
+    }
+
+    #[test]
+    fn shared_daemons_keep_an_ssh_name_reused_by_a_pending_local_daemon() {
+        let _turn = crate::testing::fresh_session();
+        let before = ssh_daemon("devenv", "work.example");
+        let after = Daemon { id: DaemonId::new("work"), ..before.clone() };
+        let local =
+            Daemon { id: before.id.clone(), endpoint: Endpoint::Local { socket_path: None } };
+        *poison::lock(&APPLIED_DAEMONS, "applied-daemons") = vec![local, after.clone()];
+        let mut sync = Sync::default();
+        sync.confirmed = Some(Workspace {
+            shared: WorkspaceShared { daemons: vec![before.clone()], ..WorkspaceShared::default() },
+            ..Workspace::default()
+        });
+
+        assert_eq!(shared(&sync, &FontSizes::default()).daemons, [before, after]);
     }
 
     fn show(window: &str, tab: &str) -> Owed {
