@@ -2233,6 +2233,11 @@ message PluginReport {
   // within its limits of 64 for a pane and 2048 in all. Since 1.20.
   uint32 operations = 35;
   uint64 operations_forgotten = 36;
+  // Subprocesses watched by the current plugin load. Since 1.23.
+  uint32 spawn_active = 37;
+  uint64 spawn_total = 38;
+  uint64 spawn_lines_delivered = 39;
+  uint64 spawn_lines_dropped = 40;
 }
 
 message ListPluginActions {}

@@ -202,7 +202,7 @@ impl Processes {
         &mut self,
         plugin: &PluginIdentity,
         id: ProcessId,
-        request: Spawn,
+        request: &Spawn,
         now: Duration,
     ) -> Result<(), IoFailure> {
         self.spawn_requests.push((id, request.clone()));
@@ -211,7 +211,7 @@ impl Processes {
         {
             return Err(IoFailure::new("spawn_limit"));
         }
-        let output = SpawnOutput::new(&request)?;
+        let output = SpawnOutput::new(request)?;
         let mut events =
             self.spawn_fixtures.pop_front().ok_or_else(|| IoFailure::new("spawn_unavailable"))?;
         events.sort_by_key(|(delay, _)| *delay);

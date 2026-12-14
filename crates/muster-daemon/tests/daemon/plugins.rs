@@ -3076,6 +3076,8 @@ exit 7"#,
     let mut lines = status["lines"].as_array().unwrap().clone();
     lines.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
     assert_eq!(lines, ["ok option", "ok stderr"]);
+    let report = &listed(&mut control).plugins[0];
+    assert_eq!((report.spawn_active, report.spawn_total, report.spawn_lines_delivered), (0, 1, 2));
 }
 
 fn start_long_spawn(daemon: &Daemon, control: &mut Control) -> (i32, i32) {
@@ -3116,6 +3118,7 @@ fn spawn_stop_reaps_the_process_group_and_suppresses_exit() {
     let (leader, child) = start_long_spawn(&daemon, &mut control);
     assert!(!process_exiting(leader));
     assert!(!process_exiting(child));
+    assert_eq!(listed(&mut control).plugins[0].spawn_active, 1);
     assert_eq!(exec_outcome(control.ask(exec_action("stop")).answer).exit, 0);
     until_some("the process group to be terminated", || {
         (process_exiting(leader) && process_exiting(child)).then_some(())

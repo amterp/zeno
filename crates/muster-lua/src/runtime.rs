@@ -191,6 +191,10 @@ pub struct PluginStatus {
     /// How many operations the plugin remembers, and how many it lost to make room.
     pub operations: usize,
     pub operations_forgotten: u64,
+    pub spawn_active: u32,
+    pub spawn_total: u64,
+    pub spawn_lines_delivered: u64,
+    pub spawn_lines_dropped: u64,
     pub shadows: Option<Layer>,
 }
 
@@ -436,6 +440,18 @@ enum Handler {
 }
 
 impl Handler {
+    fn process_pane(
+        &self,
+        suspending: Option<&Suspending>,
+        watch: Option<&WatchRun>,
+    ) -> Option<String> {
+        match self {
+            Self::Listener(_, _, pane) | Self::Process { pane, .. } => pane.clone(),
+            Self::Watch(_) => watch.and_then(|run| run.pane.clone()),
+            _ => suspending.and_then(|call| call.pane.clone()),
+        }
+    }
+
     fn kind(&self) -> &'static str {
         match self {
             Self::Listener(..) | Self::Watch(_) => "a listener",
@@ -2410,11 +2426,8 @@ impl Runtime {
         );
         {
             let mut state = shared.state();
-            state.process_pane = match handler {
-                Handler::Listener(_, _, pane) | Handler::Process { pane, .. } => pane.clone(),
-                Handler::Watch(_) => state.running_watch.as_ref().and_then(|run| run.pane.clone()),
-                _ => suspending.as_ref().and_then(|call| call.pane.clone()),
-            };
+            state.process_pane =
+                handler.process_pane(suspending.as_ref(), state.running_watch.as_ref());
             state.suspending = suspending;
         }
         let started_cpu = self.env.clock.thread_cpu();
@@ -3006,15 +3019,35 @@ impl Runtime {
         match event {
             ProcessEvent::Lines(id, batches) => {
                 for batch in batches {
-                    let Some((index, callback)) = self.spawn_callback(id, false) else { break };
-                    self.call_process(index, callback, |lua| {
-                        plugin_process::batch_table(lua, &batch)
-                    });
+                    let Some((index, callback)) = self.spawn_lines(id, batch.dropped) else {
+                        break;
+                    };
+                    if let Some(callback) = callback {
+                        self.call_process(index, callback, batch.lines.len() as u64, |lua| {
+                            plugin_process::batch_table(lua, &batch)
+                        });
+                    }
                 }
             }
             ProcessEvent::SpawnExited(id, exit) => {
-                if let Some((index, callback)) = self.spawn_callback(id, true) {
-                    self.call_process(index, callback, |lua| plugin_process::exit_table(lua, exit));
+                let found = self.slots.iter().enumerate().find_map(|(index, slot)| {
+                    let loaded = slot.loaded.as_ref().filter(|loaded| loaded.stopped.is_none())?;
+                    let spawn = loaded.shared.state().spawns.remove(&id)?;
+                    let record = [
+                        ("exit_code", exit.exit_code.map(|code| code.to_string())),
+                        ("signal", exit.signal.map(|signal| signal.to_string())),
+                        ("reason", exit.reason.map(str::to_string)),
+                    ]
+                    .into_iter()
+                    .filter_map(|(key, value)| Some((key.to_string(), value?)))
+                    .collect();
+                    loaded.shared.log_spawn("plugin.spawn.exited", id, record);
+                    Some((index, spawn.exit))
+                });
+                if let Some((index, Some(callback))) = found {
+                    self.call_process(index, callback, 0, |lua| {
+                        plugin_process::exit_table(lua, exit)
+                    });
                 }
             }
             ProcessEvent::PidExited(id, exit) => {
@@ -3023,7 +3056,7 @@ impl Runtime {
                     Some((index, loaded.shared.state().pid_watches.remove(&id)?))
                 });
                 if let Some((index, callback)) = found {
-                    self.call_process(index, callback, |lua| {
+                    self.call_process(index, callback, 0, |lua| {
                         plugin_process::pid_exit_table(lua, exit)
                     });
                 }
@@ -3032,15 +3065,12 @@ impl Runtime {
         self.settle();
     }
 
-    fn spawn_callback(&self, id: ProcessId, finished: bool) -> Option<(usize, ProcessCallback)> {
+    fn spawn_lines(&self, id: ProcessId, dropped: u64) -> Option<(usize, Option<ProcessCallback>)> {
         self.slots.iter().enumerate().find_map(|(index, slot)| {
             let loaded = slot.loaded.as_ref().filter(|loaded| loaded.stopped.is_none())?;
             let mut state = loaded.shared.state();
-            let callback = if finished {
-                state.spawns.remove(&id)?.exit
-            } else {
-                state.spawns.get(&id)?.lines.clone()
-            }?;
+            let callback = state.spawns.get(&id)?.lines.clone();
+            state.spawn_lines_dropped = state.spawn_lines_dropped.saturating_add(dropped);
             Some((index, callback))
         })
     }
@@ -3049,6 +3079,7 @@ impl Runtime {
         &mut self,
         index: usize,
         callback: ProcessCallback,
+        delivered_lines: u64,
         table: impl FnOnce(&Lua) -> mlua::Result<Table>,
     ) {
         let Some(loaded) = &self.slots[index].loaded else { return };
@@ -3065,6 +3096,11 @@ impl Runtime {
         }
         match table(&loaded.lua) {
             Ok(args) => {
+                if delivered_lines > 0 {
+                    let mut state = loaded.shared.state();
+                    state.spawn_lines_delivered =
+                        state.spawn_lines_delivered.saturating_add(delivered_lines);
+                }
                 let handler =
                     Handler::Process { kind: callback.kind, at: callback.at, pane: callback.pane };
                 let _ = self.run(index, &handler, &callback.function, args);
@@ -3756,6 +3792,9 @@ impl Runtime {
             for (at, breaker) in &state.after_breakers {
                 note("a timer".to_string(), at, breaker);
             }
+            for ((kind, at), breaker) in &state.process_breakers {
+                note(kind.label().to_string(), at, breaker);
+            }
             let impact = impact_of(&slot.source);
             let (health, problem) = match (&loaded.stopped, disabled.first()) {
                 (Some(why), _) => (
@@ -3801,6 +3840,10 @@ impl Runtime {
                 store_bytes: state.kept.bytes(),
                 operations: state.kept.operations().len(),
                 operations_forgotten: state.kept.operations().forgotten(),
+                spawn_active: u32::try_from(state.spawns.len()).unwrap_or(u32::MAX),
+                spawn_total: state.spawn_total,
+                spawn_lines_delivered: state.spawn_lines_delivered,
+                spawn_lines_dropped: state.spawn_lines_dropped,
                 shadows: slot.report.shadows,
             });
         }
@@ -3881,6 +3924,10 @@ fn not_running(report: &LoadReport) -> PluginStatus {
         store_bytes: 0,
         operations: 0,
         operations_forgotten: 0,
+        spawn_active: 0,
+        spawn_total: 0,
+        spawn_lines_delivered: 0,
+        spawn_lines_dropped: 0,
         shadows: report.shadows,
     }
 }

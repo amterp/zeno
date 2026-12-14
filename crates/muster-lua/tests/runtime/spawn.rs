@@ -6,7 +6,7 @@ use muster_lua::testing::{Harness, SpawnFixtureEvent, run_files};
 
 use crate::bench::plugin;
 
-const CALLS: &str = r#"
+const CALLS: &str = r"
 local state = {}
 local handle
 muster.action('start', {title = 'Start'}, function()
@@ -27,7 +27,7 @@ end)
 muster.action('view', {title = 'View'}, function()
   return {json = state}
 end)
-"#;
+";
 
 fn action(harness: &mut Harness, name: &str) -> Outcome {
     let ran = harness.run_action(name, JsonMap::new(), None).unwrap();
@@ -38,7 +38,7 @@ fn action(harness: &mut Harness, name: &str) -> Outcome {
 
 #[test]
 fn offline_lua_case_streams_batches_and_flushes_before_exit() {
-    let spec = r#"
+    let spec = r"
 local t = require('muster.test')
 t.case('the fake clock controls process callbacks', function()
   t.spawn_fixture({
@@ -59,7 +59,7 @@ t.case('the fake clock controls process callbacks', function()
   t.eq(result[2], {lines = {'ok partial'}, stream = 'stderr', dropped = 0, truncated = false})
   t.eq(result[3], {exit_code = 7})
 end)
-"#;
+";
     let report = run_files(&plugin("subject", CALLS), &[("spawn.lua", spec)], "test".into());
     assert!(report.passed(), "{}", report.render());
 }
@@ -89,7 +89,7 @@ fn stop_unload_and_handoff_drop_queued_callbacks() {
 
 #[test]
 fn offline_lua_case_watches_pid_identity_exit_and_stop() {
-    let main = r#"
+    let main = r"
 local observed = {}
 muster.action('watch', {title = 'Watch', args = {
   pid = {type = 'int'}, expected = {type = 'int'}, stop = {type = 'bool', default = false}
@@ -103,8 +103,8 @@ muster.action('watch', {title = 'Watch', args = {
   return {json = info}
 end)
 muster.action('observed', {title = 'Observed'}, function() return {json = observed} end)
-"#;
-    let spec = r#"
+";
+    let spec = r"
 local t = require('muster.test')
 t.case('process watches use fake OS identities', function()
   t.pid_fixture(10, 42, '5ms')
@@ -121,7 +121,45 @@ t.case('process watches use fake OS identities', function()
   t.eq(read()[3], {pid = 10, already_gone = false})
   t.eq(#read(), 3)
 end)
-"#;
+";
     let report = run_files(&plugin("subject", main), &[("watch.lua", spec)], "test".into());
     assert!(report.passed(), "{}", report.render());
+}
+
+#[test]
+fn spawn_counts_delivered_and_dropped_lines_and_logs_without_output() {
+    use muster_lua::host::OutputStream;
+    use muster_lua::runtime::{Call, Caller};
+
+    let mut bench =
+        crate::bench::Bench::running(&CALLS.replace("coalesce_ms = 20,", "max_batch_bytes = 8,"));
+    let exit = SpawnExit { exit_code: Some(7), ..SpawnExit::default() };
+    let call = Call::from(Caller::Api);
+    bench.host.expect_spawn(vec![
+        (
+            Duration::ZERO,
+            SpawnFixtureEvent::Output(OutputStream::Stdout, b"ok kept\nok lost\n".to_vec()),
+        ),
+        (Duration::ZERO, SpawnFixtureEvent::Exit(exit)),
+    ]);
+    bench.runtime.start_action("subject.start", &call);
+    assert_eq!(bench.status("subject").spawn_active, 1);
+    while let Some(event) = bench.host.take_process() {
+        bench.runtime.process_event(event);
+    }
+    let status = bench.status("subject");
+    assert_eq!((status.spawn_active, status.spawn_total), (0, 1));
+    assert_eq!((status.spawn_lines_delivered, status.spawn_lines_dropped), (1, 1));
+    let started = &bench.logged("plugin.spawn.started")[0];
+    let exited = &bench.logged("plugin.spawn.exited")[0];
+    assert_eq!(started["spawn_id"], exited["spawn_id"]);
+    assert_eq!(exited["exit_code"], "7");
+    assert!(!format!("{started:?}{exited:?}").contains("ok kept"));
+
+    bench.host.expect_spawn(Vec::new());
+    bench.runtime.start_action("subject.start", &call);
+    bench.runtime.start_action("subject.stop", &call);
+    assert_eq!(bench.status("subject").spawn_total, 2);
+    assert_eq!(bench.status("subject").spawn_active, 0);
+    assert_eq!(bench.logged("plugin.spawn.stopped")[0]["reason"], "stopped");
 }

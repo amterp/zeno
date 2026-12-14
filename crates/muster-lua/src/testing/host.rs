@@ -402,7 +402,7 @@ impl Host for RecordingHost {
         poison::lock(&self.processes, "plugin.test.processes").spawn(
             plugin,
             id,
-            request,
+            &request,
             self.clock.monotonic(),
         )
     }

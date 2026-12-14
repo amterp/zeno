@@ -148,7 +148,7 @@ fn watch_all(
         let mut poll = Vec::with_capacity(watches.len() + 1);
         poll.push(readable(ready.as_raw_fd()));
         for (_, watch) in &watches {
-            let fd = watch.descriptor.as_ref().map_or(-1, |fd| fd.as_raw_fd());
+            let fd = watch.descriptor.as_ref().map_or(-1, AsRawFd::as_raw_fd);
             fallback |= fd == -1;
             poll.push(readable(fd));
         }

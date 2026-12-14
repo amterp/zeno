@@ -434,6 +434,9 @@ pub(crate) struct State {
     pub(crate) process_pane: Option<String>,
     pub(crate) process_breakers: HashMap<(ProcessCallbackKind, String), Breaker>,
     pub(crate) spawns: HashMap<ProcessId, SpawnHandlers>,
+    pub(crate) spawn_total: u64,
+    pub(crate) spawn_lines_delivered: u64,
+    pub(crate) spawn_lines_dropped: u64,
     pub(crate) pid_watches: HashMap<ProcessId, ProcessCallback>,
     next_ticker: u64,
     pub(crate) kept: Kept,
@@ -492,6 +495,9 @@ impl Shared {
             process_pane: None,
             process_breakers: HashMap::new(),
             spawns: HashMap::new(),
+            spawn_total: 0,
+            spawn_lines_delivered: 0,
+            spawn_lines_dropped: 0,
             pid_watches: HashMap::new(),
             next_ticker: 0,
             kept,
@@ -547,6 +553,11 @@ impl Shared {
     pub(crate) fn stop_spawn(&self, id: ProcessId, reason: &'static str) {
         if self.state().spawns.remove(&id).is_some() {
             self.env.host().stop_spawn(id, reason);
+            self.log_spawn(
+                "plugin.spawn.stopped",
+                id,
+                BTreeMap::from([("reason".into(), reason.into())]),
+            );
         }
     }
 
@@ -554,7 +565,22 @@ impl Shared {
         let spawns = std::mem::take(&mut self.state().spawns);
         for id in spawns.into_keys() {
             self.env.host().stop_spawn(id, reason);
+            self.log_spawn(
+                "plugin.spawn.stopped",
+                id,
+                BTreeMap::from([("reason".into(), reason.into())]),
+            );
         }
+    }
+
+    pub(crate) fn log_spawn(
+        &self,
+        event: &'static str,
+        id: ProcessId,
+        mut fields: BTreeMap<String, String>,
+    ) {
+        fields.insert("spawn_id".to_string(), id.to_string());
+        self.log(LogLevel::Info, event, fields);
     }
 
     pub(crate) fn stop_watching_pid(&self, id: ProcessId) {

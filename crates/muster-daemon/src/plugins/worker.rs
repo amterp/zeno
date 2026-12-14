@@ -887,22 +887,8 @@ impl Worker {
                     self.publish();
                 }
             }
-            ToWorker::SpawnReady(id) => {
-                let Some(spawns) = &self.spawns else { return };
-                let events = spawns.take(id);
-                if self.phase == Phase::Serving {
-                    self.reconfigure();
-                    for event in events {
-                        self.runtime.process_event(event);
-                    }
-                }
-            }
-            ToWorker::PidExited(id, exit) => {
-                if self.phase == Phase::Serving {
-                    self.reconfigure();
-                    self.runtime.process_event(ProcessEvent::PidExited(id, exit));
-                }
-            }
+            ToWorker::SpawnReady(id) => self.spawn_ready(id),
+            ToWorker::PidExited(id, exit) => self.processes([ProcessEvent::PidExited(id, exit)]),
             ToWorker::Completed(done) => match self.phase {
                 Phase::Serving => self.runtime.deliver(done),
                 Phase::Quiesced => self.held.push(done),
@@ -944,6 +930,21 @@ impl Worker {
                     self.save_everything();
                 }
                 self.phase = Phase::Stopping;
+            }
+        }
+    }
+
+    fn spawn_ready(&mut self, id: ProcessId) {
+        if let Some(spawns) = &self.spawns {
+            self.processes(spawns.take(id));
+        }
+    }
+
+    fn processes(&mut self, events: impl IntoIterator<Item = ProcessEvent>) {
+        if self.phase == Phase::Serving {
+            self.reconfigure();
+            for event in events {
+                self.runtime.process_event(event);
             }
         }
     }
@@ -1426,6 +1427,10 @@ fn report(status: &PluginStatus, replaced: bool) -> proto::PluginReport {
         store_bytes: status.store_bytes as u64,
         operations: count(status.operations),
         operations_forgotten: status.operations_forgotten,
+        spawn_active: status.spawn_active,
+        spawn_total: status.spawn_total,
+        spawn_lines_delivered: status.spawn_lines_delivered,
+        spawn_lines_dropped: status.spawn_lines_dropped,
         package: String::new(),
         disabled: status
             .disabled

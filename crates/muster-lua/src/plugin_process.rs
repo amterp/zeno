@@ -90,7 +90,12 @@ pub(crate) fn register_spawn(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> ml
             if let Err(failure) = shared.env.host().spawn(shared.identity(), id, request) {
                 return Ok((None, Some(failure_table(lua, &failure)?)));
             }
-            shared.state().spawns.insert(id, SpawnHandlers { pane, lines, exit });
+            {
+                let mut state = shared.state();
+                state.spawns.insert(id, SpawnHandlers { pane, lines, exit });
+                state.spawn_total = state.spawn_total.saturating_add(1);
+            }
+            shared.log_spawn("plugin.spawn.started", id, BTreeMap::new());
             Ok((Some(handle), None))
         })?,
     )
@@ -114,7 +119,7 @@ pub(crate) fn register_proc(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
     proc.raw_set(
         "watch_pid",
         located(lua, move |lua, (pid, opts): (Value, Table)| {
-            let (watch, function) = pid_watch(pid, opts)?;
+            let (watch, function) = pid_watch(&pid, &opts)?;
             let id = LAST_PROCESS.fetch_add(1, Ordering::Relaxed) + 1;
             let owner = Arc::clone(&shared);
             let handle = handle(lua, move || owner.stop_watching_pid(id))?;
@@ -144,9 +149,9 @@ pub(crate) fn register_proc(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
     raw.set("proc", proc)
 }
 
-fn pid_watch(pid: Value, opts: Table) -> mlua::Result<(PidWatch, Function)> {
+fn pid_watch(pid: &Value, opts: &Table) -> mlua::Result<(PidWatch, Function)> {
     let pid = match pid {
-        Value::Integer(pid) => i32::try_from(pid).ok().filter(|pid| *pid > 0),
+        Value::Integer(pid) => i32::try_from(*pid).ok().filter(|pid| *pid > 0),
         _ => None,
     }
     .ok_or_else(|| io_error(WATCH_PID, "pid must be a positive process ID"))?;
@@ -217,7 +222,7 @@ fn spawn_of(
                 ("env", _) => return Err(io_error(SPAWN, "env must be a table of strings")),
                 ("streams", value) => request.streams = streams(&value)?,
                 ("match", Value::String(value)) => {
-                    request.pattern = Some(text_of(SPAWN, &value, "match")?)
+                    request.pattern = Some(text_of(SPAWN, &value, "match")?);
                 }
                 ("match", _) => return Err(io_error(SPAWN, "match must be a string")),
                 ("coalesce_ms", value) => request.coalesce = coalesce(&value)?,

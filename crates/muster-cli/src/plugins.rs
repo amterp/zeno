@@ -466,6 +466,15 @@ fn detailed(report: &daemon_proto::PluginReport) -> Vec<String> {
         } else if report.operations > 0 {
             lines.push(format!("  {remembered} remembered"));
         }
+        if report.spawn_total > 0 {
+            lines.push(format!(
+                "  {} active spawns out of {} · {} lines delivered · {} dropped",
+                report.spawn_active,
+                report.spawn_total,
+                report.spawn_lines_delivered,
+                report.spawn_lines_dropped,
+            ));
+        }
     }
     for command in &report.shadowed_commands {
         lines.push(format!("  shadowed command: {command}"));
@@ -529,6 +538,10 @@ fn report_json(report: &daemon_proto::PluginReport, machine: &str, socket: &str)
         "store_bytes": report.store_bytes,
         "operations": report.operations,
         "operations_forgotten": report.operations_forgotten,
+        "spawn_active": report.spawn_active,
+        "spawn_total": report.spawn_total,
+        "spawn_lines_delivered": report.spawn_lines_delivered,
+        "spawn_lines_dropped": report.spawn_lines_dropped,
         "disabled": report.disabled.iter().map(|handler| json!({
             "handler": handler.handler,
             "at": handler.at,
