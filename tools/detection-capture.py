@@ -20,7 +20,7 @@ approving it, idle after declining another), `bash` (the moment a turn starts, a
 turn that ran a Bash command longer than the pane). `--only` runs the named phases after `start`,
 and `--size` a narrower pane, where a dialog's question wraps.
 
-OpenCode's, after `start`: `draft`, `turn` (rung as the doorbell rings, at work, idle after),
+OpenCode's, after `start`: `draft`, `image`, `turn` (rung as the doorbell rings, at work, idle after),
 `permission` (its config asks before a shell command), `steer` (typing while it works, and
 Esc twice), `overlays` (the command palette and the session list) and `start` (the
 first moment of a turn). It runs with its data and config in <out> and no credentials in its environment, so
@@ -44,10 +44,12 @@ run the update. `codex-pickers` records, the same way, the lists Codex opens fro
 /new's question of where the new conversation runs, and the /model and /permissions pickers.
 
 `agy` records folder trust and the interactive composer. Run it in a scratch directory
-with agy already signed in. Its phases are `turn`, `approval`, `commands`, `interrupt`, and
-`draft`. The commands phase needs a conversation from an earlier phase. Check quota before
-running Gemini 3.8 Flash (Low). `--only draft` takes no model turns. With `--conversation ID`,
-the recipe opens that agy conversation and stops at the composer unless phases are named.
+with agy already signed in. Its phases are `turn`, `approval`, `commands`, `interrupt`, `draft`
+and `image`. The commands phase needs a conversation from an earlier phase. Check quota before
+running Gemini 3.8 Flash (Low). `--only draft,image` takes no model turns. With `--conversation
+ID`, the recipe opens that agy conversation and stops at the composer unless phases are named.
+
+`image`, for both, pastes image paths quoted as Muster quotes them for Ctrl+V, and sends nothing.
 
 It spends a few short requests against whatever account the harness is logged in to, and runs it
 in <out>, which it trusts when asked. Nothing is sent to the network by this script itself.
@@ -68,6 +70,7 @@ import subprocess
 import sys
 import termios
 import time
+import zlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
@@ -84,6 +87,7 @@ class Capture:
         environment: dict[str, str] | None = None,
         credentials: bool = True,
     ):
+        self.out = out
         self.columns, self.rows = columns, rows
         self.raw = bytearray()
         self.marks: list[dict] = []
@@ -150,6 +154,29 @@ class Capture:
         self.pump(1)
         os.close(self.fd)
         os.waitpid(self.pid, 0)
+
+
+def paste_images(capture: Capture) -> None:
+    # An 8x8 red PNG.
+    def chunk(kind: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + kind + data + struct.pack(">I", zlib.crc32(kind + data))
+
+    png = (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", 8, 8, 8, 2, 0, 0, 0))
+           + chunk(b"IDAT", zlib.compress((b"\0" + b"\xff\0\0" * 8) * 8)) + chunk(b"IEND", b""))
+    for file, exists, name, note in [
+        ("shot.png", True, "an image path pasted", "The path of a PNG, pasted in double quotes."),
+        ("it's a $5 `shot`.png", True, "an image path with escapes pasted",
+         "A second PNG, whose path holds spaces and characters that the quoting escapes."),
+        ("missing.png", False, "the path of no file pasted", "A quoted path that names nothing, after the two images."),
+    ]:
+        path = capture.out / file
+        if exists:
+            path.write_bytes(png)
+        # As quoted_image_path in crates/muster-core/src/input/image.rs.
+        quoted = re.sub(r'([\\"$`])', r"\\\1", str(path))
+        capture.send(f'\x1b[200~"{quoted}"\x1b[201~')
+        capture.pump(3)
+        capture.mark(name, "idle", note)
 
 
 # What a variable holding a credential is called, for a harness that must reach none of them.
@@ -788,6 +815,7 @@ OPENCODE = Harness(
     start=opencode_start,
     phases={
         "draft": opencode_draft,
+        "image": paste_images,
         "turn": opencode_turn,
         "permission": opencode_permission,
         "steer": opencode_steer,
@@ -817,7 +845,8 @@ def agy_start(capture: Capture) -> None:
     if b"Yes, I trust this folder" in capture.raw and b"No, exit" in capture.raw:
         capture.mark("folder trust", "blocked", "Return answers the fresh-folder trust dialog.")
         capture.send("\r")
-    if b"? for shortcuts" not in capture.raw and not capture.pump(15, b"? for shortcuts"):
+    # The placeholder, since a status line of the person's own replaces `? for shortcuts`.
+    if b"mode: " not in capture.raw and not capture.pump(15, b"mode: "):
         raise RuntimeError("agy did not reach the composer with its existing sign-in")
     capture.pump(0.2)
     capture.mark("startup composer", "idle", "The mode hint is a placeholder, so the composer is empty.")
@@ -901,7 +930,7 @@ AGY = Harness(
     strip=("AGY_", "ANTIGRAVITY_", "CLAUDE_", "CODEX_", "MUSTER_"),
     start=agy_start,
     phases={"turn": agy_turn, "approval": agy_approval, "commands": agy_commands,
-            "interrupt": agy_interrupt, "draft": agy_draft},
+            "interrupt": agy_interrupt, "draft": agy_draft, "image": paste_images},
 )
 
 

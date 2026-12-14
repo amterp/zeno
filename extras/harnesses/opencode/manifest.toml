@@ -2,9 +2,9 @@
 # agent by, since Muster identifies an agent only by the names its manifest gives; and
 # `prompt_box`, reading OpenCode's prompt for the doorbell.
 id = "opencode"
-version = "2026.11.21.1"
+version = "2026.12.14.1"
 min_engine_version = 21
-updated_at = "2026-11-21T00:00:00Z"
+updated_at = "2026-12-14T00:00:00Z"
 aliases = ["open-code", "opencode2", "herdr:opencode"]
 
 # The last barred row above the foot names the agent and model. Exclude it from input.
@@ -23,6 +23,7 @@ start = { row = "bar_top" }
 end = { row = "bar_bottom", offset = -1 }
 
 [session]
+image_paste = true
 # No compact: `/compact` and its Return in one write leave the command in the box, its Return taken
 # by the list of commands, and words after it go to the model as a message
 # (docs/observations/opencode-1.19.5.md, section 1).

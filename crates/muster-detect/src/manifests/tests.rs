@@ -69,7 +69,6 @@ fn image_paste_reads_claude_and_codex_composers_without_accepting_dialogs() {
     let codex = "› a draft\n\n  ? for shortcuts\n";
     assert!(manifests.image_paste(&Agent::new("claude"), &claude));
     assert!(manifests.image_paste(&Agent::new("codex"), codex));
-    assert!(!manifests.image_paste(&Agent::new("opencode"), codex));
     assert!(
         !manifests
             .image_paste(&Agent::new("claude"), "Do you want to proceed?\n❯ 1. Yes\nEsc to cancel")
@@ -78,6 +77,35 @@ fn image_paste_reads_claude_and_codex_composers_without_accepting_dialogs() {
         &Agent::new("codex"),
         "Would you like to run the following command?\n› 1. Yes\nPress enter to confirm or esc to cancel"
     ));
+}
+
+#[test]
+fn image_paste_reads_antigravity_and_opencode_composers_without_accepting_dialogs() {
+    let manifests = shipped_in_checkout();
+    let offered = |corpus: &str, name: &str| {
+        let corpus = conformance::Conformance::load(corpus);
+        let case = corpus.cases.iter().find(|case| case.name == name);
+        let given = &case.unwrap_or_else(|| panic!("no case is named {name}")).given;
+        let text = |key: &str| given[key].as_str().expect("a recorded screen");
+        manifests.image_paste(&Agent::new(text("agent")), text("screen"))
+    };
+    for (corpus, name, expected) in [
+        ("agent-detection-agy.json", "agy 1.5.14: startup composer (60 columns)", true),
+        ("agent-detection-agy.json", "agy 1.5.30: an image attached above an empty composer", true),
+        ("agent-detection-agy.json", "agy 1.5.14: multiline", true),
+        ("agent-detection-agy.json", "agy 1.5.14: trust", false),
+        ("agent-detection-agy.json", "agy 1.5.14: approval", false),
+        ("agent-detection-agy.json", "agy 1.5.14: slash", false),
+        ("agent-prompt.json", "opencode 1.19.6: an attached image is what the box holds", true),
+        ("agent-prompt.json", "opencode 1.18.34: a permission prompt is not the prompt", false),
+        (
+            "agent-prompt.json",
+            "opencode 1.18.34: the command palette over the prompt box is not the prompt",
+            false,
+        ),
+    ] {
+        assert_eq!(offered(corpus, name), expected, "{name}");
+    }
 }
 
 #[test]

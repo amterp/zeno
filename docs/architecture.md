@@ -1101,7 +1101,7 @@ code.
 ### Clipboard images
 
 **The pane's daemon stores an image on its own machine.** Ctrl+V with an image is intercepted only for a
-remote Claude Code or Codex composer whose manifest opts into image paste. Existing prompt readers, foreground
+remote composer whose harness's manifest opts into image paste. Existing prompt readers, foreground
 process detection, and unreadability determine that readiness. A bound chord, input composition, dialog,
 editor, unsupported harness, or local pane keeps its normal Ctrl+V. Cmd+V takes text first, or an image when
 there is no text, for local and remote panes alike.

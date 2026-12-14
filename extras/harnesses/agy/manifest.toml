@@ -1,7 +1,7 @@
 id = "agy"
-version = "2026.12.13.1"
+version = "2026.12.14.1"
 min_engine_version = 21
-updated_at = "2026-12-13T00:00:00Z"
+updated_at = "2026-12-14T00:00:00Z"
 aliases = ["antigravity", "antigravity-cli"]
 
 defer_idle_while_working = true
@@ -35,6 +35,15 @@ take = "first"
 start = { row = "composer_prompt", offset = 1 }
 end = { row = "last_rule", offset = 1 }
 
+[[rows]]
+id = "attachments"
+regex = '^  [▸▾] 📎 '
+end = { row = "composer_top" }
+
+[regions.attachments]
+start = { row = "attachments" }
+end = { row = "composer_top" }
+
 [regions.composer]
 start = { row = "composer_top", offset = 1 }
 end = { row = "composer_bottom" }
@@ -47,6 +56,7 @@ end = { row = "composer_top" }
 start = { row = "composer_bottom", offset = 1 }
 
 [session]
+image_paste = true
 rename = "/rename {name}"
 clear = "/clear"
 compact = "/compact {focus}"
@@ -184,6 +194,17 @@ prompt_placeholder = '''(?x) ^(?:
     )?)?
   )\.\.\.
 )$'''
+
+# Attached images are drawn above the composer, which stays empty and would send them with whatever
+# is typed there next. Read as what the prompt holds, so nothing is typed until they are sent
+# (docs/observations/antigravity-1.5.30.md).
+[[rules]]
+id = "composer_with_attachments"
+state = "idle"
+priority = 51
+region = "attachments"
+regex = ['\A  (?:▸ 📎 .*|▾ 📎 .*\n(?:    \d+\. .*\n)+  \(ctrl\+o to collapse\) *)\n?\z']
+prompt = '^  [▸▾] '
 
 # A status line of the person's own takes the place of the count, so the rows of the panel above
 # it count too.

@@ -34,7 +34,7 @@ harness has an adapter that has stayed silent.
 | Says when its context was compacted | yes | yes | yes | no | no |
 | Reports its session transcript path | yes | no | no | no | no |
 | Resumed after a restart | yes | yes | yes | yes | no |
-| Clipboard image pasted into a remote composer | no | yes | yes | no | no |
+| Clipboard image pasted into a remote composer | yes | yes | yes | yes | no |
 
 Every other harness: amp, cline, copilot, cursor, devin, droid, gemini, grok, hermes, kilo, kimi,
 kiro, maki, pi, qodercli.
@@ -47,9 +47,9 @@ A hook reports a compaction, typed or automatic, once Antigravity's transcript r
 
 - **Its state read off the screen**: working, blocked or idle, from rules Muster keeps for each
   harness's screens.
-- **Clipboard images**: Ctrl+V in a remote Claude Code or Codex composer uploads the Mac's image
-  to that pane's machine and pastes its quoted path. The harness attaches it as an image. This
-  needs no adapter; `[session] image_paste = true` opts a manifest in (detection engine 18).
+- **Clipboard images**: Ctrl+V in a remote Antigravity, Claude Code, Codex or OpenCode composer
+  uploads the Mac's image to that pane's machine and pastes its quoted path. The harness attaches
+  it as an image. This needs no adapter; `[session] image_paste = true` opts a manifest in (detection engine 18).
   Dialogs, editors, other harnesses, custom Ctrl+V bindings, and local Ctrl+V keep their usual
   behavior. With both text and an image copied, Ctrl+V takes the image. Cmd+V takes text first,
   or an image when there is no text, in local and remote panes alike.

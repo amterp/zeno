@@ -604,6 +604,21 @@
       "expect": {
         "atPrompt": true
       }
+    },
+    {
+      "name": "opencode 1.19.6: an attached image is what the box holds",
+      "why": "A quoted image path, pasted, becomes a marker in the prompt box: a draft, which a ring waits out.",
+      "given": {
+        "agent": "opencode",
+        "progress": "",
+        "screen": "\n\n\n\n\n\n\n\n                                                                ▄\n                               █▀▀█ █▀▀█ █▀▀█ █▀▀▄ █▀▀▀ █▀▀█ █▀▀█ █▀▀█\n                               █  █ █  █ █▀▀▀ █  █ █    █  █ █  █ █▀▀▀\n                               ▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀\n\n\n             ┃\n             ┃  [Image 1]\n             ┃\n             ┃  Build · Big Pickle OpenCode\n             ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀\n                                                             tab agents  ctrl+p commands\n\n\n\n                      ● Tip Run /connect to add an AI provider and start coding\n\n\n\n\n  /scratch                                1.19.6\n\n",
+        "title": "OpenCode",
+        "typed": "\n\n\n\n\n\n\n\n                                                                ▄\n                               █▀▀█ █▀▀█ █▀▀█ █▀▀▄ █▀▀▀ █▀▀█ █▀▀█ █▀▀█\n                               █  █ █  █ █▀▀▀ █  █ █    █  █ █  █ █▀▀▀\n                               ▀▀▀▀ █▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀ ▀▀▀▀\n\n\n             ┃\n             ┃  [Image 1]\n             ┃\n             ┃  Build · Big Pickle OpenCode\n             ╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀\n                                                             tab agents  ctrl+p commands\n\n\n\n                      ● Tip Run /connect to add an AI provider and start coding\n\n\n\n\n  /scratch                                1.19.6"
+      },
+      "expect": {
+        "atPrompt": true,
+        "holds": "[Image 1]"
+      }
     }
   ]
 }

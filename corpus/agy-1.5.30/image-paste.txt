@@ -1,0 +1,54 @@
+What Antigravity 1.5.30 draws when image paths are pasted into its composer.
+
+Recorded 2026-12-14 on macOS / arm64, signed in, under a status line of the person's own, in a
+pseudo-terminal driven by tools/detection-capture.py and a scratch script built on its Capture,
+with no Muster in between. Every paste was a bracketed paste. No Return was sent after the folder
+trust dialog, so no turn ran. Screens are cut to the rows from above the composer to its lower
+rule, and the capture folder's path is written /scratch. Each PNG is 8x8 pixels and 75 bytes.
+
+At 100 columns, in one run, with Ctrl+U after each paste:
+
+"/scratch/a.png"
+
+  ▸ 📎 1 media attached (file, 75 B, image/png)  (ctrl+o to expand)
+────────────────────────────────────────────────────────────────────────────────────────────────────
+> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+"/scratch/b.png": `2 media attached`, composer empty.
+"/scratch/with space.png": `3 media attached`, composer empty.
+"/scratch/o'neil.png": `4 media attached`, composer empty.
+
+"/scratch/d\$x.png", for a file named d$x.png: not attached.
+
+  ▸ 📎 4 media attached  (ctrl+o to expand)
+────────────────────────────────────────────────────────────────────────────────────────────────────
+> "/scratch/d\$x.png"
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/scratch/with space.png, without quotes: not attached, left in the composer as text.
+
+Ctrl+U then emptied the composer and left `4 media attached`. Typing `a draft` put it in the
+composer below that row.
+
+In another run, with a.png and b.png attached, Ctrl+O:
+
+  ▾ 📎 2 Media(s) attached
+    1. file · 75 B · image/png
+    2. file · 75 B · image/png
+  (ctrl+o to collapse)
+────────────────────────────────────────────────────────────────────────────────────────────────────
+> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)
+────────────────────────────────────────────────────────────────────────────────────────────────────
+
+Ctrl+O again collapsed it. Backspace, twice, changed nothing.
+
+In the recipe's own run, "/scratch/shot.png" attached, "/scratch/it's a \$5 \`shot\`.png" stayed as
+text though the file existed, and "/scratch/missing.png", which names no file, stayed as text.
+
+At 60 columns, "/scratch/shot.png":
+
+  ▸ 📎 1 media attached (file, 75 B, image/png)  (ctrl+o to
+────────────────────────────────────────────────────────────
+> Auto mode: edits & safe commands auto-approved (shift+...
+────────────────────────────────────────────────────────────

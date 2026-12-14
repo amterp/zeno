@@ -737,6 +737,63 @@
       },
       "name": "agy: the survey quoted by the model",
       "why": "The model's own text is indented further than the survey."
+    },
+    {
+      "name": "agy 1.5.30: an image attached above an empty composer",
+      "why": "The composer is empty, but Return would send the image with whatever was typed, so the attachment is what the prompt holds.",
+      "given": {
+        "agent": "agy",
+        "progress": "4;0",
+        "screen": "\n      ▄▀▀▄        Antigravity CLI 1.5.30\n     ▀▀▀▀▀▀       [redacted] (Google AI Ultra)\n    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)\n   ▄▀▀    ▀▀▄     /scratch/agy-image\n  ▄▀▀      ▀▀▄\n\n⚠ Warning\n  ⎿  model gemini-3.8-flash-low is not recognized as a known model or custom model in settings.\n     Using \"Gemini 4 Neon (High)\" instead.\n\n  ▸ 📎 1 media attached (file, 75 B, image/png)  (ctrl+o to expand)\n────────────────────────────────────────────────────────────────────────────────────────────────────\n> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)\n────────────────────────────────────────────────────────────────────────────────────────────────────\n[06:14:22] /scratch/agy-image | Gemini 4 Neon (High) | auto\n",
+        "title": "",
+        "typed": "\n      ▄▀▀▄        Antigravity CLI 1.5.30\n     ▀▀▀▀▀▀       [redacted] (Google AI Ultra)\n    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)\n   ▄▀▀    ▀▀▄     /scratch/agy-image\n  ▄▀▀      ▀▀▄\n\n⚠ Warning\n  ⎿  model gemini-3.8-flash-low is not recognized as a known model or custom model in settings.\n     Using \"Gemini 4 Neon (High)\" instead.\n\n  ▸ 📎 1 media attached (file, 75 B, image/png)  (ctrl+o to expand)\n────────────────────────────────────────────────────────────────────────────────────────────────────\n> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)\n────────────────────────────────────────────────────────────────────────────────────────────────────\n[06:14:22] /scratch/agy-image | Gemini 4 Neon (High) | auto"
+      },
+      "expect": {
+        "state": "idle",
+        "prompt": "📎 1 media attached (file, 75 B, image/png) (ctrl+o to expand)"
+      }
+    },
+    {
+      "name": "agy 1.5.30: two images attached, their list expanded",
+      "why": "Ctrl+O lists the attachments over several rows between the transcript and the composer.",
+      "given": {
+        "agent": "agy",
+        "progress": "4;0",
+        "screen": "\n      ▄▀▀▄        Antigravity CLI 1.5.30\n     ▀▀▀▀▀▀       [redacted] (Google AI Ultra)\n    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)\n   ▄▀▀    ▀▀▄     /scratch\n  ▄▀▀      ▀▀▄\n\n⚠ Warning\n  ⎿  model gemini-3.8-flash-low is not recognized as a known model or custom model in settings.\n     Using \"Gemini 4 Neon (High)\" instead.\n\n  ▾ 📎 2 Media(s) attached\n    1. file · 75 B · image/png\n    2. file · 75 B · image/png\n  (ctrl+o to collapse)\n────────────────────────────────────────────────────────────────────────────────────────────────────\n> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)\n────────────────────────────────────────────────────────────────────────────────────────────────────\n[06:15:56] /scratch | Gemini 4 Neon (High) | auto\n",
+        "title": "",
+        "typed": "\n      ▄▀▀▄        Antigravity CLI 1.5.30\n     ▀▀▀▀▀▀       [redacted] (Google AI Ultra)\n    ▀▀▀▀▀▀▀▀      Gemini 4 Neon (High)\n   ▄▀▀    ▀▀▄     /scratch\n  ▄▀▀      ▀▀▄\n\n⚠ Warning\n  ⎿  model gemini-3.8-flash-low is not recognized as a known model or custom model in settings.\n     Using \"Gemini 4 Neon (High)\" instead.\n\n  ▾ 📎 2 Media(s) attached\n    1. file · 75 B · image/png\n    2. file · 75 B · image/png\n  (ctrl+o to collapse)\n────────────────────────────────────────────────────────────────────────────────────────────────────\n> Auto mode: edits & safe commands auto-approved (shift+tab to cycle)\n────────────────────────────────────────────────────────────────────────────────────────────────────\n[06:15:56] /scratch | Gemini 4 Neon (High) | auto"
+      },
+      "expect": {
+        "state": "idle",
+        "prompt": "📎 2 Media(s) attached 1. file · 75 B · image/png 2. file · 75 B · image/png (ctrl+o to collapse)"
+      }
+    },
+    {
+      "name": "agy 1.5.30: an image attached (60 columns)",
+      "why": "A narrow pane clips the attachment row rather than wrapping it.",
+      "given": {
+        "agent": "agy",
+        "progress": "4;0",
+        "screen": "\n      ▄▀▀▄\n     ▀▀▀▀▀▀\n    ▀▀▀▀▀▀▀▀\n   ▄▀▀    ▀▀▄\n  ▄▀▀      ▀▀▄\n\n  Antigravity CLI 1.5.30\n  [redacted] (Google AI Ultra)\n  Gemini 4 Neon (High)\n  /scratch\n\n⚠ Warning\n  ⎿  model gemini-3.8-flash-low is not recognized as a\n     known model or custom model in settings. Using \"Gemini\n     4 Neon (High)\" instead.\n\n  ▸ 📎 1 media attached (file, 75 B, image/png)  (ctrl+o to\n────────────────────────────────────────────────────────────\n> Auto mode: edits & safe commands auto-approved (shift+...\n────────────────────────────────────────────────────────────\n[06:17:26] /scratch\n",
+        "title": "",
+        "typed": "\n      ▄▀▀▄\n     ▀▀▀▀▀▀\n    ▀▀▀▀▀▀▀▀\n   ▄▀▀    ▀▀▄\n  ▄▀▀      ▀▀▄\n\n  Antigravity CLI 1.5.30\n  [redacted] (Google AI Ultra)\n  Gemini 4 Neon (High)\n  /scratch\n\n⚠ Warning\n  ⎿  model gemini-3.8-flash-low is not recognized as a\n     known model or custom model in settings. Using \"Gemini\n     4 Neon (High)\" instead.\n\n  ▸ 📎 1 media attached (file, 75 B, image/png)  (ctrl+o to\n────────────────────────────────────────────────────────────\n> Auto mode: edits & safe commands auto-approved (shift+...\n────────────────────────────────────────────────────────────\n[06:17:26] /scratch"
+      },
+      "expect": {
+        "state": "idle",
+        "prompt": "📎 1 media attached (file, 75 B, image/png) (ctrl+o to"
+      }
+    },
+    {
+      "name": "agy: an attachment row quoted in the transcript",
+      "why": "Only the row right above the composer says what Return would send.",
+      "given": {
+        "agent": "agy",
+        "screen": "  ▸ 📎 1 media attached  (ctrl+o to expand)\n\n  That is the row Antigravity draws.\n\n────────────────────────────────────────────────────────────\n> Auto mode: edits & safe commands auto-approved (shift+...\n────────────────────────────────────────────────────────────\n? for shortcuts\n"
+      },
+      "expect": {
+        "state": "idle",
+        "prompt": ""
+      }
     }
   ]
 }
