@@ -1215,7 +1215,8 @@ message SetPersistScrollback {
 // Whether this daemon, and the `muster` commands run on its machine, record which of Muster's
 // features are used, and how much of that is kept. The records stay on the daemon's machine,
 // beside its socket. Off keeps what was already recorded, and the limits go on applying to it.
-// ALREADY_SO when nothing changes, and REFUSED for a limit of 0. Since 1.23.
+// A daemon records nothing until it is first sent this. ALREADY_SO when nothing changes, and
+// REFUSED for a limit of 0. Since 1.23.
 message SetTelemetry {
   bool enabled = 1;
   // Records of a month that ended longer ago than this are deleted.
@@ -3892,7 +3893,7 @@ message Settings {
   optional uint32 reopen_closed_minutes = 11;
   // Since 1.22. Whether panes' scrollback is saved to disk. Absent: saved.
   optional bool persist_scrollback = 13;
-  // Since 1.23. Absent: recorded, with the limits an app's config defaults to.
+  // Since 1.23. Absent: no app has said yet, and nothing is recorded until one does.
   optional SetTelemetry telemetry = 14;
 }
 

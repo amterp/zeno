@@ -5,7 +5,7 @@ use std::io::BufReader;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-use crate::persistence::{stop, until_saved};
+use crate::persistence::stop;
 use crate::support::*;
 use muster_core::telemetry::event::{ConfigSnapshot, SnapshotTrigger};
 use muster_core::telemetry::{Contents, Role, Skipped, TelemetryEvent, read};
@@ -54,13 +54,20 @@ fn set(enabled: bool) -> proto::request::Service {
     session(S::SetTelemetry(set))
 }
 
+/// A daemon that an app has told to record.
+fn recording() -> Daemon {
+    let daemon = daemon();
+    expect(&mut daemon.connect(), set(true), proto::Outcome::Done);
+    daemon
+}
+
 fn mode(path: &Path) -> u32 {
     fs::metadata(path).unwrap().permissions().mode() & 0o777
 }
 
 #[test]
 fn a_daemon_records_its_setup_beside_its_socket_without_saying_where_that_is() {
-    let daemon = daemon();
+    let daemon = recording();
     let snapshot = until_snapshots(&daemon, 1).remove(0);
     assert_eq!(snapshot.trigger, SnapshotTrigger::Launch);
     let named = |names: &[_], wanted: &str| names.iter().any(|name: &String| name == wanted);
@@ -84,7 +91,7 @@ fn a_daemon_records_its_setup_beside_its_socket_without_saying_where_that_is() {
 
 #[test]
 fn turning_recording_off_stops_it_and_outlives_a_restart() {
-    let mut daemon = daemon();
+    let mut daemon = recording();
     let mut control = daemon.connect();
     until_snapshots(&daemon, 1);
     let disabled = directory(&daemon).join("disabled");
@@ -93,7 +100,6 @@ fn turning_recording_off_stops_it_and_outlives_a_restart() {
     expect(&mut control, set(false), proto::Outcome::Done);
     expect(&mut control, set(false), proto::Outcome::AlreadySo);
     until("the directory to say recording is off", || disabled.exists(), ());
-    until_saved(&daemon, "retain_days");
     let recorded = snapshots(&daemon).len();
 
     stop(&mut daemon, &mut control);
@@ -104,6 +110,25 @@ fn turning_recording_off_stops_it_and_outlives_a_restart() {
     until("the directory to stop saying recording is off", || !disabled.exists(), ());
     let held = until_snapshots(&daemon, recorded + 1);
     assert_eq!(held.len(), recorded + 1, "nothing was recorded while recording was off");
+}
+
+/// The config file may say not to record, and only an app can read it.
+#[test]
+fn a_daemon_no_app_has_told_to_record_records_nothing() {
+    let daemon = daemon();
+    let disabled = directory(&daemon).join("disabled");
+    until("the directory to say recording is off", || disabled.exists(), ());
+    // Plugins and harnesses have loaded by the time one can be turned off, which a daemon that
+    // records would record.
+    let disable =
+        session_request::DisablePlugin { name: "compaction".to_string(), all_user: false };
+    let mut control = daemon.connect();
+    expect(&mut control, session(S::DisablePlugin(disable)), proto::Outcome::Done);
+    assert_eq!(file(&daemon), None);
+
+    expect(&mut control, set(true), proto::Outcome::Done);
+    assert_eq!(until_snapshots(&daemon, 1)[0].trigger, SnapshotTrigger::Launch);
+    assert!(!disabled.exists());
 }
 
 #[test]
@@ -118,7 +143,7 @@ fn a_limit_of_nothing_is_refused() {
 
 #[test]
 fn a_plugin_turned_off_is_one_more_snapshot() {
-    let daemon = daemon();
+    let daemon = recording();
     let mut control = daemon.connect();
     until_snapshots(&daemon, 1);
     let name = "compaction".to_string();
@@ -135,7 +160,7 @@ fn a_plugin_turned_off_is_one_more_snapshot() {
 
 #[test]
 fn a_daemon_taking_over_goes_on_with_the_same_file() {
-    let mut daemon = daemon();
+    let mut daemon = recording();
     until_snapshots(&daemon, 1);
     let before = contents(&daemon).header.unwrap().file_id;
     let answer = daemon.replace(None);

@@ -726,13 +726,15 @@ when that changes:
 | the app | `~/.muster/state/<install>/telemetry/app-YYYY-MM.jsonl` | `canvas_scripts`, `open_urls`, whether the theme is one of your own, and how many included files, changed chords and `[[daemon]]` blocks there are |
 | each daemon | `~/.muster/daemon/<install>.telemetry/daemon-YYYY-MM.jsonl`, on its own machine | the names of the plugins that are on, the plugins that are off, and the harnesses it detects |
 
-A record never holds what you typed, a pane's text, a message, a path, a URL, or the name of a
-theme, pane, tab or machine. `enabled = false` stops the app and every daemon it is attached to, and
-keeps the files already written. Delete those directories to remove them. `retain_days` and
-`max_disk_mb` apply to each directory separately, and both must be whole numbers of at least 1. Files
-are deleted a whole month at a time, and the current month's goes too if it alone is over
-`max_disk_mb`. Saving the file is enough. If the config file is refused when Muster starts, the app
-records nothing until a save fixes it, since the file may be the one that says not to.
+The plugins and harnesses named include your own. A record never holds what you typed, a pane's
+text, a message, a path, a URL, or the name of a theme, pane, tab or machine. `enabled = false`
+stops the app and every daemon it is attached to, and keeps the files already written. Delete those
+directories to remove them. `retain_days` and `max_disk_mb` apply to each directory separately, and
+both must be whole numbers of at least 1. Files are deleted a whole month at a time, and the current
+month's goes too if it alone is over `max_disk_mb`. Saving the file is enough. If the config file is
+refused when Muster starts, the app records nothing until a save fixes it, since the file may be the
+one that says not to. A daemon records nothing until the app has first sent it these settings, and
+then keeps the last ones sent.
 
 `name_sessions` decides whether naming a pane - the chord, the menu, `muster pane rename` or `pane
 new --name` - also names the session of the agent running in it, which Muster does by typing the

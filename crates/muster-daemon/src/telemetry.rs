@@ -118,15 +118,17 @@ impl Telemetry {
     }
 }
 
-/// What a daemon's saved settings say of telemetry, which is the default until an app says.
+/// What a daemon's saved settings say of telemetry. Off until an app says, since the config file
+/// this daemon cannot read may be one that turns it off.
 pub(crate) fn settings_of(settings: &proto::Settings) -> TelemetrySettings {
-    settings.telemetry.as_ref().map_or_else(TelemetrySettings::default, |telemetry| {
-        TelemetrySettings {
+    settings.telemetry.as_ref().map_or_else(
+        || TelemetrySettings { enabled: false, ..TelemetrySettings::default() },
+        |telemetry| TelemetrySettings {
             enabled: telemetry.enabled,
             retain_days: telemetry.retain_days,
             max_disk_mb: telemetry.max_disk_mb,
-        }
-    })
+        },
+    )
 }
 
 #[cfg(test)]

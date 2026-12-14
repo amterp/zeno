@@ -40,6 +40,10 @@ pub fn read(mut lines: impl BufRead) -> io::Result<Contents> {
             contents.skipped.truncated += 1;
             return Ok(contents);
         }
+        // Two programs that both found the last line cut short each end it.
+        if line == b"\n" {
+            continue;
+        }
         take(&mut contents, &line, first);
         first = false;
     }
@@ -99,7 +103,7 @@ mod tests {
         let contents = contents(&text);
         assert_eq!(contents.header.unwrap().install, "release");
         assert_eq!(contents.events.len(), 2);
-        let skipped = Skipped { unknown_version: 1, unknown_event: 2, malformed: 3, truncated: 1 };
+        let skipped = Skipped { unknown_version: 1, unknown_event: 2, malformed: 2, truncated: 1 };
         assert_eq!(contents.skipped, skipped);
     }
 

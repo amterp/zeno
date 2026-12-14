@@ -75,6 +75,7 @@ impl Recorder {
             now_ms,
             append,
             applied: None,
+            marked: None,
             pruned_at_ms: 0,
             dropped_said: 0,
             failing: false,
@@ -146,6 +147,8 @@ struct Writer {
     now_ms: fn() -> u64,
     append: Append,
     applied: Option<TelemetrySettings>,
+    /// What the directory says of whether recording is on, none when it is not known to say it.
+    marked: Option<bool>,
     pruned_at_ms: u64,
     dropped_said: u64,
     failing: bool,
@@ -171,16 +174,17 @@ impl Writer {
         }
     }
 
-    /// Makes the directory agree with the settings, when they or the hour have changed.
+    /// Makes the directory agree with the settings when they change, and every hour after, which
+    /// is also when whatever failed is tried again.
     fn keep_to(&mut self, settings: TelemetrySettings) {
         let now = (self.now_ms)();
         let changed = self.applied != Some(settings);
-        if changed && self.applied.is_none_or(|applied| applied.enabled != settings.enabled) {
-            self.mark(settings.enabled);
-        }
         self.applied = Some(settings);
         if !changed && now.abs_diff(self.pruned_at_ms) < PRUNE_EVERY_MS {
             return;
+        }
+        if self.marked != Some(settings.enabled) {
+            self.mark(settings.enabled);
         }
         self.pruned_at_ms = now;
         if let Err(error) = self.files.prune(now, settings.retain_days, settings.max_disk_mb) {
@@ -197,8 +201,12 @@ impl Writer {
         }
     }
 
-    fn mark(&self, enabled: bool) {
-        let Err(error) = self.files.mark(enabled) else { return };
+    fn mark(&mut self, enabled: bool) {
+        let Err(error) = self.files.mark(enabled) else {
+            self.marked = Some(enabled);
+            return;
+        };
+        self.marked = None;
         let impact = if enabled {
             "the `muster` command goes on recording nothing here, though recording is on"
         } else {
@@ -211,7 +219,8 @@ impl Writer {
                 "enabled" => enabled,
                 "error" => error,
                 "impact" => impact,
-                "fix" => "create or delete the file `disabled` in that directory by hand",
+                "check" => "the permissions on the directory and whether the disk is full; it is \
+                            tried again within the hour",
             },
         );
     }
@@ -305,6 +314,22 @@ mod tests {
         assert!(recorder.flush(PATIENCE));
         assert!(!scratch.path().join(DISABLED).exists());
         assert!(lines(&scratch) > before);
+    }
+
+    #[test]
+    fn a_directory_that_could_not_be_marked_off_is_marked_at_the_next_try() {
+        let scratch = Scratch::new("unmarked");
+        let directory = scratch.path().join("telemetry");
+        fs::write(&directory, "in the way").unwrap();
+        let off = TelemetrySettings { enabled: false, ..TelemetrySettings::default() };
+        let files = Files::new(&directory, Role::App, "dev-test");
+        let recorder = Recorder::start(files, off, now).unwrap();
+        assert!(recorder.flush(PATIENCE));
+        fs::remove_file(&directory).unwrap();
+        // Stands in for the hour, which tries again too.
+        recorder.configure(TelemetrySettings { retain_days: 7, ..off });
+        assert!(recorder.flush(PATIENCE));
+        assert!(directory.join(DISABLED).exists());
     }
 
     #[test]

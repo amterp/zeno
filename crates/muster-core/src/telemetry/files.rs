@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 use std::fs::{self, DirBuilder, File, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, Write as _};
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{DirBuilderExt, FileExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 
 use flexid::{OsRandom, RandomSource};
@@ -111,6 +111,9 @@ impl Files {
         }
         self.prepare_directory()?;
         let mut file = self.open(Month::of(envelope.ts_ms))?;
+        if ends_mid_line(&file)? {
+            line.insert(0, b'\n');
+        }
         // One `write` rather than `write_all`, whose second call another writer could get ahead
         // of.
         let written = file.write(&line)?;
@@ -229,8 +232,16 @@ impl Files {
     }
 }
 
+/// Whether the last line was cut short, by a full disk or lost power. A line written straight after
+/// it would be lost with it.
+fn ends_mid_line(file: &File) -> io::Result<bool> {
+    let Some(last) = file.metadata()?.len().checked_sub(1) else { return Ok(false) };
+    let mut byte = [0];
+    Ok(file.read_at(&mut byte, last)? == 1 && byte != *b"\n")
+}
+
 fn open_to_append(path: &Path) -> io::Result<File> {
-    OpenOptions::new().append(true).custom_flags(libc::O_NOFOLLOW).open(path)
+    OpenOptions::new().read(true).append(true).custom_flags(libc::O_NOFOLLOW).open(path)
 }
 
 fn random_hex() -> io::Result<String> {
@@ -334,6 +345,23 @@ mod tests {
         let refused = files(&scratch, Role::App).append(&envelope).unwrap_err();
         assert_eq!(refused.kind(), ErrorKind::InvalidData);
         assert!(scratch.names().is_empty());
+    }
+
+    #[test]
+    fn a_line_cut_short_does_not_take_the_next_one_with_it() {
+        let scratch = Scratch::new("cut-short");
+        let files = files(&scratch, Role::Cli);
+        files.append(&error_at(NOVEMBER)).unwrap();
+        let path = scratch.path().join("cli-2026-11.jsonl");
+        let whole = fs::read(&path).unwrap();
+        fs::write(&path, &whole[..whole.len() - 5]).unwrap();
+
+        files.append(&error_at(NOVEMBER + 1)).unwrap();
+        files.append(&error_at(NOVEMBER + 2)).unwrap();
+        let contents = contents(&path);
+        let dated: Vec<u64> = contents.events.iter().map(|envelope| envelope.ts_ms).collect();
+        assert_eq!(dated, [NOVEMBER + 1, NOVEMBER + 2]);
+        assert_eq!(contents.skipped, super::super::Skipped { malformed: 1, ..Default::default() });
     }
 
     #[test]

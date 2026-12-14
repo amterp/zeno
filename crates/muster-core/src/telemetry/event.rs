@@ -282,7 +282,8 @@ names! {
     /// A flag's declared name. **Take it from the grammar's declaration, never from the command
     /// line**: a flag's value can be one plain word too, and nothing here could tell.
     FlagName: is_word;
-    /// The id Muster drew for a pane, which is never the name a person gave it.
+    /// The id Muster drew for a pane. **Take it from the pane, never from an argument**: some
+    /// names a person could give one, such as `pagebreaks`, are spelled as an id is.
     MintedPaneId: is_minted_pane;
 }
 

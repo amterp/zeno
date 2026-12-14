@@ -4,9 +4,10 @@
 //! UTC month, in a directory it is handed. Nothing here finds a directory for itself, so a test
 //! or a checkout's build writes only where it is told to.
 //!
-//! **What a person typed, named or read is never recorded, and the types are what keep it out.**
-//! No event holds free text: a field is a number, an enum, or a name whose grammar
-//! ([`event`]) refuses a path, a URL, a sentence and a `--flag=value`.
+//! **What a person typed or read is never recorded, and neither is a name they gave anything but a
+//! plugin or a harness.** No event holds free text: a field is a number, an enum, or a name whose
+//! grammar ([`event`]) refuses a path, a URL, a sentence and a `--flag=value`. That grammar cannot
+//! tell one plain word from another, so each name's type says where it may come from.
 
 pub mod event;
 mod files;

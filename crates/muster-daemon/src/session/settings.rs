@@ -178,13 +178,11 @@ impl Session {
                 "a limit of 0 would delete each record as it is made; turn recording off instead",
             );
         }
-        let before = crate::telemetry::settings_of(&self.settings);
-        self.settings.telemetry = Some(set);
-        let settings = crate::telemetry::settings_of(&self.settings);
-        if settings == before {
+        if self.settings.telemetry.as_ref() == Some(&set) {
             return Reply::already();
         }
-        self.telemetry.configure(settings);
+        self.settings.telemetry = Some(set);
+        self.telemetry.configure(crate::telemetry::settings_of(&self.settings));
         self.settings_changed()
     }
 
