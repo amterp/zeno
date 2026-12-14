@@ -142,8 +142,6 @@ priority = 100
 region = "task_list"
 visible_working = true
 regex = ['\A  ⎿  [✓●○] [^\n]*\n(?:     [✓●○⋮] [^\n]*\n)*\z']
-prompt = '^> ?'
-prompt_region = "composer"
 
 [[rules]]
 id = "spinner_working"

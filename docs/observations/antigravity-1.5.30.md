@@ -37,5 +37,4 @@ Antigravity's manifest takes image pastes. It also reads an attachment as what t
 would see an empty prompt, type a message's wake there, and send the person's image along with it.
 
 Muster reads the spinner and its task list together, up to the composer's top border. The spinner must
-start at the left edge, since Antigravity indents the model's reply. The composer stays readable for
-urgent messages.
+start at the left edge, since Antigravity indents the model's reply.

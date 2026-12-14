@@ -798,31 +798,31 @@
     {
       "expect": {
         "state": "working",
-        "prompt": ""
+        "prompt": null
       },
       "given": {
         "agent": "agy",
         "screen": "⣯  1/8 steps · Running command...\n  ⎿  ✓ Open the inventory\n     ● Count the boxes\n     ○ Record the total\n     ⋮ 5 more\n──────────────────────────────────────────────────────────────\n>\n──────────────────────────────────────────────────────────────\nesc to cancel\n"
       },
       "name": "agy 1.5.30: short active task list with the cancel footer",
-      "why": "A step count can follow the spinner instead of a verb. An empty working composer can take an urgent message."
+      "why": "A step count can follow the spinner. Muster waits for idle before ringing the empty composer."
     },
     {
       "expect": {
         "state": "working",
-        "prompt": "Leave the last box for me"
+        "prompt": null
       },
       "given": {
         "agent": "agy",
         "screen": "⣯  1/8 steps · Running command...\n  ⎿  ✓ Open the inventory\n     ● Count the boxes\n     ○ Record the total\n     ○ Check the count\n     ○ Save the notes\n     ○ Mark the shelf\n     ⋮ 2 more\n──────────────────────────────────────────────────────────────\n> Leave the last box for me\n──────────────────────────────────────────────────────────────\nExample status · 12%\n"
       },
       "name": "agy 1.5.30: active task list under a custom status line",
-      "why": "A custom footer replaces the cancel hint, and the draft still holds the working composer."
+      "why": "A custom footer replaces the cancel hint. Muster leaves the draft alone while the list is active."
     },
     {
       "expect": {
         "state": "working",
-        "prompt": ""
+        "prompt": null
       },
       "given": {
         "agent": "agy",
@@ -834,7 +834,7 @@
     {
       "expect": {
         "state": "working",
-        "prompt": ""
+        "prompt": null
       },
       "given": {
         "agent": "agy",

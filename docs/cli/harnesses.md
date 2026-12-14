@@ -23,7 +23,7 @@ harness has an adapter that has stayed silent.
 | Cost | no | yes | no | yes | no |
 | Sub-agents counted | no | yes | yes | no | no |
 | Rung at an empty prompt | yes | yes | yes | yes | no |
-| Rung while it works, for a post delivered at once | yes | yes | yes | no | no |
+| Rung while it works, for a post delivered at once | no | yes | yes | no | no |
 | Messages fetched by its hooks | no | yes | yes | no | no |
 | A short message carried in its wake | no | yes | yes | yes | no |
 | Its session named after the pane | yes | yes | yes | no | no |
@@ -90,7 +90,6 @@ A hook reports a compaction, typed or automatic, once Antigravity's transcript r
   tool call it is in returns, Codex as a message held for after its next tool call. OpenCode holds
   a line typed at work until the turn ends, so it is not rung at work. Its Return is
   pressed only once a second look sees the wake alone in the prompt, never at a dialog.
-  Muster can ring Antigravity when its active task list is above an empty composer.
 - **A short message carried in its wake**: a wake for one short message, typed at an idle prompt,
   types the message itself, quoted, in place of the read. The message counts as read once the
   adapter reports a prompt holding that wake as submitted and then the same prompt as accepted
