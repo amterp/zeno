@@ -327,6 +327,13 @@ message SetWindowFrame {
 
   // The display holding most of the window, by the id ReportDisplays gave it.
   optional string display_id = 3;
+
+  // Nobody moved the window: the shell put it where a WindowFrameChanged said, or the platform
+  // rearranged the windows as a display came or went. The arrangement file takes `frame`, so
+  // the next launch opens the window where it is, and the core takes `top_left` as where the
+  // window now sits. The frame the workstation's daemon records for the window is not
+  // changed, and neither is whether it is full-screen.
+  bool by_system = 4;
 }
 
 // Says which displays this machine has, for the workstation's daemon to keep and for fitting a
@@ -4027,9 +4034,9 @@ message PluginActionsChanged {}
 // no longer shows enough of its title bar.
 //
 // The rectangle is in logical points from the primary display's top left corner, already fitted
-// to the displays last reported. A shell applies it and does not report the move back with
-// SetWindowFrame: the core already holds the frame the daemon recorded, which may differ from
-// this one while a display is away.
+// to the displays last reported. A shell applies it and reports where the window then is with
+// SetWindowFrame.by_system set, which keeps the frame the daemon recorded: that frame may
+// differ from this one while a display is away.
 message WindowFrameChanged {
   WindowRect frame = 1;
   bool full_screen = 2;

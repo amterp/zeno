@@ -571,6 +571,32 @@ pub(super) fn saved_arrangement_at(path: &str) -> Option<Saved> {
     }
 }
 
+/// Writes the arrangement of a window no process here has shown, unless it already has one, and
+/// says whether it has one now. Until it is written the window cannot be opened: the shell
+/// opens a window by name onto the file of that name.
+pub(super) fn start_arrangement(file: &Path, arrangement: &Saved) -> bool {
+    if file.exists() {
+        return true;
+    }
+    let staged = file.with_extension("writing");
+    let result = std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))
+        .and_then(|()| std::fs::write(&staged, saved::to_toml(arrangement)))
+        .and_then(|()| std::fs::rename(&staged, file));
+    if let Err(error) = &result {
+        log::warn(
+            "composition.start.failed",
+            fields! {
+                "path" => file.display(),
+                "error" => error,
+                "impact" => "a window the workstation's daemon holds has no arrangement here, so \
+                             it cannot be opened and is dropped from the record of windows",
+                "check" => "whether the directory can be written, and the disk has room",
+            },
+        );
+    }
+    result.is_ok()
+}
+
 /// Another window's arrangement, for laying out its tabs in an answer about it.
 ///
 /// Read on every `muster window` and every redraw of a layout watch, so a file that will not read
@@ -627,17 +653,28 @@ pub(crate) fn saved_presentation(window: WindowId) -> Presentation {
 /// `frame` is in the platform's coordinates and goes to the arrangement file. `top_left` is the
 /// same rectangle measured from the primary display's top left, with the display it is on, and
 /// goes to the workstation's daemon.
+///
+/// `by_system` is a move nobody made: the shell applying a frame it was sent, or the platform
+/// rearranging windows around a display. The file takes it and the daemon is told nothing, so
+/// the frame recorded there is still where the window goes back to.
 pub(crate) fn set_window_frame(
     window: WindowId,
     frame: Option<Frame>,
     full_screen: bool,
     top_left: Option<Frame>,
     display_id: Option<String>,
+    by_system: bool,
 ) {
     let mut session = poison::lock(&SESSION, "session");
     let moved = &mut session.windows[window];
-    moved.presentation = moved.presentation.clone().with_frame(frame, full_screen);
-    moved.placed = workspace_sync::Placed::reported(top_left, display_id);
+    if by_system {
+        let full_screen = moved.presentation.full_screen;
+        moved.presentation = moved.presentation.clone().with_frame(frame, full_screen);
+        moved.placed.sits_at(top_left);
+    } else {
+        moved.presentation = moved.presentation.clone().with_frame(frame, full_screen);
+        moved.placed = workspace_sync::Placed::reported(top_left, display_id);
+    }
     save(&mut session, window);
 }
 

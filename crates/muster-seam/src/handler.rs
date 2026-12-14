@@ -481,6 +481,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
                 frame.full_screen,
                 set.top_left.map(read_rect),
                 set.display_id,
+                set.by_system,
             );
             // A resize changes every pane's size and nothing a publish would notice.
             watch::publish(&watch::Seen::Layout);

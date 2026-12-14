@@ -239,8 +239,25 @@ fn a_change_made_at_the_daemon_changes_the_window_and_is_not_sent_back() {
         frames_sent("window-1").last().copied()
     });
     assert_eq!(moved.frame, Some(rect(100.0, 120.0, 800.0, 600.0)));
-
     let settled = quiet(&mut control);
+
+    // The shell says where that left the window, in its own coordinates. Its file takes them
+    // and the daemon, which chose the place, is told nothing.
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::SetWindowFrame(SetWindowFrame {
+            frame: Some(WindowFrame {
+                rect: Some(rect(100.0, 262.0, 800.0, 600.0)),
+                full_screen: false,
+            }),
+            top_left: Some(rect(100.0, 120.0, 800.0, 600.0)),
+            display_id: None,
+            by_system: true,
+        }),
+    )));
+    let file = std::fs::read_to_string(arrangement(&daemon, "window-1")).expect("its file");
+    assert!(file.contains("y = 262.0"), "the file does not say where the window is:\n{file}");
+
     let mut again = daemon.connect();
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(
@@ -250,7 +267,8 @@ fn a_change_made_at_the_daemon_changes_the_window_and_is_not_sent_back() {
     );
 }
 
-/// The integrator's hold on this card: only a change naming focus moves the keyboard.
+/// A change at the daemon takes the keyboard from the pane a person is typing in only when it
+/// names focus itself: the tab a window shows, or the pane a tab's keyboard is on.
 #[test]
 fn a_change_at_the_daemon_that_names_no_focus_leaves_the_keyboard_where_it_is() {
     let _turn = quiet_session();
@@ -493,6 +511,45 @@ fn a_window_takes_what_the_daemon_holds_for_it_when_it_attaches() {
     assert_eq!(chrome.frame, Some(frame(300.0, 200.0, 1000.0, 700.0)));
 }
 
+/// A window made at the daemon while the app is attached is one the app opens, and a closed one
+/// made there is one it can open later. Neither is taken out of the daemon's workspace for
+/// being a window the app had never heard of.
+#[test]
+fn a_window_made_at_the_daemon_is_opened_here_and_kept_there() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let first = one_window(&daemon, &daemon.muster_config());
+    let mut control = daemon.connect();
+    until_workspace(&mut control, "the daemon to hold the first window", |workspace| {
+        tabs_of(workspace, "window-1") == [first.clone()]
+    });
+    quiet(&mut control);
+
+    change(&mut control, Ask::PutWindow(ask::PutWindow { window: Some(bare("shelf", false)) }));
+    change(&mut control, Ask::PutWindow(ask::PutWindow { window: Some(bare("studio", true)) }));
+
+    until("the shell to be asked for the open one", || asked_to_open("studio"), String::new);
+    assert!(arrangement(&daemon, "studio").exists(), "nothing for the shell to open it onto");
+    let settled = quiet(&mut control);
+    assert!(window(&settled, "studio").open);
+    assert!(!window(&settled, "shelf").open);
+    assert!(!asked_to_open("shelf"), "a window the daemon has closed was opened");
+    assert!(arrangement(&daemon, "shelf").exists(), "the closed one could never be opened");
+
+    // The shell opens it as it opens any closed window: onto the arrangement of that name.
+    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
+        state_path: arrangement(&daemon, "studio").to_string_lossy().into_owned(),
+        ..OpenWindow::default()
+    }))));
+    until("the new window to show a tab", || showing_in("studio").is_some(), String::new);
+    let own = showing_in("studio").expect("just waited for it");
+    let settled = until_workspace(&mut control, "the daemon to hold its tab", |workspace| {
+        tabs_of(workspace, "studio") == [own.clone()]
+    });
+    assert_eq!(tabs_of(&settled, "window-1"), [first]);
+    assert!(settled.windows.iter().any(|held| held.window_id == "shelf"));
+}
+
 /// A window whose display is unplugged is brought onto one that is left, and goes back when
 /// the display does. The frame the daemon records for it is not touched by either move.
 #[test]
@@ -619,6 +676,7 @@ fn report_frame(window: &str, at: WindowRect, display: Option<&str>) {
             frame: Some(WindowFrame { rect: Some(at), full_screen: false }),
             top_left: Some(at),
             display_id: display.map(ToString::to_string),
+            by_system: false,
         }),
     )));
 }
@@ -732,6 +790,14 @@ fn frames_sent(window: &str) -> Vec<WindowFrameChanged> {
         .collect()
 }
 
+/// Whether the shell was asked to open a window by this name.
+fn asked_to_open(window: &str) -> bool {
+    let events = EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    events.iter().any(|event| {
+        matches!(&event.payload, Some(event::Payload::ReopenWindow(asked)) if asked.name == window)
+    })
+}
+
 fn until_some<T>(what: &str, mut read: impl FnMut() -> Option<T>) -> T {
     let mut found = None;
     until(
@@ -837,6 +903,29 @@ fn keyboard_pane(workspace: &WorkspaceSnapshot, tab: &str) -> Option<String> {
         .find(|region| region.keyboard)?
         .pane
         .clone()
+}
+
+/// A window with no tabs, as something other than this app would add one.
+fn bare(name: &str, open: bool) -> wire::Window {
+    wire::Window {
+        window_id: name.to_string(),
+        title: None,
+        tabs: Vec::new(),
+        active_tab: None,
+        presentation: Some(wire::Presentation {
+            sidebar: true,
+            sidebar_width_points: 260.0,
+            frame: None,
+            full_screen: false,
+            hidden_collapsed: false,
+            folded_tabs: Vec::new(),
+            needs_you_folded: false,
+        }),
+        display_id: None,
+        last_focused_at_ms: 0,
+        floating: Vec::new(),
+        open,
+    }
 }
 
 fn frame(x: f64, y: f64, width: f64, height: f64) -> wire::Frame {

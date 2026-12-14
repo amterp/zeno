@@ -43,6 +43,7 @@ use muster_daemon_proto::install;
 
 use super::{SESSION, Session, WindowId, patience, publish, reconcile_every_daemon};
 use crate::ffi;
+use crate::holding::named_after_a_process;
 use crate::proto::{Event, ReopenWindow, WindowFrameChanged, WindowRect, event};
 
 /// How long a window's frame must go unchanged before the daemon is told it, so that a drag is
@@ -88,6 +89,11 @@ impl Placed {
     pub(super) fn reported(frame: Option<Frame>, display_id: Option<String>) -> Placed {
         Placed { frame, display_id, shown_at: frame }
     }
+
+    /// Where a shell says its window is after a move nobody made. The recorded frame stays.
+    pub(super) fn sits_at(&mut self, shown_at: Option<Frame>) {
+        self.shown_at = shown_at;
+    }
 }
 
 /// The session's half of the sync: both accounts of the workspace, and the requests owed.
@@ -112,6 +118,10 @@ pub(super) struct Sync {
     /// The steps last sent because the windows could not take the daemon's account whole, kept
     /// to notice a daemon that keeps saying the same thing back.
     unsettled: Vec<WorkspaceChange>,
+    /// The windows the record of holders had a row for when the accounts were last taken. One
+    /// of these with no row now was dropped here and is forgotten at the daemon; a window the
+    /// daemon holds that never was one is new, and is taken into the record.
+    known: BTreeSet<WindowName>,
     displays: Vec<Display>,
     queue: Arc<Queue>,
 }
@@ -703,6 +713,7 @@ fn settle(queue: &Arc<Queue>) {
         if !idle(&session) {
             return;
         }
+        adopt_windows(&mut session);
         give_tabs(&mut session)
     };
     if moved {
@@ -729,11 +740,45 @@ fn settle(queue: &Arc<Queue>) {
     }
 }
 
+/// Enters each window the daemon holds and the record of holders has never known in that
+/// record, closed, with an arrangement written from the daemon's account, so that it can be
+/// opened here as any closed window can. [`arrange`] asks for it when the daemon has it open.
+///
+/// A window named after a process is left out: it remembered nothing, and its process is gone.
+fn adopt_windows(session: &mut Session) {
+    let Some(confirmed) = session.workspace.confirmed.clone() else { return };
+    for said in &confirmed.windows {
+        if session.workspace.known.contains(&said.name)
+            || session.holding.holders().window(&said.name).is_some()
+        {
+            continue;
+        }
+        let Some(arrangement) = session.holding.adopt(&said.name) else { continue };
+        let saved = Saved {
+            tabs: said.tabs.clone(),
+            showing: said.showing.clone(),
+            // Its frame stays the daemon's to say: the file's is in the platform's coordinates.
+            presentation: Presentation { frame: None, ..said.presentation.clone() },
+            ..Saved::default()
+        };
+        let written = publish::start_arrangement(&arrangement, &saved);
+        log::info(
+            "workspace.window_adopted",
+            fields! {
+                "window" => said.name.to_string(),
+                "open" => said.open.to_string(),
+                "written" => written.to_string(),
+            },
+        );
+    }
+}
+
 /// Gives each tab to the window the daemon says holds it, and says whether any moved.
 ///
 /// A tab the daemon gives to a window the record of holders does not know stays where it is:
-/// nothing here could show that window, so the tab would be out of reach. The windows' own
-/// account of it is then sent back to the daemon.
+/// that is a window this process could not take into the record, so nothing here could show it
+/// and the tab would be out of reach. The windows' own account of it is then sent back to the
+/// daemon.
 fn give_tabs(session: &mut Session) -> bool {
     let Some(confirmed) = session.workspace.confirmed.clone() else { return false };
     let mut moved = false;
@@ -929,7 +974,20 @@ fn take_account(session: &mut Session) {
             session.workspace.records.insert(row.name.clone(), record);
         }
     }
+    let rows: BTreeSet<WindowName> =
+        session.holding.holders().windows().map(|row| row.name.clone()).collect();
     let sync = &mut session.workspace;
+    // A window the daemon holds that this process could not take into the record is left as
+    // the daemon has it. One the record had and dropped, or one named after a process that is
+    // gone, gets no record here and so is forgotten there.
+    for said in &confirmed.windows {
+        let dropped = sync.known.contains(&said.name) || named_after_a_process(&said.name);
+        if !dropped && !rows.contains(&said.name) && !sync.records.contains_key(&said.name) {
+            sync.records.insert(said.name.clone(), said.clone());
+        }
+    }
+    sync.known = rows;
+    sync.known.extend(open.iter().cloned());
     sync.adopted = open;
     sync.mirrored.clone_from(&confirmed.windows);
 }

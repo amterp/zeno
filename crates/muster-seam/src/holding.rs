@@ -257,6 +257,40 @@ impl Holding {
         true
     }
 
+    /// Enters a window no process of this install has shown in the record, closed, and answers
+    /// where its arrangement goes: beside the other windows', under its own name.
+    ///
+    /// None, and nothing entered, when this process could never open it: its windows remember
+    /// nothing, so there is no directory to keep an arrangement in, or the name is not one a
+    /// file can take, or it is the name of some process's window that remembered nothing.
+    pub(crate) fn adopt(&mut self, window: &WindowName) -> Option<PathBuf> {
+        let name = window.as_str();
+        if name.is_empty() || name.starts_with('.') || name.contains(['/', '\\']) {
+            return None;
+        }
+        if named_after_a_process(window) || self.here.contains_key(window) {
+            return None;
+        }
+        let beside = self
+            .here
+            .values()
+            .map(|here| here.arrangement.as_str())
+            .chain(self.holders.windows().map(|row| row.arrangement.as_str()))
+            .find(|arrangement| !arrangement.is_empty())?;
+        let arrangement = Path::new(beside).parent()?.join(format!("{name}.toml"));
+        let row = HeldWindow {
+            name: window.clone(),
+            arrangement: arrangement.to_string_lossy().into_owned(),
+            socket: String::new(),
+            pid: 0,
+            install: install::INSTALL.to_string(),
+            focused: 0,
+            daemons: self.daemons.clone(),
+        };
+        self.change(|holders| holders.opened(row));
+        Some(arrangement)
+    }
+
     /// Takes a tab a window is about to ask a daemon to make.
     ///
     /// Before the request rather than after its answer: the daemon announces the tab before it
@@ -415,6 +449,12 @@ fn unnamed(nth: usize) -> WindowName {
         0 => WindowName::new(format!("pid-{}", std::process::id())),
         nth => WindowName::new(format!("pid-{}-{}", std::process::id(), nth + 1)),
     }
+}
+
+/// Whether a window is called what [`unnamed`] calls one: a window that remembered nothing, which
+/// is gone for good once its process is.
+pub(crate) fn named_after_a_process(window: &WindowName) -> bool {
+    window.as_str().starts_with("pid-")
 }
 
 /// The name of the first window of a process that has registered none, which is what a session
