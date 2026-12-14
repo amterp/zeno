@@ -4,44 +4,90 @@ import WebKit
 
 /// The dialogs a page allowed the network may raise, each answered through `done`. Behind a
 /// protocol because a sheet needs a window on screen, which no test has.
+///
+/// With `offersStop`, an alert, a confirmation or a prompt also offers to stop the page's
+/// dialogs, and the last argument to its `done` says whether the person took that.
 @MainActor
 protocol CanvasDialogs {
-  func alert(_ message: String, in window: NSWindow?, done: @escaping @MainActor () -> Void)
-  func confirm(_ message: String, in window: NSWindow?, done: @escaping @MainActor (Bool) -> Void)
+  func alert(
+    _ message: String, offersStop: Bool, in window: NSWindow?,
+    done: @escaping @MainActor (_ stop: Bool) -> Void)
+  func confirm(
+    _ message: String, offersStop: Bool, in window: NSWindow?,
+    done: @escaping @MainActor (_ agreed: Bool, _ stop: Bool) -> Void)
   func prompt(
-    _ message: String, defaultText: String?, in window: NSWindow?,
-    done: @escaping @MainActor (String?) -> Void)
+    _ message: String, defaultText: String?, offersStop: Bool, in window: NSWindow?,
+    done: @escaping @MainActor (_ text: String?, _ stop: Bool) -> Void)
   func chooseFiles(
     multiple: Bool, directories: Bool, in window: NSWindow?,
     done: @escaping @MainActor ([URL]?) -> Void)
 }
 
+/// When a page's dialogs come with the offer to stop them. Each one is a sheet that holds the
+/// window, so a page raising them in a loop would otherwise hold it for good.
+struct CanvasDialogLimit {
+  /// How soon after one dialog was answered the next counts as a repeat.
+  static let repeatWindow: Duration = .seconds(10)
+
+  private var lastAnsweredAt: ContinuousClock.Instant?
+  /// Whether the person chose to see no more of this document's dialogs.
+  private(set) var stopped = false
+
+  /// Whether a dialog raised at `now` offers to stop the rest: never a document's first, and
+  /// then one that follows the last one's answer within `repeatWindow`. Counted from the
+  /// answer, so however long the person took over one dialog, a page that raises another
+  /// straight away is still caught.
+  func offersStop(at now: ContinuousClock.Instant) -> Bool {
+    lastAnsweredAt.map { $0.duration(to: now) < Self.repeatWindow } ?? false
+  }
+
+  mutating func answered(at now: ContinuousClock.Instant, stop: Bool) {
+    lastAnsweredAt = now
+    if stop { stopped = true }
+  }
+}
+
 /// Sheets on the pane's window. A page in no window is answered as if the person dismissed
 /// the dialog, since there is nowhere to ask.
 struct SheetCanvasDialogs: CanvasDialogs {
-  func alert(_ message: String, in window: NSWindow?, done: @escaping @MainActor () -> Void) {
-    guard let window else { return done() }
+  private static func sheet(_ message: String, offersStop: Bool) -> NSAlert {
     let alert = NSAlert()
     alert.messageText = message
-    alert.beginSheetModal(for: window) { _ in done() }
+    alert.showsSuppressionButton = offersStop
+    alert.suppressionButton?.title = "Stop dialogs from this page"
+    return alert
   }
 
-  func confirm(_ message: String, in window: NSWindow?, done: @escaping @MainActor (Bool) -> Void) {
+  private static func stops(_ alert: NSAlert) -> Bool {
+    alert.showsSuppressionButton && alert.suppressionButton?.state == .on
+  }
+
+  func alert(
+    _ message: String, offersStop: Bool, in window: NSWindow?,
+    done: @escaping @MainActor (Bool) -> Void
+  ) {
     guard let window else { return done(false) }
-    let alert = NSAlert()
-    alert.messageText = message
+    let alert = Self.sheet(message, offersStop: offersStop)
+    alert.beginSheetModal(for: window) { _ in done(Self.stops(alert)) }
+  }
+
+  func confirm(
+    _ message: String, offersStop: Bool, in window: NSWindow?,
+    done: @escaping @MainActor (Bool, Bool) -> Void
+  ) {
+    guard let window else { return done(false, false) }
+    let alert = Self.sheet(message, offersStop: offersStop)
     alert.addButton(withTitle: "OK")
     alert.addButton(withTitle: "Cancel")
-    alert.beginSheetModal(for: window) { done($0 == .alertFirstButtonReturn) }
+    alert.beginSheetModal(for: window) { done($0 == .alertFirstButtonReturn, Self.stops(alert)) }
   }
 
   func prompt(
-    _ message: String, defaultText: String?, in window: NSWindow?,
-    done: @escaping @MainActor (String?) -> Void
+    _ message: String, defaultText: String?, offersStop: Bool, in window: NSWindow?,
+    done: @escaping @MainActor (String?, Bool) -> Void
   ) {
-    guard let window else { return done(nil) }
-    let alert = NSAlert()
-    alert.messageText = message
+    guard let window else { return done(nil, false) }
+    let alert = Self.sheet(message, offersStop: offersStop)
     alert.addButton(withTitle: "OK")
     alert.addButton(withTitle: "Cancel")
     let field = NSTextField(string: defaultText ?? "")
@@ -49,7 +95,7 @@ struct SheetCanvasDialogs: CanvasDialogs {
     alert.accessoryView = field
     alert.window.initialFirstResponder = field
     alert.beginSheetModal(for: window) {
-      done($0 == .alertFirstButtonReturn ? field.stringValue : nil)
+      done($0 == .alertFirstButtonReturn ? field.stringValue : nil, Self.stops(alert))
     }
   }
 
@@ -213,6 +259,11 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   /// The address a URL canvas last failed to reach, which Reload tries again: WebKit's own
   /// reload goes to the page still shown.
   private var unreached: URL?
+  private let now: () -> ContinuousClock.Instant
+  private var dialogLimit = CanvasDialogLimit()
+  /// Which document `dialogLimit` is about, counted up at each new one, so that an answer to
+  /// a dialog of the page before says nothing of this page.
+  private var dialogDocument: UInt64 = 0
 
   var focusTarget: NSView? { webView }
   var onLink: ((UInt64, URL) -> Void)?
@@ -226,10 +277,12 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
 
   init(
     dialogs: any CanvasDialogs = SheetCanvasDialogs(),
-    websiteData: CanvasWebsiteData? = .install
+    websiteData: CanvasWebsiteData? = .install,
+    now: @escaping () -> ContinuousClock.Instant = { .now }
   ) {
     self.dialogs = dialogs
     self.websiteData = websiteData
+    self.now = now
   }
 
   /// Whether the web view shows the web itself rather than a page Muster serves it. Such a page
@@ -418,6 +471,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     let document = Document(version: .init(revision: page.revision, generation: generation))
     let controller = webView.configuration.userContentController
     controller.removeAllUserScripts()
+    startDialogsOver()
     if page.policy.allowNavigation {
       guard let address = page.url.flatMap(URL.init(string:)), Self.isWeb(address) else {
         throw Failure.navigationFailed
@@ -1054,6 +1108,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
     guard webView === self.webView, showsWeb else { return }
     unreached = nil
+    startDialogsOver()
     onWebNotice?(.committed)
   }
 
@@ -1136,6 +1191,27 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     webView === self.webView && policy?.allowNetwork == true
   }
 
+  /// Whether a dialog `webView`'s page raises is shown. One from a document whose dialogs the
+  /// person stopped is answered as dismissed, like one from a page that may not ask.
+  private func showsDialogs(_ webView: WKWebView) -> Bool {
+    asksThePerson(webView) && !dialogLimit.stopped
+  }
+
+  /// A new document is on its way into the web view, and its dialogs are its own.
+  private func startDialogsOver() {
+    dialogLimit = CanvasDialogLimit()
+    dialogDocument &+= 1
+  }
+
+  /// What a dialog's sheet calls once answered, for the document that raised it.
+  private func dialogAnswer() -> @MainActor (_ stop: Bool) -> Void {
+    let document = dialogDocument
+    return { [weak self] stop in
+      guard let self, self.dialogDocument == document else { return }
+      self.dialogLimit.answered(at: self.now(), stop: stop)
+    }
+  }
+
   /// What a dialog says, led by the site saying it for a URL canvas's page: the sheet is on
   /// Muster's window, and a site's words must not read as Muster's.
   private func said(_ message: String, by frame: WKFrameInfo) -> String {
@@ -1147,8 +1223,15 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     initiatedByFrame frame: WKFrameInfo,
     completionHandler: @escaping @MainActor @Sendable () -> Void
   ) {
-    guard asksThePerson(webView) else { return completionHandler() }
-    dialogs.alert(said(message, by: frame), in: webView.window, done: completionHandler)
+    guard showsDialogs(webView) else { return completionHandler() }
+    let answered = dialogAnswer()
+    dialogs.alert(
+      said(message, by: frame), offersStop: dialogLimit.offersStop(at: now()),
+      in: webView.window
+    ) { stop in
+      answered(stop)
+      completionHandler()
+    }
   }
 
   func webView(
@@ -1156,8 +1239,15 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     initiatedByFrame frame: WKFrameInfo,
     completionHandler: @escaping @MainActor @Sendable (Bool) -> Void
   ) {
-    guard asksThePerson(webView) else { return completionHandler(false) }
-    dialogs.confirm(said(message, by: frame), in: webView.window, done: completionHandler)
+    guard showsDialogs(webView) else { return completionHandler(false) }
+    let answered = dialogAnswer()
+    dialogs.confirm(
+      said(message, by: frame), offersStop: dialogLimit.offersStop(at: now()),
+      in: webView.window
+    ) { agreed, stop in
+      answered(stop)
+      completionHandler(agreed)
+    }
   }
 
   func webView(
@@ -1165,10 +1255,15 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     defaultText: String?, initiatedByFrame frame: WKFrameInfo,
     completionHandler: @escaping @MainActor @Sendable (String?) -> Void
   ) {
-    guard asksThePerson(webView) else { return completionHandler(nil) }
+    guard showsDialogs(webView) else { return completionHandler(nil) }
+    let answered = dialogAnswer()
     dialogs.prompt(
-      said(prompt, by: frame), defaultText: defaultText, in: webView.window,
-      done: completionHandler)
+      said(prompt, by: frame), defaultText: defaultText,
+      offersStop: dialogLimit.offersStop(at: now()), in: webView.window
+    ) { text, stop in
+      answered(stop)
+      completionHandler(text)
+    }
   }
 
   func webView(

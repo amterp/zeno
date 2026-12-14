@@ -452,6 +452,55 @@ struct CanvasWebKitTests {
     #expect(try await offline.read("document.documentElement.dataset.prompted") == "null")
   }
 
+  @Test("a page's repeated dialogs offer to stop them, for that document and no longer")
+  func repeatedDialogsCanBeStopped() async throws {
+    let html = """
+      <script>
+      const result = document.documentElement.dataset;
+      alert("one");
+      result.confirmed = String(confirm("two?"));
+      alert("three");
+      result.prompted = String(prompt("four?", "untitled"));
+      result.agreed = String(confirm("five?"));
+      </script>
+      """
+    let asked = RecordingDialogs()
+    asked.stopsWhenOffered = true
+    let canvas = try await LoadedCanvas(html: html, row: .unrestricted, dialogs: asked)
+    defer { canvas.close() }
+    // The first is never offered with the choice. The second is, and once taken the rest are
+    // answered as dismissed without a sheet.
+    #expect(asked.calls == ["alert one", "confirm two?"])
+    #expect(asked.offered == [false, true])
+    #expect(try await canvas.read("document.documentElement.dataset.confirmed") == "true")
+    #expect(try await canvas.read("document.documentElement.dataset.prompted") == "null")
+    #expect(try await canvas.read("document.documentElement.dataset.agreed") == "false")
+
+    // The choice was about that document: the next one asks again, from the start.
+    asked.stopsWhenOffered = false
+    try await canvas.browser.load(
+      CanvasPage(
+        revision: 1, kind: .html, title: nil,
+        html: "<script>alert('again'); alert('more')</script>",
+        policy: LoadedCanvas.Row.unrestricted.policy, callsign: "", opener: ""),
+      for: LoadedCanvas.pane, generation: 2)
+    #expect(asked.calls.suffix(2) == ["alert again", "alert more"])
+    #expect(asked.offered.suffix(2) == [false, true])
+  }
+
+  @Test("a dialog offers to stop the rest only soon after the one before it was answered")
+  func dialogLimitCountsFromTheLastAnswer() {
+    let start = ContinuousClock.now
+    var limit = CanvasDialogLimit()
+    #expect(!limit.offersStop(at: start))
+    limit.answered(at: start + .seconds(60), stop: false)
+    #expect(limit.offersStop(at: start + .seconds(61)))
+    #expect(!limit.offersStop(at: start + .seconds(60) + CanvasDialogLimit.repeatWindow))
+    #expect(!limit.stopped)
+    limit.answered(at: start + .seconds(90), stop: true)
+    #expect(limit.stopped)
+  }
+
   @Test("only a page kept off the network has its context menu taken from it")
   func contextMenuFollowsThePolicy() async throws {
     let html = """
@@ -1267,23 +1316,38 @@ private struct LoadedCanvas {
 @MainActor
 final class RecordingDialogs: CanvasDialogs {
   var calls: [String] = []
+  /// Whether each dialog in `calls` came with the offer to stop the page's dialogs.
+  var offered: [Bool] = []
+  /// Take the offer to stop the page's dialogs the first time it is made.
+  var stopsWhenOffered = false
 
-  func alert(_ message: String, in window: NSWindow?, done: @escaping @MainActor () -> Void) {
-    calls.append("alert \(message)")
-    done()
+  private func stops(_ offersStop: Bool) -> Bool {
+    offered.append(offersStop)
+    return offersStop && stopsWhenOffered
   }
 
-  func confirm(_ message: String, in window: NSWindow?, done: @escaping @MainActor (Bool) -> Void) {
+  func alert(
+    _ message: String, offersStop: Bool, in window: NSWindow?,
+    done: @escaping @MainActor (Bool) -> Void
+  ) {
+    calls.append("alert \(message)")
+    done(stops(offersStop))
+  }
+
+  func confirm(
+    _ message: String, offersStop: Bool, in window: NSWindow?,
+    done: @escaping @MainActor (Bool, Bool) -> Void
+  ) {
     calls.append("confirm \(message)")
-    done(true)
+    done(true, stops(offersStop))
   }
 
   func prompt(
-    _ message: String, defaultText: String?, in window: NSWindow?,
-    done: @escaping @MainActor (String?) -> Void
+    _ message: String, defaultText: String?, offersStop: Bool, in window: NSWindow?,
+    done: @escaping @MainActor (String?, Bool) -> Void
   ) {
     calls.append("prompt \(message) \(defaultText ?? "nil")")
-    done("typed")
+    done("typed", stops(offersStop))
   }
 
   func chooseFiles(

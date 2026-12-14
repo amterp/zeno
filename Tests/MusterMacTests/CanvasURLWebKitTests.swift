@@ -246,6 +246,23 @@ struct CanvasURLWebKitTests {
         #"alert("Muster needs your password");"#, arguments: [:], in: nil, contentWorld: .page)
       #expect(dialogs.calls == ["alert 127.0.0.1 says:\n\nMuster needs your password"])
 
+      // A second dialog offers to stop the site's dialogs, and taking that lasts until the
+      // web view goes to another document.
+      dialogs.stopsWhenOffered = true
+      let repeated = try await second.callAsyncJavaScript(
+        #"alert("again"); return String(confirm("and again?"));"#, arguments: [:], in: nil,
+        contentWorld: .page)
+      #expect(repeated as? String == "false")
+      #expect(dialogs.calls.count == 2)
+      #expect(dialogs.offered == [false, true])
+      dialogs.stopsWhenOffered = false
+      second.load(URLRequest(url: try #require(URL(string: "http://127.0.0.1:\(server.port)/"))))
+      try await eventually("the site again") { server.paths().count == 2 && !second.isLoading }
+      _ = try await second.callAsyncJavaScript(
+        #"alert("a new page");"#, arguments: [:], in: nil, contentWorld: .page)
+      #expect(dialogs.calls.last == "alert 127.0.0.1 says:\n\na new page")
+      #expect(dialogs.offered == [false, true, false])
+
       let refusal = CanvasPolicy(
         loadSchemes: ["muster-canvas", "data", "blob", "about"], scriptsEnabled: false,
         externalLinkSchemes: ["http", "https", "mailto"])

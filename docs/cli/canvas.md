@@ -50,7 +50,9 @@ network, a CDN or a server on `localhost` included. Muster blocks none of what a
 page, so `fetch`, WebSockets, WebAssembly and WebGL are available. The page is served from `muster-canvas://<pane-id>/`, so it has
 `localStorage` for as long as it is shown, and a server sees that origin on its requests and can
 allow it. A frame in the page may load a web page. Right-click opens the web view's own menu, with
-Copy and Inspect Element, and `alert`, `confirm`, `prompt` and file inputs work.
+Copy and Inspect Element, and `alert`, `confirm`, `prompt` and file inputs work. Each dialog is a
+sheet on the window. One raised within ten seconds of the last being answered has a "Stop dialogs
+from this page" checkbox, and ticking it answers the rest of that document's dialogs as dismissed.
 
 A canvas shows one document. A link opens in your browser when you click it, and anything else
 that would replace the page is refused: setting `location`, or a form that submits by loading a
@@ -186,7 +188,8 @@ password manager, extensions or tabs, and it downloads nothing: a download, or a
 view cannot draw, is refused with a line under the strip that offers Open in Browser, and the
 page's right-click menu has no download items. A certificate error fails the load, and nothing
 offers to continue past it. An `alert`, `confirm` or `prompt` from the page is a sheet on the
-window that starts with the site's host.
+window that starts with the site's host, and repeated ones can be stopped as an HTML canvas's
+can, until the page goes to another document.
 
 **What the page gets.** A URL canvas's page is somebody else's site, so it gets none of what
 Muster gives a document an agent wrote: no `window.muster`, no `muster-canvas://` origin, and
