@@ -96,14 +96,16 @@ command is running.
 
 `list` prints every schedule on every daemon the window is attached to, or this machine's daemon
 when no window answers: the id, when it next runs or how it ended, `once` or its cron expression,
-and the command, with its pane in brackets. `--pane REF` lists one pane's and `--daemon ID` one
-daemon's.
+its source, and the command, with its pane in brackets. `--pane REF` lists one pane's and
+`--daemon ID` one daemon's. `list` and `show` print `runtime` for schedules added from the CLI
+and `config` for schedules declared in `config.toml`.
 
 `run ID` starts a schedule's command now. It leaves a cron schedule's next time as it was, and is
 refused while the schedule is already running.
 
-`cancel ID` removes a schedule. A run of it that has already started is left to finish, and its
-result is discarded.
+`cancel ID` removes a runtime schedule. A run of it that has already started is left to finish,
+and its result is discarded. A config schedule is disabled or removed in `config.toml` or the
+included file that supplies it.
 
 `show`, `run` and `cancel` find the schedule on whichever attached daemon keeps it. When two
 daemons keep schedules with the same id, name one with `--daemon ID`, using an id from
@@ -116,14 +118,41 @@ In a pane on an SSH machine, every verb asks that machine's own daemon and no ot
 its schedules alone, and `--pane` or `--daemon` naming another machine is refused.
 
 `--json` prints a schedule as an object, `list` as `{"schedules": [...]}` and `cancel` as
-`{"cancelled": "ID"}`. Times are
-milliseconds since the Unix epoch in fields ending `_at_ms`, and `utc_offset_s` is the daemon's
-offset from UTC for reading them as local times.
+`{"cancelled": "ID"}`. A schedule has a `source` field and, for config schedules, a
+`source_install` identifier. Times are milliseconds since the Unix epoch in fields ending
+`_at_ms`. `utc_offset_s` is the daemon's offset from UTC for reading them as local times.
+
+## Recurring schedules from config
+
+Declare a recurring job in `config.toml` or a file it includes.
+
+```toml
+[[schedule]]
+id = "nightly"
+cron = "0 3 * * *"
+command = ["make", "backup"]
+cwd = "~/src/site"
+daemon = "devenv"
+```
+
+Use `daemon = "local"` or omit the target for the local daemon. Use `daemons = ["local", "devenv"]`
+to run a copy on each. A config schedule runs directly with each element of `command` as an
+argument. Its `cwd` defaults to the target daemon's home directory. A leading `~/` in `cwd`
+expands on that machine. `catch_up` defaults to `"0s"` and `enabled` to true.
+
+`muster schedule run` works on config schedules. A runtime schedule with the same ID keeps
+its place and Muster warns that it skipped the config declaration. `add --replace` also
+refuses an ID already held by a config schedule. If two installs declare the same ID on one
+daemon, `list` shows each as `ID (source_install)`. Pass the displayed value in quotes to
+`show` or `run` to select one.
+
+Muster sends config schedules on connect and reload. A daemon keeps the declarations it received
+and runs them even if Muster is closed. With no window, `muster reload` pushes to the local
+daemon and `muster reload --all` also pushes to reachable configured SSH daemons.
 
 ## Limits
 
-A daemon keeps at most 512 pending schedules, and a command of at most 64 KiB. Schedules are
-commands only: there is no file of schedules to edit, and a Lua plugin's timers are a separate
-thing (`muster docs plugins`).
+A daemon keeps at most 512 pending schedules, and a command of at most 64 KiB. Lua plugin
+timers are described in `muster docs plugins`.
 
-Schedules require daemon protocol 1.22 or later.
+Runtime schedules require daemon protocol 1.22 or later. Config schedules require 1.23 or later.

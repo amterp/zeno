@@ -33,10 +33,10 @@ up to 64 included files. Muster refuses cycles and shows the chain of paths.
 
 Later includes override earlier ones, and the file that lists them overrides all of them. In the
 example, `size = 15` wins even if another file sets it. Tables merge by key, so a shared font
-family still applies. Ordinary arrays replace earlier arrays. A `[[daemon]]` with the same
-`id`, or a `[[directory]]` with the same `path` after trimming trailing slashes, replaces the
-whole earlier block in place. `init.lua` and the local `plugins/` directory still live beside the
-main file.
+family still applies. Ordinary arrays replace earlier arrays. A `[[daemon]]` or `[[schedule]]`
+with the same `id` replaces the whole earlier block in place. A `[[directory]]` does the same
+when its `path` matches after trimming trailing slashes. `init.lua` and the local `plugins/`
+directory still live beside the main file.
 
 Package commands find pins in included files too. `muster pkg update` can move a pin in the
 main file when that file supplies the whole effective package declaration. Bulk updates skip
@@ -1333,3 +1333,44 @@ the renderer", which is the first question when a colour does not take.
 
 The daemon has no such file: what it is told arrives over its connection, and nothing is
 downloaded, so Muster keeps no cache directory either.
+
+## Schedules
+
+Use `[[schedule]]` for a recurring command you want to keep in config. You can put the blocks in
+`config.toml` or load them with `include = ["?schedules.toml"]`.
+
+```toml
+[[schedule]]
+id = "nightly-backup"
+cron = "0 3 * * *"
+command = ["make", "backup"]
+cwd = "~/src/site"
+catch_up = "6h"
+daemons = ["local", "devenv"]
+enabled = true
+```
+
+`id` follows the same rules as `muster schedule add --id`. `cron` takes five fields and reads
+the target daemon's time zone. Each string in `command` is one argument. The command runs
+directly. Use an absolute `cwd` or start it with `~/`, which expands on the daemon's machine.
+Omitting `cwd` uses that machine's home directory. `catch_up` defaults to `"0s"`.
+
+Use `daemon` for one target or `daemons` for a list. Omit both to use `local`. Other targets
+are the IDs of `[[daemon]]` blocks in the merged config. When the config names several local
+daemons, `local` uses the one named `local` or the first local daemon in the file.
+
+Muster sends the merged declarations when a daemon connects and when you save the config or
+an included file. To disable an inherited schedule, replace its block with the same `id`,
+`cron`, and `command` and set `enabled = false`. To remove a declaration, remove it from the
+files that name it. A running command can finish after its schedule is edited or removed.
+
+A daemon keeps its last accepted declarations on disk. When no window is open, `muster reload`
+reads the config and sends plugins and schedules to the local daemon. Use `muster reload --all`
+to also reach configured SSH daemons whose links are up. A disconnected daemon uses its cached
+definitions until it can receive an update. Disable its jobs and reload while it is reachable
+before removing the machine from the config.
+
+`tools/run-checkout` sets `MUSTER_DISABLE_CONFIG_SCHEDULES=1` so a checkout using a linked
+config skips schedule pushes. Pass `--with-schedules` as its first argument to publish that
+checkout's declarations. A daemon keeps any declarations it has already
+accepted from that checkout until the checkout sends an update.
