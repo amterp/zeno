@@ -376,7 +376,10 @@ an id or a callsign:
 
 | Call | Does | Its own options |
 |---|---|---|
-| `muster.pane.new{...}` | Makes a pane, as `muster pane new` does with no window. | `run` or `command`, `directory`, `env`, `name`, `helper_of`, `hidden`, `quiet`, `machine` |
+| `muster.pane.new{...}` | Makes a pane, as `muster pane new` does with no window. | `run` or `command`, `directory`, `env`, `name`, `helper_of`, `hidden`, `quiet`, `machine`, `tab`, `window`, `split`, `floating`, `scope`, `rect`, `minimized` |
+| `muster.pane.move(pane, {...})` | Moves a pane across tabs or windows, floats it over a tab or window, minimizes or restores it, or tiles it back. | `tab`, `window`, `split`, `floating`, `scope`, `rect`, `minimized` |
+| `muster.pane.set_rect(pane, rect, {...})` | Moves and resizes a floating pane in fractional `{ x, y, w, h }` coordinates. | |
+| `muster.pane.focus(pane, {...})` | Focuses a pane, its tab, and its window, restoring and raising it when floating. | |
 | `muster.pane.rename(pane, name, {...})` | Names the pane, or takes its name away with nil. | |
 | `muster.pane.color(pane, color, {...})` | Colors it with a terminal hue or `#rrggbb`, or takes its color away with nil. | |
 | `muster.pane.quiet(pane, quiet, {...})` | Makes it quiet, or ends that with false. | |
@@ -612,3 +615,67 @@ may name 16 panes and 4 filters.
 
 `muster.every`, `muster.after` and `muster.at(at_ms, fn)` each return a timer, and `timer:cancel()`
 stops it.
+
+## Example: a toggleable scratchpad
+
+Muster ships no built-in scratchpad workflow. You can build one in `~/.muster/init.lua` from
+workspace actions, floating placement, and the plugin store.
+
+The action below uses `run_on = "workstation"` so triggering it from a local pane or an SSH
+machine's pane always runs on the workstation daemon, where window state and the scratchpad's
+stored ID live. The first call creates a quiet window-scoped float and focuses it. Subsequent
+calls minimize it when visible, restore and focus it when minimized, move it onto the active
+window if it drifted elsewhere, and recreate it if you closed it.
+
+```lua
+local RECT = { x = 0.15, y = 0.15, w = 0.7, h = 0.65 }
+
+muster.action("scratchpad", { title = "Toggle scratchpad", run_on = "workstation" }, function(ctx)
+  local win = ctx.window or (muster.window.focused() or {}).id
+  if not win then return { exit = 1, stderr = "no focused window" } end
+
+  local id = muster.store:get("scratchpad_pane")
+  local pane = id and muster.pane(id) or nil
+  if not pane then
+    local seq = (muster.store:get("scratchpad_seq") or 0) + 1
+    assert(muster.store:set("scratchpad_seq", seq))
+    local made = muster.pane.new{
+      operation = "scratchpad-new-" .. seq,
+      name = "scratchpad",
+      quiet = true,
+      floating = true,
+      scope = "window",
+      window = win,
+      rect = RECT,
+      await = true,
+    }
+    if made.outcome ~= "done" then return { exit = 1, stderr = made.reason or made.outcome } end
+    assert(muster.store:set("scratchpad_pane", made.pane))
+    muster.pane.focus(made.pane, { await = true })
+    return "shown"
+  end
+
+  local f = pane.floating
+  if f and f.scope == "window" and f.window == win then
+    if not f.minimized then
+      muster.pane.move(pane, { minimized = true, await = true })
+      return "hidden"
+    end
+    muster.pane.focus(pane, { await = true })
+    return "shown"
+  end
+
+  muster.pane.move(pane, {
+    floating = true, scope = "window", window = win, rect = RECT, minimized = false, await = true,
+  })
+  muster.pane.focus(pane, { await = true })
+  return "shown"
+end)
+```
+
+Bind it to a key in `config.toml`:
+
+```toml
+[keymap]
+user.scratchpad = "cmd+shift+s"
+```

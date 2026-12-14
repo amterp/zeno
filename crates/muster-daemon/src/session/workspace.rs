@@ -350,6 +350,10 @@ impl Session {
         self.pane_index(pane).map_or(0, |index| self.panes[index].record.window_float_rev)
     }
 
+    pub(crate) fn socket_path(&self) -> &std::path::Path {
+        &self.reachable.socket
+    }
+
     pub(crate) fn tab_part(&mut self, asked: proto::TabPartRequest) -> proto::TabPartReply {
         use proto::{tab_part_request::Request, tab_request::Request as Tab};
 

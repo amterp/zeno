@@ -506,6 +506,10 @@ end)
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "builds fixture workspace and checks all float read fields"
+)]
 fn float_reads_expose_window_and_tab_floats_and_focused_window_float() {
     use muster_lua::runtime::{Outcome, Ran};
     use muster_lua::testing::FixturePane as Pane;
@@ -680,7 +684,10 @@ end)
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "checks all five typed float/placement intents together")]
 fn float_verbs_and_placed_pane_new_submit_typed_intents() {
+    use std::collections::BTreeMap;
+
     use muster_lua::host::NewPlacement;
     use muster_lua::workspace::{Change, Rect};
 
@@ -776,7 +783,7 @@ end)
             machine: None,
             run: None,
             directory: None,
-            env: Default::default(),
+            env: BTreeMap::default(),
             name: Some("scratch".into()),
             helper_of: None,
             hidden: false,
@@ -804,7 +811,7 @@ end)
             machine: None,
             run: None,
             directory: None,
-            env: Default::default(),
+            env: BTreeMap::default(),
             name: None,
             helper_of: None,
             hidden: false,

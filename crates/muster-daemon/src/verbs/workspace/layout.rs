@@ -39,7 +39,7 @@ pub(super) fn perform(
             pane.expect("move names a pane"),
         ),
         Change::PaneSetRect { pane: id, rect } => {
-            super::float::set_rect(shared, state, id, pane.expect("set_rect names a pane"), *rect)
+            super::float::set_rect(shared, state, id, &pane.expect("set_rect names a pane"), *rect)
         }
         _ => unreachable!("focus and reorder use the workspace state"),
     }
@@ -73,7 +73,7 @@ fn new_tab(shared: &Shared, state: &WorkspaceState, change: &Change) -> Result<E
         (Some(machine), _, _) => Owner::named(shared, state, machine)?,
         (_, Some(source), _) => source.owner.clone(),
         (_, _, Some(region)) => Owner::named(shared, state, region.daemon.as_str())?,
-        _ => Owner::local(state),
+        _ => Owner::local(shared, state),
     };
     if source.is_some_and(|source| source.owner.id != owner.id) {
         return Err(refused(Reason::Invalid, "the source pane is on a different daemon"));
@@ -221,7 +221,7 @@ fn closing_parts(shared: &Shared, state: &WorkspaceState, tab: &str) -> Result<V
     } else {
         let mut owners = Vec::new();
         if shared.lock().tab_record(tab).is_some() {
-            owners.push(Owner::local(state));
+            owners.push(Owner::local(shared, state));
         }
         owners.extend(
             shared

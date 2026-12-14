@@ -2152,7 +2152,7 @@ fn floating_pane_verbs_work_with_the_app_absent() {
     let snap = snapshot(&mut control);
     let record = snap.panes.iter().find(|p| p.pane == pane_id).expect("new pane in snapshot");
     assert_eq!(record.callsign.as_deref(), Some(scratch.as_str()));
-    assert_eq!(ws.windows[0].floating[0].bounds.unwrap().x_fraction, 0.125);
+    assert_eq!(ws.windows[0].floating[0].bounds.unwrap().x_fraction.to_bits(), 0.125_f32.to_bits());
 
     // 2. Resize it with `pane set-rect`.
     ok(&here.muster(&[
@@ -2160,7 +2160,7 @@ fn floating_pane_verbs_work_with_the_app_absent() {
         "0.5",
     ]));
     let ws = workspace(&mut control);
-    assert_eq!(ws.windows[0].floating[0].bounds.unwrap().x_fraction, 0.25);
+    assert_eq!(ws.windows[0].floating[0].bounds.unwrap().x_fraction.to_bits(), 0.25_f32.to_bits());
 
     // 3. Minimize & restore with `pane move --minimized` / `--restore`.
     ok(&here.muster(&["pane", "move", &scratch, "--minimized"]));
@@ -2178,7 +2178,10 @@ fn floating_pane_verbs_work_with_the_app_absent() {
     ]));
     let ws = workspace(&mut control);
     assert_eq!(ws.windows[0].floating.len(), 1);
-    assert_eq!(ws.windows[0].floating[0].bounds.unwrap().width_fraction, 0.75);
+    assert_eq!(
+        ws.windows[0].floating[0].bounds.unwrap().width_fraction.to_bits(),
+        0.75_f32.to_bits()
+    );
 
     ok(&here.muster(&["pane", "float", &scratch, "--minimize"]));
     assert!(workspace(&mut control).windows[0].floating[0].minimized);
@@ -2186,8 +2189,8 @@ fn floating_pane_verbs_work_with_the_app_absent() {
     assert!(!workspace(&mut control).windows[0].floating[0].minimized);
     ok(&here.muster(&["pane", "float", &scratch, "--bounds", "0.25", "0.125", "0.5", "0.75"]));
     assert_eq!(
-        workspace(&mut control).windows[0].floating[0].bounds.unwrap().height_fraction,
-        0.75
+        workspace(&mut control).windows[0].floating[0].bounds.unwrap().height_fraction.to_bits(),
+        0.75_f32.to_bits()
     );
 
     ok(&here.muster(&["pane", "move", &scratch, "--tiled"]));

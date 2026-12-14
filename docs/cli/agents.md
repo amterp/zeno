@@ -640,14 +640,18 @@ split when the neighbors are still there, or adds a column at the right.
 Bounds are fractions of the tab's content area, in x, y, width, height order, from the top left.
 
 A pane can also float over its window, where it stays on screen whichever tab the window shows.
-The Pane menu's Float Pane in Window does that; no `muster` verb does yet. `muster pane tile` and
-the `--bounds`, `--minimize`, `--restore`, `--raise` and `--lower` forms of `muster pane float`
-then act on it, with bounds as fractions of the window's content area, and `muster window` lists
-it under "floating over the window".
+Create one directly with `muster pane new --floating --scope window` (optionally with
+`--rect X Y W H` and `--minimized`), or float an existing pane with
+`muster pane float otter --scope window` or `muster pane move otter --floating --scope window`.
+Change its rectangle with `muster pane set-rect otter --x X --y Y --width W --height H`, minimize
+or restore it with `muster pane move otter --minimized` / `--restore` (or `muster pane float`), and
+tile it back with `muster pane tile otter` or `muster pane move otter --tiled`. Bounds are
+fractions of the window's content area, and `muster window` lists window-scoped floats under
+"floating over the window".
 Moving or resizing a float leaves the splits and their zoom intact. A minimized float keeps its
 tab and position in the stack. Focusing it restores it and brings it to the front. Use `pane hide`
-to take the pane out of every window. When no window is open, these commands can arrange a tab
-held entirely by the local daemon. Spanning arrangements require a window.
+to take the pane out of every window. With no window open, `pane new --floating`, `pane float`,
+`pane tile`, `pane move`, and `pane set-rect` still run through the workstation daemon.
 
 ## Out of sight
 

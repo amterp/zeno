@@ -56,7 +56,7 @@ const FUNCTIONS: &[Item] = items![
     V02 "muster.panes" "([filter])" "Read local and linked panes. Filters are owned, harness, state, kind, directory, parent and helper.";
     V01 "muster.pane" "(ref)" "Read one pane by ID, callsign or name. Returns nil when absent.";
     V05 "muster.pane.focused" "()" "Read the pane with the workstation keyboard, or nil.";
-    V05 "muster.windows" "()" "Read the workstation's saved windows, including closed ones. Each has an id, open flag, optional title, active_tab, frame and display, and a full_screen flag.";
+    V05 "muster.windows" "()" "Read the workstation's saved windows, including closed ones. Each has an id, open flag, optional title, active_tab, frame, display, full_screen flag, and floating list.";
     V05 "muster.window.focused" "()" "Read the focused workstation window, or nil.";
     V05 "muster.window.new" "(opts)" "Open a window with a new terminal on opts.machine or move opts.tab into it. Requires operation. The result carries the window ID.";
     V05 "muster.window.close" "(window_id, [opts])" "Close the window and keep its tabs. The last open window and a window held open by a sheet are refused.";
@@ -85,7 +85,7 @@ const FUNCTIONS: &[Item] = items![
     V05 "muster.pane.hide" "(pane, [opts])" "Hide a pane from every window, in a tab of its own, with its agent running.";
     V05 "muster.pane.show" "(pane, [opts])" "Show the hidden tab that holds a pane.";
     V05 "muster.pane.restart" "(pane, [opts])" "End a pane's agent and start it again in its session, as `muster pane restart` does. `env` in opts is a table of variables to set for it. The intent that ended `done` has `program`, `killed` and `typed`.";
-    V05 "muster.pane.new" "{ operation, [run | command], [directory], [env], [name], [helper_of], [hidden], [quiet], [machine] }" "Make a pane, as `muster pane new` does with no window. `operation` is required. `run` is a shell line, and `command` a list of words quoted into one. `helper_of` is the pane it is a helper of, and the pane its guards are about. `machine` is the daemon to make it on, as a pane's `source.daemon` or a machine's `daemon` names it. The intent that ended `done` has the new pane's `pane` and `callsign`.";
+    V05 "muster.pane.new" "{ operation, [run | command], [directory], [env], [name], [helper_of], [hidden], [quiet], [machine], [tab], [window], [split], [floating], [scope], [rect], [minimized] }" "Make a pane, as `muster pane new` does with no window. `operation` is required. `run` is a shell line, and `command` a list of words quoted into one. `helper_of` is the pane it is a helper of, and the pane its guards are about. `machine` is the daemon to make it on, as a pane's `source.daemon` or a machine's `daemon` names it. `tab`, `window`, `split`, `floating`, `scope` (\"tab\" or \"window\"), `rect` ({x, y, w, h}) and `minimized` place the new pane in the workspace. The intent that ended `done` has the new pane's `pane` and `callsign`.";
     V05 "muster.canvas.open" "{ operation, kind, body, [title], [name], [beside], [side], [ratio] }" "Make a canvas pane holding a document, as `muster canvas open` does. `operation` is required. `kind` is \"markdown\" or \"html\", and `body` its text; the options of a call hold at most 4 MiB of text, which is a document's limit too. `beside` is the pane it splits, and the pane its guards are about; `side` is \"left\", \"right\" (when not said), \"up\" or \"down\", and `ratio` the share of the split that pane keeps. With no `beside` it gets a tab of its own. The intent that ended `done` has the canvas's `pane`, `callsign` and `revision`.";
     V05 "muster.canvas.write" "(pane, { kind, body, [title] })" "Replace a canvas's document whole. The intent that ended `done` has the `revision` the write became.";
     V05 "muster.canvas.read" "(pane)" "Read a canvas's document as it was last written: `revision`, `kind`, `body`, `title`, and `image_type` for an image. Returns nil and a reason instead: `no_pane`, `cannot` for a pane that holds no canvas, or `unreachable` for a canvas on another machine, which a plugin cannot read.";
@@ -298,6 +298,18 @@ const VERBS: &[Verb] = &[
         ],
     },
     Verb {
+        call: "muster.pane.move",
+        options: items![
+            V05 "tab" "string" "Destination tab ID.";
+            V05 "window" "string" "Destination window ID, or its active tab when tiling or floating over a tab.";
+            V05 "split" "string" "Cardinal split direction beside the target tab's selected pane (left, right, up, down).";
+            V05 "floating" "boolean" "True to float the pane; false to return a floating pane to tiles.";
+            V05 "scope" "string" "Float over the tab (\"tab\", default) or over the window (\"window\"). Requires floating = true.";
+            V05 "rect" "Rect" "Fractional rectangle {x, y, w, h} within the tab or window.";
+            V05 "minimized" "boolean" "Minimize or restore a floating pane.";
+        ],
+    },
+    Verb {
         call: "muster.ring",
         options: items![
             V01 "member" "string" "Member to ring.";
@@ -463,6 +475,37 @@ const RECORDS: &[Record] = &[
             V05 "frame" "table" "Recorded x, y, w and h in logical points from the primary display's top left.";
             V05 "display" "string" "Display ID, when recorded.";
             V05 "full_screen" "boolean" "Whether the window is full-screen.";
+            V05 "floating" "list of WindowFloat" "Window-scoped floating panes from back to front.";
+        ],
+    },
+    Record {
+        name: "WindowFloat",
+        fields: items![
+            V05 "pane" "string" "Floating pane ID.";
+            V05 "daemon" "string" "Daemon ID running the pane.";
+            V05 "rect" "Rect" "Fractional bounds within the window's content area.";
+            V05 "minimized" "boolean" "Whether the floating pane is minimized.";
+            V05 "order" "integer" "Zero-based stacking position, zero at the back.";
+        ],
+    },
+    Record {
+        name: "PaneFloat",
+        fields: items![
+            V05 "scope" "string" "Float scope: \"tab\" or \"window\".";
+            V05 "window" "string" "Window ID holding the float, when known.";
+            V05 "tab" "string" "Tab ID for a tab-scoped float; nil for a window-scoped float.";
+            V05 "rect" "Rect" "Fractional bounds within the tab or window, when known to this daemon.";
+            V05 "minimized" "boolean" "Whether the float is minimized, when known to this daemon.";
+            V05 "order" "integer" "Zero-based stacking position, when known to this daemon.";
+        ],
+    },
+    Record {
+        name: "Rect",
+        fields: items![
+            V05 "x" "number" "Left edge as a fraction of the tab or window (0..1).";
+            V05 "y" "number" "Top edge as a fraction of the tab or window (0..1).";
+            V05 "w" "number" "Width as a fraction of the tab or window (0..1).";
+            V05 "h" "number" "Height as a fraction of the tab or window (0..1).";
         ],
     },
     Record {
@@ -624,6 +667,9 @@ fn schema_record(out: &mut String, seen: &mut BTreeSet<String>, descriptor: &Mes
     if API_RECORDS[..2].contains(&record) {
         writeln!(out, "| `owned` | boolean (Lua) | {V02} |").unwrap();
     }
+    if record == "Pane" {
+        writeln!(out, "| `floating` | PaneFloat (Lua) | {V05} |").unwrap();
+    }
     for child in nested {
         schema_record(out, seen, &child);
     }
@@ -772,6 +818,7 @@ mod tests {
                         .map(|oneof| oneof.name().to_owned()),
                 )
                 .chain(API_RECORDS[..2].contains(name).then(|| "owned".to_owned()))
+                .chain((*name == "Pane").then(|| "floating".to_owned()))
                 .collect();
             assert_eq!(table_fields(&reference, name), expected, "{name}");
         }

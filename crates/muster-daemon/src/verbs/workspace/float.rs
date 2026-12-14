@@ -61,17 +61,12 @@ pub(super) fn parse_scope(scope: Option<&str>) -> Result<Option<FloatScope>, End
     }
 }
 
-pub(super) fn validate_pane_move(
-    pane: &str,
-    tab: Option<&String>,
-    window: Option<&String>,
-    split: Option<&String>,
-    floating: Option<bool>,
-    scope: Option<&String>,
-    rect: Option<Rect>,
-    minimized: Option<bool>,
-) -> Result<(), Ending> {
-    let parsed_scope = parse_scope(scope.map(String::as_str))?;
+pub(super) fn validate_pane_move(change: &Change) -> Result<(), Ending> {
+    let Change::PaneMove { pane, tab, window, split, floating, scope, rect, minimized } = change
+    else {
+        unreachable!("validate_pane_move takes PaneMove");
+    };
+    let parsed_scope = parse_scope(scope.as_deref())?;
     if tab.is_none()
         && window.is_none()
         && split.is_none()
@@ -84,10 +79,10 @@ pub(super) fn validate_pane_move(
             "pane.move needs a tab, a window, a split side, or a floating option",
         ));
     }
-    if parsed_scope.is_some() && floating != Some(true) {
+    if parsed_scope.is_some() && *floating != Some(true) {
         return Err(refused(Reason::Invalid, "scope requires floating = true"));
     }
-    if floating == Some(true) {
+    if *floating == Some(true) {
         if split.is_some() {
             return Err(refused(Reason::Invalid, "floating = true cannot be combined with split"));
         }
@@ -98,14 +93,14 @@ pub(super) fn validate_pane_move(
             ));
         }
     }
-    if floating == Some(false) && (parsed_scope.is_some() || rect.is_some() || minimized.is_some())
+    if *floating == Some(false) && (parsed_scope.is_some() || rect.is_some() || minimized.is_some())
     {
         return Err(refused(
             Reason::Invalid,
             "floating = false cannot be combined with scope, rect, or minimized",
         ));
     }
-    if let Some(rect) = rect {
+    if let Some(rect) = *rect {
         validate_bounds(pane, rect)?;
     }
     Ok(())
@@ -147,14 +142,7 @@ pub(super) fn validate_new_pane(work: &NewPaneWork) -> Result<(), Ending> {
             "floating = false cannot be combined with scope, rect, or minimized",
         ));
     }
-    if placement.floating != Some(true) {
-        if parsed_scope.is_some() {
-            return Err(refused(Reason::Invalid, "scope requires floating = true"));
-        }
-        if placement.rect.is_some() || placement.minimized.is_some() {
-            return Err(refused(Reason::Invalid, "rect and minimized require floating = true"));
-        }
-    } else {
+    if placement.floating == Some(true) {
         if placement.split.is_some() {
             return Err(refused(Reason::Invalid, "floating = true cannot be combined with split"));
         }
@@ -163,6 +151,13 @@ pub(super) fn validate_new_pane(work: &NewPaneWork) -> Result<(), Ending> {
                 Reason::Invalid,
                 "window-scoped floating cannot be combined with tab",
             ));
+        }
+    } else {
+        if parsed_scope.is_some() {
+            return Err(refused(Reason::Invalid, "scope requires floating = true"));
+        }
+        if placement.rect.is_some() || placement.minimized.is_some() {
+            return Err(refused(Reason::Invalid, "rect and minimized require floating = true"));
         }
     }
     if let Some(rect) = placement.rect {
@@ -226,7 +221,7 @@ pub(super) fn focus_pane(
     shared: &Shared,
     state: &WorkspaceState,
     id: &str,
-    pane: PaneTarget,
+    pane: &PaneTarget,
 ) -> Result<Ending, Ending> {
     let pane_id = PaneId::new(id);
     if state.float(Some(&pane.owner.id), &pane_id).is_some() {
@@ -244,7 +239,7 @@ pub(super) fn focus_pane(
             edits.push(FloatEdit::StackPosition(StackPosition::Front));
         }
         if !edits.is_empty() {
-            apply_tab_float_edits(shared, state, &pane, &pane_id, &edits)?;
+            apply_tab_float_edits(shared, state, pane, &pane_id, &edits)?;
         }
     }
     let tab = TabId::new(&pane.part.tab);
@@ -265,7 +260,7 @@ pub(super) fn set_rect(
     shared: &Shared,
     state: &WorkspaceState,
     id: &str,
-    source: PaneTarget,
+    source: &PaneTarget,
     rect: Rect,
 ) -> Result<Ending, Ending> {
     let bounds = validate_bounds(id, rect)?;
@@ -282,7 +277,7 @@ pub(super) fn set_rect(
         return apply_tab_float_edits(
             shared,
             state,
-            &source,
+            source,
             &pane_id,
             &[FloatEdit::Bounds(bounds)],
         );
@@ -316,11 +311,11 @@ pub(super) fn move_pane_with_float(
             shared,
             state,
             &pane_id,
-            source,
+            &source,
             window.as_deref(),
             bounds,
             *minimized,
-            ws_float,
+            ws_float.as_ref(),
         ),
         Some(true) => float_over_tab(
             shared,
@@ -331,7 +326,7 @@ pub(super) fn move_pane_with_float(
             window.as_deref(),
             bounds,
             *minimized,
-            ws_float,
+            ws_float.as_ref(),
         ),
         Some(false) => unfloat_pane(
             shared,
@@ -401,12 +396,27 @@ fn move_without_floating_flag(
     if has_float_edit {
         if ws_float.is_some() && window.is_some() && tab.is_none() && split.is_none() {
             return float_over_window(
-                shared, state, pane_id, source, window, bounds, minimized, ws_float,
+                shared,
+                state,
+                pane_id,
+                &source,
+                window,
+                bounds,
+                minimized,
+                ws_float.as_ref(),
             );
         }
         if is_tab_float(&source.part, pane_id.as_str()) && split.is_none() {
             return float_over_tab(
-                shared, state, pane_id, source, tab, window, bounds, minimized, ws_float,
+                shared,
+                state,
+                pane_id,
+                source,
+                tab,
+                window,
+                bounds,
+                minimized,
+                ws_float.as_ref(),
             );
         }
         return Err(refused(
@@ -418,12 +428,14 @@ fn move_without_floating_flag(
         let dest_window = window.or_else(|| tab.is_none().then_some(wf_win.as_str()));
         let owner = source.owner.id.clone();
         move_pane(shared, state, pane_id.as_str(), source, (tab, dest_window, split))?;
-        update(shared, |_, state| state.drop_float(&owner, pane_id, rev)).map_err(|ending| {
-            uncertain(format!(
-                "pane {pane_id} moved, then its window float entry could not be dropped: {}",
-                explanation(&ending)
-            ))
-        })?;
+        update(shared, |_, state| drop_float_if_present(state, &owner, pane_id, rev)).map_err(
+            |ending| {
+                uncertain(format!(
+                    "pane {pane_id} moved, then its window float entry could not be dropped: {}",
+                    explanation(&ending)
+                ))
+            },
+        )?;
         return Ok(Ending::done());
     }
     move_pane(shared, state, pane_id.as_str(), source, (tab, window, split))
@@ -454,11 +466,11 @@ fn float_over_window(
     shared: &Shared,
     state: &WorkspaceState,
     pane_id: &PaneId,
-    source: PaneTarget,
+    source: &PaneTarget,
     window: Option<&str>,
     bounds: Option<Bounds>,
     minimized: Option<bool>,
-    ws_float: Option<(WindowName, StateBounds, bool, u64)>,
+    ws_float: Option<&(WindowName, StateBounds, bool, u64)>,
 ) -> Result<Ending, Ending> {
     let win = window_id(state, window)?;
     if !state.window(&win).is_some_and(|record| record.open) {
@@ -582,9 +594,9 @@ fn float_over_tab(
     window: Option<&str>,
     bounds: Option<Bounds>,
     minimized: Option<bool>,
-    ws_float: Option<(WindowName, StateBounds, bool, u64)>,
+    ws_float: Option<&(WindowName, StateBounds, bool, u64)>,
 ) -> Result<Ending, Ending> {
-    let dest_window = match (tab, window, &ws_float) {
+    let dest_window = match (tab, window, ws_float) {
         (None, None, Some((wf_win, _, _, _))) => Some(wf_win.as_str()),
         _ => window,
     };
@@ -593,14 +605,12 @@ fn float_over_tab(
     let existing_tab = tab_float_entry(&source.part, pane_id.as_str());
     let chosen_bounds = bounds.unwrap_or_else(|| {
         ws_float
-            .as_ref()
             .map(|(_, b, _, _)| bounds_from_state(*b))
             .or_else(|| existing_tab.and_then(|(_, e, _)| e.bounds.map(bounds_from_wire)))
             .unwrap_or(Bounds::CENTERED)
     });
     let chosen_minimized = minimized.unwrap_or_else(|| {
         ws_float
-            .as_ref()
             .map(|(_, _, m, _)| *m)
             .or_else(|| existing_tab.map(|(_, e, _)| e.minimized))
             .unwrap_or(false)
@@ -627,6 +637,31 @@ fn float_over_tab(
         return apply_tab_float_edits(shared, state, &source, pane_id, &edits);
     }
 
+    place_as_tab_float(
+        shared,
+        state,
+        pane_id,
+        source,
+        &source_tab,
+        &target,
+        chosen_bounds,
+        chosen_minimized,
+        ws_float.map(|(_, _, _, rev)| *rev),
+    )
+}
+
+#[allow(clippy::too_many_arguments, reason = "cross-tab float move needs source, target, and rev")]
+fn place_as_tab_float(
+    shared: &Shared,
+    state: &WorkspaceState,
+    pane_id: &PaneId,
+    source: PaneTarget,
+    source_tab: &TabId,
+    target: &TabId,
+    chosen_bounds: Bounds,
+    chosen_minimized: bool,
+    window_float_rev: Option<u64>,
+) -> Result<Ending, Ending> {
     let copies = tab_parts(shared, state, target.as_str())?;
     let (parts_vec, settled) = parts(&copies);
     let change = spanning::Change::Place {
@@ -647,14 +682,14 @@ fn float_over_tab(
     let Some(write) = layout.writes.iter().find(|write| write.daemon == source.owner.id) else {
         return Ok(Ending::done().again());
     };
-    let into = move_tree(&target, &copies, write);
+    let into = move_tree(target, &copies, write);
     let moving = pane_request::Move {
         pane: pane_id.to_string(),
         placement: Some(proto::Placement { r#where: Some(placement::Where::InTree(into)) }),
     };
-    let source_copies = if ws_float.is_none()
+    let source_copies = if window_float_rev.is_none()
         && source_tab != target
-        && state.tab(&source_tab).is_some_and(|tab| tab.regions.len() > 1)
+        && state.tab(source_tab).is_some_and(|tab| tab.regions.len() > 1)
     {
         tab_parts(shared, state, source_tab.as_str())?
     } else {
@@ -681,16 +716,15 @@ fn float_over_tab(
     })
     .map_err(after_move)?;
     if !source_copies.is_empty() {
-        repair_departure(shared, source_copies, &source_tab, pane_id, &source.owner.id)
+        repair_departure(shared, source_copies, source_tab, pane_id, &source.owner.id)
             .map_err(after_move)?;
     }
     update(shared, |_, state| {
         let mut changed = false;
-        if let Some((_, _, _, rev)) = &ws_float {
-            changed |= drop_float_if_present(state, &source.owner.id, pane_id, *rev)?;
+        if let Some(rev) = window_float_rev {
+            changed |= drop_float_if_present(state, &source.owner.id, pane_id, rev)?;
         }
-        changed |=
-            state.record_move(&source_tab, &target, &source.owner.id, pane_id, replacement)?;
+        changed |= state.record_move(source_tab, target, &source.owner.id, pane_id, replacement)?;
         Ok(changed)
     })
     .map_err(after_move)?;
@@ -865,23 +899,23 @@ pub(super) fn new_pane(
     let owner = match (work.machine.as_deref().filter(|m| !m.is_empty()), from) {
         (Some(machine), _) => Owner::named(shared, state, machine)?,
         (None, Some(from)) => Owner::named(shared, state, from)?,
-        (None, None) => Owner::local(state),
+        (None, None) => Owner::local(shared, state),
     };
     let placement = &work.placement;
     let scope = parse_scope(placement.scope.as_deref())?;
     if placement.floating == Some(true) && scope == Some(FloatScope::Window) {
-        return new_window_float(shared, state, owner, work);
+        return new_window_float(shared, state, &owner, work);
     }
     if placement.floating == Some(true) {
-        return new_tab_float(shared, state, owner, work);
+        return new_tab_float(shared, state, &owner, work);
     }
-    new_tiled_pane(shared, state, owner, work)
+    new_tiled_pane(shared, state, &owner, work)
 }
 
 fn new_window_float(
     shared: &Shared,
     state: &WorkspaceState,
-    owner: Owner,
+    owner: &Owner,
     work: &NewPaneWork,
 ) -> Result<Ending, Ending> {
     let win = window_id(state, work.placement.window.as_deref())?;
@@ -951,7 +985,7 @@ fn new_window_float(
             rev,
         })),
     };
-    match ask_window_float(shared, &owner, ask) {
+    match ask_window_float(shared, owner, ask) {
         Ok(reply)
             if matches!(reply.outcome(), proto::Outcome::Done | proto::Outcome::AlreadySo) =>
         {
@@ -988,7 +1022,7 @@ fn target_tab_for_new(state: &WorkspaceState, placement: &NewPlacement) -> Resul
 fn new_tab_float(
     shared: &Shared,
     state: &WorkspaceState,
-    owner: Owner,
+    owner: &Owner,
     work: &NewPaneWork,
 ) -> Result<Ending, Ending> {
     let target = target_tab_for_new(state, &work.placement)?;
@@ -1007,7 +1041,7 @@ fn new_tab_float(
         &copies,
         owner,
         work,
-        pane,
+        &pane,
         Spot::Floating(bounds),
         minimized,
     )
@@ -1016,7 +1050,7 @@ fn new_tab_float(
 fn new_tiled_pane(
     shared: &Shared,
     state: &WorkspaceState,
-    owner: Owner,
+    owner: &Owner,
     work: &NewPaneWork,
 ) -> Result<Ending, Ending> {
     let target = target_tab_for_new(state, &work.placement)?;
@@ -1050,7 +1084,7 @@ fn new_tiled_pane(
         None => Spot::Column,
     };
     let pane = Minter::new(Mint::Drawn).pane();
-    create_in_spanning_tab(shared, &target, &copies, owner, work, pane, at, false)
+    create_in_spanning_tab(shared, &target, &copies, owner, work, &pane, at, false)
 }
 
 #[allow(clippy::too_many_arguments, reason = "creates pane into a spanning tab layout")]
@@ -1058,9 +1092,9 @@ fn create_in_spanning_tab(
     shared: &Shared,
     target: &TabId,
     copies: &[Copy],
-    owner: Owner,
+    owner: &Owner,
     work: &NewPaneWork,
-    pane: PaneId,
+    pane: &PaneId,
     at: Spot,
     minimized: bool,
 ) -> Result<Ending, Ending> {
@@ -1075,7 +1109,7 @@ fn create_in_spanning_tab(
         .map_err(|why| refused(Reason::Cannot, why))?;
     if minimized {
         for write in &mut layout.writes {
-            if let Some(entry) = write.layout.floating.iter_mut().find(|e| e.pane == pane) {
+            if let Some(entry) = write.layout.floating.iter_mut().find(|e| &e.pane == pane) {
                 entry.minimized = true;
             }
         }
@@ -1125,6 +1159,6 @@ fn create_in_spanning_tab(
             .map(|write| tree(target.as_str(), write))
     })
     .map_err(after_create)?;
-    update(shared, |_, state| state.add_region(target, &owner.id, &pane)).map_err(after_create)?;
+    update(shared, |_, state| state.add_region(target, &owner.id, pane)).map_err(after_create)?;
     Ok(Ending::done().with(Detail::Made { pane: pane.to_string(), callsign }))
 }

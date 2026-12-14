@@ -770,6 +770,7 @@ fn pane_float_and_tile_accept_bare_ref_and_folded_flags() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "checks all five CLI float/placement flag combinations")]
 fn pane_float_move_set_rect_and_new_parse_window_float_flags() {
     use muster_api::workspace_request::change::Request as Verb;
     use muster_api::workspace_snapshot::Bounds;

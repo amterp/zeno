@@ -632,3 +632,196 @@ fn a_floating_pane_is_found_by_the_omni_bar_and_keeps_its_helpers_under_it() {
         answer(&in_window("window-1", request::Payload::SearchOmniBar(SearchOmniBar::default())));
     assert!(format!("{found:?}").contains(&pane), "the omni bar does not list the floating pane");
 }
+
+fn scratchpad_lua_from_docs() -> &'static str {
+    let doc = include_str!("../../../../docs/cli/plugins.md");
+    let section = doc
+        .split_once("## Example: a toggleable scratchpad")
+        .expect("scratchpad section in docs/cli/plugins.md")
+        .1;
+    let after_fence =
+        section.split_once("```lua\n").expect("lua fenced block in scratchpad section").1;
+    let body = after_fence.split_once("\n```").expect("closing lua fence in scratchpad section").0;
+    assert!(body.contains("muster.action(\"scratchpad\""), "unexpected scratchpad body: {body}");
+    body
+}
+
+#[test]
+#[expect(clippy::too_many_lines, reason = "drives full two-daemon scratchpad toggle lifecycle")]
+fn scratchpad_docs_example_toggles_from_local_and_remote_panes_across_tabs_and_close() {
+    use muster::proto::{FocusTab, ReadWindow, omni_bar_item, response};
+    use muster_api::{self as api, event::Event as ApiEvent};
+    use muster_daemon_proto::msg_request;
+
+    let _turn = quiet_session();
+    muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
+    let laptop = Daemon::start_built();
+    let devenv = Daemon::start_built();
+    make(&mut laptop.connect(), create("p1", in_new_tab("t1")));
+    make(&mut devenv.connect(), create("p9", in_new_tab("t9")));
+
+    let mut events = laptop.api();
+    events.subscribe(&[api::Topic::Panes]);
+    let mut link = laptop.connect();
+    link.send(daemon_proto::request::Service::Msg(daemon_proto::MsgRequest {
+        caller: Some(msg_request::Caller { as_name: Some("app".into()), ..Default::default() }),
+        request: Some(msg_request::Request::Peer(msg_request::Peer {
+            name: "devenv".into(),
+            socket: devenv.socket_path().to_string_lossy().into_owned(),
+        })),
+    }));
+    events.event_matching("linked remote pane p9", |event| {
+        matches!(&event.event, Some(ApiEvent::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "p9"))
+    });
+
+    // Write the exact worked example from docs/cli/plugins.md byte-for-byte as `~/.muster/init.lua`
+    // and bind `user.scratchpad = "cmd+shift+s"` in config.toml.
+    let config = laptop.muster_config_naming("laptop", &[("devenv", &devenv)]);
+    let mut toml = std::fs::read_to_string(&config).unwrap();
+    toml.push_str("\n[keymap]\nuser.scratchpad = \"cmd+shift+s\"\n");
+    std::fs::write(&config, toml).unwrap();
+    std::fs::write(laptop.root().join("init.lua"), scratchpad_lua_from_docs()).unwrap();
+
+    one_window(&laptop, &config);
+
+    until(
+        "both local and remote panes to appear in window-1",
+        || {
+            matches!(
+                answer(&in_window("window-1", request::Payload::ReadWindow(ReadWindow::default())))
+                    .payload,
+                Some(response::Payload::Window(window))
+                    if window.panes.iter().any(|pane| pane.pane_id == "p1")
+                        && window.panes.iter().any(|pane| pane.pane_id == "p9")
+            )
+        },
+        String::new,
+    );
+    until(
+        "user.scratchpad to register on the workstation",
+        || {
+            let reply = answer(&in_window(
+                "window-1",
+                request::Payload::SearchOmniBar(SearchOmniBar {
+                    query: ">".into(),
+                    ..Default::default()
+                }),
+            ));
+            let Some(response::Payload::OmniBarResults(results)) = reply.payload else {
+                return false;
+            };
+            results.items.iter().any(|item| {
+                matches!(
+                    &item.item,
+                    Some(omni_bar_item::Item::PluginAction(action))
+                        if action.id == "user.scratchpad"
+                )
+            })
+        },
+        String::new,
+    );
+
+    let run_toggle = |pane: &str| -> String {
+        let reply = answer(&in_window(
+            "window-1",
+            request::Payload::RunAction(RunAction {
+                action: "user.scratchpad".into(),
+                pane: pane.into(),
+                ..Default::default()
+            }),
+        ));
+        match reply.payload {
+            Some(response::Payload::Ok(ok)) => ok.note,
+            other => panic!("user.scratchpad failed for pane {pane}: {other:?}"),
+        }
+    };
+
+    // 1. Focus local tab t1 and toggle from local pane p1: creates quiet window float & focuses it.
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::FocusTab(FocusTab { tab_id: "t1".into(), ..Default::default() }),
+    )));
+    assert_eq!(run_toggle("p1"), "shown");
+    until(
+        "scratchpad window float to appear and take keyboard",
+        || {
+            let list = floating("window-1");
+            list.len() == 1
+                && !list[0].1.minimized
+                && keyboard_in("window-1").as_deref() == Some(list[0].0.as_str())
+        },
+        || format!("floating {:?}, keyboard {:?}", floating("window-1"), keyboard_in("window-1")),
+    );
+    let scratch_1 = floats("window-1")[0].clone();
+    let placed = floating("window-1")[0].1;
+    assert_eq!(
+        placed.bounds,
+        Some(FloatingBounds {
+            x_fraction: 0.15,
+            y_fraction: 0.15,
+            width_fraction: 0.7,
+            height_fraction: 0.65,
+        })
+    );
+
+    // 2. Switch to remote tab t9 (devenv): scratchpad stays floating over window-1.
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::FocusTab(FocusTab { tab_id: "t9".into(), ..Default::default() }),
+    )));
+    until("window-1 to show t9", || showing_in("window-1").as_deref() == Some("t9"), String::new);
+    assert_eq!(floats("window-1"), [scratch_1.as_str()]);
+
+    // 3. Toggle from remote pane p9: minimizes scratchpad.
+    assert_eq!(run_toggle("p9"), "hidden");
+    until(
+        "scratchpad to minimize",
+        || {
+            let list = floating("window-1");
+            list.len() == 1
+                && list[0].0 == scratch_1
+                && list[0].1.minimized
+                && keyboard_in("window-1").as_deref() != Some(scratch_1.as_str())
+        },
+        || format!("floating {:?}, keyboard {:?}", floating("window-1"), keyboard_in("window-1")),
+    );
+
+    // 4. Toggle again from remote pane p9: restores and focuses scratchpad.
+    assert_eq!(run_toggle("p9"), "shown");
+    until(
+        "scratchpad to restore and take keyboard",
+        || {
+            let list = floating("window-1");
+            list.len() == 1
+                && list[0].0 == scratch_1
+                && !list[0].1.minimized
+                && keyboard_in("window-1").as_deref() == Some(scratch_1.as_str())
+        },
+        || format!("floating {:?}, keyboard {:?}", floating("window-1"), keyboard_in("window-1")),
+    );
+
+    // 5. Close scratchpad and toggle from p9: recreates a fresh scratchpad pane.
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::ClosePane(ClosePane { pane_id: scratch_1.clone(), ..Default::default() }),
+    )));
+    until(
+        "closed scratchpad to disappear from window-1",
+        || floats("window-1").is_empty(),
+        || format!("floating {:?}", floating("window-1")),
+    );
+
+    assert_eq!(run_toggle("p9"), "shown");
+    until(
+        "recreated scratchpad to appear and take keyboard",
+        || {
+            let list = floating("window-1");
+            list.len() == 1
+                && list[0].0 != scratch_1
+                && !list[0].1.minimized
+                && keyboard_in("window-1").as_deref() == Some(list[0].0.as_str())
+        },
+        || format!("floating {:?}, keyboard {:?}", floating("window-1"), keyboard_in("window-1")),
+    );
+}

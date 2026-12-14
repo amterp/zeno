@@ -225,7 +225,7 @@ fn perform(
                 before
             };
             let state = shared.workspace.now().map_err(|why| refused(Reason::Cannot, why))?;
-            float::focus_pane(shared, &state, id, pane)
+            float::focus_pane(shared, &state, id, &pane)
         }
         Change::TabReorder { tab, window, before: anchor, after, index } => {
             update(shared, |_, state| {
@@ -280,7 +280,7 @@ fn validate(change: &Change) -> Result<(), Ending> {
                 return Err(refused(Reason::Invalid, "the working directory must be absolute"));
             }
         }
-        Change::PaneMove { pane, tab, window, split, floating, scope, rect, minimized } => {
+        Change::PaneMove { pane, tab, window, split, .. } => {
             named("pane", pane)?;
             optional("tab", tab.as_ref())?;
             optional("window", window.as_ref())?;
@@ -289,16 +289,7 @@ fn validate(change: &Change) -> Result<(), Ending> {
             {
                 return Err(refused(Reason::Invalid, format!("no split side is called {split}")));
             }
-            float::validate_pane_move(
-                pane,
-                tab.as_ref(),
-                window.as_ref(),
-                split.as_ref(),
-                *floating,
-                scope.as_ref(),
-                *rect,
-                *minimized,
-            )?;
+            float::validate_pane_move(change)?;
         }
         Change::PaneSetRect { pane, rect } => {
             named("pane", pane)?;
@@ -430,12 +421,22 @@ struct Owner {
 }
 
 impl Owner {
-    fn local(state: &WorkspaceState) -> Self {
-        let id = state
-            .parts()
-            .daemons
+    fn local(shared: &Shared, state: &WorkspaceState) -> Self {
+        let socket = shared.lock().socket_path().to_string_lossy().into_owned();
+        let daemons = &state.parts().daemons;
+        let id = daemons
             .iter()
-            .find(|daemon| matches!(daemon.endpoint, Endpoint::Local { .. }))
+            .find(|daemon| {
+                matches!(&daemon.endpoint, Endpoint::Local { socket_path: Some(path) } if *path == socket)
+            })
+            .or_else(|| {
+                daemons
+                    .iter()
+                    .find(|daemon| matches!(daemon.endpoint, Endpoint::Local { socket_path: None }))
+            })
+            .or_else(|| {
+                daemons.iter().find(|daemon| matches!(daemon.endpoint, Endpoint::Local { .. }))
+            })
             .map_or_else(|| DaemonId::new("local"), |daemon| daemon.id.clone());
         Self { id, link: None }
     }
@@ -456,7 +457,7 @@ impl Owner {
     }
 
     fn named(shared: &Shared, state: &WorkspaceState, name: &str) -> Result<Self, Ending> {
-        let local = Self::local(state);
+        let local = Self::local(shared, state);
         if name == local.id.as_str() || name == shared.api.source().daemon {
             return Ok(local);
         }
@@ -518,7 +519,7 @@ fn pane_target(shared: &Shared, state: &WorkspaceState, pane: &str) -> Result<Pa
         })
     };
     let (owner, part, quick_terminal, window_float_rev) = if let Some((tab, quick, rev)) = local {
-        (Owner::local(state), tab, quick, rev)
+        (Owner::local(shared, state), tab, quick, rev)
     } else if let Some(peer) = shared.api.linked.holding(pane) {
         let owner = Owner::remote(shared, DaemonId::new(peer.peer.name))?;
         let reply = owner.ask(shared, Request::Pane(pane.to_string()), None)?;

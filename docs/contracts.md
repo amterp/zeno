@@ -962,7 +962,7 @@ which link or workstation is missing.
 | Window | `window.new`, `window.close`, `window.focus`, `window.set_frame` | Create a window, close it and retain its tabs, bring it forward, or record its rectangle |
 | Tab layout | `tab.new`, `tab.focus`, `tab.reorder`, `tab.rename`, `tab.color`, `tab.close` | Create, select, place, name, color, or close a tab |
 | Tab zoom | `tab.zoom`, `tab.unzoom` | Choose ordered tiled panes to show, or show all of them |
-| Pane layout | `pane.focus`, `pane.move` | Select a pane and its tab and window, or move the pane without moving its process |
+| Pane layout | `pane.focus`, `pane.move`, `pane.set_rect` | Select a pane (restoring and raising a float), move or float it without moving its process, or resize a floating pane |
 
 These verbs accept the operation options of 4.3 and 4.4. A pane guard checks the named pane, the
 selected pane in the addressed tab or window, or the selected pane at a creation target. A guard
@@ -979,8 +979,18 @@ preserve full-screen state and return `unsupported` on a platform that cannot po
 
 `tab.reorder` accepts one of `before`, `after`, or a one-based final `index`. An omitted selector
 appends. An omitted destination window uses the tab's current holder. Reordering within the same
-window preserves its shown tab. A tab moved to another window keeps its identity. `pane.move`
-accepts a target tab, a window's active tab, or a cardinal split beside the selected pane.
+window preserves its shown tab. A tab moved to another window keeps its identity.
+
+`pane.move` accepts a target tab, a window's active tab, or a cardinal split beside the selected
+pane. It also floats, minimizes, restores, and tiles panes through `floating`, `scope` (`"tab"`,
+the default, or `"window"`), `rect` (fractional `{ x, y, w, h }` within the tab or window), and
+`minimized`. `pane.set_rect` updates a floating pane's fractional rectangle and refuses tiled
+panes. `pane.focus` on a floating pane unminimizes and raises it before focusing its window, and
+records `focused_float` for a window-scoped float so `muster.pane.focused()` returns it. `pane.new`
+accepts the same placement fields (`tab`, `window`, `split`, `floating`, `scope`, `rect`,
+`minimized`) and routes placed creates through the workstation daemon. Floating operations refuse
+the quick terminal, out-of-window bounds, and contradictory combinations such as `floating = true`
+with `split` or `scope = "window"` with `tab`.
 
 ## 5. The Lua API
 
@@ -1606,7 +1616,7 @@ terminal text out of shell strings.
 | `api.subscribe`, `api.read_pane` | today | |
 | `api.operation` | new | takes `operation` and reads how it stands without submitting anything: `none`, `queued`, `started`, `done`, `unknown`, or the ending it is remembered with (4.4). It is asked of the daemon the verb was sent to, and its answer has two parts. `ending` is what the caller was told of the last try, from the binding, and is absent while that try is in flight. `record` is what the daemon that acts holds for the use, with its try number, and is absent when that daemon cannot be asked. A caller that missed an ending, or was told `unknown` with `no_answer`, reads how the work really stands from `record`. The read begins no try. When it finds the ending of the try in flight, the daemon that was asked takes that ending as rule 4 of 4.4 takes any, so `ending` and a later repeat cannot disagree |
 | `api.cancel` | new | takes `operation`, and is asked of the same daemon (4.4) |
-| `pane.new`, `pane.reopen`, `pane.new_canvas`, `pane.write_canvas`, `pane.read_canvas`, `pane.restart`, `pane.send` | today | `pane.new` takes `env`, variables set for the pane's command |
+| `pane.new`, `pane.reopen`, `pane.new_canvas`, `pane.write_canvas`, `pane.read_canvas`, `pane.restart`, `pane.send` | today | `pane.new` takes `env` and workspace placement (`tab`, `window`, `split`, `floating`, `scope`, `rect`, `minimized`) |
 | `pane.rename`, `pane.color`, `pane.set_quiet`, `pane.set_seen`, `pane.set_hidden` | new | the verbs rename, color, quiet, mark_seen and mark_unread, and hide and show. Each takes `operation`, `expect`, `unless` and `give_up_after_ms`, and is answered when it ends |
 | `pane.compact`, `pane.clear` | today | take `operation`, `expect`, `unless`, `give_up_after_ms` (section 4). `Guards` is rewritten to match 4.3 |
 | `pane.type` | new | `pane.type_when_ready` under the name the verb has, with the same fields |

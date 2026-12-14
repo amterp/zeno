@@ -191,8 +191,10 @@ dismissing a notification read nothing for the human.
 Makes a pane as `muster pane new --run` does: a command in a directory, which must be absolute, in
 a tab of its own and hidden if asked. As a helper of another pane it is hidden among its parent's
 helpers, quiet unless asked otherwise, and in its parent's directory unless given one. Since 0.11,
-`env` sets variables for the command, and `Features.options` lists `pane.new.env` on a daemon
-that takes it.
+`env` sets variables for the command (`pane.new.env` in `Features.options`), and optional placement
+fields (`tab`, `window`, `split`, `floating`, `scope`, `rect`, `minimized`, advertised as
+`pane.new.<field>` in `Features.options`) route creation through the workstation daemon to place
+the new pane in an existing tab or float it over a tab or window.
 
 `machine`, a daemon's identity from `Source.daemon`, makes it on that machine: the answering
 daemon's own, or since 0.8 a machine linked to it ("Other machines"). It carries an operation id
@@ -637,10 +639,12 @@ stays listed with its tabs, as it can be reopened onto them. A frame is in logic
 primary display's top left corner, and is the frame recorded for the window, which is not where
 it sits while the display it was on is unplugged.
 
-`WorkspaceRequest.Change` submits a window, tab or pane workspace verb with the same guards and
-operation ID as other verbs. A linked daemon forwards it to the workstation. The workstation
-keeps membership, order, focus and frames, and asks the daemon that owns the pane or tab to
-change its layout. A disconnected or older link refuses a request it cannot carry. See
+`WorkspaceRequest.Change` submits a window, tab or pane workspace verb (including `PaneMove`
+floating/tiling options and `PaneSetRect`) with the same guards and operation ID as other verbs.
+`WorkspaceSnapshot.Window.focused_float` records which window-scoped float holds the keyboard. A
+linked daemon forwards workspace requests to the workstation. The workstation keeps membership,
+order, focus, window floats and frames, and asks the daemon that owns the pane or tab to change its
+layout. A disconnected or older link refuses a request it cannot carry. See
 [Workspace verbs](../contracts.md#47-workspace-verbs) for the supported changes and their results.
 
 ## Other machines

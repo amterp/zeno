@@ -908,30 +908,7 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
         }
         // The daemon that hears an unplaced try is the machine it was asked of; a placed try
         // crosses to the workstation and carries its target machine with it.
-        verb_try::Verb::New(new) => {
-            let placement = muster_lua::host::NewPlacement {
-                tab: new.tab,
-                window: new.window,
-                split: new.split,
-                floating: new.floating,
-                scope: new.scope,
-                rect: new.rect.map(super::workspace::wire::rect_from_wire),
-                minimized: new.minimized,
-            };
-            let placed = !placement.is_empty();
-            Intent::New {
-                machine: placed.then_some(new.machine).flatten(),
-                run: new.run,
-                directory: new.directory,
-                env: new.env.into_iter().collect(),
-                name: new.name,
-                helper_of: new.helper_of,
-                hidden: new.hidden,
-                quiet: new.quiet,
-                placement: placed.then_some(placement),
-                guards,
-            }
-        }
+        verb_try::Verb::New(new) => new_intent_in(new, guards),
         verb_try::Verb::CanvasOpen(open) => {
             let side = match open.side.as_deref() {
                 Some(word) => Some(Side::parse(word)?),
@@ -980,6 +957,31 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
             Intent::Ring { member: ring.member, group: ring.group, guards }
         }
     })
+}
+
+fn new_intent_in(new: verb_try::New, guards: Guards) -> Intent {
+    let placement = muster_lua::host::NewPlacement {
+        tab: new.tab,
+        window: new.window,
+        split: new.split,
+        floating: new.floating,
+        scope: new.scope,
+        rect: new.rect.map(super::workspace::wire::rect_from_wire),
+        minimized: new.minimized,
+    };
+    let placed = !placement.is_empty();
+    Intent::New {
+        machine: placed.then_some(new.machine).flatten(),
+        run: new.run,
+        directory: new.directory,
+        env: new.env.into_iter().collect(),
+        name: new.name,
+        helper_of: new.helper_of,
+        hidden: new.hidden,
+        quiet: new.quiet,
+        placement: placed.then_some(placement),
+        guards,
+    }
 }
 
 const SESSION: &str = "session";

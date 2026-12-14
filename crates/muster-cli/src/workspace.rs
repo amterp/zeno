@@ -92,63 +92,49 @@ pub(crate) fn verb(request: &Request, headless: bool) -> Option<(&'static str, V
             )
         }
         Payload::SetFloatingPane(set) if headless && !set.pane_id.is_empty() => {
-            use muster_proto::set_floating_pane::Change;
-            match set.change.as_ref()? {
-                Change::Float(_) => (
-                    "pane.move",
-                    Verb::PaneMove(wire::PaneMove {
-                        pane: set.pane_id.clone(),
-                        tab: None,
-                        window,
-                        split: None,
-                        floating: Some(true),
-                        scope: None,
-                        rect: None,
-                        minimized: None,
-                    }),
-                ),
-                Change::Tile(_) => (
-                    "pane.move",
-                    Verb::PaneMove(wire::PaneMove {
-                        pane: set.pane_id.clone(),
-                        tab: None,
-                        window: None,
-                        split: None,
-                        floating: Some(false),
-                        scope: None,
-                        rect: None,
-                        minimized: None,
-                    }),
-                ),
-                Change::Minimized(minimized) => (
-                    "pane.move",
-                    Verb::PaneMove(wire::PaneMove {
-                        pane: set.pane_id.clone(),
-                        tab: None,
-                        window: None,
-                        split: None,
-                        floating: None,
-                        scope: None,
-                        rect: None,
-                        minimized: Some(*minimized),
-                    }),
-                ),
-                Change::Bounds(bounds) => (
-                    "pane.set_rect",
-                    Verb::PaneSetRect(wire::PaneSetRect {
-                        pane: set.pane_id.clone(),
-                        rect: Some(api::workspace_snapshot::Bounds {
-                            x_fraction: bounds.x_fraction,
-                            y_fraction: bounds.y_fraction,
-                            width_fraction: bounds.width_fraction,
-                            height_fraction: bounds.height_fraction,
-                        }),
-                    }),
-                ),
-                Change::StackPosition(_) => return None,
-            }
+            return floating_verb(set, window);
         }
         _ => return None,
+    })
+}
+
+fn floating_verb(
+    set: &muster_proto::SetFloatingPane,
+    window: Option<String>,
+) -> Option<(&'static str, Verb)> {
+    use muster_proto::set_floating_pane::Change;
+    let pane_move = |window, floating, minimized| {
+        (
+            "pane.move",
+            Verb::PaneMove(wire::PaneMove {
+                pane: set.pane_id.clone(),
+                tab: None,
+                window,
+                split: None,
+                floating,
+                scope: None,
+                rect: None,
+                minimized,
+            }),
+        )
+    };
+    Some(match set.change.as_ref()? {
+        Change::Float(_) => pane_move(window, Some(true), None),
+        Change::Tile(_) => pane_move(None, Some(false), None),
+        Change::Minimized(minimized) => pane_move(None, None, Some(*minimized)),
+        Change::Bounds(bounds) => (
+            "pane.set_rect",
+            Verb::PaneSetRect(wire::PaneSetRect {
+                pane: set.pane_id.clone(),
+                rect: Some(api::workspace_snapshot::Bounds {
+                    x_fraction: bounds.x_fraction,
+                    y_fraction: bounds.y_fraction,
+                    width_fraction: bounds.width_fraction,
+                    height_fraction: bounds.height_fraction,
+                }),
+            }),
+        ),
+        Change::StackPosition(_) => return None,
     })
 }
 

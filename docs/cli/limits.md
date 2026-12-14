@@ -746,8 +746,9 @@ app misses.
 While the pane's machine is unreachable the app changes nothing about the pane: it is neither
 hidden nor dropped from the window.
 
-No `muster` verb floats a pane over a window yet. The Pane menu, a pane's right-click menu, the
-omni bar and a `[keymap]` chord for `float_pane_in_window` do.
+`muster pane new --floating --scope window`, `muster pane float --scope window`, and
+`muster pane move --floating --scope window` float a pane over a window alongside the Pane menu,
+a pane's right-click menu, the omni bar, and a `[keymap]` chord for `float_pane_in_window`.
 
 ## With no window, helpers are handed over on this machine only
 

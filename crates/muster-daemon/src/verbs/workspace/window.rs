@@ -76,7 +76,7 @@ fn new(
     let created = if tab.is_none() {
         let owner = match machine {
             Some(name) => Owner::named(shared, state, name)?,
-            None => Owner::local(state),
+            None => Owner::local(shared, state),
         };
         let (tab, _, _) = layout::create_tab(shared, owner, None, None, None, None)?;
         Some(tab)

@@ -2968,10 +2968,8 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
     let instead = match asking {
         Asking::Send(request) => return Ok(Asking::Send(Box::new(request.for_window(window)))),
         Asking::WorkspaceVerb { name, mut verb, .. } => {
-            if let muster_api::workspace_request::change::Request::PaneMove(moved) = verb.as_mut()
-                && moved.window.is_none()
-            {
-                moved.window = Some(window.to_string());
+            if let muster_api::workspace_request::change::Request::PaneMove(moved) = verb.as_mut() {
+                moved.window.get_or_insert_with(|| window.to_string());
             }
             return Ok(Asking::WorkspaceVerb { name, verb, window: window.to_string() });
         }
@@ -3176,6 +3174,7 @@ fn pane(
             }
         }
         Doing::Float { pane, minimize, restore, raise, lower, bounds, scope, .. } => {
+            use muster_proto::set_floating_pane::Change;
             if let Some(scope) = scope {
                 let rect = bounds.as_ref().map(|b| muster_api::workspace_snapshot::Bounds {
                     x_fraction: b[0],
@@ -3200,7 +3199,6 @@ fn pane(
                     window: String::new(),
                 });
             }
-            use muster_proto::set_floating_pane::Change;
             let change = if *minimize {
                 Change::Minimized(true)
             } else if *restore {

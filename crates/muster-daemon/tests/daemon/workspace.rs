@@ -214,6 +214,10 @@ return {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "stages local and linked tab and window floats and checks both sides"
+)]
 fn lua_reads_tab_and_window_floats_on_local_and_linked_daemons() {
     let local = workstation();
     let mut control = local.connect();
@@ -1362,7 +1366,7 @@ fn pane_move_floats_minimizes_switches_windows_demotes_and_tiles_across_daemons(
     assert_eq!(win1.floating.len(), 1);
     assert_eq!(win1.floating[0].pane_id, "local-b");
     assert!(win1.floating[0].minimized);
-    assert_eq!(win1.floating[0].bounds.unwrap().x_fraction, 0.125);
+    assert_eq!(win1.floating[0].bounds.unwrap().x_fraction.to_bits(), 0.125_f32.to_bits());
     assert!(win1.focused_float.is_none());
 
     // 2. pane.focus on minimized window float unminimizes, raises, sets focused_float, and updates
@@ -1396,7 +1400,7 @@ fn pane_move_floats_minimizes_switches_windows_demotes_and_tiles_across_daemons(
     assert_eq!(resized.outcome(), api::Outcome::Done, "{:?}", resized.answer);
     let snap = get(&mut control);
     let win1 = snap.windows.iter().find(|w| w.window_id == "window-1").unwrap();
-    assert_eq!(win1.floating[0].bounds.unwrap().x_fraction, 0.25);
+    assert_eq!(win1.floating[0].bounds.unwrap().x_fraction.to_bits(), 0.25_f32.to_bits());
 
     let tiled_rect = workspace_verb(
         &mut client,
@@ -1513,7 +1517,10 @@ fn pane_move_floats_minimizes_switches_windows_demotes_and_tiles_across_daemons(
     assert_eq!(resized_tab.outcome(), api::Outcome::Done, "{:?}", resized_tab.answer);
     let far_snap = snapshot(&mut far);
     let t2 = far_snap.tabs.iter().find(|t| t.tab == "t2").unwrap();
-    assert_eq!(t2.floating.as_ref().unwrap().panes[0].bounds.unwrap().x_fraction, 0.25);
+    assert_eq!(
+        t2.floating.as_ref().unwrap().panes[0].bounds.unwrap().x_fraction.to_bits(),
+        0.25_f32.to_bits()
+    );
 
     // pane.focus on minimized tab float unminimizes, switches active tab to t2, and clears
     // focused_float on window-1.
@@ -1659,7 +1666,7 @@ fn placed_pane_new_creates_window_and_tab_floats_and_tiled_panes_locally_and_rem
         .expect("new local window float in workspace");
     assert_eq!(wf.daemon, "local");
     assert!(!wf.minimized);
-    assert_eq!(wf.bounds.unwrap().width_fraction, 0.75);
+    assert_eq!(wf.bounds.unwrap().width_fraction.to_bits(), 0.75_f32.to_bits());
     let local_snap = snapshot(&mut control);
     let record = local_snap.panes.iter().find(|p| p.pane == made_pane.pane).unwrap();
     assert!(record.quiet);
@@ -1758,6 +1765,10 @@ return { outcome = r.outcome, pane = r.pane }
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "verifies quick terminal, invalid combinations, and bounds sentences"
+)]
 fn float_verbs_refuse_quick_terminal_invalid_combinations_and_bad_bounds() {
     use api::workspace_request::{self as request, change::Request as Verb};
     use api::workspace_snapshot::Bounds;
@@ -2012,4 +2023,137 @@ fn window_float_move_retries_cleanly_after_a_dropped_link_under_one_operation() 
 
     let again = workspace_verb(&mut client, "wf-retry", mv);
     assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
+}
+
+fn scratchpad_lua_from_docs() -> &'static str {
+    let doc = include_str!("../../../../docs/cli/plugins.md");
+    let section = doc
+        .split_once("## Example: a toggleable scratchpad")
+        .expect("scratchpad section in docs/cli/plugins.md")
+        .1;
+    let after_fence =
+        section.split_once("```lua\n").expect("lua fenced block in scratchpad section").1;
+    let body = after_fence.split_once("\n```").expect("closing lua fence in scratchpad section").0;
+    assert!(body.contains("muster.action(\"scratchpad\""), "unexpected scratchpad body: {body}");
+    body
+}
+
+#[test]
+fn scratchpad_docs_example_toggles_headlessly_across_local_and_remote_daemons() {
+    let local = workstation();
+    let remote = daemon();
+    let (mut control, mut far) = (local.connect(), remote.connect());
+    make(&mut control, create("local-a", in_new_tab("t1")));
+    make(&mut far, create("far-a", in_new_tab("t2")));
+
+    let mut events = local.api();
+    events.subscribe(&[api::Topic::Panes]);
+    let mut near_log = following(&local);
+    let _link = crate::linked::link(&local, &remote, &mut near_log, 1);
+    events.event_matching("far pane linked", |event| {
+        matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "far-a"))
+    });
+
+    let mut w1 = window("window-1", &["t1", "t2"]);
+    w1.tabs[0].regions[0].pane = Some("local-a".into());
+    w1.tabs[1].regions[0].daemon = "far".into();
+    w1.tabs[1].regions[0].pane = Some("far-a".into());
+    expect(
+        &mut control,
+        asking(Ask::PutWindow(workspace_request::PutWindow { window: Some(w1) })),
+        proto::Outcome::Done,
+    );
+    expect(
+        &mut control,
+        asking(Ask::FocusWindow(workspace_request::FocusWindow { window_id: "window-1".into() })),
+        proto::Outcome::Done,
+    );
+
+    // Load the exact Lua example from docs/cli/plugins.md byte-for-byte as the `user` plugin.
+    let lua = scratchpad_lua_from_docs();
+    let pushed = expect(
+        &mut control,
+        session(S::SetPlugins(proto::session_request::SetPlugins {
+            plugins: vec![crate::pushed_plugins::init_lua(lua)],
+            settings_json: String::new(),
+            pushed_by: "scratchpad test".into(),
+            link_rules_generation: String::new(),
+        })),
+        proto::Outcome::Done,
+    );
+    let _ = pushed;
+    plugins_settled(&mut control, "user");
+
+    let mut client = local.api();
+    let run_toggle = |client: &mut Api, caller_pane: &str| -> String {
+        let asked = client.ask(api::request::Request::Plugin(api::PluginRequest {
+            request: Some(api::plugin_request::Request::RunAction(api::RunPluginAction {
+                action: "user.scratchpad".into(),
+                caller_pane: Some(caller_pane.into()),
+                ..Default::default()
+            })),
+        }));
+        assert_eq!(asked.outcome(), api::Outcome::Done, "{:?}", asked.answer);
+        let Some(api::answer::Detail::PluginActionOutcome(ran)) = asked.answer.detail else {
+            panic!("expected PluginActionOutcome detail, got {:?}", asked.answer);
+        };
+        assert_eq!(ran.exit, 0, "{ran:?}");
+        ran.stdout.trim().to_string()
+    };
+
+    // 1. First toggle from local pane creates a quiet window-scoped scratchpad and focuses it.
+    assert_eq!(run_toggle(&mut client, "local-a"), "shown");
+    let snap = get(&mut control);
+    assert_eq!(snap.windows[0].floating.len(), 1);
+    let scratch_1 = snap.windows[0].floating[0].pane_id.clone();
+    assert!(!snap.windows[0].floating[0].minimized);
+    assert_eq!(snap.windows[0].focused_float.as_deref(), Some(scratch_1.as_str()));
+    assert_eq!(eval(&mut control, "return muster.pane.focused().pane"), scratch_1);
+    let local_snap = snapshot(&mut control);
+    let scratch_rec = local_snap.panes.iter().find(|p| p.pane == scratch_1).unwrap();
+    assert!(scratch_rec.quiet);
+    assert_eq!(scratch_rec.name.as_deref(), Some("scratchpad"));
+
+    // 2. Switch active tab to remote tab t2; scratchpad remains floating on window-1.
+    expect(
+        &mut control,
+        asking(Ask::ShowTab(workspace_request::ShowTab {
+            window_id: "window-1".into(),
+            tab: "t2".into(),
+        })),
+        proto::Outcome::Done,
+    );
+    assert_eq!(get(&mut control).windows[0].floating[0].pane_id, scratch_1);
+
+    // 3. Toggle from remote pane far-a minimizes the scratchpad.
+    assert_eq!(run_toggle(&mut client, "far-a"), "hidden");
+    let snap = get(&mut control);
+    assert!(snap.windows[0].floating[0].minimized);
+    assert!(snap.windows[0].focused_float.is_none());
+
+    // 4. Toggle again from remote pane far-a restores and focuses it.
+    assert_eq!(run_toggle(&mut client, "far-a"), "shown");
+    let snap = get(&mut control);
+    assert!(!snap.windows[0].floating[0].minimized);
+    assert_eq!(snap.windows[0].focused_float.as_deref(), Some(scratch_1.as_str()));
+
+    // 5. Close the scratchpad pane and toggle again: a fresh scratchpad is created.
+    expect(
+        &mut control,
+        pane(proto::pane_request::Request::Close(proto::pane_request::Close {
+            pane: scratch_1.clone(),
+            ..Default::default()
+        })),
+        proto::Outcome::Done,
+    );
+    assert!(get(&mut control).windows[0].floating.is_empty());
+
+    assert_eq!(run_toggle(&mut client, "far-a"), "shown");
+    let snap = get(&mut control);
+    assert_eq!(snap.windows[0].floating.len(), 1);
+    let scratch_2 = snap.windows[0].floating[0].pane_id.clone();
+    assert_ne!(scratch_2, scratch_1);
+    assert!(!snap.windows[0].floating[0].minimized);
+    assert_eq!(snap.windows[0].focused_float.as_deref(), Some(scratch_2.as_str()));
 }

@@ -287,19 +287,6 @@ pub fn changes(from: &[WorkspaceWindow], to: &[WorkspaceWindow]) -> Vec<Workspac
 /// within its window leaves the window showing what it did. A step naming a window or a tab
 /// that is not there does nothing.
 pub fn carry_out(windows: &mut Vec<WorkspaceWindow>, step: &WorkspaceChange) {
-    fn release(windows: &mut [WorkspaceWindow], tab: &TabId) -> Option<(SavedTab, WindowName)> {
-        for window in windows.iter_mut() {
-            if let Some(at) = window.tabs.iter().position(|held| &held.id == tab) {
-                let released = window.tabs.remove(at);
-                if window.showing.as_ref() == Some(tab) {
-                    let neighbor = window.tabs.get(at).or_else(|| window.tabs.last());
-                    window.showing = neighbor.map(|held| held.id.clone());
-                }
-                return Some((released, window.name.clone()));
-            }
-        }
-        None
-    }
     let at = |windows: &[WorkspaceWindow], name: &WindowName| {
         windows.iter().position(|window| &window.name == name)
     };
@@ -382,18 +369,34 @@ pub fn carry_out(windows: &mut Vec<WorkspaceWindow>, step: &WorkspaceChange) {
         }
         WorkspaceChange::PutFloat { window, float } => put_float(windows, window, float),
         WorkspaceChange::SetFloat { pane, change } => set_float(windows, pane, *change),
-        WorkspaceChange::DropFloat { pane, rev } => {
-            for window in windows.iter_mut() {
-                window.floating.retain(|held| &held.pane != pane || held.rev > *rev);
-                if window.focused_float.as_ref() == Some(pane) && window.float(pane).is_none() {
-                    window.focused_float = None;
-                }
-            }
-        }
+        WorkspaceChange::DropFloat { pane, rev } => drop_float(windows, pane, *rev),
         WorkspaceChange::SetFocusedFloat { window, pane } => {
             if let Some(at) = at(windows, window) {
                 windows[at].focused_float.clone_from(pane);
             }
+        }
+    }
+}
+
+fn release(windows: &mut [WorkspaceWindow], tab: &TabId) -> Option<(SavedTab, WindowName)> {
+    for window in windows.iter_mut() {
+        if let Some(at) = window.tabs.iter().position(|held| &held.id == tab) {
+            let released = window.tabs.remove(at);
+            if window.showing.as_ref() == Some(tab) {
+                let neighbor = window.tabs.get(at).or_else(|| window.tabs.last());
+                window.showing = neighbor.map(|held| held.id.clone());
+            }
+            return Some((released, window.name.clone()));
+        }
+    }
+    None
+}
+
+fn drop_float(windows: &mut [WorkspaceWindow], pane: &PaneKey, rev: u64) {
+    for window in windows.iter_mut() {
+        window.floating.retain(|held| &held.pane != pane || held.rev > rev);
+        if window.focused_float.as_ref() == Some(pane) && window.float(pane).is_none() {
+            window.focused_float = None;
         }
     }
 }

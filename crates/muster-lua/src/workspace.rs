@@ -38,7 +38,6 @@ pub enum FloatScope {
 
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-#[expect(clippy::struct_field_names, reason = "each name carries its unit")]
 pub struct Rect {
     #[serde(rename = "x")]
     pub x_fraction: f64,
