@@ -375,7 +375,11 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
       handleCopyModeKey(event)
       return
     }
-    if event.isARepeat && Self.imageKeys.contains(event.keyCode) { return }
+    if event.isARepeat
+      && (Self.imageKeys.contains(event.keyCode) || copyModePressedKeys.contains(event.keyCode))
+    {
+      return
+    }
     // A release outside Muster never reaches a surface.
     if !event.isARepeat {
       Self.imageKeys.remove(event.keyCode)

@@ -190,12 +190,12 @@ private func makePane(
 
 @MainActor
 private func key(
-  _ characters: String, keyCode: UInt16, flags: NSEvent.ModifierFlags = []
+  _ characters: String, keyCode: UInt16, flags: NSEvent.ModifierFlags = [], repeated: Bool = false
 ) -> NSEvent {
   NSEvent.keyEvent(
     with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
     context: nil, characters: characters, charactersIgnoringModifiers: characters,
-    isARepeat: false, keyCode: keyCode)!
+    isARepeat: repeated, keyCode: keyCode)!
 }
 
 @MainActor
@@ -231,6 +231,7 @@ struct CopyModeTests {
     #expect(surface.selectedText == "alpha")
 
     view.keyDown(with: key("y", keyCode: 0x10))
+    view.keyDown(with: key("y", keyCode: 0x10, repeated: true))
     view.keyUp(with: keyUpEvent("y", keyCode: 0x10))
     #expect(!view.isCopyModeActive)
     #expect(!chrome.copyModeOverlay.isShowing)
