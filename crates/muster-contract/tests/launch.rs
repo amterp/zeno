@@ -182,7 +182,10 @@ end)
         scheduled,
     );
     let records = app.stop();
-    assert_eq!(of(&records, "daemon.started").count(), 1);
+    // The daemon's own log, which the app copies into this one, says `daemon.started` too.
+    let started_by_app =
+        of(&records, "daemon.started").filter(|record| record["process"] == "app").count();
+    assert_eq!(started_by_app, 1, "reading the config again started another daemon");
 
     let starting = expect_event(
         &records,
@@ -507,7 +510,7 @@ fn a_bare_launch_opens_a_usable_window() {
 fn a_canvas_renders_and_updates_while_hidden() {
     let scratch = Scratch::new("canvas");
     let daemon = holding_one_pane();
-    scratch.point_at(&daemon);
+    scratch.point_at_with(&daemon, "canvas_policy = \"offline\"");
     let listener = TcpListener::bind("127.0.0.1:0").expect("a loopback listener opens");
     listener.set_nonblocking(true).expect("the listener can be checked without waiting");
     let address = listener.local_addr().expect("the loopback listener has a port");
@@ -1071,11 +1074,15 @@ fn the_daemons_workspace_and_the_real_windows_follow_each_other() {
     });
 
     // Something other than the app shows window-1's first tab again.
-    muster(&scratch, &["--window", "window-1", "tab", "new"]);
+    muster(&scratch, &["--window", "window-1", "tab", "new", "--focus"]);
     until("window-1 to hold two tabs", || tabs_of(&scratch, "window-1").len() == 2, String::new);
     let first = tabs_of(&scratch, "window-1").remove(0);
-    until_workspace(&mut control, "the daemon to hold both of window-1's tabs", |held| {
-        held.windows.iter().any(|window| window.window_id == "window-1" && window.tabs.len() == 2)
+    until_workspace(&mut control, "the daemon to have window-1 on its second tab", |held| {
+        held.windows.iter().any(|window| {
+            window.window_id == "window-1"
+                && window.tabs.len() == 2
+                && window.active_tab.as_ref().is_some_and(|tab| *tab != first)
+        })
     });
     change_workspace(
         &mut control,
@@ -1188,7 +1195,7 @@ fn a_window_float_stays_above_a_tab_switch_and_toggles_minimized() {
     until("the pane to float over its window", || drawn(false), || format!("{:?}", floating()));
 
     let before = tab_on_screen(&scratch, "window-1");
-    muster(&scratch, &["--window", "window-1", "tab", "new"]);
+    muster(&scratch, &["--window", "window-1", "tab", "new", "--focus"]);
     until(
         "the window to show its new tab",
         || tab_on_screen(&scratch, "window-1") != before,
@@ -1526,7 +1533,12 @@ impl Scratch {
     /// Points the app at a daemon it did not start, the way a person would: by naming its
     /// socket in their own config file, where the app will find it.
     fn point_at(&self, daemon: &Daemon) {
-        let named = daemon.muster_config_with(SHELL_CONFIG);
+        self.point_at_with(daemon, "");
+    }
+
+    /// [`Scratch::point_at`], with root keys of the config file set as `settings` has them.
+    fn point_at_with(&self, daemon: &Daemon, settings: &str) {
+        let named = daemon.muster_config_with(&format!("{settings}\n{SHELL_CONFIG}"));
         let contents = std::fs::read_to_string(&named).expect("the harness wrote a config");
         self.write_config(&contents);
     }
