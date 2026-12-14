@@ -2493,12 +2493,9 @@ impl Runtime {
         let now = self.env.clock.monotonic();
 
         let loaded = self.slots[index].loaded.as_ref().expect("the handler's plugin is loaded");
-        let memory_bytes = loaded.lua.used_memory();
+        self.note_handler_step(&shared, handler, cpu, loaded.lua.used_memory());
         let (spent, out_of_memory, save, emitted, declared) = {
             let mut state = shared.state();
-            let slow = cpu > slow_handler_threshold(state.settings.for_pane(None));
-            state.counters.handler_step(cpu, slow);
-            state.counters.observe_memory(memory_bytes);
             state.phase = Phase::Idle;
             state.process_pane = None;
             (
@@ -2564,6 +2561,37 @@ impl Runtime {
             (None, Err(error)) => Err(describe(&error)),
             (None, Ok(_)) if schedule_lost => Err("could not save the schedule".to_string()),
             (None, Ok(values)) => Ok(values),
+        }
+    }
+
+    fn note_handler_step(
+        &self,
+        shared: &Shared,
+        handler: &Handler,
+        cpu: Duration,
+        memory_bytes: usize,
+    ) {
+        let mut state = shared.state();
+        let threshold = slow_handler_threshold(state.settings.for_pane(None));
+        let slow = cpu > threshold;
+        state.counters.handler_step(cpu, slow);
+        state.counters.observe_memory(memory_bytes);
+        if slow && let Some((label, at)) = handler.named(&state) {
+            drop(state);
+            self.env.log(
+                LogLevel::Warn,
+                "plugin.slow_handler",
+                fields([
+                    ("plugin", shared.id().to_string()),
+                    ("source", shared.source.layer.as_str().to_string()),
+                    ("handler", label),
+                    ("at", at),
+                    ("cpu_us", cpu.as_micros().to_string()),
+                    ("slow_handler_ms", threshold.as_millis().to_string()),
+                    ("impact", "the handler kept other plugins waiting".into()),
+                    ("check", "the handler's work and its slow_handler_ms setting".into()),
+                ]),
+            );
         }
     }
 

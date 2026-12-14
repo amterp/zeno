@@ -194,6 +194,7 @@ fn slow_steps_use_cpu_and_take_a_new_threshold_without_resetting_status() {
         Box::new(MemoryStore::new()),
         Limits::default(),
     );
+    let log = runtime.capture_log();
     runtime.load(&[source], &settings);
     assert_eq!(runtime.status()[0].health, Health::Ok);
     runtime.deliver(resync());
@@ -216,6 +217,13 @@ fn slow_steps_use_cpu_and_take_a_new_threshold_without_resetting_status() {
     assert_eq!(status.slow_handlers_total, 1);
     assert_eq!(status.cpu_us_total, 100_000);
     assert_eq!(status.cpu_us_max, 50_000);
+    let log = log.lock().unwrap();
+    let slow: Vec<_> = log.iter().filter(|record| record.event == "plugin.slow_handler").collect();
+    let [record] = slow.as_slice() else { panic!("expected one slow handler, got {slow:?}") };
+    assert_eq!(record.fields["cpu_us"], "50000");
+    assert_eq!(record.fields["slow_handler_ms"], "25");
+    assert_eq!(record.fields["plugin"], "busy");
+    assert!(record.fields["handler"].contains("resync"));
 }
 
 #[test]

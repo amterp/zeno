@@ -2596,10 +2596,19 @@ fn next_exec_answer(control: &mut Control) -> proto::Answer {
     })
 }
 
+fn exec_events(control: &mut Control) -> Vec<Value> {
+    plugin_log(control, "fixture", "", 100)
+        .into_iter()
+        .map(|line| serde_json::from_str::<Value>(&line).unwrap())
+        .filter(|event| event["event"].as_str().unwrap().starts_with("plugin.exec."))
+        .collect()
+}
+
 #[test]
 fn exec_passes_argv_stdin_and_env_and_caps_each_output() {
     let daemon = with_exec_plugin();
-    let result = exec_json(daemon.connect().ask(exec_action("run")).answer);
+    let mut control = daemon.connect();
+    let result = exec_json(control.ask(exec_action("run")).answer);
     assert_eq!(result["exit_code"], 7);
     assert_eq!(result["ok"], false);
     assert_eq!(result["stdout"], "one argument");
@@ -2608,6 +2617,20 @@ fn exec_passes_argv_stdin_and_env_and_caps_each_output() {
     assert_eq!(result["stderr_truncated"], true);
     assert_eq!(result["timed_out"], false);
     assert!(result["duration_ms"].is_u64(), "{result:?}");
+
+    let events = exec_events(&mut control);
+    let [started, ended] = events.as_slice() else {
+        panic!("expected two exec events: {events:?}")
+    };
+    assert_eq!(started["event"], "plugin.exec.started");
+    assert_eq!(ended["event"], "plugin.exec.ended");
+    assert_eq!(started["exec_id"], ended["exec_id"]);
+    assert_eq!(ended["exit_code"], "7");
+    assert_eq!(ended["ok"], "false");
+    let said = serde_json::to_string(&events).unwrap();
+    for private in ["one argument", "FIXTURE", "/fixture", "stderr is lo", "input"] {
+        assert!(!said.contains(private), "{said}");
+    }
 }
 
 #[test]
@@ -2620,6 +2643,17 @@ fn exec_times_out_while_the_group_holds_the_pipes_open() {
     let result = exec_json(result);
     assert_eq!(result["timed_out"], true);
     assert_eq!(result["signal"], libc::SIGKILL);
+    let events = exec_events(&mut control);
+    let [started, timeout, ended] = events.as_slice() else {
+        panic!("expected start, timeout and end events: {events:?}");
+    };
+    assert_eq!(started["event"], "plugin.exec.started");
+    assert_eq!(timeout["event"], "plugin.exec.timeout");
+    assert_eq!(ended["event"], "plugin.exec.ended");
+    assert_eq!(timeout["exec_id"], started["exec_id"]);
+    assert_eq!(ended["exec_id"], started["exec_id"]);
+    assert_eq!(timeout["duration_ms"], ended["duration_ms"]);
+    assert_eq!(ended["ok"], "false");
 }
 
 #[test]

@@ -40,7 +40,7 @@ struct Shared {
 
 #[derive(Default)]
 struct State {
-    queued: VecDeque<Job>,
+    queued: VecDeque<(PluginIdentity, Job)>,
     active: HashMap<ExecId, Active>,
     stopping: bool,
 }
@@ -66,8 +66,10 @@ impl Pool {
             let shared = Arc::clone(&shared);
             let sender = sender.clone();
             match thread::Builder::new().name(format!("plugin-exec-{worker}")).spawn(move || {
-                while let Some(job) = shared.next() {
+                while let Some((plugin, job)) = shared.next() {
+                    log::info("plugin.exec.started", exec_fields(&plugin, job.id));
                     let result = execute(&job);
+                    log_exec_ended(&plugin, job.id, &result);
                     let _ = sender.send(ToWorker::ExecFinished { id: job.id, result });
                 }
             }) {
@@ -107,13 +109,10 @@ impl Pool {
         state
             .active
             .insert(id, Active { plugin: plugin.clone(), cancelled: Arc::clone(&cancelled) });
-        state.queued.push_back(Job {
-            id,
-            request,
-            environment,
-            accepted: clock::machine_now(),
-            cancelled,
-        });
+        state.queued.push_back((
+            plugin.clone(),
+            Job { id, request, environment, accepted: clock::machine_now(), cancelled },
+        ));
         self.shared.ready.notify_one();
         Ok(())
     }
@@ -143,7 +142,7 @@ impl State {
 }
 
 impl Shared {
-    fn next(&self) -> Option<Job> {
+    fn next(&self) -> Option<(PluginIdentity, Job)> {
         let state = poison::lock(&self.state, "plugin.exec");
         let mut state = self
             .ready
@@ -151,6 +150,35 @@ impl Shared {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         state.queued.pop_front()
     }
+}
+
+fn exec_fields(plugin: &PluginIdentity, id: ExecId) -> BTreeMap<String, String> {
+    let source = plugin.source.split(':').next().unwrap_or_default();
+    fields! { "plugin" => plugin.name, "source" => source, "exec_id" => id }
+}
+
+fn log_exec_ended(plugin: &PluginIdentity, id: ExecId, result: &ExecResult) {
+    let mut record = exec_fields(plugin, id);
+    record.insert("duration_ms".into(), result.duration_ms.to_string());
+    if result.timed_out {
+        let mut timeout = record.clone();
+        timeout.extend(fields! {
+            "impact" => "the exec could not finish before its deadline",
+            "check" => "the program's runtime and the exec timeout",
+        });
+        log::warn("plugin.exec.timeout", timeout);
+    }
+    record.insert("ok".into(), result.ok().to_string());
+    if let Some(exit_code) = result.exit_code {
+        record.insert("exit_code".into(), exit_code.to_string());
+    }
+    if let Some(signal) = result.signal {
+        record.insert("signal".into(), signal.to_string());
+    }
+    if let Some(failure) = &result.failure {
+        record.insert("reason".into(), failure.reason.into());
+    }
+    log::info("plugin.exec.ended", record);
 }
 
 impl Drop for Pool {
