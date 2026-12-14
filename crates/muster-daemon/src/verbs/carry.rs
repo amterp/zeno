@@ -223,7 +223,15 @@ fn act(
         | Intent::Color { .. }
         | Intent::Quiet { .. }
         | Intent::Seen { .. }
-        | Intent::Hidden { .. } => Carried::Ended(set(shared, intent)),
+        | Intent::Hidden { .. } => {
+            let ending = set(shared, intent);
+            // The doorbell's thread types a new name into the agent's session, and sleeps a
+            // minute when nothing wakes it.
+            if matches!(intent, Intent::Rename { .. }) && ending == Ending::done() {
+                shared.doorbell.nudge();
+            }
+            Carried::Ended(ending)
+        }
         Intent::Restart { pane, env, .. } => restart(verbs, shared, use_id, pane, env),
         Intent::New { .. } => make(verbs, shared, use_id, intent),
         Intent::CanvasOpen { name, document, beside, .. } => {

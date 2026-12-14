@@ -472,6 +472,12 @@ impl State {
     /// for a fault.
     fn keep_asked(&mut self, touched: &[UseId], record: &'static str) {
         for use_id in touched {
+            // A repeat brings its own intent, so an ended try's is kept only to describe it.
+            if self.bindings.get(use_id).is_some_and(|binding| binding.ending().is_some())
+                && let Some(intent) = self.intents.get_mut(use_id)
+            {
+                intent.shed();
+            }
             let line = match (self.bindings.get(use_id), self.intents.get(use_id)) {
                 (Some(binding), Some(intent)) => {
                     let kept = Asked {

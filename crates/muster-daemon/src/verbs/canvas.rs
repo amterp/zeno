@@ -1,7 +1,7 @@
 //! The canvas verbs, carried out through the functions the daemon's own canvas requests reach,
 //! so a verb and a request cannot come to differ.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock, mpsc};
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
@@ -71,7 +71,7 @@ pub(super) fn open(
         ..Default::default()
     };
     let (verbs, shared, use_id) = (Arc::clone(verbs), Arc::clone(shared), use_id.clone());
-    on_a_thread("verb canvas_open", move || {
+    in_turn("canvas_open", move || {
         let _canvas = shared.canvases.operation();
         let ending = canvas::create(&shared, create, None, |session, answer| {
             let ending = match answer {
@@ -133,7 +133,7 @@ pub(super) fn write(
         pane_request::WriteCanvas { pane: pane.to_string(), document: Some(document(content)) };
     let (verbs, shared, use_id) = (Arc::clone(verbs), Arc::clone(shared), use_id.clone());
     let pane = pane.to_string();
-    on_a_thread("verb canvas_write", move || {
+    in_turn("canvas_write", move || {
         let mut ending = Ending::unknown(Reason::Interrupted);
         canvas::serve(&shared, pane_request::Request::WriteCanvas(write), None, |answer| {
             ending = match answer {
@@ -186,17 +186,37 @@ pub(crate) fn read(shared: &Shared, pane: &str) -> Result<CanvasRead, Reason> {
     read
 }
 
-fn on_a_thread(name: &str, work: impl FnOnce() + Send + 'static) -> Carried {
-    match std::thread::Builder::new().name(name.to_string()).spawn(work) {
-        Ok(_) => Carried::Working,
-        Err(error) => {
-            log::info(
-                "verb.refused",
-                fields! { "thread" => name, "reason" => "cannot", "why" => error.to_string() },
-            );
-            Carried::Ended(Ending::refused(Reason::Cannot))
-        }
+type Work = Box<dyn FnOnce() + Send>;
+
+/// Hands `work` to the one thread that carries the canvas verbs out. Each syncs a file, which
+/// the thread that serves every other verb should not wait on, and one thread takes them in the
+/// order they were taken up, so two writes to a canvas in a row leave the later document.
+fn in_turn(verb: &str, work: impl FnOnce() + Send + 'static) -> Carried {
+    static TURNS: OnceLock<Option<mpsc::Sender<Work>>> = OnceLock::new();
+    let turns = TURNS.get_or_init(|| {
+        let (turns, taken) = mpsc::channel::<Work>();
+        let carrying = move || {
+            for work in taken {
+                work();
+            }
+        };
+        std::thread::Builder::new().name("verb canvas".to_string()).spawn(carrying).ok()?;
+        Some(turns)
+    });
+    if turns.as_ref().is_some_and(|turns| turns.send(Box::new(work)).is_ok()) {
+        return Carried::Working;
     }
+    log::warn(
+        "verb.canvas.no_thread",
+        fields! {
+            "verb" => verb,
+            "impact" => "the canvas verb was refused `cannot` and nothing was written, as every \
+                         later one will be until the daemon restarts",
+            "solution" => "the daemon could not start its canvas thread, or the thread ended; \
+                           check its thread and memory limits and its log for a panic",
+        },
+    );
+    Carried::Ended(Ending::refused(Reason::Cannot))
 }
 
 /// The ending of a canvas verb the daemon's canvas code failed. Only a write whose file was

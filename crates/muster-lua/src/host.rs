@@ -1152,6 +1152,14 @@ impl Intent {
         self.verb().as_str()
     }
 
+    /// Drops what only carrying the intent out needs and nothing reads once its try has ended:
+    /// a canvas document's body, which is megabytes to keep for as long as a binding is kept.
+    pub fn shed(&mut self) {
+        if let Intent::CanvasOpen { document, .. } | Intent::CanvasWrite { document, .. } = self {
+            document.body = String::new();
+        }
+    }
+
     /// The pane the intent acts on or is about, when there is one.
     pub fn pane(&self) -> Option<&str> {
         match self {
