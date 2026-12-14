@@ -1444,7 +1444,13 @@ fn made_pane(pane_id: String, detail: Option<daemon_proto::answer::Detail>) -> R
         Some(daemon_proto::answer::Detail::Created(created)) => created.callsign,
         _ => String::new(),
     };
-    Response { payload: Some(response::Payload::Made(muster_proto::Made { pane_id, callsign })) }
+    Response {
+        payload: Some(response::Payload::Made(muster_proto::Made {
+            pane_id,
+            callsign,
+            note: String::new(),
+        })),
+    }
 }
 
 pub(crate) fn canvas_needs_window(request: &Request) -> Option<&'static str> {
@@ -1600,6 +1606,8 @@ fn write_canvas(
     Ok(Response {
         payload: Some(response::Payload::CanvasWritten(muster_proto::CanvasWritten {
             revision: written.revision,
+            // A window knows `canvas_policy`; a daemon asked directly does not.
+            note: String::new(),
         })),
     })
 }

@@ -193,25 +193,50 @@ pub struct CanvasPage {
     pub policy: CanvasPolicy,
 }
 
-/// Install the load rules before showing the page and refuse to load it if that fails.
-/// Keep page navigation, file access, popups, and JavaScript dialogs disabled. Open a
-/// link externally only when the person clicks it. Use a non-persistent data store. Run
-/// page scripts only under the platform's strictest web content mode (WebKit's Lockdown
-/// Mode), and keep them off if that mode cannot be set: the load rules do not cover
-/// WebRTC, and that mode removes it.
+/// What a shell must enforce on the page it draws. Each field is a permission, and a shell that
+/// cannot enforce one that is false refuses to show the page.
+///
+/// Popups stay off under every policy, and a link opens externally only when the person
+/// clicks it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CanvasPolicy {
+    /// The URL schemes the page may load from while `allow_network` is false. Install the
+    /// rules before showing the page and refuse to load it if that fails.
     pub load_schemes: &'static [&'static str],
     pub scripts_enabled: bool,
     pub external_link_schemes: &'static [&'static str],
+    /// Whether the page may load from and connect to anything. While false, only
+    /// `load_schemes` load, and forms, dropped files and JavaScript dialogs stay disabled.
+    pub allow_network: bool,
+    /// Run the page only under the platform's strictest web content mode (WebKit's Lockdown
+    /// Mode), and keep its scripts off if that mode cannot be set: the load rules do not
+    /// cover WebRTC, and that mode removes it.
+    pub lockdown_mode: bool,
+    /// Whether the page is given `window.muster`.
+    pub bridge_enabled: bool,
+    /// Whether the page may replace itself by navigating its main frame.
+    pub allow_navigation: bool,
+    /// Whether what the page stores outlives the page.
+    pub persistent_store: bool,
 }
 
 impl CanvasPolicy {
-    const fn offline(scripts_enabled: bool) -> Self {
+    /// An HTML document gets what `mode` allows. A Markdown or image page is one Muster
+    /// builds, often from a file nobody vetted, and gets nothing under any mode.
+    pub const fn for_document(kind: CanvasDocumentKind, mode: CanvasPolicyMode) -> Self {
+        let html = matches!(kind, CanvasDocumentKind::Html);
+        let unrestricted = html && matches!(mode, CanvasPolicyMode::Unrestricted);
+        let offline = html && matches!(mode, CanvasPolicyMode::Offline);
         Self {
             load_schemes: &["data", "blob", "about"],
-            scripts_enabled,
+            scripts_enabled: unrestricted || offline,
             external_link_schemes: &["http", "https", "mailto"],
+            allow_network: unrestricted,
+            lockdown_mode: offline,
+            // Off under `Offline`: a page that can post to a pane can send out what it holds.
+            bridge_enabled: unrestricted,
+            allow_navigation: false,
+            persistent_store: false,
         }
     }
 }
@@ -276,13 +301,31 @@ pub fn render(document: &CanvasDocument, mode: CanvasPolicyMode) -> Result<Canva
             finish_page(page)
         }
     };
-    let scripts_enabled =
-        document.kind == CanvasDocumentKind::Html && mode != CanvasPolicyMode::NoScripts;
-    Ok(CanvasPage { html, policy: CanvasPolicy::offline(scripts_enabled) })
+    Ok(CanvasPage { html, policy: CanvasPolicy::for_document(document.kind, mode) })
 }
 
-/// The URLs of the scripts and stylesheets an HTML document links from the network, which a
-/// canvas never loads: each `<script src>` and `<link rel="stylesheet" href>` whose URL is
+/// What to tell the author of an HTML document that links scripts or stylesheets from the
+/// network when `mode` keeps the page off it, so the page they see is not blank without a
+/// reason. Nothing for a page that may load them.
+pub fn remote_resources_note(document: &CanvasDocument, mode: CanvasPolicyMode) -> Option<String> {
+    if document.kind != CanvasDocumentKind::Html
+        || CanvasPolicy::for_document(document.kind, mode).allow_network
+    {
+        return None;
+    }
+    let remote = remote_page_resources(from_utf8(&document.bytes).ok()?);
+    let (first, rest) = remote.split_first()?;
+    let more = if rest.is_empty() { String::new() } else { format!(" and {} more", rest.len()) };
+    // The URL is the document's text, so escaping keeps its control characters off a terminal.
+    let first = first.escape_debug();
+    Some(format!(
+        "this page loads {first}{more} from the network, which `canvas_policy = \"{}\"` \
+         blocks; put its scripts and stylesheets in the document instead",
+        mode.name()
+    ))
+}
+
+/// The URLs of the scripts and stylesheets an HTML document links from the network: each `<script src>` and `<link rel="stylesheet" href>` whose URL is
 /// `http:`, `https:` or protocol-relative. It reads tags rather than parsing the document, so a
 /// tag a script writes is missed: it is for telling the author, never for deciding what loads.
 pub fn remote_page_resources(html: &str) -> Vec<&str> {

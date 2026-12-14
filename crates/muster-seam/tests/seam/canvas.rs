@@ -42,7 +42,69 @@ fn canvas_can_be_written_by_its_opener_and_read_as_original_bytes_or_a_page() {
     assert!(page.html.contains("<h1>New heading</h1>"), "{}", page.html);
     assert_eq!(page.load_schemes, ["data", "blob", "about"]);
     assert_eq!(page.external_link_schemes, ["http", "https", "mailto"]);
-    assert!(!page.scripts_enabled);
+    assert_eq!(permissions(&page), [false; 6], "a Markdown page under the default policy");
+}
+
+/// scripts, network, lockdown, bridge, navigation, persistent store.
+fn permissions(page: &CanvasRendered) -> [bool; 6] {
+    [
+        page.scripts_enabled,
+        page.allow_network,
+        page.lockdown_mode,
+        page.bridge_enabled,
+        page.allow_navigation,
+        page.persistent_store,
+    ]
+}
+
+/// The page answer carries every row of the policy across the seam, and opening or writing a
+/// document that links a remote script says so only where `canvas_policy` blocks it.
+#[test]
+fn each_canvas_policy_reaches_the_shell_whole_and_decides_the_authors_note() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let config = daemon.muster_config();
+    let base = std::fs::read_to_string(&config).unwrap();
+    let opener = start(&config);
+    let linked = br#"<script src="https://cdn.example/a.js"></script>"#;
+    let html = made(answer(open_html(&opener, linked), &opener));
+    assert_eq!(html.note, "", "the default policy loads the script, so there is nothing to say");
+    let markdown = made(answer(open(&opener, false), &opener)).pane_id;
+
+    let write_html = |pane: &str| {
+        let request::Payload::WriteCanvas(mut write) = write(pane, linked) else { unreachable!() };
+        write.document.as_mut().unwrap().kind = CanvasKind::Html.into();
+        match answer(request::Payload::WriteCanvas(write), "") {
+            response::Payload::CanvasWritten(written) => written.note,
+            other => panic!("write returned {other:?}"),
+        }
+    };
+    let rows = [
+        ("unrestricted", [true, true, false, true, false, false], false),
+        ("offline", [true, false, true, false, false, false], true),
+        ("no-scripts", [false; 6], true),
+    ];
+    for (mode, row, noted) in rows {
+        std::fs::write(&config, format!("canvas_policy = \"{mode}\"\n{base}")).unwrap();
+        let reloaded = answer(request::Payload::ReloadConfig(ReloadConfig {}), "");
+        assert!(matches!(reloaded, response::Payload::Ok(_)), "{reloaded:?}");
+        assert_eq!(permissions(&page(&html.pane_id)), row, "HTML under {mode}");
+        assert_eq!(permissions(&page(&markdown)), [false; 6], "Markdown under {mode}");
+        let written = write_html(&html.pane_id);
+        assert_eq!(written.contains("https://cdn.example/a.js"), noted, "{mode}: {written:?}");
+        assert_eq!(written.contains(&format!("\"{mode}\"")), noted, "{mode}: {written:?}");
+        let opened = made(answer(open_html(&opener, linked), &opener)).note;
+        assert_eq!(opened, written, "opening says what writing says under {mode}");
+        let request::Payload::WriteCanvas(markdown_write) = write(&markdown, linked) else {
+            unreachable!()
+        };
+        let response::Payload::CanvasWritten(plain) =
+            answer(request::Payload::WriteCanvas(markdown_write), "")
+        else {
+            panic!("the Markdown write was not answered")
+        };
+        assert_eq!(plain.note, "", "a Markdown document is shown, not run, under {mode}");
+    }
 }
 
 static RESETS: Mutex<Vec<CanvasChanged>> = Mutex::new(Vec::new());

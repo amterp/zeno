@@ -367,9 +367,6 @@ fn run_command<W: Write>(
             if let Err(trouble) = canvas::load(&mut request, &from, input) {
                 return report(&trouble, json, errors);
             }
-            if let Some(note) = canvas::remote_resources_note(&request) {
-                say_note(&note, json, errors);
-            }
             request
         }
         args::Asking::ReadCanvas { request, output } => {
@@ -601,7 +598,14 @@ fn ask_a_window(
         Err(Trouble::NoWindow { reason, silent }) if request.window.is_empty() => {
             instead_of_a_window(request, &reason, &silent, environment, json, errors)
         }
-        asked => asked.and_then(|response| answer_here(&response, json, environment)),
+        asked => asked.and_then(|response| {
+            // Beside the answer rather than in it: stdout is the pane's name or the revision,
+            // which a script captures. `--json` carries the note in its object instead.
+            if !json && let Some(note) = canvas::note(&response) {
+                say_note(note, json, errors);
+            }
+            answer_here(&response, json, environment)
+        }),
     }
 }
 

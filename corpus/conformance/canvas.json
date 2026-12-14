@@ -10,7 +10,7 @@
       "given": {"kind": "markdown", "body": "# Plan\n\n| Step | Owner |\n| --- | --- |\n| Test | Ana |\n\n- [x] Draft\n- [ ] Ship\n\n```js\nif (x < y) run();\n```\n\n<div data-slide=\"2\">Raw <em>HTML</em></div>\n", "title": "Plan & review"},
       "expect": {
         "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Plan &amp; review</title><style></style></head><body><h1>Plan</h1>\n<table><thead><tr><th>Step</th><th>Owner</th></tr></thead><tbody>\n<tr><td>Test</td><td>Ana</td></tr>\n</tbody></table>\n<ul>\n<li><input disabled=\"\" type=\"checkbox\" checked=\"\"/>\nDraft</li>\n<li><input disabled=\"\" type=\"checkbox\"/>\nShip</li>\n</ul>\n<pre><code class=\"language-js\"><span class=\"hl-keyword\">if</span> (x &lt; y) run();\n</code></pre>\n<div data-slide=\"2\">Raw <em>HTML</em></div>\n</body></html>",
-        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false}
+        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false, "allow_network": false, "lockdown_mode": false, "bridge_enabled": false, "allow_navigation": false, "persistent_store": false}
       }
     },
     {
@@ -19,7 +19,7 @@
       "given": {"kind": "markdown", "body": "```diff title=x\n@@ -1 +1 @@\n-a < b\n+a > b\n ctx\n```\n", "title": "Code"},
       "expect": {
         "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Code</title><style></style></head><body><pre><code class=\"language-diff\"><span class=\"hl-hunk\">@@ -1 +1 @@</span>\n<span class=\"hl-delete\">-a &lt; b</span>\n<span class=\"hl-add\">+a &gt; b</span>\n ctx\n</code></pre>\n</body></html>",
-        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false}
+        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false, "allow_network": false, "lockdown_mode": false, "bridge_enabled": false, "allow_navigation": false, "persistent_store": false}
       }
     },
     {
@@ -28,7 +28,7 @@
       "given": {"kind": "markdown", "body": "```brainfuck\n+[>+<-]\n```\n", "title": "Code"},
       "expect": {
         "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Code</title><style></style></head><body><pre><code class=\"language-brainfuck\">+[&gt;+&lt;-]\n</code></pre>\n</body></html>",
-        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false}
+        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false, "allow_network": false, "lockdown_mode": false, "bridge_enabled": false, "allow_navigation": false, "persistent_store": false}
       }
     },
     {
@@ -37,7 +37,7 @@
       "given": {"kind": "markdown", "body": "    fn main() {}\n", "title": "Code"},
       "expect": {
         "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Code</title><style></style></head><body><pre><code>fn main() {}\n</code></pre>\n</body></html>",
-        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false}
+        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false, "allow_network": false, "lockdown_mode": false, "bridge_enabled": false, "allow_navigation": false, "persistent_store": false}
       }
     },
     {
@@ -46,7 +46,7 @@
       "given": {"kind": "html", "body": "<section><h1>Today</h1><p>Résumé</p></section>", "title": "Draft </title"},
       "expect": {
         "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Draft &lt;/title</title></head><body><section><h1>Today</h1><p>Résumé</p></section></body></html>",
-        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": true}
+        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": true, "allow_network": true, "lockdown_mode": false, "bridge_enabled": true, "allow_navigation": false, "persistent_store": false}
       }
     },
     {
@@ -55,7 +55,7 @@
       "given": {"kind": "html", "body": "\ufeff\n<!-- Dashboard -->\n<!DoCtYpE html>\n<HTML lang=\"en\"><head><title>Own title</title></head><body>Dashboard</body></HTML>\n", "title": "Pane title"},
       "expect": {
         "html": "\ufeff\n<!-- Dashboard -->\n<!DoCtYpE html>\n<HTML lang=\"en\"><head><title>Own title</title></head><body>Dashboard</body></HTML>\n",
-        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": true}
+        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": true, "allow_network": true, "lockdown_mode": false, "bridge_enabled": true, "allow_navigation": false, "persistent_store": false}
       }
     },
     {
@@ -64,7 +64,7 @@
       "given": {"kind": "html", "body": " <!-- First -->\n<!-- Second -->\n<HtMl lang=\"en\"><p>Plan</p></HtMl>", "title": ""},
       "expect": {
         "html": " <!-- First -->\n<!-- Second -->\n<HtMl lang=\"en\"><p>Plan</p></HtMl>",
-        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": true}
+        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": true, "allow_network": true, "lockdown_mode": false, "bridge_enabled": true, "allow_navigation": false, "persistent_store": false}
       }
     },
     {
@@ -73,7 +73,7 @@
       "given": {"kind": "html", "body": "<html-panel>Details</html-panel>", "title": ""},
       "expect": {
         "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title></title></head><body><html-panel>Details</html-panel></body></html>",
-        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": true}
+        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": true, "allow_network": true, "lockdown_mode": false, "bridge_enabled": true, "allow_navigation": false, "persistent_store": false}
       }
     },
     {
@@ -82,7 +82,25 @@
       "given": {"kind": "html", "body": "<p id=\"x\">Static</p><script>x.textContent = 'Scripted'</script>", "title": "", "canvas_policy": "no-scripts"},
       "expect": {
         "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title></title></head><body><p id=\"x\">Static</p><script>x.textContent = 'Scripted'</script></body></html>",
-        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false}
+        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false, "allow_network": false, "lockdown_mode": false, "bridge_enabled": false, "allow_navigation": false, "persistent_store": false}
+      }
+    },
+    {
+      "name": "canvas_policy offline runs an HTML page's scripts in lockdown, off the network and without the bridge",
+      "why": "Offline is the opt-out for a page that must not send anything out: its scripts run, and every way out stays shut.",
+      "given": {"kind": "html", "body": "<p>Static</p>", "title": "", "canvas_policy": "offline"},
+      "expect": {
+        "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title></title></head><body><p>Static</p></body></html>",
+        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": true, "allow_network": false, "lockdown_mode": true, "bridge_enabled": false, "allow_navigation": false, "persistent_store": false}
+      }
+    },
+    {
+      "name": "a Markdown page gets nothing from canvas_policy unrestricted",
+      "why": "Muster builds a Markdown page, often from a file nobody vetted, so the setting that opens an HTML canvas opens nothing here.",
+      "given": {"kind": "markdown", "body": "", "title": "", "canvas_policy": "unrestricted"},
+      "expect": {
+        "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title></title><style></style></head><body></body></html>",
+        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false, "allow_network": false, "lockdown_mode": false, "bridge_enabled": false, "allow_navigation": false, "persistent_store": false}
       }
     },
     {
@@ -91,7 +109,7 @@
       "given": {"kind": "png", "body": [137, 80, 78, 71, 13, 10, 26, 10, 0, 0, 0, 13, 73, 72, 68, 82, 0, 0, 0, 1, 0, 0, 0, 1, 8, 0, 0, 0, 0, 58, 126, 155, 85, 0, 0, 0, 10, 73, 68, 65, 84, 120, 156, 99, 248, 15, 0, 1, 1, 1, 0, 177, 56, 246, 20, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130], "title": "Diagram"},
       "expect": {
         "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Diagram</title><style></style></head><body><input type=\"checkbox\" id=\"actual-size\" aria-label=\"Show image at actual size\"><label for=\"actual-size\"><img alt=\"Canvas image\" src=\"data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGP4DwABAQEAsTj2FAAAAABJRU5ErkJggg==\"></label></body></html>",
-        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false}
+        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false, "allow_network": false, "lockdown_mode": false, "bridge_enabled": false, "allow_navigation": false, "persistent_store": false}
       }
     },
     {
@@ -100,7 +118,7 @@
       "given": {"kind": "svg", "body": "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 800 600\"><rect width=\"800\" height=\"600\"/></svg>", "title": "Diagram"},
       "expect": {
         "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Diagram</title><style></style></head><body><input type=\"checkbox\" id=\"actual-size\" aria-label=\"Show image at actual size\"><label for=\"actual-size\"><img alt=\"Canvas image\" src=\"data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA4MDAgNjAwIj48cmVjdCB3aWR0aD0iODAwIiBoZWlnaHQ9IjYwMCIvPjwvc3ZnPg==\"></label></body></html>",
-        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false}
+        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false, "allow_network": false, "lockdown_mode": false, "bridge_enabled": false, "allow_navigation": false, "persistent_store": false}
       }
     },
     {
@@ -109,7 +127,7 @@
       "given": {"kind": "markdown", "body": "", "title": ""},
       "expect": {
         "html": "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title></title><style></style></head><body></body></html>",
-        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false}
+        "policy": {"load_schemes": ["data", "blob", "about"], "external_link_schemes": ["http", "https", "mailto"], "scripts_enabled": false, "allow_network": false, "lockdown_mode": false, "bridge_enabled": false, "allow_navigation": false, "persistent_store": false}
       }
     },
     {

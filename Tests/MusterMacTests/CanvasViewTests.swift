@@ -188,6 +188,10 @@ struct CanvasViewTests {
       reply.html = "<p>From the canvas renderer</p>"
       reply.loadSchemes = ["data", "about"]
       reply.externalLinkSchemes = ["https"]
+      // Alternating, so that two fields read from each other's place would show.
+      reply.allowNetwork = true
+      reply.bridgeEnabled = true
+      reply.persistentStore = true
       return .canvasRendered(reply)
     }
     let source = CoreCanvasPageSource(window: "window-2", dispatcher: dispatcher)
@@ -209,7 +213,9 @@ struct CanvasViewTests {
     #expect(
       rendered.policy
         == CanvasPolicy(
-          loadSchemes: ["data", "about"], scriptsEnabled: false, externalLinkSchemes: ["https"]))
+          loadSchemes: ["data", "about"], scriptsEnabled: false, externalLinkSchemes: ["https"],
+          allowNetwork: true, lockdownMode: false, bridgeEnabled: true, allowNavigation: false,
+          persistentStore: true))
   }
 
   @Test("only a view inside a canvas counts as its page holding the keyboard")

@@ -1127,6 +1127,7 @@ mod tests {
                 muster_proto::response::Payload::Made(muster_proto::Made {
                     pane_id: "p2".into(),
                     callsign: "otter".into(),
+                    note: String::new(),
                 }),
                 "otter",
             ),
@@ -1135,6 +1136,7 @@ mod tests {
                 muster_proto::response::Payload::Made(muster_proto::Made {
                     pane_id: "p2".into(),
                     callsign: String::new(),
+                    note: String::new(),
                 }),
                 "p2",
             ),

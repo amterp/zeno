@@ -2649,6 +2649,7 @@ fn made_or_ok(outcome: Outcome) -> Response {
             payload: Some(response::Payload::Made(proto::Made {
                 pane_id: pane.to_string(),
                 callsign: outcome.callsign.unwrap_or_default(),
+                note: String::new(),
             })),
         },
         None => Response::ok(),
@@ -3622,12 +3623,26 @@ fn open_url(window: WindowId, url: &str, from_pane: &str, machine: UrlMachine) -
     Response::ok()
 }
 
-fn open_canvas(window: WindowId, open: proto::OpenCanvas, from: &str) -> Response {
-    use proto::open_canvas::Placement;
-    let document = match canvas_document(open.document) {
+fn open_canvas(window: WindowId, mut open: proto::OpenCanvas, from: &str) -> Response {
+    let document = match canvas_document(open.document.take()) {
         Ok(document) => document,
         Err(detail) => return Response::failure(detail),
     };
+    let note = canvas_note(&document);
+    let mut answer = place_canvas(window, &open, document, from);
+    if let Some(response::Payload::Made(made)) = answer.payload.as_mut() {
+        made.note = note;
+    }
+    answer
+}
+
+fn place_canvas(
+    window: WindowId,
+    open: &proto::OpenCanvas,
+    document: CanvasDocument,
+    from: &str,
+) -> Response {
+    use proto::open_canvas::Placement;
     let new = NewPane {
         name: wanted_name(&open.name),
         body: NewPaneBody::Canvas {
@@ -3671,7 +3686,7 @@ fn open_canvas(window: WindowId, open: proto::OpenCanvas, from: &str) -> Respons
         };
         return make_tab(window, daemon_id, pane_id, Keyboard::StaysPut, new, true);
     }
-    match open.placement {
+    match &open.placement {
         Some(Placement::Beside(at)) => {
             let Some(side) = Side::parse(&at.side) else {
                 return Response::failure(format!("unknown canvas split side {:?}", at.side));
@@ -3743,6 +3758,11 @@ pub(crate) fn open_conversation_pane(
     }
 }
 
+/// What the author of `document` is told about showing it under this window's `canvas_policy`.
+fn canvas_note(document: &CanvasDocument) -> String {
+    canvas::remote_resources_note(document, session::canvas_policy()).unwrap_or_default()
+}
+
 fn canvas_document(
     document: Option<proto::CanvasDocument>,
 ) -> Result<CanvasDocument, &'static str> {
@@ -3797,8 +3817,9 @@ fn write_canvas(window: WindowId, write: proto::WriteCanvas, from: &str) -> Resp
         Err(refusal) => return *refusal,
     };
     let pane = target.pane.as_ref().expect("a canvas target always resolves a pane");
+    let note = canvas_note(&document);
     let written = session::write_canvas(&target.daemon, pane, document).map(|revision| Response {
-        payload: Some(response::Payload::CanvasWritten(proto::CanvasWritten { revision })),
+        payload: Some(response::Payload::CanvasWritten(proto::CanvasWritten { revision, note })),
     });
     placed(written, &target)
 }
@@ -3839,6 +3860,11 @@ fn canvas_page(page: &proto::CanvasPage) -> Response {
                     .map(ToString::to_string)
                     .collect(),
                 scripts_enabled: page.policy.scripts_enabled,
+                allow_network: page.policy.allow_network,
+                lockdown_mode: page.policy.lockdown_mode,
+                bridge_enabled: page.policy.bridge_enabled,
+                allow_navigation: page.policy.allow_navigation,
+                persistent_store: page.policy.persistent_store,
             })),
         })
     }))

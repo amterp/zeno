@@ -403,7 +403,9 @@ public enum Core {
       revision: rendered.revision, kind: kind, title: nil, html: rendered.html,
       policy: CanvasPolicy(
         loadSchemes: rendered.loadSchemes, scriptsEnabled: rendered.scriptsEnabled,
-        externalLinkSchemes: rendered.externalLinkSchemes))
+        externalLinkSchemes: rendered.externalLinkSchemes, allowNetwork: rendered.allowNetwork,
+        lockdownMode: rendered.lockdownMode, bridgeEnabled: rendered.bridgeEnabled,
+        allowNavigation: rendered.allowNavigation, persistentStore: rendered.persistentStore))
   }
 
   private struct CanvasPageUnavailable: Error {}

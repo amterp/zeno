@@ -1,6 +1,6 @@
 use conformance::{CaseError, Conformance, Outcome};
 use muster_core::canvas::{
-    self, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasPolicyMode,
+    self, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasPolicy, CanvasPolicyMode,
 };
 use serde_json::{Value, json};
 
@@ -53,7 +53,12 @@ fn render_case(given: &Value) -> Outcome {
         "policy": {
             "load_schemes": page.policy.load_schemes,
             "external_link_schemes": page.policy.external_link_schemes,
-            "scripts_enabled": page.policy.scripts_enabled
+            "scripts_enabled": page.policy.scripts_enabled,
+            "allow_network": page.policy.allow_network,
+            "lockdown_mode": page.policy.lockdown_mode,
+            "bridge_enabled": page.policy.bridge_enabled,
+            "allow_navigation": page.policy.allow_navigation,
+            "persistent_store": page.policy.persistent_store
         }
     }))
 }
@@ -183,4 +188,102 @@ fn remote_page_resources_reads_a_document_of_stray_brackets_in_one_pass() {
     let started = std::time::Instant::now();
     assert_eq!(canvas::remote_page_resources(&page), Vec::<&str>::new());
     assert!(started.elapsed() < std::time::Duration::from_secs(10), "{:?}", started.elapsed());
+}
+
+/// Every row of the policy: three kinds of document under each `canvas_policy`. Written out
+/// rather than computed, so a change to any cell is a change to this table.
+#[test]
+fn the_policy_gives_only_an_html_document_what_its_mode_allows() {
+    use CanvasPolicyMode::{NoScripts, Offline, Unrestricted};
+    const NOTHING: [bool; 6] = [false; 6];
+    // scripts, network, lockdown, bridge, navigation, persistent store
+    let html = [
+        (Unrestricted, [true, true, false, true, false, false]),
+        (Offline, [true, false, true, false, false, false]),
+        (NoScripts, NOTHING),
+    ];
+    let built_by_muster = [
+        CanvasDocumentKind::Markdown,
+        CanvasDocumentKind::Image(CanvasImageType::Png),
+        CanvasDocumentKind::Image(CanvasImageType::Svg),
+    ];
+    let rows = html.into_iter().map(|(mode, row)| (CanvasDocumentKind::Html, mode, row)).chain(
+        built_by_muster
+            .into_iter()
+            .flat_map(|kind| CanvasPolicyMode::ALL.map(|mode| (kind, mode, NOTHING))),
+    );
+    let mut checked = 0;
+    for (kind, mode, row) in rows {
+        let policy = CanvasPolicy::for_document(kind, mode);
+        assert_eq!(
+            [
+                policy.scripts_enabled,
+                policy.allow_network,
+                policy.lockdown_mode,
+                policy.bridge_enabled,
+                policy.allow_navigation,
+                policy.persistent_store,
+            ],
+            row,
+            "{kind:?} under {mode:?}"
+        );
+        assert_eq!(policy.external_link_schemes, ["http", "https", "mailto"]);
+        assert!(
+            !policy
+                .load_schemes
+                .iter()
+                .any(|scheme| ["http", "https", "ws", "wss", "file"].contains(scheme))
+        );
+        checked += 1;
+    }
+    assert_eq!(checked, 12);
+}
+
+fn html(body: &str) -> CanvasDocument {
+    CanvasDocument {
+        kind: CanvasDocumentKind::Html,
+        bytes: body.as_bytes().to_vec(),
+        title: String::new(),
+    }
+}
+
+#[test]
+fn remote_resources_note_names_the_first_url_the_rest_and_the_setting_that_blocks_them() {
+    let one = html(r#"<script src="https://cdn.example/a.js"></script>"#);
+    assert_eq!(
+        canvas::remote_resources_note(&one, CanvasPolicyMode::Offline).as_deref(),
+        Some(
+            "this page loads https://cdn.example/a.js from the network, which `canvas_policy = \
+             \"offline\"` blocks; put its scripts and stylesheets in the document instead"
+        ),
+    );
+    let three = html(concat!(
+        r#"<script src="https://cdn.example/a.js"></script>"#,
+        r#"<script src="https://cdn.example/b.js"></script>"#,
+        r#"<link rel="stylesheet" href="https://cdn.example/c.css">"#,
+    ));
+    let note = canvas::remote_resources_note(&three, CanvasPolicyMode::NoScripts).unwrap();
+    assert!(note.starts_with("this page loads https://cdn.example/a.js and 2 more from"), "{note}");
+    assert!(note.contains(r#"`canvas_policy = "no-scripts"`"#), "{note}");
+}
+
+#[test]
+fn remote_resources_note_escapes_control_characters_in_the_url() {
+    let page = html("<script src=\"https://cdn.example/\x1b[2J\n.js\"></script>");
+    let note = canvas::remote_resources_note(&page, CanvasPolicyMode::Offline).unwrap();
+    assert!(note.starts_with(r"this page loads https://cdn.example/\u{1b}[2J\n.js from"), "{note}");
+}
+
+/// The note explains a blank page, so it is said only where the page is kept off the network:
+/// never under `unrestricted`, where the script loads, and never for a Markdown document,
+/// whose text is shown rather than run.
+#[test]
+fn remote_resources_note_is_only_for_an_html_page_kept_off_the_network() {
+    let linked = r#"<script src="https://cdn.example/a.js"></script>"#;
+    assert_eq!(canvas::remote_resources_note(&html(linked), CanvasPolicyMode::Unrestricted), None);
+    for mode in CanvasPolicyMode::ALL {
+        assert_eq!(canvas::remote_resources_note(&html("<script>1</script>"), mode), None);
+        let markdown = CanvasDocument { kind: CanvasDocumentKind::Markdown, ..html(linked) };
+        assert_eq!(canvas::remote_resources_note(&markdown, mode), None);
+    }
 }

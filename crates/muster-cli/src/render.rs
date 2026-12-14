@@ -324,7 +324,11 @@ pub fn answer_on(response: &Response, json: bool, local: &Local) -> Result<Strin
         }
         Some(response::Payload::Made(made)) => Ok(if json {
             let callsign = Some(&made.callsign).filter(|callsign| !callsign.is_empty());
-            json!({ "pane": made.pane_id, "callsign": callsign }).to_string()
+            let mut answer = json!({ "pane": made.pane_id, "callsign": callsign });
+            if !made.note.is_empty() {
+                answer["note"] = json!(made.note);
+            }
+            answer.to_string()
         } else {
             // The callsign alone, with nothing around it, because the next line of a script, or
             // an agent's next message, is `muster pane send --pane "$(muster pane new --down)"`.
@@ -358,7 +362,11 @@ pub fn answer_on(response: &Response, json: bool, local: &Local) -> Result<Strin
             read.text.clone()
         }),
         Some(response::Payload::CanvasWritten(written)) => Ok(if json {
-            json!({ "revision": written.revision }).to_string()
+            let mut answer = json!({ "revision": written.revision });
+            if !written.note.is_empty() {
+                answer["note"] = json!(written.note);
+            }
+            answer.to_string()
         } else {
             written.revision.to_string()
         }),

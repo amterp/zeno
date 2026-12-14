@@ -1606,6 +1606,9 @@ message WriteCanvas {
 
 message CanvasWritten {
   uint64 revision = 1;
+  // Something the document's author should know about how it will be shown, such as a script
+  // it links that `canvas_policy` keeps from loading. Empty when there is nothing to say.
+  string note = 2;
 }
 
 // Reads the original document. An empty pane uses the opener lookup as WriteCanvas does.
@@ -1632,14 +1635,28 @@ message CanvasRendered {
   uint64 revision = 1;
   CanvasKind kind = 2;
   string html = 3;
-  // Install these restrictions before loading the page. The shell cancels navigation and
-  // may open a link clicked by the person externally if its scheme is in the list.
+  // The schemes the page may load from while allow_network is false. The shell installs these
+  // restrictions before loading the page, and ignores them while allow_network is true.
   repeated string load_schemes = 4;
+  // The shell cancels navigation and may open a link clicked by the person externally if its
+  // scheme is in the list.
   repeated string external_link_schemes = 5;
   // Whether the page's own scripts run: only an HTML canvas's, and only while `canvas_policy`
-  // in config.toml allows them. The shell runs them only under the platform's strictest web
-  // content mode (WebKit's Lockdown Mode), and keeps them off if it cannot set that mode.
+  // in config.toml allows them.
   bool scripts_enabled = 6;
+  // Whether the page may load from and connect to anything: only an HTML canvas's under
+  // `canvas_policy = "unrestricted"`. While false, forms, dropped files and JavaScript dialogs
+  // stay disabled too.
+  bool allow_network = 7;
+  // Run the page only under the platform's strictest web content mode (WebKit's Lockdown
+  // Mode), and keep its scripts off if that mode cannot be set.
+  bool lockdown_mode = 8;
+  // Whether the page is given `window.muster`.
+  bool bridge_enabled = 9;
+  // Whether the page may replace itself by navigating its main frame.
+  bool allow_navigation = 10;
+  // Whether what the page stores outlives the page.
+  bool persistent_store = 11;
 }
 
 // Sends text to a pane, whether or not anything is showing it.
@@ -2525,6 +2542,8 @@ message Made {
   string pane_id = 1;
   // The callsign its daemon drew it (`otter`), empty from a daemon too old to say.
   string callsign = 2;
+  // What CanvasWritten's note says, for a canvas made with a document.
+  string note = 3;
 }
 
 // What a pane has printed, as far back as the daemon went.

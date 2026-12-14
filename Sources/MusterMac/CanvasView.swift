@@ -5,6 +5,11 @@ struct CanvasPolicy: Equatable, Sendable {
   let loadSchemes: [String]
   let scriptsEnabled: Bool
   let externalLinkSchemes: [String]
+  var allowNetwork = false
+  var lockdownMode = false
+  var bridgeEnabled = false
+  var allowNavigation = false
+  var persistentStore = false
 }
 
 public struct CanvasInfo: Equatable, Sendable {
