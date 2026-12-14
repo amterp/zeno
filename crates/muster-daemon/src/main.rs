@@ -73,6 +73,7 @@ mod test_hold;
 mod tree;
 mod unread;
 mod verbs;
+mod workspace;
 mod writer;
 
 use std::fs::File;

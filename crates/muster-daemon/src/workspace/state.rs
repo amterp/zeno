@@ -1,0 +1,780 @@
+//! What a workstation's windows hold, and the rules every change keeps.
+//!
+//! The same records `muster_core::composition` keeps for one window (`Saved`) and for which
+//! window holds a tab (`Holders`), as one value for every window of an install. A tab's own
+//! arrangement stays with the daemons that hold its panes; this is which window shows it, in
+//! what order, and the window's own chrome.
+//!
+//! Pure: no clock, no socket, no file. The time is the caller's to give.
+
+use std::collections::BTreeSet;
+use std::fmt;
+
+use muster_core::composition::{
+    Daemon, DaemonId, FontSizes, Frame, Presentation, SavedTab, WindowName,
+};
+use muster_core::mirror::backend::{PaneId, TabId};
+
+/// Where a window-scoped floating pane sits, as fractions of its window's content area with a
+/// top-left origin.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct FloatingBounds {
+    pub(crate) x_fraction: f32,
+    pub(crate) y_fraction: f32,
+    pub(crate) width_fraction: f32,
+    pub(crate) height_fraction: f32,
+}
+
+/// A pane floating over whichever tab its window shows.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct WindowFloatingEntry {
+    pub(crate) pane_id: PaneId,
+    /// The machine the pane runs on.
+    pub(crate) daemon: DaemonId,
+    pub(crate) bounds: FloatingBounds,
+    pub(crate) minimized: bool,
+    /// Higher is nearer the front.
+    pub(crate) z_order: u32,
+    /// Rises with each edit of this entry. Across a link the higher one wins.
+    pub(crate) rev: u64,
+}
+
+/// One window, open or not.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct WindowRecord {
+    pub(crate) window_id: WindowName,
+    pub(crate) title: Option<String>,
+    /// The tabs it holds, in the order they are walked.
+    pub(crate) tabs: Vec<SavedTab>,
+    pub(crate) active_tab: Option<TabId>,
+    pub(crate) presentation: Presentation,
+    pub(crate) display_id: Option<String>,
+    /// When it last came to the front, in milliseconds since the epoch. Decides which window a
+    /// tab nobody holds joins.
+    pub(crate) last_focused_at_ms: i64,
+    pub(crate) floating: Vec<WindowFloatingEntry>,
+}
+
+impl WindowRecord {
+    pub(crate) fn new(window_id: WindowName) -> WindowRecord {
+        WindowRecord {
+            window_id,
+            title: None,
+            tabs: Vec::new(),
+            active_tab: None,
+            presentation: Presentation::default(),
+            display_id: None,
+            last_focused_at_ms: 0,
+            floating: Vec::new(),
+        }
+    }
+
+    fn holds(&self, tab: &TabId) -> bool {
+        self.tabs.iter().any(|held| &held.id == tab)
+    }
+
+    /// Takes a tab out, and shows the one that moved into its place if it was the one showing.
+    fn release(&mut self, tab: &TabId) -> Option<SavedTab> {
+        let index = self.tabs.iter().position(|held| &held.id == tab)?;
+        let released = self.tabs.remove(index);
+        if self.active_tab.as_ref() == Some(tab) {
+            let neighbor = self.tabs.get(index).or_else(|| self.tabs.last());
+            self.active_tab = neighbor.map(|held| held.id.clone());
+        }
+        Some(released)
+    }
+
+    fn check(&self) -> Result<(), Refused> {
+        let mut seen = BTreeSet::new();
+        for tab in &self.tabs {
+            check_tab(tab)?;
+            if !seen.insert(&tab.id) {
+                return Err(Refused::TabListedTwice(tab.id.clone()));
+            }
+        }
+        if let Some(active) = &self.active_tab
+            && !self.holds(active)
+        {
+            return Err(Refused::ActiveTabNotHeld {
+                window: self.window_id.clone(),
+                tab: active.clone(),
+            });
+        }
+        let mut floats = BTreeSet::new();
+        for entry in &self.floating {
+            if !floats.insert((&entry.daemon, &entry.pane_id)) {
+                return Err(Refused::FloatListedTwice(entry.pane_id.clone()));
+            }
+            let FloatingBounds { x_fraction, y_fraction, width_fraction, height_fraction } =
+                entry.bounds;
+            if ![x_fraction, y_fraction, width_fraction, height_fraction]
+                .iter()
+                .all(|fraction| fraction.is_finite())
+            {
+                return Err(Refused::BoundsNotNumbers(entry.pane_id.clone()));
+            }
+        }
+        Ok(())
+    }
+}
+
+fn check_tab(tab: &SavedTab) -> Result<(), Refused> {
+    if tab.regions.iter().filter(|region| region.keyboard).count() > 1 {
+        return Err(Refused::TwoKeyboardRegions(tab.id.clone()));
+    }
+    Ok(())
+}
+
+/// A screen the attached shell reported. An observation, so it is never written down.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct DisplayInfo {
+    pub(crate) display_id: String,
+    pub(crate) name: String,
+    pub(crate) frame: Frame,
+    /// The frame less the menu bar, the Dock and their kind.
+    pub(crate) visible_frame: Frame,
+    /// Pixels per logical point.
+    pub(crate) scale: f64,
+    pub(crate) primary: bool,
+}
+
+/// Why a change was not made. The state is as it was.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Refused {
+    NoSuchWindow(WindowName),
+    WindowListedTwice(WindowName),
+    NoSuchTab(TabId),
+    TabListedTwice(TabId),
+    TabInTwoWindows(TabId),
+    ActiveTabNotHeld { window: WindowName, tab: TabId },
+    FocusedWindowNotThere(WindowName),
+    TwoKeyboardRegions(TabId),
+    FloatListedTwice(PaneId),
+    BoundsNotNumbers(PaneId),
+    BeforeNotInWindow { window: WindowName, tab: TabId },
+    DaemonListedTwice(DaemonId),
+    DisplayListedTwice(String),
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Refused::NoSuchWindow(window) => write!(f, "no window is called {window}"),
+            Refused::WindowListedTwice(window) => write!(f, "window {window} is listed twice"),
+            Refused::NoSuchTab(tab) => write!(f, "no window holds tab {tab}"),
+            Refused::TabListedTwice(tab) => write!(f, "tab {tab} is listed twice in one window"),
+            Refused::TabInTwoWindows(tab) => write!(f, "tab {tab} is in two windows"),
+            Refused::ActiveTabNotHeld { window, tab } => {
+                write!(f, "window {window} shows tab {tab}, which it does not hold")
+            }
+            Refused::FocusedWindowNotThere(window) => {
+                write!(f, "the focused window {window} is not one of the windows")
+            }
+            Refused::TwoKeyboardRegions(tab) => {
+                write!(f, "tab {tab} has the keyboard in two regions")
+            }
+            Refused::FloatListedTwice(pane) => {
+                write!(f, "pane {pane} floats twice in one window")
+            }
+            Refused::BoundsNotNumbers(pane) => {
+                write!(f, "the bounds of floating pane {pane} are not numbers")
+            }
+            Refused::BeforeNotInWindow { window, tab } => {
+                write!(f, "window {window} does not hold tab {tab} to put another before")
+            }
+            Refused::DaemonListedTwice(daemon) => write!(f, "daemon {daemon} is listed twice"),
+            Refused::DisplayListedTwice(display) => {
+                write!(f, "display {display} is listed twice")
+            }
+        }
+    }
+}
+
+/// A state's fields, for building one from a file or from another daemon. Unchecked until
+/// [`WorkspaceState::from_parts`] has read it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct Parts {
+    pub(crate) workspace_rev: u64,
+    pub(crate) daemons: Vec<Daemon>,
+    pub(crate) windows: Vec<WindowRecord>,
+    pub(crate) focused_window: Option<WindowName>,
+    pub(crate) font_sizes: FontSizes,
+    pub(crate) removed: Vec<(TabId, PaneId)>,
+    pub(crate) departed_parts: Vec<(TabId, DaemonId)>,
+    pub(crate) displays: Vec<DisplayInfo>,
+}
+
+/// What every window of one install holds.
+///
+/// Its fields are private so that only the changes below reach them: each one either leaves
+/// the rules of [`WorkspaceState::check`] holding or refuses and changes nothing.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct WorkspaceState {
+    parts: Parts,
+}
+
+impl WorkspaceState {
+    pub(crate) fn from_parts(parts: Parts) -> Result<WorkspaceState, Refused> {
+        let state = WorkspaceState { parts };
+        state.check()?;
+        Ok(state)
+    }
+
+    pub(crate) fn parts(&self) -> &Parts {
+        &self.parts
+    }
+
+    /// Counts the changes made. Two states of one daemon with the same number are the same
+    /// state.
+    pub(crate) fn workspace_rev(&self) -> u64 {
+        self.parts.workspace_rev
+    }
+
+    pub(crate) fn window(&self, window: &WindowName) -> Option<&WindowRecord> {
+        self.parts.windows.iter().find(|record| &record.window_id == window)
+    }
+
+    /// The window holding a tab, if one does.
+    pub(crate) fn holder(&self, tab: &TabId) -> Option<&WindowName> {
+        self.parts.windows.iter().find(|record| record.holds(tab)).map(|record| &record.window_id)
+    }
+
+    /// The window that came to the front most recently: the one a tab nobody holds joins.
+    pub(crate) fn front_window(&self) -> Option<&WindowName> {
+        self.parts
+            .windows
+            .iter()
+            .max_by_key(|record| (record.last_focused_at_ms, &record.window_id))
+            .map(|record| &record.window_id)
+    }
+
+    fn check(&self) -> Result<(), Refused> {
+        let parts = &self.parts;
+        let mut windows = BTreeSet::new();
+        let mut tabs = BTreeSet::new();
+        for record in &parts.windows {
+            if !windows.insert(&record.window_id) {
+                return Err(Refused::WindowListedTwice(record.window_id.clone()));
+            }
+            record.check()?;
+            for tab in &record.tabs {
+                if !tabs.insert(&tab.id) {
+                    return Err(Refused::TabInTwoWindows(tab.id.clone()));
+                }
+            }
+        }
+        if let Some(focused) = &parts.focused_window
+            && !windows.contains(focused)
+        {
+            return Err(Refused::FocusedWindowNotThere(focused.clone()));
+        }
+        check_daemons(&parts.daemons)?;
+        check_displays(&parts.displays)
+    }
+
+    /// Makes one change whole or not at all, and says whether anything is different.
+    fn change(
+        &mut self,
+        make: impl FnOnce(&mut Parts) -> Result<(), Refused>,
+    ) -> Result<bool, Refused> {
+        let before = self.parts.clone();
+        if let Err(refused) = make(&mut self.parts).and_then(|()| self.check()) {
+            self.parts = before;
+            return Err(refused);
+        }
+        let changed = self.parts != before;
+        if changed {
+            self.parts.workspace_rev += 1;
+        }
+        Ok(changed)
+    }
+
+    /// Adds a window, or replaces the one of its name, whole. Every tab it lists leaves
+    /// whichever other window held it.
+    pub(crate) fn put_window(&mut self, record: WindowRecord) -> Result<bool, Refused> {
+        self.change(|parts| {
+            record.check()?;
+            for other in &mut parts.windows {
+                if other.window_id != record.window_id {
+                    for tab in &record.tabs {
+                        other.release(&tab.id);
+                    }
+                }
+            }
+            match parts.windows.iter_mut().find(|held| held.window_id == record.window_id) {
+                Some(held) => *held = record,
+                None => parts.windows.push(record),
+            }
+            Ok(())
+        })
+    }
+
+    /// Forgets a window. Its tabs are held by nobody until a window claims them.
+    pub(crate) fn remove_window(&mut self, window: &WindowName) -> Result<bool, Refused> {
+        self.change(|parts| {
+            let index = parts
+                .windows
+                .iter()
+                .position(|record| &record.window_id == window)
+                .ok_or_else(|| Refused::NoSuchWindow(window.clone()))?;
+            parts.windows.remove(index);
+            if parts.focused_window.as_ref() == Some(window) {
+                parts.focused_window = None;
+            }
+            Ok(())
+        })
+    }
+
+    /// Moves a tab some window holds into `window`, before the tab `before` names or last.
+    pub(crate) fn move_tab(
+        &mut self,
+        tab: &TabId,
+        window: &WindowName,
+        before: Option<&TabId>,
+    ) -> Result<bool, Refused> {
+        self.change(|parts| {
+            if !parts.windows.iter().any(|record| &record.window_id == window) {
+                return Err(Refused::NoSuchWindow(window.clone()));
+            }
+            let moved = parts
+                .windows
+                .iter_mut()
+                .find_map(|record| record.release(tab))
+                .ok_or_else(|| Refused::NoSuchTab(tab.clone()))?;
+            let target = parts
+                .windows
+                .iter_mut()
+                .find(|record| &record.window_id == window)
+                .ok_or_else(|| Refused::NoSuchWindow(window.clone()))?;
+            let index = match before {
+                Some(before) => {
+                    target.tabs.iter().position(|held| &held.id == before).ok_or_else(|| {
+                        Refused::BeforeNotInWindow { window: window.clone(), tab: before.clone() }
+                    })?
+                }
+                None => target.tabs.len(),
+            };
+            target.tabs.insert(index, moved);
+            Ok(())
+        })
+    }
+
+    /// Says a window came to the front at `at_ms`, milliseconds since the epoch.
+    pub(crate) fn focus_window(
+        &mut self,
+        window: &WindowName,
+        at_ms: i64,
+    ) -> Result<bool, Refused> {
+        self.change(|parts| {
+            let record = parts
+                .windows
+                .iter_mut()
+                .find(|record| &record.window_id == window)
+                .ok_or_else(|| Refused::NoSuchWindow(window.clone()))?;
+            record.last_focused_at_ms = at_ms;
+            parts.focused_window = Some(window.clone());
+            Ok(())
+        })
+    }
+
+    /// Replaces what the windows share: the attached daemons, each pane's text size, and the
+    /// panes and tab parts waiting on a machine that was unreachable.
+    pub(crate) fn put_shared(
+        &mut self,
+        daemons: Vec<Daemon>,
+        font_sizes: FontSizes,
+        removed: Vec<(TabId, PaneId)>,
+        departed_parts: Vec<(TabId, DaemonId)>,
+    ) -> Result<bool, Refused> {
+        self.change(|parts| {
+            parts.daemons = daemons;
+            parts.font_sizes = font_sizes;
+            parts.removed = removed;
+            parts.departed_parts = departed_parts;
+            Ok(())
+        })
+    }
+
+    /// Replaces the screens the shell last reported.
+    pub(crate) fn set_displays(&mut self, displays: Vec<DisplayInfo>) -> Result<bool, Refused> {
+        self.change(|parts| {
+            parts.displays = displays;
+            Ok(())
+        })
+    }
+
+    /// Gives `window` each of `tabs` that no window holds, after the tabs it has. A tab some
+    /// window already holds stays where it is.
+    pub(crate) fn claim_unheld(
+        &mut self,
+        tabs: Vec<SavedTab>,
+        window: &WindowName,
+    ) -> Result<bool, Refused> {
+        self.change(|parts| {
+            let held: BTreeSet<TabId> = parts
+                .windows
+                .iter()
+                .flat_map(|record| record.tabs.iter().map(|tab| tab.id.clone()))
+                .collect();
+            let target = parts
+                .windows
+                .iter_mut()
+                .find(|record| &record.window_id == window)
+                .ok_or_else(|| Refused::NoSuchWindow(window.clone()))?;
+            let mut claimed = BTreeSet::new();
+            for tab in tabs {
+                if !held.contains(&tab.id) && claimed.insert(tab.id.clone()) {
+                    target.tabs.push(tab);
+                }
+            }
+            Ok(())
+        })
+    }
+}
+
+fn check_daemons(daemons: &[Daemon]) -> Result<(), Refused> {
+    let mut seen = BTreeSet::new();
+    match daemons.iter().find(|daemon| !seen.insert(&daemon.id)) {
+        Some(twice) => Err(Refused::DaemonListedTwice(twice.id.clone())),
+        None => Ok(()),
+    }
+}
+
+fn check_displays(displays: &[DisplayInfo]) -> Result<(), Refused> {
+    let mut seen = BTreeSet::new();
+    match displays.iter().find(|display| !seen.insert(&display.display_id)) {
+        Some(twice) => Err(Refused::DisplayListedTwice(twice.display_id.clone())),
+        None => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use muster_core::composition::{Endpoint, PaneKey, SavedRegion};
+
+    use super::*;
+
+    fn tab(id: &str) -> SavedTab {
+        SavedTab {
+            id: TabId::new(id),
+            regions: vec![SavedRegion {
+                daemon: DaemonId::new("local"),
+                weight: None,
+                pane: Some(PaneId::new(format!("pane-of-{id}"))),
+                keyboard: true,
+            }],
+        }
+    }
+
+    fn window(name: &str, tabs: &[&str]) -> WindowRecord {
+        WindowRecord {
+            tabs: tabs.iter().map(|id| tab(id)).collect(),
+            active_tab: tabs.first().map(|id| TabId::new(*id)),
+            ..WindowRecord::new(WindowName::new(name))
+        }
+    }
+
+    fn tabs_of(state: &WorkspaceState, name: &str) -> Vec<String> {
+        state
+            .window(&WindowName::new(name))
+            .expect("the window")
+            .tabs
+            .iter()
+            .map(|tab| tab.id.to_string())
+            .collect()
+    }
+
+    fn two_windows() -> WorkspaceState {
+        let mut state = WorkspaceState::default();
+        state.put_window(window("window-1", &["a", "b", "c"])).expect("window-1");
+        state.put_window(window("window-2", &["d"])).expect("window-2");
+        state
+    }
+
+    fn floating(pane: &str) -> WindowFloatingEntry {
+        WindowFloatingEntry {
+            pane_id: PaneId::new(pane),
+            daemon: DaemonId::new("local"),
+            bounds: FloatingBounds {
+                x_fraction: 0.1,
+                y_fraction: 0.1,
+                width_fraction: 0.5,
+                height_fraction: 0.5,
+            },
+            minimized: false,
+            z_order: 0,
+            rev: 1,
+        }
+    }
+
+    #[test]
+    fn a_tab_put_into_a_second_window_leaves_the_first() {
+        let mut state = two_windows();
+
+        state.put_window(window("window-2", &["d", "b"])).expect("put");
+
+        assert_eq!(tabs_of(&state, "window-1"), ["a", "c"]);
+        assert_eq!(tabs_of(&state, "window-2"), ["d", "b"]);
+        assert_eq!(state.holder(&TabId::new("b")), Some(&WindowName::new("window-2")));
+    }
+
+    #[test]
+    fn a_window_whose_showing_tab_left_shows_the_one_that_took_its_place() {
+        let mut state = two_windows();
+
+        state.move_tab(&TabId::new("a"), &WindowName::new("window-2"), None).expect("move a");
+        let first = state.window(&WindowName::new("window-1")).expect("window-1");
+        assert_eq!(first.active_tab, Some(TabId::new("b")));
+
+        state.put_window(window("window-3", &["d"])).expect("window-3 takes d");
+        state.move_tab(&TabId::new("a"), &WindowName::new("window-1"), None).expect("a back");
+        let second = state.window(&WindowName::new("window-2")).expect("window-2");
+        assert_eq!(second.active_tab, None);
+        assert!(second.tabs.is_empty());
+    }
+
+    #[test]
+    fn a_tab_showing_last_in_its_window_hands_over_to_the_one_before_it() {
+        let mut state = WorkspaceState::default();
+        let mut record = window("window-1", &["a", "b"]);
+        record.active_tab = Some(TabId::new("b"));
+        state.put_window(record).expect("window-1");
+        state.put_window(window("window-2", &[])).expect("window-2");
+
+        state.move_tab(&TabId::new("b"), &WindowName::new("window-2"), None).expect("move");
+
+        let first = state.window(&WindowName::new("window-1")).expect("window-1");
+        assert_eq!(first.active_tab, Some(TabId::new("a")));
+    }
+
+    #[test]
+    fn a_tab_moves_before_the_tab_named_and_within_its_own_window() {
+        let mut state = two_windows();
+
+        state
+            .move_tab(&TabId::new("c"), &WindowName::new("window-1"), Some(&TabId::new("a")))
+            .expect("reorder");
+        assert_eq!(tabs_of(&state, "window-1"), ["c", "a", "b"]);
+
+        state
+            .move_tab(&TabId::new("b"), &WindowName::new("window-2"), Some(&TabId::new("d")))
+            .expect("across");
+        assert_eq!(tabs_of(&state, "window-2"), ["b", "d"]);
+    }
+
+    #[test]
+    fn a_refused_change_leaves_the_state_and_its_rev_as_they_were() {
+        let mut state = two_windows();
+        let before = state.clone();
+        let nowhere = WindowName::new("window-9");
+
+        assert_eq!(
+            state.move_tab(&TabId::new("a"), &nowhere, None),
+            Err(Refused::NoSuchWindow(nowhere.clone()))
+        );
+        assert_eq!(
+            state.move_tab(&TabId::new("z"), &WindowName::new("window-1"), None),
+            Err(Refused::NoSuchTab(TabId::new("z")))
+        );
+        assert_eq!(
+            state.move_tab(&TabId::new("a"), &WindowName::new("window-2"), Some(&TabId::new("b"))),
+            Err(Refused::BeforeNotInWindow {
+                window: WindowName::new("window-2"),
+                tab: TabId::new("b")
+            })
+        );
+        assert_eq!(state.focus_window(&nowhere, 5), Err(Refused::NoSuchWindow(nowhere.clone())));
+        assert_eq!(state.remove_window(&nowhere), Err(Refused::NoSuchWindow(nowhere.clone())));
+        assert_eq!(
+            state.claim_unheld(vec![tab("x")], &nowhere),
+            Err(Refused::NoSuchWindow(nowhere))
+        );
+        assert_eq!(state, before);
+    }
+
+    #[test]
+    fn a_window_record_that_breaks_a_rule_is_refused() {
+        let mut state = two_windows();
+        let before = state.clone();
+
+        let mut foreign = window("window-2", &["d"]);
+        foreign.active_tab = Some(TabId::new("a"));
+        assert_eq!(
+            state.put_window(foreign),
+            Err(Refused::ActiveTabNotHeld {
+                window: WindowName::new("window-2"),
+                tab: TabId::new("a")
+            })
+        );
+
+        assert_eq!(
+            state.put_window(window("window-2", &["d", "d"])),
+            Err(Refused::TabListedTwice(TabId::new("d")))
+        );
+
+        let mut keyboards = window("window-2", &["d"]);
+        let region = keyboards.tabs[0].regions[0].clone();
+        keyboards.tabs[0].regions.push(SavedRegion { daemon: DaemonId::new("devenv"), ..region });
+        assert_eq!(state.put_window(keyboards), Err(Refused::TwoKeyboardRegions(TabId::new("d"))));
+
+        let mut floats = window("window-2", &["d"]);
+        floats.floating = vec![floating("p1"), floating("p1")];
+        assert_eq!(state.put_window(floats), Err(Refused::FloatListedTwice(PaneId::new("p1"))));
+
+        let mut unbounded = window("window-2", &["d"]);
+        unbounded.floating = vec![floating("p1")];
+        unbounded.floating[0].bounds.width_fraction = f32::NAN;
+        assert_eq!(state.put_window(unbounded), Err(Refused::BoundsNotNumbers(PaneId::new("p1"))));
+
+        assert_eq!(state, before);
+    }
+
+    #[test]
+    fn the_rev_rises_once_for_a_change_and_not_at_all_for_none() {
+        let mut state = WorkspaceState::default();
+        assert_eq!(state.workspace_rev(), 0);
+
+        assert_eq!(state.put_window(window("window-1", &["a"])), Ok(true));
+        assert_eq!(state.workspace_rev(), 1);
+
+        assert_eq!(state.put_window(window("window-1", &["a"])), Ok(false));
+        assert_eq!(state.workspace_rev(), 1);
+
+        assert_eq!(state.focus_window(&WindowName::new("window-1"), 40), Ok(true));
+        assert_eq!(state.focus_window(&WindowName::new("window-1"), 40), Ok(false));
+        assert_eq!(state.workspace_rev(), 2);
+
+        assert_eq!(state.claim_unheld(vec![tab("a")], &WindowName::new("window-1")), Ok(false));
+        assert_eq!(state.workspace_rev(), 2);
+    }
+
+    #[test]
+    fn focusing_a_window_makes_it_the_front_one() {
+        let mut state = two_windows();
+        assert_eq!(state.parts().focused_window, None);
+
+        state.focus_window(&WindowName::new("window-1"), 100).expect("focus 1");
+        state.focus_window(&WindowName::new("window-2"), 200).expect("focus 2");
+
+        assert_eq!(state.parts().focused_window, Some(WindowName::new("window-2")));
+        assert_eq!(state.front_window(), Some(&WindowName::new("window-2")));
+        let first = state.window(&WindowName::new("window-1")).expect("window-1");
+        assert_eq!(first.last_focused_at_ms, 100);
+    }
+
+    #[test]
+    fn removing_the_focused_window_leaves_none_focused_and_its_tabs_unheld() {
+        let mut state = two_windows();
+        state.focus_window(&WindowName::new("window-2"), 7).expect("focus");
+
+        state.remove_window(&WindowName::new("window-2")).expect("remove");
+
+        assert_eq!(state.parts().focused_window, None);
+        assert_eq!(state.holder(&TabId::new("d")), None);
+        assert_eq!(state.window(&WindowName::new("window-2")), None);
+    }
+
+    #[test]
+    fn a_window_claims_only_the_tabs_nobody_holds_and_each_once() {
+        let mut state = two_windows();
+
+        let changed = state
+            .claim_unheld(
+                vec![tab("b"), tab("x"), tab("x"), tab("y")],
+                &WindowName::new("window-2"),
+            )
+            .expect("claim");
+
+        assert!(changed);
+        assert_eq!(tabs_of(&state, "window-1"), ["a", "b", "c"]);
+        assert_eq!(tabs_of(&state, "window-2"), ["d", "x", "y"]);
+    }
+
+    #[test]
+    fn what_the_windows_share_is_replaced_whole() {
+        let mut state = two_windows();
+        let local =
+            Daemon { id: DaemonId::new("local"), endpoint: Endpoint::Local { socket_path: None } };
+        let sized = PaneKey::new(&DaemonId::new("local"), &PaneId::new("p1"));
+        let font_sizes: FontSizes = [(sized.clone(), 3)].into_iter().collect();
+        let removed = vec![(TabId::new("a"), PaneId::new("p9"))];
+        let departed = vec![(TabId::new("b"), DaemonId::new("devenv"))];
+
+        let changed = state
+            .put_shared(vec![local.clone()], font_sizes, removed.clone(), departed.clone())
+            .expect("put");
+
+        assert!(changed);
+        assert_eq!(state.parts().daemons, [local.clone()]);
+        assert_eq!(state.parts().font_sizes.offset(&sized), 3);
+        assert_eq!(state.parts().removed, removed);
+        assert_eq!(state.parts().departed_parts, departed);
+
+        assert_eq!(
+            state.put_shared(vec![local.clone(), local], FontSizes::default(), vec![], vec![]),
+            Err(Refused::DaemonListedTwice(DaemonId::new("local")))
+        );
+        assert_eq!(state.parts().removed, removed);
+    }
+
+    #[test]
+    fn displays_are_replaced_whole_and_one_listed_twice_is_refused() {
+        let mut state = WorkspaceState::default();
+        let frame = Frame { x: 0.0, y: 0.0, width: 1728.0, height: 1117.0 };
+        let display = DisplayInfo {
+            display_id: "1".to_string(),
+            name: "Built-in".to_string(),
+            frame,
+            visible_frame: Frame { y: 38.0, height: 1079.0, ..frame },
+            scale: 2.0,
+            primary: true,
+        };
+
+        assert_eq!(state.set_displays(vec![display.clone()]), Ok(true));
+        assert_eq!(state.parts().displays, [display.clone()]);
+        assert_eq!(
+            state.set_displays(vec![display.clone(), display]),
+            Err(Refused::DisplayListedTwice("1".to_string()))
+        );
+    }
+
+    #[test]
+    fn parts_that_break_a_rule_do_not_make_a_state() {
+        let both = Parts {
+            windows: vec![window("window-1", &["a"]), window("window-2", &["a"])],
+            ..Parts::default()
+        };
+        assert_eq!(
+            WorkspaceState::from_parts(both),
+            Err(Refused::TabInTwoWindows(TabId::new("a")))
+        );
+
+        let twice = Parts {
+            windows: vec![window("window-1", &["a"]), window("window-1", &["b"])],
+            ..Parts::default()
+        };
+        assert_eq!(
+            WorkspaceState::from_parts(twice),
+            Err(Refused::WindowListedTwice(WindowName::new("window-1")))
+        );
+
+        let focused = Parts {
+            windows: vec![window("window-1", &["a"])],
+            focused_window: Some(WindowName::new("window-2")),
+            ..Parts::default()
+        };
+        assert_eq!(
+            WorkspaceState::from_parts(focused),
+            Err(Refused::FocusedWindowNotThere(WindowName::new("window-2")))
+        );
+
+        let sound = Parts {
+            workspace_rev: 9,
+            windows: vec![window("window-1", &["a"])],
+            focused_window: Some(WindowName::new("window-1")),
+            ..Parts::default()
+        };
+        let state = WorkspaceState::from_parts(sound).expect("a sound state");
+        assert_eq!(state.workspace_rev(), 9);
+    }
+}
