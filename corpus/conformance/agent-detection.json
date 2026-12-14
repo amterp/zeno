@@ -459,6 +459,21 @@
         "rule": "live_prompt_box",
         "visible": true
       }
+    },
+    {
+      "name": "claude: the parent waits for a background agent with shell mode open",
+      "why": "The recorded waiting line from Claude Code 2.1.318 is above the 2.1.346 shell box. The parent's idle wait takes precedence over the busy title.",
+      "given": {
+        "agent": "claude",
+        "screen": "✻ Waiting for 1 background agent to finish\n\n───────────────────────────────────────────────────────────────── Example session has a long title ─\n! \n────────────────────────────────────────────────────────────────────────────────────────────────────\n  ! for shell mode",
+        "title": "◑ Example session"
+      },
+      "expect": {
+        "state": "idle",
+        "rule": "background_agents_idle",
+        "visible": true,
+        "waiting": "its background agents"
+      }
     }
   ]
 }

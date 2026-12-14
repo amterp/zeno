@@ -740,6 +740,61 @@
       "expect": {
         "atPrompt": false
       }
+    },
+    {
+      "name": "claude 2.1.346: empty shell mode at 24 columns",
+      "why": "The shell marker offers to run a command. An empty shell box cannot take a wake.",
+      "given": {
+        "agent": "claude",
+        "screen": " Example session has … ─\n! \n────────────────────────\n  ! for shell mode"
+      },
+      "expect": {
+        "atPrompt": false
+      }
+    },
+    {
+      "name": "claude 2.1.346: shell mode with a command typed at 24 columns",
+      "why": "The command is an unsent draft. The shell box cannot take a wake.",
+      "given": {
+        "agent": "claude",
+        "screen": " Example session has … ─\n! printf example\n────────────────────────\n  ! for shell mode"
+      },
+      "expect": {
+        "atPrompt": false
+      }
+    },
+    {
+      "name": "claude 2.1.346: empty shell mode at 100 columns",
+      "why": "The shell marker offers to run a command. An empty shell box cannot take a wake.",
+      "given": {
+        "agent": "claude",
+        "screen": "───────────────────────────────────────────────────────────────── Example session has a long title ─\n! \n────────────────────────────────────────────────────────────────────────────────────────────────────\n  ! for shell mode"
+      },
+      "expect": {
+        "atPrompt": false
+      }
+    },
+    {
+      "name": "claude 2.1.346: shell mode with a command typed at 100 columns",
+      "why": "The command is an unsent draft. The shell box cannot take a wake.",
+      "given": {
+        "agent": "claude",
+        "screen": "───────────────────────────────────────────────────────────────── Example session has a long title ─\n! printf example\n────────────────────────────────────────────────────────────────────────────────────────────────────\n  ! for shell mode"
+      },
+      "expect": {
+        "atPrompt": false
+      }
+    },
+    {
+      "name": "claude: a shell command wraps onto a line that resembles the chat caret",
+      "why": "An indented caret typed into a shell draft cannot start a chat prompt.",
+      "given": {
+        "agent": "claude",
+        "screen": " Example session has … ─\n! printf\n  ❯\n────────────────────────\n  ! for shell mode"
+      },
+      "expect": {
+        "atPrompt": false
+      }
     }
   ]
 }
