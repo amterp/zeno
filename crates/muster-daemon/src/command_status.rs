@@ -215,7 +215,7 @@ impl Command {
         self.begun = true;
         match step {
             Shell::CommandStart { command } => {
-                self.start(command, StateSource::Osc133, None, now_ms)
+                self.start(command, StateSource::Osc133, None, now_ms);
             }
             Shell::CommandEnd { exit_code } => {
                 // Before the phase is asked: a command hidden as an agent's, or one a daemon
