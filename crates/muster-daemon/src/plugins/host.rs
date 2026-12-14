@@ -8,8 +8,8 @@ use muster_core::diagnostics::poison;
 
 use muster_lua::host::{
     Bound, Called, Clock, Exec, ExecId, FileStat, Host, Intent, IoFailure, JsonMap, Machine,
-    MachineStatus, PanePlacement, PluginId, PluginIdentity, Publication, RecordPane, Refused,
-    SystemClock, World, WriteFile,
+    MachineStatus, PanePlacement, PluginId, PluginIdentity, ProcessId, Publication, RecordPane,
+    Refused, Spawn, SystemClock, World, WriteFile,
 };
 
 use crate::clock::{self, Moment};
@@ -52,6 +52,7 @@ pub(super) struct DaemonHost {
     pub(super) machine: Machine,
     pub(super) verbs: Arc<Verbs>,
     pub(super) exec: Arc<super::exec::Pool>,
+    pub(super) spawns: Arc<super::spawn::Spawns>,
     pub(super) clock: Arc<dyn Clock>,
     pub(super) cause: Arc<Mutex<Option<crate::api::Cause>>>,
 }
@@ -63,6 +64,19 @@ impl Host for DaemonHost {
 
     fn cancel_exec(&self, id: ExecId) {
         self.exec.cancel(id);
+    }
+
+    fn spawn(
+        &self,
+        plugin: &PluginIdentity,
+        id: ProcessId,
+        request: Spawn,
+    ) -> Result<(), IoFailure> {
+        self.spawns.submit(plugin, id, request, self.exec.environment())
+    }
+
+    fn stop_spawn(&self, id: ProcessId, _reason: &'static str) {
+        self.spawns.stop(id);
     }
 
     fn read_file(&self, path: &str, max_bytes: usize) -> Result<Vec<u8>, IoFailure> {

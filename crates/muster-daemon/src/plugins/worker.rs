@@ -13,7 +13,8 @@ use muster_core::fields;
 use muster_daemon_proto as proto;
 use muster_lua::command::RunsOn;
 use muster_lua::host::{
-    ExecId, ExecResult, Kind, Machine, Observation, PluginId, PluginIdentity, Settings, Subject,
+    ExecId, ExecResult, Kind, Machine, Observation, PluginId, PluginIdentity, ProcessId, Settings,
+    Subject,
 };
 use muster_lua::loader::{Layer, Manifest, PluginSource};
 use muster_lua::runtime::{Health, LoadOutcome, PluginStatus, Stopped};
@@ -81,6 +82,7 @@ pub(crate) enum ToWorker {
         id: ExecId,
         result: ExecResult,
     },
+    SpawnReady(ProcessId),
     /// Answers to banners plugins here raised in groups `home`, another machine, keeps. `all`
     /// says these are every answer `home` holds for this machine's plugins.
     BannerAnswers {
@@ -107,6 +109,7 @@ impl std::fmt::Debug for ToWorker {
             ToWorker::Stop { .. } => "Stop",
             ToWorker::Completed(_) => "Completed",
             ToWorker::ExecFinished { .. } => "ExecFinished",
+            ToWorker::SpawnReady(_) => "SpawnReady",
             ToWorker::BannerAnswers { .. } => "BannerAnswers",
             ToWorker::CarryBannerAnswer(_) => "CarryBannerAnswer",
             ToWorker::ConnectionClosed(_) => "ConnectionClosed",
@@ -165,6 +168,7 @@ enum Phase {
 struct Worker {
     runtime: Runtime,
     exec: Option<Arc<super::exec::Pool>>,
+    spawns: Option<Arc<super::spawn::Spawns>>,
     cause: Arc<std::sync::Mutex<Option<crate::api::Cause>>>,
     action_revision: u64,
     group_defaults_revision: u64,
@@ -310,8 +314,10 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     let clock = Arc::new(PluginClock::new());
     let cause = Arc::new(std::sync::Mutex::new(None));
     let exec = Arc::new(super::exec::Pool::start(&sender));
+    let spawns = Arc::new(super::spawn::Spawns::new(&sender));
     let host = DaemonHost {
         exec: Arc::clone(&exec),
+        spawns: Arc::clone(&spawns),
         shared: shared.clone(),
         machine: machine_of(&shared),
         verbs,
@@ -326,6 +332,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     let mut worker = Worker {
         runtime,
         exec: Some(exec),
+        spawns: Some(spawns),
         cause,
         action_revision: 0,
         group_defaults_revision: 0,
@@ -700,7 +707,11 @@ impl Worker {
     fn handle_waiting(&mut self, receiver: &Receiver<ToWorker>) {
         while self.phase != Phase::Stopping {
             let Ok(message) = receiver.try_recv() else { return };
+            let streamed = matches!(message, ToWorker::SpawnReady(_));
             self.handle(message);
+            if streamed {
+                return;
+            }
         }
     }
 
@@ -855,6 +866,16 @@ impl Worker {
                 if self.phase == Phase::Serving {
                     self.runtime.exec_finished(id, &result);
                     self.publish();
+                }
+            }
+            ToWorker::SpawnReady(id) => {
+                let Some(spawns) = &self.spawns else { return };
+                let events = spawns.take(id);
+                if self.phase == Phase::Serving {
+                    self.reconfigure();
+                    for event in events {
+                        self.runtime.process_event(event);
+                    }
                 }
             }
             ToWorker::Completed(done) => match self.phase {
@@ -1485,6 +1506,7 @@ end)
             Runtime::new(Box::new(RestoredHost), clock, Box::new(store.clone()), Limits::default());
         let mut worker = Worker {
             exec: None,
+            spawns: None,
             runtime,
             cause,
             action_revision: 0,
@@ -1565,6 +1587,7 @@ muster.watch_panes({ "pane.facts", "pane.session" }, {}, function() record("watc
             Runtime::new(Box::new(RestoredHost), clock, Box::new(store.clone()), Limits::default());
         let mut worker = Worker {
             exec: None,
+            spawns: None,
             runtime,
             cause,
             action_revision: 0,

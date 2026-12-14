@@ -18,6 +18,7 @@ mod observe;
 pub(crate) use muster_lua::pane_events as pane_deltas;
 mod pushed;
 mod settings;
+mod spawn;
 mod store;
 mod worker;
 mod world;

@@ -6,6 +6,7 @@ use crate::host::{IoFailure, OutputStream, Spawn, SpawnBatch};
 
 const MAX_PATTERN_BYTES: usize = 16_384;
 const REGEX_SIZE_BYTES: usize = 256 * 1024;
+const MAX_UNCOALESCED_LINES: usize = 64;
 
 /// Turns nonblocking pipe reads into a bounded set of callback batches.
 #[derive(Debug)]
@@ -67,7 +68,9 @@ impl Buffer {
 
         let kept_bytes = bytes.len().min(self.max_batch_bytes - 1);
         let size_bytes = kept_bytes + 1;
-        if size_bytes > self.max_batch_bytes - self.size_bytes {
+        if size_bytes > self.max_batch_bytes - self.size_bytes
+            || (self.coalesce.is_zero() && self.lines.len() == MAX_UNCOALESCED_LINES)
+        {
             self.dropped = self.dropped.saturating_add(1);
             return;
         }

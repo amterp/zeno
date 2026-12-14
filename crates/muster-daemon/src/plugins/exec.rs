@@ -17,14 +17,14 @@ use muster_lua::host::{EXEC_WORKERS, Exec, ExecId, ExecResult, IoFailure, Plugin
 use super::{ToWorker, WorkerSender};
 use crate::clock;
 
-const POLL_INTERVAL: Duration = Duration::from_millis(25);
+pub(super) const POLL_INTERVAL: Duration = Duration::from_millis(25);
 const TERM_GRACE: Duration = Duration::from_secs(2);
 const LOGIN_TIMEOUT: Duration = Duration::from_secs(2);
 const LOGIN_CAPTURE_BYTES: usize = 1024 * 1024;
 const LOGIN_MARKER: &[u8] = b"\0muster-login-environment\0";
 const LOGIN_CAPTURE: &str = "printf '\\000muster-login-environment\\000'; exec /usr/bin/env -0";
 
-type Environment = Vec<(OsString, OsString)>;
+pub(super) type Environment = Vec<(OsString, OsString)>;
 
 pub(super) struct Pool {
     shared: Arc<Shared>,
@@ -85,6 +85,10 @@ impl Pool {
         *poison::lock(&self.environment, "plugin.exec.environment") = Arc::new(environment);
     }
 
+    pub(super) fn environment(&self) -> Arc<Environment> {
+        Arc::clone(&poison::lock(&self.environment, "plugin.exec.environment"))
+    }
+
     pub(super) fn submit(
         &self,
         plugin: &PluginIdentity,
@@ -94,7 +98,7 @@ impl Pool {
         if self.workers.is_empty() {
             return Err(IoFailure::new("exec_unavailable"));
         }
-        let environment = Arc::clone(&poison::lock(&self.environment, "plugin.exec.environment"));
+        let environment = self.environment();
         let mut state = poison::lock(&self.shared.state, "plugin.exec");
         if !state.has_room(plugin, request.concurrency, self.workers.len()) {
             return Err(IoFailure::new("exec_limit"));
@@ -224,6 +228,25 @@ fn execute(job: &Job) -> ExecResult {
     result
 }
 
+pub(super) fn command(
+    argv: &[String],
+    cwd: Option<&str>,
+    env: &BTreeMap<String, String>,
+    environment: &Environment,
+) -> Command {
+    let mut command = Command::new(&argv[0]);
+    command
+        .args(&argv[1..])
+        .env_clear()
+        .envs(environment.iter().map(|(key, value)| (key, value)))
+        .envs(env)
+        .process_group(0);
+    if let Some(cwd) = cwd {
+        command.current_dir(cwd);
+    }
+    command
+}
+
 fn run(job: &Job, result: &mut ExecResult) -> io::Result<Option<ExitStatus>> {
     if job.cancelled.load(Ordering::Acquire) {
         result.failure = Some(IoFailure::new("cancelled"));
@@ -236,19 +259,12 @@ fn run(job: &Job, result: &mut ExecResult) -> io::Result<Option<ExitStatus>> {
     }
 
     let request = &job.request;
-    let mut command = Command::new(&request.argv[0]);
+    let mut command =
+        command(&request.argv, request.cwd.as_deref(), &request.env, &job.environment);
     command
-        .args(&request.argv[1..])
-        .env_clear()
-        .envs(job.environment.iter().map(|(key, value)| (key, value)))
-        .envs(&request.env)
-        .process_group(0)
         .stdin(if request.stdin.is_empty() { Stdio::null() } else { Stdio::piped() })
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    if let Some(cwd) = &request.cwd {
-        command.current_dir(cwd);
-    }
     let mut group = Group::new(command.spawn()?);
     let mut stdin = group.child.stdin.take();
     let mut stdout = group.child.stdout.take();
@@ -263,9 +279,7 @@ fn run(job: &Job, result: &mut ExecResult) -> io::Result<Option<ExitStatus>> {
     let mut buffer = [0; 8192];
     loop {
         if job.cancelled.load(Ordering::Acquire) {
-            group.signal(libc::SIGTERM);
-            thread::sleep(TERM_GRACE);
-            group.signal(libc::SIGKILL);
+            group.terminate();
             result.failure = Some(IoFailure::new("cancelled"));
             break;
         }
@@ -303,18 +317,18 @@ fn run(job: &Job, result: &mut ExecResult) -> io::Result<Option<ExitStatus>> {
         ];
         wait_pipes(
             &mut pipes,
-            POLL_INTERVAL.min(deadline.saturating_duration_since(clock::machine_now())),
+            Some(POLL_INTERVAL.min(deadline.saturating_duration_since(clock::machine_now()))),
         )?;
     }
     drop((stdin, stdout, stderr));
     group.wait().map(Some)
 }
 
-fn fd_of(pipe: Option<&impl AsRawFd>) -> libc::c_int {
+pub(super) fn fd_of(pipe: Option<&impl AsRawFd>) -> libc::c_int {
     pipe.map_or(-1, AsRawFd::as_raw_fd)
 }
 
-fn nonblocking(fd: libc::c_int) -> io::Result<()> {
+pub(super) fn nonblocking(fd: libc::c_int) -> io::Result<()> {
     // SAFETY: the caller holds the pipe descriptor open.
     let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
     if flags < 0 {
@@ -327,10 +341,13 @@ fn nonblocking(fd: libc::c_int) -> io::Result<()> {
     Ok(())
 }
 
-fn wait_pipes(pipes: &mut [libc::pollfd; 3], wait: Duration) -> io::Result<()> {
-    let wait_ms = libc::c_int::try_from(wait.as_millis().max(1)).unwrap_or(libc::c_int::MAX);
+pub(super) fn wait_pipes(pipes: &mut [libc::pollfd], wait: Option<Duration>) -> io::Result<()> {
+    let wait_ms = wait.map_or(-1, |wait| {
+        libc::c_int::try_from(wait.as_millis().max(1)).unwrap_or(libc::c_int::MAX)
+    });
+    let count = libc::nfds_t::try_from(pipes.len()).expect("a short array of pollfds");
     // SAFETY: poll receives the whole array, and -1 entries are ignored.
-    let result = unsafe { libc::poll(pipes.as_mut_ptr(), 3, wait_ms) };
+    let result = unsafe { libc::poll(pipes.as_mut_ptr(), count, wait_ms) };
     if result < 0 {
         let error = io::Error::last_os_error();
         if error.kind() != io::ErrorKind::Interrupted {
@@ -376,13 +393,13 @@ fn recv_output(
     Ok(())
 }
 
-struct Group {
-    child: Child,
+pub(super) struct Group {
+    pub(super) child: Child,
     reaped: bool,
 }
 
 impl Group {
-    fn new(child: Child) -> Self {
+    pub(super) fn new(child: Child) -> Self {
         Self { child, reaped: false }
     }
 
@@ -392,13 +409,19 @@ impl Group {
         unsafe { libc::killpg(group, signal) };
     }
 
-    fn wait(&mut self) -> io::Result<ExitStatus> {
+    pub(super) fn terminate(&self) {
+        self.signal(libc::SIGTERM);
+        thread::sleep(TERM_GRACE);
+        self.signal(libc::SIGKILL);
+    }
+
+    pub(super) fn wait(&mut self) -> io::Result<ExitStatus> {
         let status = self.child.wait()?;
         self.reaped = true;
         Ok(status)
     }
 
-    fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
+    pub(super) fn try_wait(&mut self) -> io::Result<Option<ExitStatus>> {
         let status = self.child.try_wait()?;
         self.reaped = status.is_some();
         Ok(status)

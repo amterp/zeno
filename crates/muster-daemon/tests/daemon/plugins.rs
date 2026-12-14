@@ -2988,3 +2988,137 @@ fn a_plugin_opens_a_canvas_once_for_an_operation_then_writes_and_reads_it() {
     assert_eq!(fields[5], "3", "the second run wrote the same canvas again: {again}");
     assert_eq!(snapshot(&mut control).panes.len(), 2, "a repeat opened a second canvas");
 }
+
+const SPAWN_MANIFEST: &str = r#"
+name = "fixture"
+version = "1.2.0"
+api = "0.5"
+
+[settings]
+marker = { type = "string", optional = true }
+"#;
+
+const SPAWN_INIT: &str = r#"
+local handle, ended
+local delivered = {}
+local function start(argv)
+  local running, err = muster.spawn(argv, {
+    streams = "both",
+    coalesce_ms = 10,
+    match = "^ok ",
+    env = { OVERRIDE = "option" },
+    on_lines = function(batch)
+      for _, line in ipairs(batch.lines) do delivered[#delivered + 1] = line end
+    end,
+    on_exit = function(result) ended = result end
+  })
+  if err then return { json = err } end
+  handle = running
+  return { json = { started = true } }
+end
+muster.action("stream", { title = "Stream" }, function()
+  return start({"muster-stream-fixture"})
+end)
+muster.action("long", { title = "Start" }, function()
+  return start({"/bin/sh", "spawn-long"})
+end)
+muster.action("stop", { title = "Stop" }, function()
+  handle:stop()
+end)
+muster.action("status", { title = "Status" }, function()
+  return { json = { lines = delivered, ended = ended, marker = muster.config.marker } }
+end)
+"#;
+
+fn with_spawn_plugin(environment: &[(&str, &str)]) -> Daemon {
+    let files: &[(&str, &str)] = &[("plugin.toml", SPAWN_MANIFEST), ("init.lua", SPAWN_INIT)];
+    Daemon::start_with_plugins_and_environment(
+        env!("CARGO_BIN_EXE_muster-daemon"),
+        &[("fixture", files)],
+        environment,
+    )
+}
+
+fn fixture_action(control: &mut Control, name: &str) -> Value {
+    exec_json(control.ask(exec_action(name)).answer)
+}
+
+#[test]
+fn spawn_streams_selected_lines_from_the_login_path_and_daemon_home() {
+    let scratch = crate::claude_code::Scratch::new("spawn-login");
+    let shell = scratch.0.join("login");
+    let fixture = scratch.0.join("muster-stream-fixture");
+    muster_harness::write_script(
+        &shell,
+        r#"shift; export PATH="$FIXTURE_BIN:$PATH"; exec /bin/sh "$@""#,
+    );
+    muster_harness::write_script(
+        &fixture,
+        r#"test -f where-am-i || exit 99
+printf 'ignored\nok %s\n' "$OVERRIDE"
+printf 'ok stderr' >&2
+exit 7"#,
+    );
+    let daemon = with_spawn_plugin(&[
+        ("SHELL", shell.to_str().unwrap()),
+        ("PATH", "/usr/bin:/bin"),
+        ("FIXTURE_BIN", scratch.0.to_str().unwrap()),
+    ]);
+    std::fs::write(daemon.root().join("home/where-am-i"), []).unwrap();
+    let mut control = daemon.connect();
+    assert_eq!(fixture_action(&mut control, "stream")["started"], true);
+
+    let status = until_some("the streamed child to finish", || {
+        let status = fixture_action(&mut control, "status");
+        (!status["ended"].is_null()).then_some(status)
+    });
+    assert_eq!(status["ended"]["exit_code"], 7, "{status:?}");
+    let mut lines = status["lines"].as_array().unwrap().clone();
+    lines.sort_by(|a, b| a.as_str().cmp(&b.as_str()));
+    assert_eq!(lines, ["ok option", "ok stderr"]);
+}
+
+fn start_long_spawn(daemon: &Daemon, control: &mut Control) -> (i32, i32) {
+    let home = daemon.root().join("home");
+    std::fs::write(
+        home.join("spawn-long"),
+        r#"
+trap '' TERM
+/bin/sleep 60 &
+printf '%s %s\n' "$$" "$!" > spawn-pids
+printf 'ok ready\n'
+wait
+"#,
+    )
+    .unwrap();
+    assert_eq!(fixture_action(control, "long")["started"], true);
+    until_some("the subprocess and its child to start", || {
+        let bytes = std::fs::read_to_string(home.join("spawn-pids")).ok()?;
+        let (leader, child) = bytes.trim().split_once(' ')?;
+        Some((leader.parse().ok()?, child.parse().ok()?))
+    })
+}
+
+fn process_exiting(pid: i32) -> bool {
+    let state = std::process::Command::new("/bin/ps")
+        .args(["-o", "stat=", "-p", &pid.to_string()])
+        .output()
+        .unwrap()
+        .stdout;
+    let state = String::from_utf8_lossy(&state);
+    state.trim().is_empty() || state.trim_start().starts_with('Z')
+}
+
+#[test]
+fn spawn_stop_reaps_the_process_group_and_suppresses_exit() {
+    let daemon = with_spawn_plugin(&[]);
+    let mut control = daemon.connect();
+    let (leader, child) = start_long_spawn(&daemon, &mut control);
+    assert!(!process_exiting(leader));
+    assert!(!process_exiting(child));
+    assert_eq!(exec_outcome(control.ask(exec_action("stop")).answer).exit, 0);
+    until_some("the process group to be terminated", || {
+        (process_exiting(leader) && process_exiting(child)).then_some(())
+    });
+    assert!(fixture_action(&mut control, "status")["ended"].is_null());
+}
