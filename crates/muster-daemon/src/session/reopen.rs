@@ -206,6 +206,7 @@ impl Session {
             home_instead: None,
             argv,
             environment,
+            shell_fallback: None,
             reopening: Some(Box::new(Reopening {
                 _work_log: self.persister.pin_reopening_log(&saved.episodes),
                 closed,

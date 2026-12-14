@@ -37,6 +37,10 @@ pub(crate) const PANE_COMMAND: &str = "MUSTER_PANE_COMMAND";
 pub(crate) const DAEMON: &str = "MUSTER_DAEMON";
 pub(crate) const DAEMON_SOCKET: &str = "MUSTER_DAEMON_SOCKET";
 
+pub(crate) fn ssh_daemon(inherited: &[(OsString, OsString)]) -> bool {
+    inherited.iter().any(|(name, value)| name == SSH_DAEMON && value == "1")
+}
+
 /// Whether `name` is one of the variables the daemon sets on every pane itself.
 pub(crate) fn is_reserved(name: &str) -> bool {
     [
@@ -422,7 +426,7 @@ pub(crate) fn environment(
     let mut requested: Vec<_> = requested.iter().collect();
     requested.sort();
     // Older daemons need the window to send the shim. Treat that request as a default here.
-    let ssh = inherited.iter().any(|(name, value)| name == SSH_DAEMON && value == "1");
+    let ssh = ssh_daemon(inherited);
     for (name, value) in requested {
         if ssh
             && name == BROWSER

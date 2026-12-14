@@ -62,6 +62,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::ffi::OsString;
 use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
@@ -260,6 +261,7 @@ impl Shared {
                     tabs: Vec::new(),
                     panes: Vec::new(),
                     settings,
+                    warned_missing_shell: Arc::default(),
                     settled,
                     deferred: Vec::new(),
                     orphaned_helpers: false,
@@ -478,6 +480,7 @@ pub(crate) struct Session {
     /// In the order they were opened. Every pane is in exactly one tab's tree.
     panes: Vec<Pane>,
     settings: proto::Settings,
+    warned_missing_shell: Arc<AtomicBool>,
     /// What `settings` means for a pane's terminal, numbered: every pane has it or is about to.
     settled: Arc<Settled>,
     /// Work on panes' terminals to do once the lock is let go ([`Locked`]).

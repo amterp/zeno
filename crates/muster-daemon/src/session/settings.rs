@@ -88,6 +88,11 @@ impl Session {
             return Reply::already();
         }
         let commands_before = crate::command_status::CommandSettings::of(&self.settings);
+        if self.settings.shell.as_ref().and_then(|shell| shell.command.as_ref())
+            != shell.command.as_ref()
+        {
+            self.warned_missing_shell = Arc::default();
+        }
         self.settings.shell = Some(shell);
         if crate::command_status::CommandSettings::of(&self.settings) != commands_before {
             self.resettle();

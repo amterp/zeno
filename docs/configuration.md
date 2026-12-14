@@ -1162,6 +1162,9 @@ restore before any window attaches. When Muster ran herdr, you had to learn
 that herdr existed and find its config file, and a `default_shell` set for your own terminal
 quietly decided what every Muster pane ran.
 
+When an SSH daemon cannot find the configured shell, new panes use that machine's default shell.
+The daemon records the missing command in its run log once for each configuration.
+
 `ssh_terminfo`, `ssh_env` and `sudo` are Ghostty's shell integration features of the same
 names, which every pane's shell gets, and they answer one problem: a program on another machine,
 or running as root, that has never heard of `xterm-ghostty`. `ssh_terminfo` has a pane's `ssh`

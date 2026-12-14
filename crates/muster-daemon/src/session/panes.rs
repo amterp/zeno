@@ -1,6 +1,8 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, RwLockWriteGuard};
 
 use muster_core::color::parse_color;
@@ -71,10 +73,17 @@ pub(crate) struct Starting {
     pub(super) home_instead: Option<PathBuf>,
     pub(super) argv: Vec<String>,
     pub(super) environment: Vec<(OsString, OsString)>,
+    pub(super) shell_fallback: Option<ShellFallback>,
     /// What a reopen brings back beyond what a create does.
     pub(super) reopening: Option<Box<Reopening>>,
     /// A first prompt for the agent `command` starts, held once the pane is open.
     pub(super) prompt: Option<String>,
+}
+
+#[derive(Debug)]
+pub(super) struct ShellFallback {
+    launch: Launched,
+    warned: Arc<AtomicBool>,
 }
 
 impl Starting {
@@ -159,7 +168,33 @@ impl Starting {
         self.start_in_cwd()
     }
 
-    fn start_in_cwd(&self) -> Started {
+    fn start_in_cwd(&mut self) -> Started {
+        let first = self.start_program();
+        if first.as_ref().is_err_and(|error| error.kind() == ErrorKind::NotFound)
+            && self.shell_fallback.is_some()
+            && self.cwd.is_dir()
+            && let Some(fallback) = self.shell_fallback.take()
+        {
+            let command = self.argv.first().cloned().unwrap_or_default();
+            (self.argv, self.environment) = fallback.launch;
+            let started = self.start_program();
+            if started.is_ok() && !fallback.warned.swap(true, Ordering::Relaxed) {
+                log::warn(
+                    "daemon.pane.shell_gone",
+                    fields! {
+                        "command" => command,
+                        "shell" => &self.argv[0],
+                        "impact" => "the pane starts with this machine's default shell",
+                        "check" => "whether [shell] command in config.toml exists on this SSH machine",
+                    },
+                );
+            }
+            return started.or(first);
+        }
+        first
+    }
+
+    fn start_program(&self) -> Started {
         let launch = Launch {
             argv: &self.argv,
             environment: &self.environment,
@@ -395,7 +430,17 @@ impl Session {
         let callsign = self.draw_callsign(given, Some(&cwd), &create.callsigns_elsewhere);
         let name = given.unwrap_or(&callsign);
         let which = spawn::Which { pane: &create.pane, name, callsign: &callsign };
-        let (argv, environment) = self.launch(which, create.command.as_deref(), &create.env);
+        let shell = self.settings.shell.clone().unwrap_or_default();
+        let command = create.command.as_deref();
+        let (argv, environment) = self.launch_with(&shell, which, command, &create.env);
+        let shell_fallback =
+            (shell.command.is_some() && spawn::ssh_daemon(&self.inherited)).then(|| {
+                let default = proto::Shell { command: None, ..shell };
+                ShellFallback {
+                    launch: self.launch_with(&default, which, command, &create.env),
+                    warned: Arc::clone(&self.warned_missing_shell),
+                }
+            });
 
         self.reserve_pane(&create.pane, &target, &callsign);
         Ok(Starting {
@@ -413,6 +458,7 @@ impl Session {
             home_instead: (!named).then(|| self.home.clone()),
             argv,
             environment,
+            shell_fallback,
             reopening: None,
             prompt: create.prompt,
         })
@@ -656,19 +702,7 @@ impl Session {
         }
     }
 
-    /// The program a pane starts, and its environment: the configured shell, running `command`
-    /// first when there is one.
-    fn launch(
-        &self,
-        which: spawn::Which<'_>,
-        command: Option<&str>,
-        requested: &HashMap<String, String>,
-    ) -> Launched {
-        let shell = self.settings.shell.clone().unwrap_or_default();
-        self.launch_with(&shell, which, command, requested)
-    }
-
-    /// As [`Session::launch`], under `shell` rather than the configured one.
+    /// The program a pane starts under `shell`, and its environment.
     pub(super) fn launch_with(
         &self,
         shell: &proto::Shell,
