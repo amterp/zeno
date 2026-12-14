@@ -2000,8 +2000,9 @@ over that window's arrangement file, so a last tab switch that never reached the
 next launch. A workspace that holds no window is filled from the files instead, which is how an install that
 predates the store gets one (Fencil: `workspace-sync-conflict-rule`).
 
-A window that opens here takes its tabs, chrome and frame from the daemon's account, but not whether it is open.
-The daemon still holds a reopened window as closed, so it is told the window is open before its account is applied.
+The daemon still holds a window as closed when somebody reopens it here, so it is told the window is open before
+its account of that window is applied. A window a launch brings back is not one of these: if it was closed at the
+daemon while Muster was not running, it is shut.
 
 A window the daemon holds that this install has never shown is taken into the record of holders below, closed, with
 an arrangement written from the daemon's account, and opened if the daemon has it open. That is how a window added

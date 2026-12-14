@@ -1302,6 +1302,35 @@ fn a_window_reopened_here_stays_open() {
     assert_eq!(tabs_of(&reopened, "window-2"), [second]);
 }
 
+/// A launch brings back the windows that were open when Muster ended, and one of them may have
+/// been closed at the daemon since.
+#[test]
+fn a_window_closed_at_the_daemon_while_muster_was_not_running_is_shut_at_launch() {
+    let turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let config = daemon.muster_config();
+    let (_first, second) = two_windows(&daemon, &config);
+    let mut control = daemon.connect();
+    quiet(&mut control);
+    drop(turn);
+
+    let _turn = quiet_session();
+    change(&mut control, Ask::SetOpen(ask::SetOpen { window_id: "window-2".into(), open: false }));
+    one_window(&daemon, &config);
+    quiet(&mut control);
+    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
+        state_path: arrangement(&daemon, "window-2").to_string_lossy().into_owned(),
+        ..OpenWindow::default()
+    }))));
+
+    let shut = |event: &event::Payload| matches!(event, event::Payload::ShutWindow(_));
+    until("the shell to be asked to shut it", || window_events("window-2", shut) == 1, String::new);
+    assert_ok(&answer(&in_window("window-2", request::Payload::CloseWindow(CloseWindow {}))));
+    let settled = quiet(&mut control);
+    assert!(!window(&settled, "window-2").open, "the launch undid a close made at the daemon");
+    assert_eq!(tabs_of(&settled, "window-2"), [second]);
+}
+
 fn window_events(window: &str, is: impl Fn(&event::Payload) -> bool) -> usize {
     EVENTS
         .lock()

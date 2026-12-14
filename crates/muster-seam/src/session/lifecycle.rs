@@ -479,6 +479,9 @@ pub(super) fn say_this_window_is_open(window: WindowId) {
         let followed = session.followed_or_attaching();
         session.holding.follow(followed);
         let me = session.windows[window].name.clone();
+        if session.holding.holders().window(&me).is_some_and(|row| row.pid == 0) {
+            workspace_sync::reopened(&mut session, &me);
+        }
         session.holding.open(&me, &answered, |tab| described.contains(tab));
     }
     // The daemons described their tabs before this window had said it was open, when it could

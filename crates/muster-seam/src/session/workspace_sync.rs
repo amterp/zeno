@@ -132,6 +132,9 @@ pub(super) struct Sync {
     /// opens between two settles sends nothing until it is one of these, so its arrangement
     /// file does not overwrite what the daemon holds for it.
     adopted: BTreeSet<WindowName>,
+    /// The windows somebody opened after closing them, until the daemon's account is applied to
+    /// them. That account may still have one closed, which its opening has overtaken.
+    reopened: BTreeSet<WindowName>,
     /// The steps last sent because the windows could not take the daemon's account whole, kept
     /// to notice a daemon that keeps saying the same thing back.
     unsettled: Vec<WorkspaceChange>,
@@ -675,6 +678,7 @@ pub(super) fn note_chrome(session: &mut Session, window: WindowId, presentation:
 pub(super) fn closed(session: &mut Session, window: &WindowName) {
     finish_close(session, window, true);
     session.workspace.adopted.remove(window);
+    session.workspace.reopened.remove(window);
     session.workspace.parts.remove(window);
 }
 
@@ -727,6 +731,12 @@ pub(super) fn owns(session: &Session, daemon: &DaemonId) -> bool {
 
 pub(super) fn await_close(session: &mut Session, window: WindowName, asked: CoreActionAsked) {
     session.workspace.close_answers.insert(window, asked);
+}
+
+/// Says somebody is opening a window that was closed, rather than a launch bringing back one
+/// that was open when Muster last ended, which the daemon may since have closed.
+pub(super) fn reopened(session: &mut Session, window: &WindowName) {
+    session.workspace.reopened.insert(window.clone());
 }
 
 pub(super) fn opened(session: &Session) {
@@ -837,16 +847,15 @@ fn account(session: &mut Session) -> Vec<WorkspaceWindow> {
     for (name, record) in &sync.records {
         let said = confirmed.and_then(|confirmed| confirmed.window(name));
         if open.contains(name) && said.is_some() && !sync.adopted.contains(name) {
-            // Opened since the last settle: what the daemon holds for it is applied first, all
-            // but whether it is open. The daemon may still have it closed, and applying that
-            // would shut the window that just opened.
+            // Opened since the last settle: what the daemon holds for it is applied first.
             waiting = true;
-            to.extend(
-                sync.mirrored
-                    .iter()
-                    .find(|mirrored| &mirrored.name == name)
-                    .map(|mirrored| WorkspaceWindow { open: true, ..mirrored.clone() }),
-            );
+            let mut held = sync.mirrored.iter().find(|mirrored| &mirrored.name == name).cloned();
+            if let Some(held) = &mut held
+                && sync.reopened.contains(name)
+            {
+                held.open = true;
+            }
+            to.extend(held);
         } else {
             if open.contains(name) && said.is_none() {
                 // A window the daemon first hears of from here has nothing there to take.
@@ -1284,6 +1293,7 @@ fn take_account(session: &mut Session) {
     sync.taken = true;
     sync.known = rows;
     sync.known.extend(open.iter().cloned());
+    sync.reopened.retain(|name| !open.contains(name));
     sync.adopted = open;
     sync.mirrored.clone_from(&confirmed.windows);
 }
