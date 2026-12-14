@@ -91,6 +91,9 @@ struct Known {
     panes: BTreeMap<String, api::Pane>,
     /// Reopenable panes, newest last, with the placement their plugin settings used.
     closed: VecDeque<PanePlacement>,
+    /// Whether the far daemon reports pane lifecycle (`reopenable_panes` / `pane_forgotten`, API
+    /// 0.11+). When false, plugins cannot learn when a closed pane is forgotten later.
+    reports_lifecycle: bool,
     /// The feed whose news is taken, while one is.
     feed: Option<Taken>,
 }
@@ -349,6 +352,17 @@ impl Known {
                     None,
                 ));
             }
+            if !self.reports_lifecycle
+                && let Some(feed) = hub.plugin_feed()
+                && feed.wants(Kind::PaneForgotten)
+            {
+                let observation = Observation::new(
+                    Kind::PaneForgotten,
+                    Subject::Pane(pane.to_string()),
+                    crate::clock::now_ms(),
+                );
+                feed.push(Observation { owned: false, ..observation });
+            }
             if reopenable != Some(false) {
                 if self.closed.len() == CLOSED_REMEMBERED {
                     self.closed.pop_front();
@@ -463,6 +477,7 @@ impl Linked {
             unreachable_since_ms: None,
             panes: BTreeMap::new(),
             closed: VecDeque::new(),
+            reports_lifecycle: false,
             feed: None,
         });
         if held.feed.is_some() {
@@ -535,6 +550,7 @@ impl Linked {
             .collect();
         let gone: Vec<String> =
             held.panes.keys().filter(|pane| !panes.contains_key(*pane)).cloned().collect();
+        held.reports_lifecycle = snapshot.reopenable_panes.is_some();
         let reopenable = snapshot.reopenable_panes.map(|list| {
             let excess = list.panes.len().saturating_sub(CLOSED_REMEMBERED);
             list.panes
@@ -1670,6 +1686,85 @@ mod tests {
                 other => panic!("expected PaneForgotten(p1), got {other:?}"),
             }
         }
+    }
+
+    #[test]
+    fn closing_a_pane_on_an_older_daemon_without_lifecycle_tells_plugins_it_is_forgotten() {
+        use api::event::Event;
+        use muster_lua::host::{Kind, Wanted};
+
+        let (hub, linked) = (hub(), Linked::default());
+        let feed = Arc::new(crate::plugins::Feed::new());
+        let mut wanted = Wanted::NONE;
+        wanted.add(Kind::PaneClosed);
+        wanted.add(Kind::PaneForgotten);
+        feed.set_wanted(wanted);
+        hub.set_plugin_feed(Arc::clone(&feed));
+
+        // Older daemon (pre-0.11): snapshot has no `reopenable_panes`.
+        let feeding = linked.claim(&hub, far(1), Arc::new(Nowhere), peer(), 5, None).unwrap();
+        caught_up(
+            &linked,
+            &hub,
+            &feeding,
+            vec![pane("old", api::PaneState::Idle)],
+            None,
+            api::SourceState::Current,
+            6,
+        );
+        linked.heard(
+            &hub,
+            &feeding,
+            api::Event {
+                source: Some(far_source(1)),
+                event: Some(Event::PaneClosed(api::PaneClosed {
+                    pane: "old".into(),
+                    reopenable: None,
+                })),
+                ..api::Event::default()
+            },
+            None,
+            7,
+        );
+        let events = feed.take(8);
+        assert!(
+            events.iter().any(|ev| ev.kind == Kind::PaneForgotten),
+            "older daemon close should tell plugins the pane is forgotten: {events:?}"
+        );
+
+        // Current daemon (API 0.11+): snapshot has `reopenable_panes`, so `reopenable: None`
+        // (e.g. daemon stopping) must not emit `PaneForgotten`.
+        linked.caught_up(
+            &hub,
+            &feeding,
+            api::Snapshot {
+                panes: vec![pane("cur", api::PaneState::Idle)],
+                reopenable_panes: Some(api::ReopenablePanes { panes: vec![] }),
+                ..api::Snapshot::default()
+            },
+            api::SourceState::Current,
+            8,
+        );
+        let _ = feed.take(16);
+        linked.heard(
+            &hub,
+            &feeding,
+            api::Event {
+                source: Some(far_source(1)),
+                event: Some(Event::PaneClosed(api::PaneClosed {
+                    pane: "cur".into(),
+                    reopenable: None,
+                })),
+                ..api::Event::default()
+            },
+            None,
+            9,
+        );
+        let events = feed.take(8);
+        assert!(
+            events.iter().all(|ev| ev.kind != Kind::PaneForgotten),
+            "current daemon close with reopenable: None must not emit PaneForgotten: {events:?}"
+        );
     }
 
     #[test]

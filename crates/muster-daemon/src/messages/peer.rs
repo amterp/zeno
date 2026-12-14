@@ -37,6 +37,10 @@ use crate::clock::{self, now_ms};
 use crate::session::{Reply, Shared};
 use crate::settle;
 
+/// How long a peer call to read a far canvas may wait in total (write + reply), since it runs on
+/// the plugin thread.
+const CANVAS_READ: Duration = Duration::from_secs(2);
+
 /// How long a call waits for its reply before the link counts as down for it.
 const CALLING: Duration = Duration::from_secs(5);
 
@@ -279,7 +283,13 @@ impl Link {
         patience: Duration,
     ) -> Result<(Replied, Callsigns), Failed> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        self.call_as(id, call, called, Some(patience), None)
+        self.call_as(id, call, called, Some(patience), true, None)
+    }
+
+    /// Like [`Self::call`], with one total deadline across writing the call and reading its reply.
+    fn call_within(&self, call: Called, total: Duration) -> Result<(Replied, Callsigns), Failed> {
+        let id = self.next.fetch_add(1, Ordering::Relaxed);
+        self.call_as(id, call, Callsigns::new(), Some(total), false, None)
     }
 
     fn call_as(
@@ -288,6 +298,7 @@ impl Link {
         call: Called,
         called: Callsigns,
         patience: Option<Duration>,
+        reset_on_write: bool,
         hung_up: Option<&dyn Fn() -> bool>,
     ) -> Result<(Replied, Callsigns), Failed> {
         let (told, progress) = mpsc::channel();
@@ -304,7 +315,11 @@ impl Link {
                 (left, _) => left.unwrap_or(LOOK_UP).min(LOOK_UP),
             };
             match progress.recv_timeout(wait) {
-                Ok(Progress::Written) => late_at = until(),
+                Ok(Progress::Written) => {
+                    if reset_on_write {
+                        late_at = until();
+                    }
+                }
                 Ok(Progress::Replied(replied)) => {
                     let proto::PeerReply { reply, called, .. } = *replied;
                     return reply
@@ -371,7 +386,7 @@ impl Link {
         hung_up: &dyn Fn() -> bool,
     ) -> Result<Replied, Failed> {
         let id = self.next.fetch_add(1, Ordering::Relaxed);
-        let answered = self.call_as(id, call, Callsigns::new(), patience, Some(hung_up));
+        let answered = self.call_as(id, call, Callsigns::new(), patience, true, Some(hung_up));
         if let Err(Failed::Unanswered(_)) = &answered {
             self.queue(Frame::Cancel(proto::Cancel { id }), None);
         }
@@ -1432,7 +1447,7 @@ pub(crate) fn read_canvas(
         return Err(Reason::PeerTooOld);
     }
     let asked = proto::peer_call::ReadCanvas { pane: pane.to_string() };
-    match link.call(Called::ReadCanvas(asked), Callsigns::new(), CALLING) {
+    match link.call_within(Called::ReadCanvas(asked), CANVAS_READ) {
         Ok((Replied::CanvasRead(read), _)) => Ok(*read),
         Ok((Replied::Refused(refused), _)) => Err(match refused.code.as_str() {
             "no_pane" => Reason::NoPane,

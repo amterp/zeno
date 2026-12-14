@@ -1235,9 +1235,10 @@ The verbs after `ring` are functions that take the pane as a record, an id or a 
 
 `muster.canvas.read(pane)` is a read and no verb: it takes no operation and no guards, and returns
 the document as it was last written, with its `revision`, `kind`, `body` and `title`, and an
-image's `image_type`. It returns nil and a reason for a pane with no canvas to read: `no_pane`,
-`cannot` for a pane that holds no canvas, `unreachable` when its machine's link is down, and
-`peer_too_old` when the machine's daemon is too old to serve it.
+image's `image_type`. A read of a canvas on another machine uses a short bounded peer timeout
+(2 seconds total across send and reply). It returns nil and a reason for a pane with no canvas to
+read: `no_pane`, `cannot` for a pane that holds no canvas, `unreachable` when its machine's link is
+down or times out, and `peer_too_old` when the machine's daemon is too old to serve it.
 
 `muster.retry` is gone, and with it the re-delivery of an ending that was already heard.
 
