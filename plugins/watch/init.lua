@@ -2,6 +2,7 @@ local watches = {}
 local conditions = {}
 local badges = {}
 local pane_watches = {}
+local pid_handles = {}
 local poll_timers = {}
 local timeout_timers = {}
 local link_timers = {}
@@ -223,14 +224,14 @@ local function add(ctx)
   local life, err = lifetime(ctx)
   if not life then return refuse(err) end
   local condition, details
-  for _, kind in ipairs({ "pane", "every", "stream" }) do
+  for _, kind in ipairs({ "pid", "pane", "every", "stream" }) do
     if conditions[kind] then
       local requested, invalid = conditions[kind].parse(ctx)
       if invalid then return refuse(invalid) end
       if requested then condition, details = kind, requested break end
     end
   end
-  if not condition then return refuse("choose a condition with --pane or --cmd") end
+  if not condition then return refuse("choose a condition with --pane, --pid, or --cmd") end
   local full = capacity(life.owner)
   if full then return refuse(full) end
 
@@ -472,6 +473,55 @@ muster.on({ "machine.changed", "config.changed", "resync" }, { scope = "all" }, 
   end
 end)
 
+local function start_pid(watch, resumed)
+  local details = watch.details
+  local handle, info = muster.proc.watch_pid(details.pid, {
+    expected_start_time_ns = details.start_time_ns,
+    on_exit = function(result)
+      if watches[watch.id] ~= watch or not active(watch) or expire(watch) then return end
+      local description = details.description
+      if result.reason == "pid_reused" then
+        finish(watch, "failed", "failed: " .. description .. " (pid_reused)")
+      else
+        local note = resumed and result.already_gone and " (gone_during_restart)" or ""
+        finish(watch, "done", "matched " .. description .. note)
+      end
+    end,
+  })
+  if not handle then
+    return "could not watch " .. details.description .. " (" .. (info.error or info.reason) .. ")"
+  end
+  pid_handles[watch.id] = handle
+  if not resumed then
+    details.start_time_ns = info.start_time_ns
+    local saved, reason = persist(watch)
+    if not saved then return "could not save PID identity for " .. watch.id .. " (" .. reason .. ")" end
+  end
+end
+
+conditions.pid = {
+  parse = function(ctx)
+    local pid = ctx.flags.pid
+    if not pid then return end
+    if pid <= 0 or pid > 2147483647 then return nil, "--pid requires a positive process ID" end
+    if #ctx.flags.pane > 0 or ctx.flags.cmd or ctx.flags.every or ctx.flags.match
+      or ctx.flags["on-line"] or ctx.flags.once or ctx.flags.throttle then
+      return nil, "--pid cannot be combined with another condition"
+    end
+    return { pid = pid, description = "PID " .. pid .. " exit" }
+  end,
+  start = start_pid,
+  resume = function(watch)
+    local failed = start_pid(watch, true)
+    if failed then finish(watch, "failed", "failed: " .. failed) end
+  end,
+  stop = function(watch)
+    local handle = pid_handles[watch.id]
+    if handle then handle:stop() end
+    pid_handles[watch.id] = nil
+  end,
+}
+
 local function poll_condition(ctx)
   local flags = ctx.flags
   if not flags.every then return end
@@ -636,6 +686,7 @@ local add_flags = {
   pane = { type = "pane", repeatable = true, help = "Watch this pane. Repeat to require each pane to match." },
   ["until"] = { type = "string", help = "Comma-separated states accepted for each watched pane." },
   ["fail-on-close"] = { type = "bool", help = "Fail as soon as a watched pane closes." },
+  pid = { type = "int", help = "Watch this process ID until it exits." },
   cmd = { type = "string", help = "Shell command to monitor." },
   every = { type = "duration", help = "Repeat a command check after this duration." },
   match = { type = "string", help = "Match a stdout line with a Rust regex." },
