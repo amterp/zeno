@@ -65,6 +65,14 @@ fn relative_cwd_for_a_named_pane_is_only_accepted_on_the_callers_machine() {
         assert_eq!(refused.code, 1, "target {pane}: {}{}", refused.out, refused.errors);
         assert!(refused.errors.contains("absolute path"), "{}", refused.errors);
     }
+    let helper = run(&["pane", "new", "--helper-of", "on_ssh", "--cwd", "."], &here);
+    assert_eq!(helper.code, 1, "{}{}", helper.out, helper.errors);
+    assert!(helper.errors.contains("absolute path"), "{}", helper.errors);
+    let focused = run(&["focus", "on_ssh"], &here);
+    assert_eq!(focused.code, 0, "{}", focused.errors);
+    let implicit = run(&["pane", "new", "--cwd", "."], &here[..1]);
+    assert_eq!(implicit.code, 1, "{}{}", implicit.out, implicit.errors);
+    assert!(implicit.errors.contains("absolute path"), "{}", implicit.errors);
     assert_eq!(snapshot(&mut near.connect()).panes.len(), 1);
     assert_eq!(snapshot(&mut far.connect()).panes.len(), 1);
 
