@@ -6,10 +6,11 @@
 
 use muster::proto::set_window_float::{Change, Tile};
 use muster::proto::{
-    ClosePane, CloseWindow, CreateTab, FloatPlacement, FloatingBounds, FocusPane, OpenWindow,
-    ReadPane, Request, Response, RunAction, SearchOmniBar, SendText, SetFloatingPane, SetTabColor,
-    SetWindowFloat, ShowHelpers, SplitPane, TerminalLinkClick, request, response,
-    set_floating_pane, terminal_link_click, view_tree,
+    ClosePane, CloseWindow, CopyGridInfo, CopyModeStep, CreateTab, FloatPlacement, FloatingBounds,
+    FocusPane, OpenWindow, ReadPane, Request, Response, RunAction, SearchOmniBar, SendText,
+    SetFloatingPane, SetTabColor, SetWindowFloat, ShowHelpers, SplitPane, TerminalLinkClick,
+    copy_mode_result, copy_mode_step, request, response, set_floating_pane, terminal_link_click,
+    view_tree,
 };
 use muster::testing::assert_ok;
 use muster_daemon_proto as daemon_proto;
@@ -158,6 +159,44 @@ fn a_pane_floated_over_its_window_stays_drawn_across_a_tab_switch() {
     assert_ne!(keyboard_in("window-1"), Some(pane.clone()), "the tab gone to took no keys");
     assert!(!tiled("window-1").contains(&pane), "the pane is in no tab's tree");
     assert_eq!(listed("window-1").len(), 2);
+}
+
+/// Whether copy mode is on in a pane after one step of it.
+fn copying(window: &str, pane: &str, kind: copy_mode_step::Kind) -> bool {
+    let grid = CopyGridInfo { cols: 80, rows: 24, total_rows: 24, ..CopyGridInfo::default() };
+    let stepped = answer(&in_window(
+        window,
+        request::Payload::CopyModeStep(CopyModeStep {
+            pane_id: pane.to_string(),
+            grid: Some(grid),
+            kind: Some(kind),
+            ..CopyModeStep::default()
+        }),
+    ));
+    let Some(response::Payload::CopyModeResult(result)) = stepped.payload else {
+        panic!("a copy-mode step was answered {stepped:?}")
+    };
+    matches!(result.outcome, Some(copy_mode_result::Outcome::Effect(effect)) if effect.active)
+}
+
+#[test]
+fn a_pane_floating_over_its_window_stays_in_copy_mode_while_it_is_moved() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    one_window(&daemon, &daemon.muster_config());
+    let pane = a_floating_pane("window-1");
+    let placed = floating("window-1");
+    assert!(copying("window-1", &pane, copy_mode_step::Kind::Enter(true)));
+
+    assert_ok(&set("window-1", "", &pane, Change::Float(bounds(0.3))));
+    until(
+        "the pane to be drawn where it was moved",
+        || floating("window-1") != placed,
+        String::new,
+    );
+
+    let sync = copy_mode_step::Kind::SyncClampToViewport(false);
+    assert!(copying("window-1", &pane, sync), "moving the pane ended its copy mode");
 }
 
 /// What the daemon keeps of the floats over a window: each pane, and the machine it names.

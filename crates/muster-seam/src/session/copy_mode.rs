@@ -120,6 +120,7 @@ pub(crate) fn prune(session: &Session) {
         if !session.windows.iter().any(|(id, w)| id == entry.window && w.is_open()) {
             return false;
         }
+        let floats_over = session.window_floating(key);
         let Some(backend) = session.backends.get(&key.daemon) else {
             return false;
         };
@@ -133,7 +134,8 @@ pub(crate) fn prune(session: &Session) {
         if pane.kind.canvas().is_some() {
             return false;
         }
-        session.window_holding(&pane.tab) == Some(entry.window)
+        // A pane floating over a window is kept in a tab that no window holds.
+        floats_over.or_else(|| session.window_holding(&pane.tab)) == Some(entry.window)
     });
 }
 
