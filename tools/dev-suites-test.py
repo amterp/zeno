@@ -36,7 +36,7 @@ COMMAND_STUB = """\
 #!/bin/sh
 echo "$(basename "$0") $*" >> ran.txt
 case "$*" in
-  *--ignored) ;;
+  *--ignored) [ "$FAILING" != "an ignored test" ] || echo "an_ignored_test: test" ;;
   *list*) [ "$FAILING" = "no tests" ] || echo "a_test: test" ;;
 esac
 case ",$FAILING," in
@@ -164,8 +164,9 @@ def skip_rust_suite_runs_doc_tests_and_swift_without_run_tests():
     expect("run-swift-tests" in ran.ran, ran)
 
 
-def chosen(*rust, modules=(), swift=False, gate=()):
-    return {"base": "0123456", "rust": list(rust), "modules": list(modules), "swift": swift, "gate": list(gate)}
+def chosen(*rust, modules=(), swift=False, gate=(), count_skipped=False):
+    return {"base": "0123456", "rust": list(rust), "modules": list(modules), "swift": swift, "gate": list(gate),
+            "count_skipped": count_skipped}
 
 
 # Neither a suite nor one of the gate's own tests, so every --changed runs them.
@@ -195,6 +196,17 @@ def a_changed_run_that_chose_no_suite_runs_none():
     expect(ran.code == 0 and ran.ran == ALWAYS, ran)
 
 
+def a_changed_run_counts_the_skipped_tests_when_they_may_differ():
+    count = "cargo test --workspace -- --list --ignored"
+    ran = Ran(chosen=chosen("muster-cli", count_skipped=True))
+    expect(ran.code == 0 and ran.ran == [*ALWAYS, count, "run-tests --package=muster-cli"], ran)
+    ran = Ran("an ignored test", chosen=chosen("muster-cli", count_skipped=True))
+    expect(ran.code == 1 and "failed: the check on skipped Rust tests" in ran.verdict, ran)
+    expect("an_ignored_test" in ran.stderr and "run-tests --package=muster-cli" in ran.ran, ran)
+    ran = Ran(count, chosen=chosen(count_skipped=True))
+    expect(ran.code == 1 and "failed: Rust test discovery" in ran.verdict, ran)
+
+
 CHECKS = [
     a_green_phase_goes_on,
     a_red_rust_suite_still_runs_the_swift_suite,
@@ -207,6 +219,7 @@ CHECKS = [
     a_changed_run_runs_the_packages_chosen,
     a_changed_run_runs_swift_and_the_gates_own_tests_when_chosen,
     a_changed_run_that_chose_no_suite_runs_none,
+    a_changed_run_counts_the_skipped_tests_when_they_may_differ,
 ]
 
 

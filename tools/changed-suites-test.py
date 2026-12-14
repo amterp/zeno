@@ -197,26 +197,66 @@ def every_tracked_file_has_a_place():
     assert unplaced == [], f"add these to the tables in tools/changed-suites.py: {unplaced}"
 
 
+def git(repo, *arguments):
+    subprocess.run(
+        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", "-c", "commit.gpgsign=false", *arguments],
+        cwd=repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def a_change_to_what_is_skipped_has_it_counted():
+    ran = "#[test]\nfn it_runs() {}\n" * 10
+    skipped = f'{ran}#[test]\n#[ignore = "needs a devenv"]\nfn it_waits() {{}}\n'
+    suites = 'SKIPPED_SUITES = [\n    { "suite": "a", "skipped": 1 },\n]\n'
+
+    def differs(change):
+        with tempfile.TemporaryDirectory(prefix="muster-changed-skips-") as directory:
+            repo = Path(directory)
+            git(repo, "init", "-b", "main")
+            for name, source in {"ran.rs": ran, "skipped.rs": skipped, "dev": suites, "notes.md": ran}.items():
+                (repo / name).write_text(source)
+            git(repo, "add", ".")
+            git(repo, "commit", "-m", "base")
+            change(repo)
+            return changed.skips_may_differ(repo, "HEAD")
+
+    def writes(name, source):
+        return lambda repo: (repo / name).write_text(source)
+
+    for skips in (
+        "#[ignore]\n", "    #[ignore = \"slow\"]\n", "#[cfg_attr(target_os = \"linux\", ignore)]\n",
+        "#[cfg_attr(\n    not(target_os = \"macos\"),\n    ignore = \"slow\"\n)]\n",
+        "/// ```ignore\n", "//! ```rust,ignore\n",
+    ):
+        assert differs(writes("ran.rs", ran + skips)), skips
+        assert differs(writes("new.rs", skips)), f"{skips} in a new file"
+    assert differs(writes("skipped.rs", ran)), "removed"
+    assert differs(lambda repo: (repo / "skipped.rs").unlink()), "removed with its file"
+    assert differs(writes("dev", suites.replace("1", "2"))), "the count"
+
+    assert not differs(lambda repo: None)
+    assert not differs(lambda repo: git(repo, "mv", "skipped.rs", "moved.rs")), "moved whole"
+    assert not differs(writes("skipped.rs", skipped + ran)), "beside one that stays"
+    assert not differs(writes("dev", suites + "build = true\n")), "elsewhere in ./dev"
+    assert not differs(writes("notes.md", "#[ignore]\n")), "in prose"
+    for says in (
+        "// Uses `#[ignore]` to stay there.\n", "//! Its `#[ignore]` keeps it there.\n", "let ignored = ignore(1);\n",
+    ):
+        assert not differs(writes("ran.rs", ran + says)), says
+
+
 def what_changed_is_committed_uncommitted_and_new_files():
     with tempfile.TemporaryDirectory(prefix="muster-changed-suites-") as directory:
         repo = Path(directory)
-
-        def git(*arguments):
-            subprocess.run(
-                ["git", "-c", "user.name=t", "-c", "user.email=t@example.com",
-                 "-c", "commit.gpgsign=false", *arguments],
-                cwd=repo, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-        git("init", "-b", "main")
+        git(repo, "init", "-b", "main")
         for name in ("kept", "edited", "moved", "gone"):
             (repo / name).write_text(f"{name}\n" * 20)
-        git("add", ".")
-        git("commit", "-m", "base")
-        git("checkout", "-b", "work")
+        git(repo, "add", ".")
+        git(repo, "commit", "-m", "base")
+        git(repo, "checkout", "-b", "work")
         (repo / "committed").write_text("new\n")
-        git("mv", "moved", "elsewhere")
-        git("add", ".")
-        git("commit", "-m", "work")
+        git(repo, "mv", "moved", "elsewhere")
+        git(repo, "add", ".")
+        git(repo, "commit", "-m", "work")
         (repo / "edited").write_text("edited since\n")
         (repo / "gone").unlink()
         (repo / "untracked").write_text("new\n")
@@ -245,6 +285,7 @@ CHECKS = [
     choosing_nothing_for_a_real_change_is_refused,
     every_tracked_file_has_a_place,
     what_changed_is_committed_uncommitted_and_new_files,
+    a_change_to_what_is_skipped_has_it_counted,
 ]
 
 

@@ -61,6 +61,14 @@ READS_MODULES = "migration"
 SWIFT_SUITE = "Swift"
 # The shell is a Swift program around this crate's library.
 SHELL_LINKS = "muster-seam"
+# What has `cargo test` skip a test: an attribute, outside a comment and perhaps under a condition
+# that rustfmt broke over lines, or a doc example marked `ignore`.
+SKIPS_A_TEST = re.compile(
+    r"^(?!\s*//).*(?:#\[\s*ignore\b|\bcfg_attr\b.*\bignore\b)"
+    r"|^\s*ignore\s*(?:=|,|\)|$)"
+    r"|^\s*//[/!]\s*(?:```|~~~).*\bignore\b")
+# How many tests are expected to be skipped, in a row of ./dev's SKIPPED_SUITES.
+COUNTS_SKIPPED = re.compile(r'"skipped":')
 
 
 class Refused(Exception):
@@ -300,7 +308,23 @@ def changed_files(repo, base):
     return {*changed, *new}
 
 
-def explain(selection, modules, workspace, base):
+def skips_may_differ(repo, base):
+    """Whether the change added or removed a line that skips a test, or one of ./dev's counts of them.
+
+    A file moved whole skips what it did, so only the lines that a move changed are read.
+    """
+    def changed_lines(*paths):
+        diff = output(repo, "git", "diff", "--find-renames", "--unified=0", "--no-color", "--no-ext-diff",
+                      base, "--", *paths)
+        return [line[1:] for line in diff.splitlines() if line.startswith(("+", "-"))]
+
+    rust = changed_lines("*.rs")
+    for path in output(repo, "git", "ls-files", "--others", "--exclude-standard", "--", "*.rs").splitlines():
+        rust += (repo / path).read_text(errors="replace").splitlines()
+    return any(map(SKIPS_A_TEST.search, rust)) or any(map(COUNTS_SKIPPED.search, changed_lines("dev")))
+
+
+def explain(selection, modules, count_skipped, workspace, base):
     count = len(selection.files)
     lines = [f"{count} file{'' if count == 1 else 's'} changed since {base[:9]}"]
     chosen = selection.suites()
@@ -308,6 +332,8 @@ def explain(selection, modules, workspace, base):
     lines += [f"  run   {suite:<{width}}  {why}" for suite, why in chosen.items()]
     if modules:
         lines.append(f"  of {IN_PART}, only {', '.join(modules)}: no other module can use what changed")
+    if count_skipped:
+        lines.append("  count the skipped Rust tests: an ignored one, or a count of them in ./dev, changed")
     every = [*sorted(workspace.directories), SWIFT_SUITE, *(Path(test).name for test in GATE_TESTS)]
     skipped = [suite for suite in every if suite not in chosen]
     if skipped:
@@ -328,17 +354,19 @@ def main():
         selection.check()
         modules = modules_alone(workspace, selection.files,
                                 lambda path: (REPO / path).read_text(errors="replace"))
+        count_skipped = skips_may_differ(REPO, base)
     except subprocess.CalledProcessError as failed:
         sys.exit(f"{' '.join(failed.cmd)} failed, so what changed is unknown. Name a commit with --since.")
     except Refused as refused:
         sys.exit(str(refused))
-    print(explain(selection, modules, workspace, base), file=sys.stderr)
+    print(explain(selection, modules, count_skipped, workspace, base), file=sys.stderr)
     print(json.dumps({
         "base": base[:9],
         "rust": sorted(selection.rust),
         "modules": [f"{IN_PART}::{module}" for module in modules],
         "swift": selection.swift is not None,
         "gate": list(selection.gate),
+        "count_skipped": count_skipped,
     }))
 
 

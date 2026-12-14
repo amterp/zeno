@@ -746,8 +746,9 @@ fn check_skipped(language, skipped, found, cure):
 
 // What --changed chose to run (tools/changed-suites.py), having printed why: `rust`, the packages
 // whose tests run; `modules`, when only some modules of a test binary run, which; `swift`, whether that
-// suite does; `gate`, the tests of the gate's own tools that run; and `base`, the commit the change is
-// measured from. Ends the run when it cannot choose.
+// suite does; `gate`, the tests of the gate's own tools that run; `count_skipped`, whether the change can
+// have altered how many Rust tests are skipped; and `base`, the commit the change is measured from. Ends
+// the run when it cannot choose.
 fn choose_suites(since):
     from = since == "" ? [] : ["--since", since]
     stdout, code = quiet $`python3 tools/changed-suites.py {from}` catch:
@@ -765,6 +766,9 @@ fn run_suites(chosen, skip_rust_suite):
     failed = check_tree(chosen == null ? null : chosen.gate)
     if chosen == null:
         return failed + run_rust_suite(skip_rust_suite) + run_swift_suite()
+    // Only then, because listing the skipped tests compiles every crate's.
+    if chosen.count_skipped:
+        failed += count_skipped_rust()
     if len(chosen.rust) > 0:
         packages = chosen.rust.map(fn(package) "--package={package}")
         failed += run_rust_tests(packages + chosen.modules.map(fn(module) "--module={module}"))
@@ -837,24 +841,25 @@ fn run_rust_suite(skip_rust_suite):
 
     print(dim("{len(rust_tests)} Rust test(s) discovered"))
 
-    // What the run below will leave out, asked before it runs rather than counted after.
-    // `--list --ignored` names exactly the tests `cargo test` will skip, so this needs no
-    // parsing of a streaming run and the run keeps printing as it goes.
-    failed = []
-    stdout, stderr, code = $`python3 tools/test_environment.py cargo test --workspace -- --list --ignored` catch:
-        print_err(red("Rust could not say which tests it will skip."))
-        print_err(stderr.trim())
-        failed += ["Rust test discovery"]
-    if code == 0:
-        rust_ignored = stdout.split_lines().filter(fn(line) line.ends_with(": test"))
-        failed += check_skipped("Rust", len(rust_ignored), rust_ignored,
-            "Add or remove the row in SKIPPED_SUITES above, or take the #[ignore] off. Try: cargo test --workspace -- --list --ignored")
+    failed = count_skipped_rust()
     if skip_rust_suite:
         mark("test: Rust doc")
         $`python3 tools/test_environment.py cargo test --workspace --doc --no-fail-fast` catch:
             failed += ["the Rust doc tests"]
         return failed
     return failed + run_rust_tests([])
+
+// What a run of every Rust test leaves out, asked before it runs rather than counted after.
+// `--list --ignored` names exactly the tests `cargo test` will skip, so this needs no
+// parsing of a streaming run and the run keeps printing as it goes.
+fn count_skipped_rust():
+    stdout, stderr, code = $`python3 tools/test_environment.py cargo test --workspace -- --list --ignored` catch:
+        print_err(red("Rust could not say which tests it will skip."))
+        print_err(stderr.trim())
+        return ["Rust test discovery"]
+    rust_ignored = stdout.split_lines().filter(fn(line) line.ends_with(": test"))
+    return check_skipped("Rust", len(rust_ignored), rust_ignored,
+        "Add or remove the row in SKIPPED_SUITES above, or take the #[ignore] off. Try: cargo test --workspace -- --list --ignored")
 
 // The Rust tests, or the ones that `narrowed`, arguments for tools/run-tests.py, leaves.
 fn run_rust_tests(narrowed):

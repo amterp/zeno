@@ -408,7 +408,9 @@ Muster's principles, adapted to that evidence:
   It never guesses. A changed file that nothing covers is refused, and the gate fails if any file in the repository is
   like that. A change of nothing but prose no suite reads, such as this file, passes after style and lint. It builds
   and lints every crate, since cargo repeats only what changed, and leaves out the Linux builds, the app, and the checks
-  that no suite has quietly lost its tests.
+  that no suite has quietly lost its tests. One of those checks holds the number of skipped Rust tests to
+  `SKIPPED_SUITES` in `dev`. `--changed` runs it when the change adds or removes an `#[ignore]`, an `ignore` doc example
+  or a count in that table, and otherwise not, since listing the skipped tests compiles every crate's.
 
   **An unformatted commit is refused when it is made.** Two gates in the 0.31.0 build failed at their style step, and
   each cost a whole gate's wait. So `./dev` installs a pre-commit hook, `tools/pre-commit`, which formats what is
