@@ -43,8 +43,16 @@ pub(crate) fn pane_in_part(window: WindowId, daemon: &DaemonId, tab: &TabId) -> 
 
 /// The pane this window's keyboard feeds, named.
 pub(crate) fn focused_pane(window: WindowId) -> Option<PaneId> {
+    poison::lock(&SESSION, "session").keyboard_key(window).map(|key| key.pane)
+}
+
+/// The pane the keyboard is on in the tab this window shows, with its machine: the tab's own
+/// pane even while the keyboard is on a pane floating over the window, which is in no tab of
+/// it. What a request about "the tab the keyboard is in" means.
+pub(crate) fn keyboard_in_tab(window: WindowId) -> Option<(DaemonId, PaneId)> {
     let session = poison::lock(&SESSION, "session");
-    session.windows[window].composition.focused_region()?.pane.clone()
+    let region = session.windows[window].composition.focused_region()?;
+    Some((region.daemon.clone(), region.pane.clone()?))
 }
 
 /// Which daemon holds the pane Muster calls this, if any followed one does.
@@ -84,6 +92,9 @@ pub(crate) fn window_name(window: WindowId) -> String {
 /// say.
 pub(crate) fn focused_daemon(window: WindowId) -> Option<DaemonId> {
     let session = poison::lock(&SESSION, "session");
+    if let Some(float) = session.windows[window].float_with_keyboard() {
+        return Some(float.daemon.clone());
+    }
     session.windows[window].composition.focused_region().map(|region| region.daemon.clone())
 }
 
@@ -103,6 +114,10 @@ pub(crate) fn focused_daemon(window: WindowId) -> Option<DaemonId> {
 /// requests land is this window's to decide.
 pub(crate) fn focused_pane_on(window: WindowId, daemon: &DaemonId) -> Option<PaneId> {
     let session = poison::lock(&SESSION, "session");
+    let floating = session.windows[window].float_with_keyboard();
+    if let Some(float) = floating.filter(|float| &float.daemon == daemon) {
+        return Some(float.pane.clone());
+    }
     let on_screen = session.windows[window]
         .composition
         .focused_region()

@@ -861,6 +861,7 @@ public enum SidebarModel {
           pane, in: "", agent: agents[pane.key] ?? "unknown", now: now, presses: (0, 0),
           onScreen: pane.onScreen, hasKeyboard: pane.key == keyboard,
           machine: mark(pane.key.daemon), member: members.contains(pane.key)))
+      appendHelpers(of: pane)
     }
     for machine in roster.machines where machine.worthDrawing {
       rows.append(

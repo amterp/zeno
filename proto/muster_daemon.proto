@@ -3770,7 +3770,8 @@ message WindowFloatRequest {
 
   // Has a pane float over a window. It moves into a hidden tab of its own, remembering where it
   // was. ALREADY_SO when it floats over that window at that rev. REFUSED when `rev` is not above
-  // the pane's own, for the quick terminal, and for a pane in a tab that spans machines.
+  // the pane's own, and for the quick terminal. A pane in a tab that spans machines is lifted
+  // out of it as hiding it would, and goes back to a tab of its own.
   message Float {
     string pane = 1;
     string workstation_daemon = 2;

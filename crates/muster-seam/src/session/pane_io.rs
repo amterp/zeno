@@ -1184,11 +1184,7 @@ pub(crate) fn reset_pane_input(settings: &PaneInputSettings) {
 pub(crate) fn adjust_font_size(window: WindowId, change: FontSizeChange) -> Result<(), String> {
     let (pane, offset) = {
         let mut session = poison::lock(&SESSION, "session");
-        let Some(region) = session.windows[window].composition.focused_region() else {
-            return Err(no_pane_to_size());
-        };
-        let Some(pane) = region.pane.clone() else { return Err(no_pane_to_size()) };
-        let pane = PaneKey::new(&region.daemon, &pane);
+        let Some(pane) = session.keyboard_key(window) else { return Err(no_pane_to_size()) };
         let offset = session.font_sizes.adjust(&pane, change);
         (pane, offset)
     };

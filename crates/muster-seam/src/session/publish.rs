@@ -262,10 +262,11 @@ impl Session {
         view: &View,
         mirrors: &BTreeMap<&DaemonId, MutexGuard<'_, Mirror>>,
     ) -> Roster {
-        let mut roster = Roster::of(
+        let mut roster = Roster::with_window_floats(
             &self.windows[window].composition,
             |daemon| mirrors.get(daemon).map(|held| &**held),
             view.showing(),
+            &self.window_floats_drawn(window, mirrors),
         );
         let held = &self.windows[window];
         for tab in &mut roster.tabs {
@@ -275,8 +276,9 @@ impl Session {
                 tab.tab_tile_count = view.tab_tile_count;
             }
         }
-        for pane in roster.tabs.iter_mut().chain(&mut roster.hidden).flat_map(|tab| &mut tab.panes)
-        {
+        let in_tabs =
+            roster.tabs.iter_mut().chain(&mut roster.hidden).flat_map(|tab| &mut tab.panes);
+        for pane in in_tabs.chain(&mut roster.window_floating) {
             pane.helpers_open = held.helpers_open.contains(&pane.key);
         }
         if self.quick_terminal.settings.show_in_agent_list
@@ -286,22 +288,6 @@ impl Session {
             let visible = self.quick_terminal.showing().is_some();
             roster.quick_terminal =
                 Some(muster_core::roster::RosterPane::quick_terminal(&daemon, pane, visible));
-        }
-        let floats = self.window_floats_drawn(window, mirrors);
-        for (stack_index, float) in floats.iter().enumerate() {
-            let daemon = &float.pane.daemon;
-            let Some(pane) = mirrors.get(daemon).and_then(|held| held.pane(&float.pane.pane))
-            else {
-                continue;
-            };
-            let placement = muster_core::floating::Placement {
-                bounds: float.bounds,
-                minimized: float.minimized,
-                stack_index,
-            };
-            let mut row = muster_core::roster::RosterPane::window_float(daemon, pane, placement);
-            row.helpers_open = held.helpers_open.contains(&row.key);
-            roster.window_floating.push(row);
         }
         roster
     }

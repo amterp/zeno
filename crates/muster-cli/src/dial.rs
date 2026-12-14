@@ -613,8 +613,10 @@ fn tabs(window: &muster_proto::Window) -> impl Iterator<Item = &muster_proto::Ro
 
 /// Every pane a window's app holds, for reading a pane somebody typed against.
 pub(crate) fn panes_held(window: &muster_proto::Window) -> Vec<Candidate<'_>> {
+    let floating = window.roster.iter().flat_map(|roster| &roster.window_floating);
     tabs(window)
         .flat_map(|tab| &tab.panes)
+        .chain(floating)
         .map(|pane| Candidate {
             pane: &pane.pane_id,
             name: Some(pane.name.as_str()).filter(|name| !name.is_empty()),

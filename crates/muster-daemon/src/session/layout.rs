@@ -487,9 +487,12 @@ impl Session {
                 })
             })
             .or_else(|| {
-                self.tabs
-                    .iter()
-                    .position(|tab| tab.hidden && tab.layout.local_members().into_iter().any(helps))
+                // Not the tab of a helper floating over a window, which holds that pane alone.
+                self.tabs.iter().enumerate().position(|(index, tab)| {
+                    tab.hidden
+                        && !self.window_float_tab(index)
+                        && tab.layout.local_members().into_iter().any(helps)
+                })
             })
     }
 

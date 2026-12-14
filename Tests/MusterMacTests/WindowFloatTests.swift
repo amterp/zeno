@@ -156,6 +156,38 @@ struct WindowFloatTests {
     #expect(roster.panes.map(\.key) == [local("a"), local("over")])
   }
 
+  @MainActor
+  @Test("has a header saying which pane it is, though no tab lists it")
+  func theHeaderIsFilled() throws {
+    let (view, store, _) = tabView()
+    show(view, contents(tab: "t1", tile: "a", over: [float("over")]), in: store)
+    let headers = PaneHeaders { view.chrome(for: $0) }
+    let over = Roster.Pane(
+      key: local("over"), label: "over", onScreen: true, callsign: "otter",
+      floatingMinimized: false)
+
+    headers.apply(roster: Roster(tabs: [], windowFloating: [over]), agents: [:])
+
+    #expect(view.chrome(for: local("over"))?.headerRow?.callsign == "otter")
+  }
+
+  @Test("keeps its helpers under its row in the agent list")
+  func itsHelpersAreListedUnderIt() throws {
+    let over = Roster.Pane(
+      key: local("over"), label: "over", onScreen: true, floatingMinimized: false)
+    let helper = Roster.Pane(
+      key: local("h"), label: "h", onScreen: false, parent: "over", under: "over")
+    let roster = Roster(
+      tabs: [],
+      hidden: [Roster.Tab(id: "th", place: 0, label: "h", onScreen: false, panes: [helper])],
+      windowFloating: [over])
+
+    let rows = SidebarModel.rows(roster: roster, agents: [:], helpersOpen: [local("over")])
+    let parent = try #require(rows.firstIndex { $0.pane == local("over") })
+    #expect(rows[parent].helpers.map(\.key) == [local("h")])
+    #expect(rows[parent + 1].pane == local("h") && rows[parent + 1].isHelper)
+  }
+
   @Test("is offered on a pane that floats nowhere, and not on one that already floats")
   func theMenuOffersIt() {
     let offer = ContextEntry.item(.action("float_pane_in_window"), enabled: true)

@@ -573,7 +573,20 @@ impl Roster {
         mirror: impl Fn(&DaemonId) -> Option<&'a Mirror>,
         showing: &BTreeSet<PaneKey>,
     ) -> Roster {
+        Roster::with_window_floats(composition, mirror, showing, &[])
+    }
+
+    /// [`Roster::of`], for a window with `floats` over it: the panes floating over the window
+    /// whichever tab it shows, from the back of their stack. Each is listed apart from the
+    /// tabs, and keeps its helpers under it as a pane in a tab does.
+    pub fn with_window_floats<'a>(
+        composition: &Composition,
+        mirror: impl Fn(&DaemonId) -> Option<&'a Mirror>,
+        showing: &BTreeSet<PaneKey>,
+        floats: &[crate::composition::workspace::WindowFloat],
+    ) -> Roster {
         let on_screen = composition.showing().cloned();
+        let window_floating = window_float_rows(floats, &mirror);
 
         let mut tabs: Vec<RosterTab> = composition
             .tabs()
@@ -667,7 +680,7 @@ impl Roster {
             .collect();
 
         let mut hidden = hidden_tabs(composition, &mirror);
-        nest_helpers(&mut tabs, &mut hidden, &mirror);
+        nest_helpers(&mut tabs, &mut hidden, &window_floating, &mirror);
         let helper_order = helper_order(composition, &mirror);
         for pane in tabs.iter_mut().chain(hidden.iter_mut()).flat_map(|tab| &mut tab.panes) {
             pane.helper_order = helper_order.get(pane.key.pane.as_str()).copied().unwrap_or(0);
@@ -675,7 +688,7 @@ impl Roster {
 
         number_tabs(&mut tabs);
 
-        Roster { tabs, machines, hidden, quick_terminal: None, window_floating: Vec::new() }
+        Roster { tabs, machines, hidden, quick_terminal: None, window_floating }
     }
 
     /// Every tab in the window, in the order the window steps through them.
@@ -801,12 +814,22 @@ impl Roster {
             helpers.sort_by_key(|helper| helper.helper_order);
         }
         let mut rows = Vec::new();
-        let sections = self.numbered_tabs().map(|tab| (tab, !tab.folded));
-        let hidden = self.hidden.iter().map(|tab| (tab, false));
-        for (tab, shown) in sections.chain(hidden) {
+        let mut list = |pane, shown: bool| {
+            rows.push((pane, shown));
+            helpers_of(pane, &under, shown && pane.helpers_open, &mut rows);
+        };
+        for tab in self.numbered_tabs() {
             for pane in tab.panes.iter().filter(|pane| pane.under.is_none()) {
-                rows.push((pane, shown));
-                helpers_of(pane, &under, shown && pane.helpers_open, &mut rows);
+                list(pane, !tab.folded);
+            }
+        }
+        // After the tabs and before the hidden ones, where the list draws them.
+        for pane in &self.window_floating {
+            list(pane, true);
+        }
+        for pane in self.hidden.iter().flat_map(|tab| &tab.panes) {
+            if pane.under.is_none() {
+                list(pane, false);
             }
         }
         rows
@@ -883,7 +906,7 @@ impl RosterPane {
     }
 
     /// The row of a pane floating over the window, with where it floats.
-    pub fn window_float(
+    fn window_float(
         daemon: &DaemonId,
         pane: &Pane,
         placement: crate::floating::Placement,
@@ -978,10 +1001,28 @@ fn number_tabs(tabs: &mut [RosterTab]) {
     }
 }
 
+/// The rows of the panes floating over a window, for each one a machine that answers holds.
+fn window_float_rows<'a>(
+    floats: &[crate::composition::workspace::WindowFloat],
+    mirror: &impl Fn(&DaemonId) -> Option<&'a Mirror>,
+) -> Vec<RosterPane> {
+    let row = |(stack_index, float): (usize, &crate::composition::workspace::WindowFloat)| {
+        let pane = mirror(&float.pane.daemon)?.pane(&float.pane.pane)?;
+        let placement = crate::floating::Placement {
+            bounds: float.bounds,
+            minimized: float.minimized,
+            stack_index,
+        };
+        Some(RosterPane::window_float(&float.pane.daemon, pane, placement))
+    };
+    floats.iter().enumerate().filter_map(row).collect()
+}
+
 /// A separate tab holding only one pane's helpers stays under their parent when shown.
 fn nest_helpers<'a>(
     tabs: &mut [RosterTab],
     hidden: &mut [RosterTab],
+    window_floating: &[RosterPane],
     mirror: &impl Fn(&DaemonId) -> Option<&'a Mirror>,
 ) {
     let under: BTreeMap<PaneId, PaneId> = {
@@ -990,6 +1031,7 @@ fn nest_helpers<'a>(
         let listed: Vec<&str> = shown
             .iter()
             .copied()
+            .chain(window_floating.iter().map(|pane| &pane.key.pane))
             .chain(hidden.iter().flat_map(|tab| &tab.panes).map(|pane| &pane.key.pane))
             .map(PaneId::as_str)
             .collect();

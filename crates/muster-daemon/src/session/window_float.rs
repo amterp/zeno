@@ -15,6 +15,7 @@ use proto::window_float_request::{Ask, Float, Release, Then};
 
 use super::layout::valid_name;
 use super::{Reply, Session};
+use crate::tree::Node;
 
 impl Session {
     pub(super) fn is_window_float(&self, pane: &str) -> bool {
@@ -24,6 +25,17 @@ impl Session {
     /// Whether the tab at `index` is the one a pane floating over a window is alone in.
     pub(super) fn window_float_tab(&self, index: usize) -> bool {
         self.tabs[index].layout.local_members().into_iter().any(|pane| self.is_window_float(pane))
+    }
+
+    /// Whether the tab at `index` is already what a pane floating over a window is kept in: a
+    /// hidden tab made for nobody's helpers, with `pane` as its one tile. A helper alone in its
+    /// parent's helpers tab is not, and the next helper made would join it there.
+    fn holds_only_a_float(&self, index: usize, pane: &str) -> bool {
+        let tab = &self.tabs[index];
+        tab.hidden
+            && tab.helpers_of.is_none()
+            && tab.layout.floating.is_empty()
+            && matches!(&tab.layout.root, Some(Node::Pane(held)) if held == pane)
     }
 
     pub(super) fn window_float(&mut self, asked: proto::WindowFloatRequest) -> Reply {
@@ -66,8 +78,7 @@ impl Session {
         let was = record.window_float.clone();
         // Marked before it moves, so that nothing is told of a hidden pane in between.
         self.mark_window_float(index, Some(asked.clone()), asked.rev);
-        let alone = self.tabs[tab].hidden && self.tabs[tab].layout.members() == [&float.pane];
-        if !alone {
+        if !self.holds_only_a_float(tab, &float.pane) {
             let moved = self.relocate(pane_request::Move {
                 pane: float.pane.clone(),
                 placement: Some(hidden_tab_of_its_own()),

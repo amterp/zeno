@@ -143,6 +143,29 @@ fn moving_hiding_or_showing_a_float_on_its_own_daemon_stops_it_floating() {
 }
 
 #[test]
+fn a_floated_helper_is_kept_apart_from_its_parents_other_helpers_and_still_saved() {
+    let mut daemon = daemon();
+    let mut control = daemon.connect();
+    make(&mut control, create("a", in_new_tab("work")));
+    make(&mut control, helper("h1", "a", among_helpers("helpers", "a's helpers")));
+    // Alone in the tab made for its parent's helpers, which is not a tab of its own.
+    expect(&mut control, float("h1", "window-1", 1), proto::Outcome::Done);
+    let floats_in = tab_of(&mut control, "h1");
+    assert_ne!(floats_in.tab, "helpers", "the helper floats from its parent's helpers tab");
+
+    make(&mut control, helper("h2", "a", among_helpers("more", "a's helpers")));
+    assert_ne!(tab_of(&mut control, "h2").tab, floats_in.tab, "a helper joined the float's tab");
+    assert_eq!(floats_over(&mut control, "h1"), (Some("window-1".to_string()), 1));
+
+    until_saved(&daemon, "\"h2\"");
+    stop(&mut daemon, &mut control);
+    daemon.restart();
+    let mut control = daemon.connect();
+    until_restored(&mut control, 3);
+    assert_eq!(floats_over(&mut control, "h1"), (Some("window-1".to_string()), 1));
+}
+
+#[test]
 fn a_float_and_its_rev_survive_a_restart_and_a_handoff() {
     let (mut daemon, mut control) = a_split();
     expect(&mut control, float("b", "window-1", 4), proto::Outcome::Done);

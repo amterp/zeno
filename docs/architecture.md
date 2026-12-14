@@ -1085,8 +1085,10 @@ the running daemon keeps its panes.
 
 In the app, creating such a float waits for the pane's daemon, as a tab's float does, and a move, resize, minimize or
 restack shows at once and is sent after. A float is drawn only once its pane's daemon says it floats over that
-window, so a pane is never drawn both as a tile and as a float. The keyboard stays on a floating pane through a tab
-switch. The macOS shell draws these panes in a second layer of the view that draws the tab, in front of the tab's own
+window, so a pane is never drawn both as a tile and as a float. While the keyboard is on such a pane, a request that
+names no pane means it, and one about "the tab the keyboard is in" means the tab on screen. Going to another tab or
+making a pane that takes the keyboard moves the keyboard off the float and leaves it drawn; focusing it again changes
+no tab. The macOS shell draws these panes in a second layer of the view that draws the tab, in front of the tab's own
 floats, and the agent list gives each a row under no tab.
 
 ## Input precedence

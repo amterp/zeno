@@ -165,6 +165,12 @@ pub(crate) fn submit_from(
             // reached only by its name - from the hidden list or a script that made it - never
             // by being whatever the keyboard happened to be on.
             BackendIntent::ClosePane { pane, .. } if session.hidden(daemon, pane) => None,
+            // Nor is a pane floating over a window in any region: no tab of the window holds it.
+            BackendIntent::ClosePane { pane, .. }
+                if session.window_floating(&PaneKey::new(daemon, pane)).is_some() =>
+            {
+                None
+            }
             // Where a new pane goes is a fact about the tab's tree, on the same terms as
             // moving one, so this asks the window rather than requiring it: the keyboard
             // follows the new pane when a region is showing the tab it landed in, and stays
@@ -256,6 +262,10 @@ pub(crate) fn submit_from(
         if shown || composition.showing().is_none() {
             composition.surface(daemon, tab);
         }
+    }
+    if created.is_some() && keyboard == Keyboard::Follows {
+        // A pane made to take the keyboard takes it from a pane floating over the window too.
+        session.windows[window].float_keyboard = None;
     }
     if let Some(created) = created {
         let made = PaneKey::new(daemon, created);

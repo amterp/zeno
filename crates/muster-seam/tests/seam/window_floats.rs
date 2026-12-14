@@ -6,9 +6,9 @@
 
 use muster::proto::set_window_float::{Change, Tile};
 use muster::proto::{
-    CloseWindow, CreateTab, FloatPlacement, FloatingBounds, FocusPane, OpenWindow, Request,
-    Response, RunAction, SetFloatingPane, SetWindowFloat, SplitPane, request, set_floating_pane,
-    view_tree,
+    ClosePane, CloseWindow, CreateTab, FloatPlacement, FloatingBounds, FocusPane, OpenWindow,
+    ReadPane, Request, Response, RunAction, SearchOmniBar, SendText, SetFloatingPane,
+    SetWindowFloat, SplitPane, request, set_floating_pane, view_tree,
 };
 use muster::testing::assert_ok;
 use muster_daemon_proto as daemon_proto;
@@ -109,7 +109,7 @@ fn runs(control: &mut Control, pane: &str) -> bool {
 }
 
 #[test]
-fn a_pane_floated_over_its_window_stays_drawn_and_keeps_the_keyboard_across_a_tab_switch() {
+fn a_pane_floated_over_its_window_stays_drawn_across_a_tab_switch() {
     let _turn = quiet_session();
     let daemon = Daemon::start_built();
     let first = one_window(&daemon, &daemon.muster_config());
@@ -142,10 +142,18 @@ fn a_pane_floated_over_its_window_stays_drawn_and_keeps_the_keyboard_across_a_ta
         String::new,
     );
     assert_eq!(floats("window-1"), [pane.as_str()], "the new tab is drawn under the pane");
+    assert_ne!(keyboard_in("window-1"), Some(pane.clone()), "the new tab's pane took no keys");
+
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::FocusPane(FocusPane { pane_id: pane.clone(), ..FocusPane::default() }),
+    )));
     assert_eq!(keyboard_in("window-1"), Some(pane.clone()));
+    assert_ne!(showing_in("window-1"), Some(first.clone()), "going to the pane changed the tab");
 
     focus_tab("window-1", &first);
     assert_eq!(floats("window-1"), [pane.as_str()]);
+    assert_ne!(keyboard_in("window-1"), Some(pane.clone()), "the tab gone to took no keys");
     assert!(!tiled("window-1").contains(&pane), "the pane is in no tab's tree");
     assert_eq!(listed("window-1").len(), 2);
 }
@@ -388,9 +396,14 @@ fn a_pane_on_another_daemon_floats_and_is_kept_while_that_daemon_is_unreachable(
     until_saved_floating(&other);
     other.kill();
     // Changes that have the two accounts compared again while one of them is a guess.
+    let here = if other_name == "devenv" { "laptop" } else { "devenv" };
     assert_ok(&answer(&in_window(
         "window-1",
-        request::Payload::CreateTab(CreateTab { take_focus: true, ..CreateTab::default() }),
+        request::Payload::CreateTab(CreateTab {
+            daemon_id: here.to_string(),
+            take_focus: true,
+            ..CreateTab::default()
+        }),
     )));
     assert_ok(&set("window-1", other_name, pane, Change::Bounds(bounds(0.2))));
     let settled = quiet(&mut control);
@@ -461,4 +474,134 @@ fn the_action_floats_the_pane_it_names_and_the_window_lists_it() {
         roster.tabs.iter().all(|tab| tab.panes.iter().all(|held| held.pane_id != pane)),
         "the pane is listed in a tab as well"
     );
+}
+
+/// Whether a pane's screen holds `text`.
+fn shows(pane: &str, text: &str) -> bool {
+    let read = answer(&in_window(
+        "window-1",
+        request::Payload::ReadPane(ReadPane { pane_id: pane.to_string(), ..ReadPane::default() }),
+    ));
+    format!("{read:?}").contains(text)
+}
+
+#[test]
+fn what_is_typed_with_the_keyboard_on_a_floating_pane_goes_to_that_pane() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    one_window(&daemon, &daemon.muster_config());
+    let tile = keyboard_in("window-1").expect("the window's keyboard is on a pane");
+    let pane = a_floating_pane("window-1");
+    assert_eq!(keyboard_in("window-1"), Some(pane.clone()));
+
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::SendText(SendText { text: "echo typed-over-the-window".to_string() }),
+    )));
+
+    until(
+        "the floating pane to show what was typed",
+        || shows(&pane, "typed-over-the-window"),
+        String::new,
+    );
+    assert!(!shows(&tile, "typed-over-the-window"), "the pane behind the float was typed into");
+}
+
+#[test]
+fn a_request_naming_no_pane_means_the_floating_pane_with_the_keyboard() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    one_window(&daemon, &daemon.muster_config());
+    let mut control = daemon.connect();
+    let tile = keyboard_in("window-1").expect("the window's keyboard is on a pane");
+    let pane = a_floating_pane("window-1");
+    let run = |action: &str| {
+        answer(&in_window(
+            "window-1",
+            request::Payload::RunAction(RunAction {
+                action: action.to_string(),
+                ..RunAction::default()
+            }),
+        ))
+    };
+
+    assert_ok(&run("core.minimize_floating_pane"));
+    assert!(floating("window-1")[0].1.minimized, "the action reached another pane");
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::FocusPane(FocusPane { pane_id: pane.clone(), ..FocusPane::default() }),
+    )));
+
+    assert_ok(&answer(&in_window("window-1", request::Payload::ClosePane(ClosePane::default()))));
+    until("the floating pane to close", || !runs(&mut control, &pane), String::new);
+    assert!(runs(&mut control, &tile), "the pane behind the float was closed");
+    until_workspace(&mut control, "the daemon to drop the closed pane's place", |workspace| {
+        kept(workspace, "window-1").is_empty()
+    });
+    assert!(floats("window-1").is_empty());
+}
+
+#[test]
+fn a_floating_pane_is_closed_by_name_and_gives_the_keyboard_to_a_new_split() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    one_window(&daemon, &daemon.muster_config());
+    let mut control = daemon.connect();
+    let tile = keyboard_in("window-1").expect("the window's keyboard is on a pane");
+    let pane = a_floating_pane("window-1");
+
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::SplitPane(SplitPane {
+            pane_id: tile.clone(),
+            side: "down".to_string(),
+            take_focus: true,
+            ..SplitPane::default()
+        }),
+    )));
+    until("the split to be drawn", || tiled("window-1").len() == 2, String::new);
+    let made = tiled("window-1").into_iter().find(|held| held != &tile).expect("the new pane");
+    assert_eq!(keyboard_in("window-1"), Some(made), "the new pane did not take the keyboard");
+
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::ClosePane(ClosePane { pane_id: pane.clone(), ..ClosePane::default() }),
+    )));
+    until("the floating pane to close", || !runs(&mut control, &pane), String::new);
+    assert!(runs(&mut control, &tile));
+}
+
+#[test]
+fn a_floating_pane_is_found_by_the_omni_bar_and_keeps_its_helpers_under_it() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    one_window(&daemon, &daemon.muster_config());
+    let mut control = daemon.connect();
+    let pane = a_second_pane("window-1");
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::SplitPane(SplitPane {
+            pane_id: pane.clone(),
+            side: "right".to_string(),
+            hidden: true,
+            parent: pane.clone(),
+            ..SplitPane::default()
+        }),
+    )));
+    quiet(&mut control);
+    let helper_under = || {
+        let roster = read_window("window-1").roster.expect("a window has a roster");
+        let helpers = roster.hidden.iter().chain(&roster.tabs).flat_map(|tab| &tab.panes);
+        helpers.filter(|held| held.parent == pane).map(|held| held.under.clone()).next()
+    };
+    assert_eq!(helper_under(), Some(pane.clone()), "the helper is listed under its parent");
+
+    assert_ok(&set("window-1", "", &pane, Change::Float(bounds(0.1))));
+    until("the pane to be drawn floating", || floats("window-1") == [pane.clone()], String::new);
+    quiet(&mut control);
+
+    assert_eq!(helper_under(), Some(pane.clone()), "floating the parent lost its helper's row");
+    let found =
+        answer(&in_window("window-1", request::Payload::SearchOmniBar(SearchOmniBar::default())));
+    assert!(format!("{found:?}").contains(&pane), "the omni bar does not list the floating pane");
 }

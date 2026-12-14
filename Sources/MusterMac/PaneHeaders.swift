@@ -16,7 +16,7 @@ final class PaneHeaders {
   var onShowsTimeChanged: (() -> Void)?
 
   private let chrome: (PaneKey) -> PaneChrome?
-  private var panes: [PaneKey: (pane: Roster.Pane, tab: Roster.Tab)] = [:]
+  private var panes: [PaneKey: (pane: Roster.Pane, tab: String)] = [:]
   private var agents: [PaneKey: PaneAgent] = [:]
 
   init(chrome: @escaping (PaneKey) -> PaneChrome?) {
@@ -33,8 +33,10 @@ final class PaneHeaders {
     self.agents = agents
     panes = [:]
     for tab in roster.tabs {
-      for pane in tab.panes { panes[pane.key] = (pane, tab) }
+      for pane in tab.panes { panes[pane.key] = (pane, tab.id) }
     }
+    // A pane floating over the window is in no tab, and has a header like any other.
+    for pane in roster.windowFloating { panes[pane.key] = (pane, "") }
     refreshAll()
   }
 
@@ -68,7 +70,7 @@ final class PaneHeaders {
     }
     chrome.apply(
       header: SidebarModel.paneRow(
-        held.pane, in: held.tab.id, agent: agents[key] ?? "unknown", now: clock(),
+        held.pane, in: held.tab, agent: agents[key] ?? "unknown", now: clock(),
         presses: (held.pane.tabPress, held.pane.press), onScreen: held.pane.onScreen))
     if notifying { onShowsTimeChanged?() }
   }

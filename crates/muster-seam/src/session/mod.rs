@@ -119,8 +119,8 @@ pub(crate) mod zoom;
 pub(crate) use queries::{
     WindowNow, attached_daemons, cwd_of, daemon_census, daemon_holding, daemon_holding_tab,
     daemons_without_plugins, first_attached_daemon, first_local_daemon, focused_daemon,
-    focused_pane, focused_pane_on, holding_nothing, is_attaching, is_following, locate,
-    pane_in_part, parent, tab_of, tab_of_pane, window, window_name,
+    focused_pane, focused_pane_on, holding_nothing, is_attaching, is_following, keyboard_in_tab,
+    locate, pane_in_part, parent, tab_of, tab_of_pane, window, window_name,
 };
 use queries::{following_anything, has_spoken, local_daemon_to_fill_from, panes_followed};
 
@@ -965,8 +965,8 @@ impl Session {
     /// anything. A send can be a round trip to a daemon, and holding the session across one
     /// would stall every event arriving from every other daemon behind a wedged one.
     fn keyboard_pane(&self, window: WindowId) -> Option<Arc<AttachedPane>> {
-        let region = self.windows[window].composition.focused_region()?;
-        self.panes.get(&region.daemon)?.get(region.pane.as_ref()?).map(Arc::clone)
+        let key = self.keyboard_key(window)?;
+        self.panes.get(&key.daemon)?.get(&key.pane).map(Arc::clone)
     }
 
     /// Which region would draw this pane, whether or not its tab is the one on screen.

@@ -10,20 +10,18 @@ use muster_core::{AgentState, PaneKey, RosterPane};
 use crate::proto::{self, Response, omni_bar_item, response};
 use crate::session::{self, WindowId};
 
-pub(crate) fn search(window: WindowId, search: &proto::SearchOmniBar) -> Response {
-    let now = session::window(window, false);
-    let states: BTreeMap<&PaneKey, AgentState> =
-        now.agents.iter().map(|agent| (&agent.pane, agent.state)).collect();
-
-    // This window's tabs in the order it walks them, then every other window's, then the
-    // hidden ones: the order ties keep, so the window in front wins a tie.
-    let mut seen = BTreeSet::new();
-    let mut panes: Vec<(&RosterPane, String)> = Vec::new();
+/// Every pane to search, each with where it is: this window's tabs in the order it walks them,
+/// the panes floating over it, then every other window's, then the hidden ones. The order ties
+/// keep, so the window in front wins a tie.
+fn listed(now: &session::WindowNow) -> Vec<(&RosterPane, String)> {
     let mut listed: Vec<(&RosterPane, String)> = Vec::new();
     for tab in &now.roster.tabs {
         for pane in &tab.panes {
             listed.push((pane, tab.label.clone()));
         }
+    }
+    for pane in &now.roster.window_floating {
+        listed.push((pane, "floating over the window".to_owned()));
     }
     for other in &now.others {
         for tab in &other.roster.tabs {
@@ -39,7 +37,17 @@ pub(crate) fn search(window: WindowId, search: &proto::SearchOmniBar) -> Respons
             listed.push((pane, "hidden".to_owned()));
         }
     }
-    for (pane, place) in listed {
+    listed
+}
+
+pub(crate) fn search(window: WindowId, search: &proto::SearchOmniBar) -> Response {
+    let now = session::window(window, false);
+    let states: BTreeMap<&PaneKey, AgentState> =
+        now.agents.iter().map(|agent| (&agent.pane, agent.state)).collect();
+
+    let mut seen = BTreeSet::new();
+    let mut panes: Vec<(&RosterPane, String)> = Vec::new();
+    for (pane, place) in listed(&now) {
         if seen.insert(&pane.key) {
             panes.push((pane, place));
         }

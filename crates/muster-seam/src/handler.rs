@@ -1461,13 +1461,14 @@ fn rename_tab(window: WindowId, rename: &proto::RenameTab) -> Response {
         Ok(daemon) => daemon,
         Err(refusal) => return *refusal,
     };
-    let Some(pane) = session::focused_pane(window) else {
+    let Some((held_by, pane)) = session::keyboard_in_tab(window) else {
         return Response::failure(
             "no pane has this window's keyboard, so there was no tab to rename. A request that \
              names no tab means the one the keyboard is in, and this window has no keyboard - \
              the attach failed earlier, or the pane it succeeded on exited.",
         );
     };
+    let daemon = if rename.daemon_id.is_empty() { held_by } else { daemon };
     let Some(tab) = session::tab_of(&daemon, &pane) else {
         return Response::failure(format!(
             "the daemon {daemon} holds no pane called {pane}, so there is no tab to rename and \
@@ -1515,12 +1516,13 @@ fn close_tab(window: WindowId, close: &proto::CloseTab) -> Response {
         Ok(daemon) => daemon,
         Err(refusal) => return *refusal,
     };
-    let Some(pane) = session::focused_pane(window) else {
+    let Some((held_by, pane)) = session::keyboard_in_tab(window) else {
         return Response::failure(
             "no pane has this window's keyboard, so there was no tab to close and nothing was \
              changed. A request that names no tab means the one the keyboard is in.",
         );
     };
+    let daemon = if close.daemon_id.is_empty() { held_by } else { daemon };
     let Some(tab) = session::tab_of(&daemon, &pane) else {
         return Response::failure(format!(
             "the daemon {daemon} holds no pane called {pane}, so there is no tab to close and \
@@ -1534,15 +1536,11 @@ fn close_tab(window: WindowId, close: &proto::CloseTab) -> Response {
 /// keyboard is in.
 fn hide_tab(window: WindowId, hide: &proto::HideTab) -> Response {
     let tab = if hide.tab_id.is_empty() {
-        let Some(pane) = session::focused_pane(window) else {
+        let Some((daemon, pane)) = session::keyboard_in_tab(window) else {
             return Response::failure(
                 "no pane has this window's keyboard, so there was no tab to hide and nothing was \
                  changed. A request that names no tab means the one the keyboard is in.",
             );
-        };
-        let daemon = match resolve_daemon(window, "") {
-            Ok(daemon) => daemon,
-            Err(refusal) => return *refusal,
         };
         let Some(tab) = session::tab_of(&daemon, &pane) else {
             return Response::failure(format!(
