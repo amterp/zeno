@@ -1405,6 +1405,27 @@ fn the_daemons_on_this_machine_are_listed_with_no_window() {
     assert_eq!(row(&ended).expect("the ended daemon is listed")["state"], json!("gone"));
 }
 
+/// A daemon whose app is gone answers as ever while macOS refuses its panes files, so its row is
+/// where somebody looking for a broken drive can learn it is not the drive.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_daemon_whose_app_is_gone_says_what_macos_may_refuse() {
+    let app = std::env::temp_dir().join(format!("muster-cli-{}-Gone.app", std::process::id()));
+    let binary = muster_harness::daemon_in_app(muster_harness::built_daemon(), &app);
+    let here = Here::new(Daemon::start_as_own_app(binary, &[]));
+    let records = here.home.join("state").join("daemons").display().to_string();
+    let socket = here.daemon.socket_path().display().to_string();
+    muster_daemon_client::records::started(&records, &socket);
+    let refused = "macOS may refuse its panes external drives";
+
+    let text = ok(&here.muster(&["daemons"]));
+    assert!(text.contains(&socket) && !text.contains(refused), "{text}");
+
+    std::fs::remove_dir_all(&app).unwrap();
+    let text = ok(&here.muster(&["daemons"]));
+    assert!(text.contains(refused) && text.contains("-Gone.app, which started it"), "{text}");
+}
+
 /// A daemon that answers its handshake and then does not say what it holds is listed with its
 /// count unknown, in both outputs, and not as one that holds nothing.
 #[test]

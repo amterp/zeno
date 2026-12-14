@@ -111,6 +111,7 @@ fn start_again(daemon: &DaemonId, mirror: &Arc<Mutex<Mirror>>) {
     while still_gone(daemon, mirror) {
         match start_here("this machine's panes stay unreachable until its daemon answers") {
             Ok(here) => {
+                here.here().look_at_its_app();
                 answered(daemon, mirror, here.reached);
                 return;
             }

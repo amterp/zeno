@@ -1,5 +1,5 @@
 //! Reaching and starting local and SSH daemons, forwarding the window socket, and handing over
-//! older daemons.
+//! daemons this build's should replace.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -26,6 +26,7 @@ use super::{
     other_installs, platform_locale, raise_problem, runnable_daemon_binary, startup,
 };
 
+pub(super) mod app_gone;
 mod local_handoffs;
 
 /// A daemon found or started, and how it is reached.
@@ -36,22 +37,58 @@ pub(super) struct Reached {
     pub(super) reverse: Option<WindowForward>,
     /// Whether Muster started it, rather than finding it already answering.
     pub(super) started: bool,
-    /// What to ask of a daemon found running that is older than the one this build carries.
+    /// What to ask of a daemon found running that the one this build carries should replace.
     pub(super) handover: Option<Handover>,
     /// Where this window answers on that daemon's machine, for a daemon on another one.
     pub(super) far_window: Option<String>,
     /// How to start it again once it has gone, for a daemon Muster manages; `None` for a
     /// socket somebody named, which is theirs.
     pub(super) start_again: bool,
+    /// This machine's daemon, for one Muster manages.
+    pub(super) here: Option<Here>,
 }
 
-/// An older daemon's panes, to be handed to this build's daemon once the window follows it.
+/// This machine's daemon, and the one this build carries.
+#[derive(Debug, Clone)]
+pub(super) struct Here {
+    serving: app_gone::Serving,
+    carried: PathBuf,
+}
+
+impl Here {
+    /// Says whether macOS still has an app to charge it to.
+    pub(super) fn look_at_its_app(&self) {
+        app_gone::look(&self.serving, &self.carried);
+    }
+
+    /// The same, of whichever daemon serves once `asked` is answered.
+    fn look_after(&self, asked: &Result<handover::Handed, handover::NotHanded>) {
+        let serving = match asked {
+            Ok(handover::Handed::Over(now) | handover::Handed::ByAnother(now)) => {
+                app_gone::Serving { pid: now.pid, version: now.daemon_version.clone() }
+            }
+            Err(_) => self.serving.clone(),
+        };
+        app_gone::look(&serving, &self.carried);
+    }
+}
+
+/// Why a daemon found running is asked to hand over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Reason {
+    Older,
+    /// It is this build's version, and the app macOS charges it to is gone.
+    AppGone,
+}
+
+/// A running daemon's panes, to be handed to this build's daemon once the window follows it.
 #[derive(Debug)]
 pub(super) struct Handover {
-    /// The daemon to hand them to, on the machine the older one is on.
+    reason: Reason,
+    /// The daemon to hand them to, on the machine the running one is on.
     program: PathBuf,
     data: Option<PathBuf>,
-    /// The version the older daemon said it is.
+    /// The version the running daemon said it is.
     running: String,
     /// Which run of that daemon was found, so that one already handed over is not asked again.
     instance: u64,
@@ -83,25 +120,33 @@ struct RemoteInstall {
 /// Only a daemon Muster manages is asked: one found at the socket this install's daemon uses.
 /// A socket somebody named in the config is somebody's own daemon, and replacing it is not
 /// Muster's decision.
+///
+/// One of this build's own version is asked only when `app_gone`, and once for as long as the
+/// app runs (`app_gone::ASKED`).
 fn handover_for(
     daemon: &DaemonId,
     welcome: &muster_daemon_proto::Welcome,
     program: PathBuf,
     data: Option<PathBuf>,
+    app_gone: bool,
 ) -> Option<Handover> {
     let running = welcome.daemon_version.clone();
+    let asking = |reason, running| Handover {
+        reason,
+        program,
+        data,
+        running,
+        instance: welcome.instance,
+        before_following: welcome.protocol.unwrap_or_default().minor
+            < muster_daemon_proto::version::PANE_KINDS,
+        install: None,
+        local: None,
+    };
     match handover::age(&running) {
-        handover::Age::Older => Some(Handover {
-            program,
-            data,
-            running,
-            instance: welcome.instance,
-            before_following: welcome.protocol.unwrap_or_default().minor
-                < muster_daemon_proto::version::PANE_KINDS,
-            install: None,
-            local: None,
-        }),
-        handover::Age::Same => None,
+        handover::Age::Older => Some(asking(Reason::Older, running)),
+        handover::Age::Same => {
+            (app_gone && app_gone::ASKED.first(daemon)).then(|| asking(Reason::AppGone, running))
+        }
         handover::Age::Newer => {
             log::info(
                 "daemon.newer",
@@ -142,7 +187,7 @@ fn remote_handover(
     installed: &remote::Installed,
     carried: &remote_install::Carried,
 ) -> Option<Handover> {
-    let mut handover = handover_for(daemon, welcome, installed.binary.clone(), None)?;
+    let mut handover = handover_for(daemon, welcome, installed.binary.clone(), None, false)?;
     handover.install = Some(Box::new(RemoteInstall {
         remote: Remote::of(forward).only_master(),
         obtained,
@@ -196,30 +241,42 @@ fn installed_there(daemon: &DaemonId, install: &RemoteInstall) -> bool {
     false
 }
 
-/// Asks an older daemon, on a thread of its own, to hand its panes to this build's daemon.
+/// Asks a running daemon, on a thread of its own, to hand its panes to this build's daemon, and
+/// then says whether `here`, where it is this machine's, has an app macOS can charge it to.
 ///
 /// Off the window's way, because the new daemon's first launch can take most of a minute. The
 /// follower already connected hears `Replaced` and connects again by itself. Asked once, and
 /// not again until the next launch: a daemon that refused keeps every pane exactly as it was,
 /// and asking again in a loop would only repeat the refusal.
-pub(super) fn hand_over_later(daemon: &DaemonId, socket: String, handover: Handover) {
+pub(super) fn hand_over_later(
+    daemon: &DaemonId,
+    socket: String,
+    handover: Handover,
+    here: Option<Here>,
+) {
     let daemon = daemon.clone();
     let spawned =
         std::thread::Builder::new().name(format!("muster-handover-{daemon}")).spawn(move || {
             if handover.install.as_deref().is_some_and(|install| !installed_there(&daemon, install))
                 || !finished_restoring(&daemon)
             {
+                if let Some(here) = here {
+                    here.look_at_its_app();
+                }
                 return;
             }
             let asked = ask_to_hand_over(&daemon, &socket, &handover);
-            said_how_it_went(&daemon, &handover.running, asked);
+            if let Some(here) = here {
+                here.look_after(&asked);
+            }
+            said_how_it_went(&daemon, &handover, asked);
         });
     if let Err(error) = spawned {
         log::warn(
             "daemon.handover.unasked",
             fields! {
                 "error" => error.to_string(),
-                "impact" => "an older daemon goes on serving without being asked to hand over",
+                "impact" => "the running daemon goes on serving without being asked to hand over",
                 "check" => "whether this process has run out of threads",
             },
         );
@@ -230,6 +287,7 @@ pub(super) fn hand_over_before_following(
     daemon: &DaemonId,
     socket: &str,
     handover: &Handover,
+    here: Option<&Here>,
 ) -> Result<(), Unattached> {
     if handover.install.as_deref().is_some_and(|install| !installed_there(daemon, install)) {
         return Err(Unattached::Failed("Muster could not install the newer daemon".into()));
@@ -248,7 +306,10 @@ pub(super) fn hand_over_before_following(
         }
     };
     if asked.is_ok() {
-        said_how_it_went(daemon, &handover.running, asked);
+        if let Some(here) = here {
+            here.look_after(&asked);
+        }
+        said_how_it_went(daemon, handover, asked);
     }
     attachment
 }
@@ -292,6 +353,7 @@ fn ask_to_hand_over(
         "daemon.handover.asking",
         fields! {
             "daemon" => daemon.to_string(),
+            "reason" => format!("{:?}", handover.reason),
             "running" => &handover.running,
             "ours" => handover::OURS,
             "program" => handover.program.display().to_string(),
@@ -331,7 +393,7 @@ fn finished_restoring(daemon: &DaemonId) -> bool {
                 fields! {
                     "daemon" => daemon.to_string(),
                     "detail" => "it was still bringing back its saved tabs",
-                    "impact" => "the older daemon keeps serving every pane and is not asked to \
+                    "impact" => "the running daemon keeps serving every pane and is not asked to \
                                  hand them over this launch",
                     "check" => "the daemon's log beside its socket, for what it is restoring; \
                                 Muster asks again at its next launch",
@@ -343,14 +405,15 @@ fn finished_restoring(daemon: &DaemonId) -> bool {
     }
 }
 
-/// Logs how a handoff this window asked for went, and says so as a problem when the older
-/// daemon is still serving or has gone. Each problem claims only what is known.
+/// Logs how a handoff this window asked for went, and says so as a problem when the daemon
+/// asked is still serving or has gone. Each problem claims only what is known.
 fn said_how_it_went(
     daemon: &DaemonId,
-    running: &str,
+    handover: &Handover,
     asked: Result<handover::Handed, handover::NotHanded>,
 ) {
-    let key = format!("handover:{daemon}");
+    let key = handover_problem(daemon);
+    let running = &handover.running;
     let ours = handover::OURS;
     match asked {
         Ok(handover::Handed::Over(serving)) => log::info(
@@ -369,33 +432,7 @@ fn said_how_it_went(
                 "to" => serving.daemon_version,
             },
         ),
-        Err(handover::NotHanded::Kept(reason)) => {
-            log::warn(
-                "daemon.handover.refused",
-                fields! {
-                    "daemon" => daemon.to_string(),
-                    "running" => running,
-                    "ours" => ours,
-                    "detail" => &reason,
-                    "impact" => "the older daemon keeps serving every pane as it was; fixes in \
-                                 the newer daemon do not reach them until it is handed over or \
-                                 restarted",
-                    "check" => "the older daemon's log beside its socket, which says why it \
-                                refused; Muster asks again at its next launch",
-                },
-            );
-            raise_problem(
-                &key,
-                Severity::Warning,
-                &format!(
-                    "The daemon {daemon} is version {running} and this Muster carries {ours}, and \
-                     it did not hand its panes to the newer one: {reason}. Its panes keep \
-                     running and nothing in them is lost; the newer daemon's fixes, and the \
-                     plugins in your config, reach them only once it hands over, which Muster \
-                     asks for again at its next launch."
-                ),
-            );
-        }
+        Err(handover::NotHanded::Kept(reason)) => said_it_kept_them(daemon, handover, &reason),
         Err(handover::NotHanded::NotReady(detail)) => {
             let message = format!("Muster could not finish the handoff for {daemon}: {detail}.");
             raise_problem(&key, Severity::Warning, &message);
@@ -411,7 +448,7 @@ fn said_how_it_went(
                     "impact" => "nothing serves that daemon's socket, so its panes may have \
                                  ended with it; the window reconnects if a daemon serves there \
                                  again",
-                    "check" => "the older daemon's log and stderr beside its socket, for why it \
+                    "check" => "that daemon's log and stderr beside its socket, for why it \
                                 stopped, and whether its pane processes are still running",
                 },
             );
@@ -433,8 +470,8 @@ fn said_how_it_went(
                     "running" => running,
                     "ours" => ours,
                     "impact" => "the handoff may still be under way; the window reconnects by \
-                                 itself if it goes through, and keeps the older daemon if not",
-                    "check" => "the older daemon's log beside its socket, for how far the \
+                                 itself if it goes through, and keeps that daemon if not",
+                    "check" => "that daemon's log beside its socket, for how far the \
                                 handoff got",
                 },
             );
@@ -449,6 +486,52 @@ fn said_how_it_went(
                 ),
             );
         }
+    }
+}
+
+/// The key of the problem a handoff that did not go through raises.
+fn handover_problem(daemon: &DaemonId) -> String {
+    format!("handover:{daemon}")
+}
+
+/// Says that the daemon asked refused and goes on serving, and what that costs.
+fn said_it_kept_them(daemon: &DaemonId, handover: &Handover, why: &str) {
+    let (running, ours) = (&handover.running, handover::OURS);
+    let impact = match handover.reason {
+        Reason::Older => {
+            "the older daemon keeps serving every pane as it was; fixes in the newer daemon do not \
+             reach them until it is handed over or restarted"
+        }
+        Reason::AppGone => {
+            "the running daemon keeps serving every pane as it was, charged to an app that is \
+             gone, so macOS may refuse those panes files"
+        }
+    };
+    log::warn(
+        "daemon.handover.refused",
+        fields! {
+            "daemon" => daemon.to_string(),
+            "running" => running,
+            "ours" => ours,
+            "detail" => why,
+            "impact" => impact,
+            "check" => "that daemon's log beside its socket, which says why it refused; Muster \
+                        asks again at its next launch",
+        },
+    );
+    // For a gone app, `app_gone::look` raises the problem, and clears it once it is over.
+    if handover.reason == Reason::Older {
+        raise_problem(
+            &handover_problem(daemon),
+            Severity::Warning,
+            &format!(
+                "The daemon {daemon} is version {running} and this Muster carries {ours}, and it \
+                 did not hand its panes to the newer one: {why}. Its panes keep running and \
+                 nothing in them is lost; the newer daemon's fixes, and the plugins in your \
+                 config, reach them only once it hands over, which Muster asks for again at its \
+                 next launch."
+            ),
+        );
     }
 }
 
@@ -516,17 +599,21 @@ pub(super) fn reach(daemon: &DaemonId, endpoint: &Endpoint) -> Result<Reached, U
             handover: None,
             far_window: None,
             start_again: false,
+            here: None,
         }),
         Endpoint::Local { socket_path: None } => {
             let here = start_here("this window has no session behind it")?;
             other_installs::look_beside(here.socket_path.clone());
+            let found = here.here();
             let handover = (here.reached == launch::Reached::Adopted)
                 .then(|| {
+                    let app_gone = app_gone::gone(found.serving.pid, &found.carried).is_some();
                     handover_for(
                         daemon,
                         &here.welcome,
                         here.binary.into(),
                         here.data.map(Into::into),
+                        app_gone,
                     )
                 })
                 .flatten()
@@ -539,6 +626,7 @@ pub(super) fn reach(daemon: &DaemonId, endpoint: &Endpoint) -> Result<Reached, U
                 handover,
                 far_window: None,
                 start_again: true,
+                here: Some(found),
             })
         }
         Endpoint::Ssh { host, options, socket_path } => {
@@ -580,6 +668,7 @@ pub(super) fn reach(daemon: &DaemonId, endpoint: &Endpoint) -> Result<Reached, U
                 handover,
                 far_window,
                 start_again: false,
+                here: None,
             })
         }
     }
@@ -592,6 +681,18 @@ pub(super) struct StartedHere {
     socket_path: String,
     pub(super) binary: String,
     pub(super) data: Option<String>,
+}
+
+impl StartedHere {
+    pub(super) fn here(&self) -> Here {
+        Here {
+            serving: app_gone::Serving {
+                pid: self.welcome.pid,
+                version: self.welcome.daemon_version.clone(),
+            },
+            carried: PathBuf::from(&self.binary),
+        }
+    }
 }
 
 /// Finds Muster's own daemon on this machine answering, or starts it: what attaching it does,
@@ -637,6 +738,29 @@ pub(super) fn start_here(impact: &str) -> Result<StartedHere, Unattached> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A daemon whose successor is charged to an app that is gone too must not be replaced again
+    /// and again, and a newer daemon is never replaced by this build's.
+    #[test]
+    fn a_daemon_of_this_version_is_asked_only_for_a_gone_app_and_once() {
+        let asked = |daemon: &str, version: &str, app_gone: bool| {
+            let welcome = muster_daemon_proto::Welcome {
+                daemon_version: version.to_string(),
+                ..Default::default()
+            };
+            let program = PathBuf::from("/Applications/Muster.app/daemon");
+            handover_for(&DaemonId::new(daemon), &welcome, program, None, app_gone)
+                .map(|handover| handover.reason)
+        };
+        let ours = handover::OURS;
+        assert_eq!(asked("same", ours, false), None, "nothing is wrong with it");
+        assert_eq!(asked("same", ours, true), Some(Reason::AppGone));
+        assert_eq!(asked("same", ours, true), None, "asked once already");
+        assert_eq!(asked("another", ours, true), Some(Reason::AppGone));
+        assert_eq!(asked("newer", "999.0.0", true), None);
+        assert_eq!(asked("older", "0.0.1", true), Some(Reason::Older));
+        assert_eq!(asked("older", "0.0.1", true), Some(Reason::Older), "as ever");
+    }
 
     #[test]
     fn a_pane_is_told_the_window_socket_on_its_own_machine() {

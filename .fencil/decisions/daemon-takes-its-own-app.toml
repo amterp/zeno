@@ -1,0 +1,24 @@
+id = "daemon-takes-its-own-app"
+question = "Which app does macOS charge a daemon to when it takes over another's panes?"
+tags = ["daemon", "macos", "permissions"]
+paths = ["crates/muster-daemon/src/own_app.rs", "crates/muster-daemon-launch/src/responsibility.rs", "crates/muster-seam/src/session/reach/app_gone.rs"]
+
+[[revisions]]
+id = "kb5omf34"
+date = 2026-12-14
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The app it inherits from the daemon it replaces, while something is at that app's recorded path.
+When nothing is there, or only a link to its own app, the daemon replaces itself in place as its own
+app before it takes a pane. Any other failure to look at the path changes nothing. A daemon of the
+app's own version is asked to hand over for this too, once per run of the app.'''
+why = '''
+macOS refuses files, without asking, to a process whose app is deleted, and a daemon taking over is a
+child of the old one and inherits its app (docs/observations/macos-27.2.1.md). Starting the new daemon
+through Launch Services was rejected: it would not be a child, so it could not inherit the handoff's
+socket. Doing it in the daemon taking over rather than the one handing over means a daemon already
+running, of any version, is mended by the next update. The calls are private, so each is looked up at
+run time, and a macOS without them leaves the daemon as it was.'''

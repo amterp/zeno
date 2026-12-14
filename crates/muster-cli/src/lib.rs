@@ -705,6 +705,7 @@ pub(crate) fn here(environment: &BTreeMap<String, String>) -> render::Local {
         daemon_socket: daemon::socket(environment).map(|socket| socket.display().to_string()),
         stale_adapter_copies: harness::stale_copies(environment),
         troubled_plugins: BTreeMap::new(),
+        gone_apps: BTreeMap::new(),
     }
 }
 
@@ -730,6 +731,9 @@ fn answer_from(
             ..here(environment)
         },
         Some(muster_proto::response::Payload::Window(_)) => here(environment),
+        Some(muster_proto::response::Payload::Daemons(daemons)) if !json => {
+            render::Local { gone_apps: daemon::gone_apps(daemons), ..render::Local::default() }
+        }
         _ => render::Local::default(),
     };
     let text = render::answer_on(response, json, &local)?;

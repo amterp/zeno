@@ -534,12 +534,13 @@ pub(super) fn attach_daemon(daemon: &Daemon) -> Result<(), String> {
 pub(super) fn attach_daemon_in(daemon: &Daemon, ticket: Ticket) -> Result<(), Unattached> {
     let mut reached = reach(&daemon.id, &daemon.endpoint)?;
     let mut handover = reached.handover.take();
+    let here = reached.here.take();
     let socket = reached.socket_path.clone();
     if let Some(older) = handover.take_if(|handover| handover.before_following) {
         if !attach_current(&daemon.id, ticket) {
             return Err(Unattached::Abandoned);
         }
-        hand_over_before_following(&daemon.id, &socket, &older)?;
+        hand_over_before_following(&daemon.id, &socket, &older, here.as_ref())?;
     }
     log::info(
         "daemon.attached",
@@ -587,8 +588,10 @@ pub(super) fn attach_daemon_in(daemon: &Daemon, ticket: Ticket) -> Result<(), Un
             )),
         });
     }
-    if let Some(handover) = handover {
-        hand_over_later(&daemon.id, socket, handover);
+    match (handover, here) {
+        (Some(handover), here) => hand_over_later(&daemon.id, socket, handover, here),
+        (None, Some(here)) => here.look_at_its_app(),
+        (None, None) => {}
     }
     Ok(())
 }

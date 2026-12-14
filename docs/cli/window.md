@@ -706,6 +706,13 @@ agent.
 
     End one with: kill $(lsof -t <socket>.lock)
 
+A daemon that answers while the app that started it is gone has one line more, since macOS may then
+refuse its panes external drives and protected folders without asking (`muster docs limits`):
+
+      macOS may refuse its panes external drives and protected folders, with no prompt: ...
+
+`--json` does not carry it.
+
 Every row is a daemon **Muster started**, checked by dialing its socket rather than believed
 from the file. A daemon Muster adopted is somebody else's to account for; `muster window` names
 it while this window is using it, and Muster has no standing to tell you what it holds after

@@ -11,6 +11,7 @@
 //! and no agent reading a pipe ever sees an escape in the middle of a pane name.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
 use anstyle::{AnsiColor, Style};
 use muster_adapters::install::shell_word;
@@ -270,6 +271,8 @@ pub struct Local {
     pub stale_adapter_copies: Vec<crate::harness::copies::Stale>,
     /// The plugins each daemon, by its socket, reported failed, stopped or degraded.
     pub troubled_plugins: BTreeMap<String, Vec<TroubledPlugin>>,
+    /// The app macOS charges each daemon's panes to, by the daemon's socket, where it is gone.
+    pub gone_apps: BTreeMap<String, PathBuf>,
 }
 
 /// A plugin a daemon reported not doing all of its work (`docs/lua-plugins.md`, section 7.4).
@@ -372,7 +375,7 @@ pub fn answer_on(response: &Response, json: bool, local: &Local) -> Result<Strin
         }),
         Some(response::Payload::CanvasRead(read)) if json => canvas_metadata(read),
         Some(response::Payload::Daemons(daemons)) => {
-            Ok(if json { daemons_json(daemons).to_string() } else { daemons_text(daemons) })
+            Ok(if json { daemons_json(daemons).to_string() } else { daemons_text(daemons, local) })
         }
         // One line each, because a watch is read a line at a time as it arrives. The pane's name
         // first, so `grep --line-buffered p1w3r07bsd` is a filter.
@@ -2573,7 +2576,7 @@ fn states(window: &Window) -> BTreeMap<&str, &muster_proto::PaneStateChanged> {
 /// Nothing here sorts by age or suggests a candidate. Age is exactly what picked the wrong
 /// process on that machine, and a tool that nominated one to kill would be a reaper with extra
 /// steps.
-fn daemons_text(daemons: &muster_proto::Daemons) -> String {
+fn daemons_text(daemons: &muster_proto::Daemons, local: &Local) -> String {
     if !daemons.remembered {
         return "Muster has nowhere to write down the daemons it starts, so there is no record \
                 to read. This says nothing about what is running on this machine."
@@ -2597,6 +2600,16 @@ fn daemons_text(daemons: &muster_proto::Daemons) -> String {
         let here = if daemon.attached_here { " · this window" } else { "" };
         lines.push(format!("{}{}{}{here}", NAME.render(), described(daemon), NAME.render_reset()));
         lines.push(format!("  {}{}{}", QUIET.render(), daemon.socket, QUIET.render_reset()));
+        if let Some(app) = local.gone_apps.get(&daemon.socket) {
+            lines.push(format!(
+                "  {}macOS may refuse its panes external drives and protected folders, with no \
+                 prompt: {}, which started it, is gone. Quit Muster and open it again to replace \
+                 this daemon, which ends nothing.{}",
+                QUIET.render(),
+                app.display(),
+                QUIET.render_reset()
+            ));
+        }
         // A herdr daemon holds no lock file of muster-daemon's, so the line below does not
         // reach it; its listener is the process to end.
         if daemon.state == "herdr" {
@@ -2926,14 +2939,17 @@ mod tests {
             state: state.to_string(),
             ..muster_proto::KnownDaemon::default()
         };
-        let text = daemons_text(&muster_proto::Daemons {
-            remembered: true,
-            answered_without_window: false,
-            daemons: vec![
-                daemon("/home/a/.config/herdr/sessions/muster/herdr.sock", "herdr"),
-                daemon("/home/a/.muster/daemon/i1.sock", "answering"),
-            ],
-        });
+        let text = daemons_text(
+            &muster_proto::Daemons {
+                remembered: true,
+                answered_without_window: false,
+                daemons: vec![
+                    daemon("/home/a/.config/herdr/sessions/muster/herdr.sock", "herdr"),
+                    daemon("/home/a/.muster/daemon/i1.sock", "answering"),
+                ],
+            },
+            &Local::default(),
+        );
         assert!(text.contains("herdr · started by a Muster from before"), "{text}");
         assert!(
             text.contains("kill $(lsof -t /home/a/.config/herdr/sessions/muster/herdr.sock)"),
@@ -2953,14 +2969,17 @@ mod tests {
             version: version.to_string(),
             ..muster_proto::KnownDaemon::default()
         };
-        let text = daemons_text(&muster_proto::Daemons {
-            remembered: true,
-            answered_without_window: false,
-            daemons: vec![
-                daemon("/home/a/.muster/daemon/release.sock", "0.17.1-dev"),
-                daemon("/home/a/.muster/daemon/dev-0a1b2c3d4e5f.sock", ""),
-            ],
-        });
+        let text = daemons_text(
+            &muster_proto::Daemons {
+                remembered: true,
+                answered_without_window: false,
+                daemons: vec![
+                    daemon("/home/a/.muster/daemon/release.sock", "0.17.1-dev"),
+                    daemon("/home/a/.muster/daemon/dev-0a1b2c3d4e5f.sock", ""),
+                ],
+            },
+            &Local::default(),
+        );
         assert!(text.contains("answering · 0.17.1-dev · 2 pane(s)"), "{text}");
         assert!(text.contains("answering · 2 pane(s)"), "{text}");
     }
@@ -2978,11 +2997,14 @@ mod tests {
     /// and the row says so in words, with a warning under the list.
     #[test]
     fn a_daemon_whose_holding_could_not_be_read_is_not_said_to_hold_nothing() {
-        let text = daemons_text(&muster_proto::Daemons {
-            remembered: true,
-            daemons: vec![unreadable_daemon()],
-            ..muster_proto::Daemons::default()
-        });
+        let text = daemons_text(
+            &muster_proto::Daemons {
+                remembered: true,
+                daemons: vec![unreadable_daemon()],
+                ..muster_proto::Daemons::default()
+            },
+            &Local::default(),
+        );
         assert!(
             text.contains("holds an unknown number of panes: no snapshot within 5 s"),
             "{text}"
@@ -3032,7 +3054,7 @@ mod tests {
                 ..muster_proto::KnownDaemon::default()
             }],
         };
-        let text = daemons_text(&daemons);
+        let text = daemons_text(&daemons, &Local::default());
         assert!(text.starts_with("No window answered"), "{text}");
         assert!(!text.contains("this window"), "{text}");
         let json = daemons_json(&daemons);
@@ -3043,15 +3065,18 @@ mod tests {
     /// The line is there to be pasted, and a home directory can have a space in it.
     #[test]
     fn the_way_to_end_a_herdr_daemon_pastes_whatever_its_path() {
-        let text = daemons_text(&muster_proto::Daemons {
-            remembered: true,
-            answered_without_window: false,
-            daemons: vec![muster_proto::KnownDaemon {
-                socket: "/Users/Jo Smith/.config/herdr/herdr.sock".to_string(),
-                state: "herdr".to_string(),
-                ..muster_proto::KnownDaemon::default()
-            }],
-        });
+        let text = daemons_text(
+            &muster_proto::Daemons {
+                remembered: true,
+                answered_without_window: false,
+                daemons: vec![muster_proto::KnownDaemon {
+                    socket: "/Users/Jo Smith/.config/herdr/herdr.sock".to_string(),
+                    state: "herdr".to_string(),
+                    ..muster_proto::KnownDaemon::default()
+                }],
+            },
+            &Local::default(),
+        );
         assert!(
             text.contains("kill $(lsof -t '/Users/Jo Smith/.config/herdr/herdr.sock')"),
             "{text}"

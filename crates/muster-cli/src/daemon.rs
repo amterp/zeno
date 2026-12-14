@@ -10,6 +10,7 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use muster_daemon_launch::responsibility;
 use muster_daemon_proto::connection::{self, HandshakeError};
 use muster_daemon_proto::{self as proto, ConnectionKind, install};
 
@@ -127,6 +128,18 @@ pub fn connect_welcomed(
         Missed::Nobody(error) => nobody_at(socket, &error),
         Missed::Otherwise(trouble) => trouble,
     })
+}
+
+/// The app macOS charges each answering daemon's panes to, by the daemon's socket, where that app
+/// is gone.
+pub(crate) fn gone_apps(daemons: &muster_proto::Daemons) -> BTreeMap<String, PathBuf> {
+    let gone = |socket: &str| {
+        let (_, welcome) = connect_welcomed(Path::new(socket), ConnectionKind::Control).ok()?;
+        let app = responsibility::app_gone(welcome.pid)?;
+        Some((socket.to_string(), responsibility::bundle_of(&app).to_path_buf()))
+    };
+    let answering = daemons.daemons.iter().filter(|daemon| daemon.state == "answering");
+    answering.filter_map(|daemon| gone(&daemon.socket)).collect()
 }
 
 /// What `muster msg` needs to start this machine's daemon when it finds none running.

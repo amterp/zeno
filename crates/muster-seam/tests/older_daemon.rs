@@ -19,7 +19,7 @@ use muster::proto::{
 use muster::testing::assert_ok;
 use muster_daemon_proto::install;
 use muster_harness::requests::{create, in_new_tab, make, snapshot};
-use muster_harness::{Daemon, built_daemon, daemon_data, until, until_some};
+use muster_harness::{Daemon, built_daemon, daemon_data, daemon_in_app, until, until_some};
 use prost::Message;
 
 #[test]
@@ -96,6 +96,55 @@ fn a_refusal_is_said_once_and_the_older_daemon_goes_on() {
     assert_eq!(daemon.connect().welcome().instance, before, "a refused handoff changed daemons");
 }
 
+/// macOS refuses panes whose daemon's app is gone, and a daemon taking over serves as its own app,
+/// so even one of this version is worth replacing. Once: the app of the one that took over is
+/// gone here too, and replacing it at every attach would never end.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_daemon_of_this_version_whose_app_is_gone_is_handed_over_once() {
+    let home = scratch_home();
+    let [first, second, third] =
+        ["First", "Second", "Third"].map(|name| home.join(format!("{name}.app")));
+    let mut daemon = Daemon::start_as_own_app(daemon_in_app(built_daemon(), &first), &[]);
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    let before = daemon.connect().welcome().instance;
+    std::fs::remove_dir_all(&first).unwrap();
+    // The log rather than the problems a window is told of, since a handoff's thread outlives the
+    // session that asked for it: it can raise or clear a problem while the next one opens, and
+    // another test's can log here.
+    let log = home.join("app-gone.jsonl");
+    let logged = |event: &str, about: &str| {
+        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        text.lines().find(|line| line.contains(event) && line.contains(about)).map(str::to_string)
+    };
+    let from_this_version = format!(r#""from":"{}""#, env!("CARGO_PKG_VERSION"));
+
+    let turn = muster::testing::fresh_session();
+    left_running(home, daemon.socket_path());
+    open_a_window_with(&daemon_in_app(built_daemon(), &second), None, &log);
+
+    until_some("the daemon to hand its panes to this build's", || {
+        logged("daemon.handed_over", &from_this_version)
+    });
+    let after = daemon.connect().welcome().clone();
+    assert_ne!(after.instance, before);
+    daemon.served_by(after.pid.cast_signed());
+    until("the window to follow the successor's pane", || window_panes() == ["p1"], ());
+    assert_eq!(logged("daemon.app_gone", ""), None);
+    drop(turn);
+    std::fs::remove_dir_all(&second).unwrap();
+
+    let _turn = muster::testing::fresh_session();
+    open_a_window_with(&daemon_in_app(built_daemon(), &third), None, &log);
+
+    until("the window to follow the daemon again", || window_panes() == ["p1"], ());
+    let said = until_some("the window to say the daemon's app is gone", || {
+        logged("problem.raised", "daemon.app-gone")
+    });
+    assert!(said.contains("Second.app"), "{said}");
+    assert_eq!(daemon.connect().welcome().instance, after.instance, "it was asked again");
+}
+
 /// A home these tests own, so nothing here can resolve to a real one, pointed at once for the
 /// whole binary.
 fn scratch_home() -> &'static Path {
@@ -125,9 +174,14 @@ fn left_running(home: &Path, daemon: &Path) {
 }
 
 fn open_a_window(config: Option<&Path>) {
+    open_a_window_with(&built_daemon(), config, Path::new(""));
+}
+
+fn open_a_window_with(daemon: &Path, config: Option<&Path>, log: &Path) {
     assert_ok(&answer(request::Payload::Startup(Startup {
         config_path: config.map_or_else(String::new, |path| path.display().to_string()),
-        daemon_path: built_daemon().to_string_lossy().into_owned(),
+        daemon_path: daemon.to_string_lossy().into_owned(),
+        log_path: log.to_string_lossy().into_owned(),
         daemon_data_path: daemon_data().to_string(),
         ..Startup::default()
     })));
