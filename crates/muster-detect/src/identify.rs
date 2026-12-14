@@ -98,7 +98,10 @@ pub fn probe(
     }
     if let Some((agent, pid)) =
         job.processes.iter().filter(|process| process.pid != job.group).find_map(|process| {
-            hint(process.pid).map(|agent| (agent, forked_from(&job, process).pid))
+            let agent = hint(process.pid)?;
+            let agent_process =
+                forked_from(&job, process, |parent| hint(parent.pid).as_ref() == Some(&agent));
+            Some((agent, agent_process.pid))
         })
     {
         return hinted(&job, agent, pid);
@@ -226,7 +229,7 @@ fn process_of<'job>(job: &'job Job, agent: &Agent, manifests: &Manifests) -> Opt
         .into_iter()
         .chain(&job.processes)
         .find(|process| identify_process(process, manifests).as_ref() == Some(agent))?;
-    Some(forked_from(job, found))
+    Some(forked_from(job, found, |_| true))
 }
 
 /// The process `found` was forked from, if it has run no program of its own since, and otherwise
@@ -236,7 +239,13 @@ fn process_of<'job>(job: &'job Job, agent: &Agent, manifests: &Manifests) -> Opt
 /// Told by the parent rather than by the lowest pid, because Codex runs as node and then its own
 /// binary, both named as it, and it is the second that is the agent. Never the job's leader, which
 /// is the pane's shell if that is in the job at all, and which was looked at first.
-fn forked_from<'job>(job: &'job Job, found: &'job Process) -> &'job Process {
+///
+/// `is_agent` refuses a parent that the caller knows not to be the agent.
+fn forked_from<'job>(
+    job: &'job Job,
+    found: &'job Process,
+    is_agent: impl Fn(&Process) -> bool,
+) -> &'job Process {
     let mut process = found;
     // Each was read at a moment of its own, so a pid reused between two can make a loop.
     for _ in 0..job.processes.len() {
@@ -245,6 +254,7 @@ fn forked_from<'job>(job: &'job Job, found: &'job Process) -> &'job Process {
                 && parent.pid != job.group
                 && (&parent.name, &parent.argv0, &parent.argv)
                     == (&process.name, &process.argv0, &process.argv)
+                && is_agent(parent)
         }) else {
             break;
         };
@@ -537,7 +547,7 @@ mod tests {
     fn a_probe_says_which_process_its_agent_is() {
         struct Wrapped {
             members: Vec<Process>,
-            hinted: Option<u32>,
+            hinted: Vec<u32>,
         }
         impl Processes for Wrapped {
             fn leader(&self, group: u32) -> Option<Job> {
@@ -548,27 +558,42 @@ mod tests {
                 Some(Job { group, processes: self.members.clone() })
             }
             fn agent_hint(&self, pid: u32) -> Option<String> {
-                (Some(pid) == self.hinted).then(|| "claude".to_string())
+                self.hinted.contains(&pid).then(|| "claude".to_string())
             }
         }
         let manifests = crate::manifests::shipped_in_checkout();
         let wrapper = process(10, "rad", &["rad", "/home/a/bin/start-agent"]);
         let renamed = Wrapped {
             members: vec![wrapper.clone(), process(11, "my-claude", &["my-claude"])],
-            hinted: Some(11),
+            hinted: vec![11],
         };
         let found = probe(1, Some(10), &renamed, &manifests);
         assert_eq!(
             (found.agent.map(|a| a.id().to_string()), found.pid),
             (Some("claude".into()), Some(11))
         );
-        let named =
-            Wrapped { members: vec![wrapper, process(12, "claude", &["claude"])], hinted: None };
+        let named = Wrapped {
+            members: vec![wrapper.clone(), process(12, "claude", &["claude"])],
+            hinted: vec![],
+        };
         let found = probe(1, Some(10), &named, &manifests);
         assert_eq!(
             (found.agent.map(|a| a.id().to_string()), found.pid),
             (Some("claude".into()), Some(12))
         );
+
+        let twice = |hinted| Wrapped {
+            members: vec![
+                forked(11, process(12, "my-claude", &["my-claude"])),
+                forked(10, process(11, "my-claude", &["my-claude"])),
+                wrapper.clone(),
+            ],
+            hinted,
+        };
+        let found = probe(1, Some(10), &twice(vec![11, 12]), &manifests);
+        assert_eq!(found.pid, Some(11), "the agent, not the process it forked");
+        let found = probe(1, Some(10), &twice(vec![12]), &manifests);
+        assert_eq!(found.pid, Some(12), "the agent, not a launcher that ran itself again as it");
     }
 
     fn forked(parent: u32, process: Process) -> Process {
