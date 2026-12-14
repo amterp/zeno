@@ -1,0 +1,21 @@
+id = "former-daemon-app-link"
+question = "What does the app bundle keep at the daemon application's former name?"
+tags = ["packaging", "macos", "permissions"]
+paths = ["dev"]
+
+[[revisions]]
+id = "qd78fx38"
+date = 2026-12-14
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A relative link, Contents/Library/MusterSessions.app, to MusterDaemon.app. It is temporary: remove it
+once no pane started by Muster 0.33.0 or older can still be running.'''
+why = '''
+Panes keep the app they were started under, and macOS refuses external drives and protected folders
+to those started under MusterSessions.app while nothing is at that name. In the measurement
+(docs/observations/macos-27.2.1.md), a link there made macOS judge panes already running as Muster
+again. Nothing else tried reaches a running pane: without the link, each has to be closed and
+reopened, which ends what it runs.'''

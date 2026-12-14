@@ -51,7 +51,7 @@ update and the first refusal.
 
 ## 3. What the refusal looks like
 
-Muster 0.33.0 renamed `MusterSessions.app` to `MusterDaemon.app`. On one machine, 153 processes were
+Muster 0.32.0 renamed `MusterSessions.app` to `MusterDaemon.app`. On one machine, 153 processes were
 still charged to the old name on 2026-12-14. What they met on an external drive depended on the program:
 
 - `eza` raised a prompt under its own path.

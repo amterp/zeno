@@ -67,6 +67,12 @@ RELEASE_APP = "Muster.app"
 DAEMON_BUNDLE = "MusterDaemon.app"
 DAEMON_BUNDLE_ID = "dev.amterp.muster.daemon"
 DAEMON_BUNDLE_NAME = "Muster Daemon"
+// What that application was called before 0.32.0, and now a link to it. Until a daemon that took
+// over served as its own application, every later pane stayed charged to this name, and macOS
+// refuses such a pane external drives and protected folders, without asking, while nothing is here
+// (docs/observations/macos-27.2.1.md). Remove the link, and what checks for it, once no pane
+// started by Muster 0.33.0 or older can still be running.
+FORMER_DAEMON_BUNDLE = "MusterSessions.app"
 ICNS = "packaging/Muster.icns"
 ENTITLEMENTS = "packaging/muster-release.entitlements"
 THIRD_PARTY = "licenses/THIRD-PARTY.md"
@@ -1217,6 +1223,15 @@ fn check_bundle_is_whole(contents):
         "{contents}/Info.plist",
         "{contents}/Library/{DAEMON_BUNDLE}/Contents/Info.plist",
     ]
+    link = "{contents}/Library/{FORMER_DAEMON_BUNDLE}"
+    leads_to = quiet $`readlink {link}`.stdout.trim() catch:
+        leads_to = ""
+    if leads_to != DAEMON_BUNDLE:
+        print_err(red("{link} is not a link to {DAEMON_BUNDLE}."))
+        print_err("Impact: macOS refuses external drives and protected folders to every pane still")
+        print_err("running from before the daemon's application was renamed.")
+        print_err("Usual cause: write_daemon_bundle stopped making the link.")
+        exit(1)
     cli = "{contents}/MacOS/muster-cli"
     if get_env("MUSTER_INSTALL") == "release":
         for installer in ["install-release", "install-main"]:
@@ -1289,6 +1304,8 @@ fn check_bundle_is_whole(contents):
 fn write_daemon_bundle(contents, swift_bin):
     bundle = "{contents}/Library/{DAEMON_BUNDLE}"
     $`mkdir -p {bundle}/Contents/MacOS {bundle}/Contents/Resources`
+    // Relative, so it holds wherever the app is moved to.
+    $`ln -s {DAEMON_BUNDLE} {contents}/Library/{FORMER_DAEMON_BUNDLE}`
     $`cp {swift_bin}/muster-daemon {bundle}/Contents/MacOS/muster-daemon`
     $`rsync -a {DAEMON_DATA}/ {bundle}/Contents/Resources/muster-daemon-data/`
     version = workspace_version()

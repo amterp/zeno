@@ -25,7 +25,7 @@ use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
 use muster_core::composition::{Presentation, Saved, saved};
-use muster_daemon_client::launch;
+use muster_daemon_client::{launch, responsibility};
 use muster_daemon_proto::connection;
 use muster_daemon_proto::msg_request;
 use muster_daemon_proto::request::Service;
@@ -166,9 +166,10 @@ end)
     app.until_settled();
     expect_login_path(&scratch);
     // While the app runs, since once it quits a daemon it spawned is launchd's child as well.
-    let daemon_parent = of(&read_log(&app.log), "daemon.started")
-        .find_map(|record| field(record, "daemon_pid"))
-        .map(|pid| parent_of(&pid));
+    let daemon_pid =
+        of(&read_log(&app.log), "daemon.started").find_map(|record| field(record, "daemon_pid"));
+    let daemon_parent = daemon_pid.as_deref().map(parent_of);
+    expect_charged_to_its_own_app(daemon_pid.as_deref());
     let scheduled = || muster(&scratch, &["schedule", "list", "--json"]);
     until(
         "the bundled app to send the included schedule",
@@ -236,6 +237,17 @@ end)
     expect_no_daemon_left(&scratch);
 }
 
+/// By the app's own name, not the link beside it that keeps older panes' access.
+fn expect_charged_to_its_own_app(daemon_pid: Option<&str>) {
+    let charged = daemon_pid.and_then(|pid| responsibility::charged_to(pid.parse().ok()?));
+    assert!(
+        charged.as_ref().is_some_and(|app| {
+            app.ends_with("Contents/Library/MusterDaemon.app/Contents/MacOS/muster-daemon")
+        }),
+        "macOS charges the bundle's panes to {charged:?} rather than to its helper application"
+    );
+}
+
 fn expect_login_path(scratch: &Scratch) {
     use muster_daemon_proto::session_request::Request as S;
     use muster_harness::requests::session;
@@ -263,6 +275,17 @@ fn expect_login_path(scratch: &Scratch) {
         }
         other => panic!("the bundle did not return an exec result: {other:?}"),
     }
+}
+
+/// A pane started before the helper application was renamed is charged to its old name, and macOS
+/// refuses it files while nothing is there (`docs/observations/macos-27.2.1.md`).
+#[test]
+#[ignore = "needs the assembled bundle: ./dev --contract"]
+fn the_bundle_links_the_daemons_former_name_to_its_application() {
+    let bundled = bundled_app();
+    let library = bundled.ancestors().nth(2).expect("the app is in Contents/MacOS").join("Library");
+    let link = std::fs::read_link(library.join("MusterSessions.app"));
+    assert_eq!(link.ok().as_deref(), Some(Path::new("MusterDaemon.app")));
 }
 
 #[test]

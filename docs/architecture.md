@@ -83,6 +83,19 @@ a name for the prompt and a reason to put in it. Measured with the arrangements 
 `observations/macos-26.4.1.md`. A plain `swift build` stages a bare binary and keeps the spawn, which is also what
 every test uses, so both paths have to stay correct rather than one replacing the other.
 
+**A daemon taking over another's panes keeps that name only while its app is there.** It is started by the daemon it
+replaces and inherits that one's app, and once an update has deleted that app macOS refuses every pane charged to it,
+without asking (`observations/macos-27.2.1.md`). So a daemon taking over first looks whether the app it inherited is
+gone, and if so replaces itself in place, as its own app, before it takes a pane (`own_app.rs`; Fencil:
+`daemon-takes-its-own-app`). The pid, the parent and the handoff's socket stay, so the daemon handing over sees nothing
+of it, and one that fails there leaves the old daemon serving. Panes already running cannot be changed from outside:
+the person is told once which ones they are. A daemon of the app's own version is asked to hand over for this too,
+once for as long as the app runs.
+
+The bundle also carries `Contents/Library/MusterSessions.app`, the helper's name before 0.32.0, as a link to
+`MusterDaemon.app`. macOS follows it for the panes still charged to the old name, and judges them as Muster again. It
+goes once no such pane can be running (Fencil: `former-daemon-app-link`).
+
 Started, never stopped, because sessions outliving the app is the point. Naming a `socket` in Muster's config file is
 the way to ask for a particular daemon on purpose; nothing in the environment chooses one, so the
 `MUSTER_DAEMON_SOCKET` every pane carries cannot quietly redirect a window opened from inside a pane.
@@ -1836,6 +1849,9 @@ them, and a permission therefore behaved one way before the first relaunch and a
 names and with no prompt saying which case you were in. Starting the daemon through Launch Services makes it its own
 responsible process from its first instant, so every pane it ever makes is charged to one subject that outlives every
 launch (`observations/macos-26.4.1.md`, section 8).
+
+A handoff keeps that subject, unless its app has since been deleted, and then the daemon taking over becomes one of its
+own.
 
 Two things it does not fix, and both are worth knowing before reading the row as absolute. A daemon restart is row
 three and takes the permissions with the processes, because the new daemon is a new subject. And a build whose
