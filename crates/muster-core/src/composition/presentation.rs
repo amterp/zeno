@@ -68,8 +68,19 @@ impl Frame {
     /// window for a reason that turned out to be a bug here.
     #[must_use]
     pub fn fitted(&self, screens: &[Frame]) -> Frame {
+        self.fitted_with_bar_at(TitleBarEdge::HighY, screens)
+    }
+
+    /// [`Frame::fitted`] for a frame and screens measured from a top-left origin, where the
+    /// title bar is at the low edge of y.
+    #[must_use]
+    pub fn fitted_from_top_left(&self, screens: &[Frame]) -> Frame {
+        self.fitted_with_bar_at(TitleBarEdge::LowY, screens)
+    }
+
+    fn fitted_with_bar_at(&self, edge: TitleBarEdge, screens: &[Frame]) -> Frame {
         let Some((first, rest)) = screens.split_first() else { return *self };
-        if screens.iter().any(|screen| self.is_grabbable_on(screen)) {
+        if screens.iter().any(|screen| self.is_grabbable_on(screen, edge)) {
             return *self;
         }
 
@@ -96,13 +107,13 @@ impl Frame {
     }
 
     /// Whether enough of the title bar is on this screen to put a pointer on.
-    fn is_grabbable_on(&self, screen: &Frame) -> bool {
-        // The bar is at the top of the frame, which is the high edge of y in the coordinates
-        // macOS reports windows in. Whether another platform agrees is not this rule's problem:
-        // a shell reporting upside-down screens would be reporting an upside-down window too.
+    fn is_grabbable_on(&self, screen: &Frame, edge: TitleBarEdge) -> bool {
         let bar = Frame {
             x: self.x,
-            y: self.y + (self.height - Frame::TITLE_BAR).max(0.0),
+            y: match edge {
+                TitleBarEdge::HighY => self.y + (self.height - Frame::TITLE_BAR).max(0.0),
+                TitleBarEdge::LowY => self.y,
+            },
             width: self.width,
             height: self.height.min(Frame::TITLE_BAR),
         };
@@ -127,6 +138,14 @@ impl Frame {
         let (across, down) = self.overlap_with(screen);
         across * down
     }
+}
+
+/// Which edge of a frame its title bar is on: the high edge of y in the coordinates macOS
+/// reports windows in, the low edge in coordinates measured from the top left.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum TitleBarEdge {
+    HighY,
+    LowY,
 }
 
 /// The window's own chrome, as much of it as outlives the process.
