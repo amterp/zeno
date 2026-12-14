@@ -385,9 +385,12 @@ fn a_command_read_before_its_program_started_takes_the_programs_name() {
     let daemon = daemon();
     let mut control = terminal(&daemon, "ENV=/dev/null PS1='ready> ' exec /bin/dash -i");
     until_text(&mut control, "p1", "ready>");
-    daemon.type_into("p1", "(read go; exec sleep 30)");
+    // Held on a FIFO: a copy just forked can stop at its first read of the terminal.
+    let go = daemon.root().join("go");
+    assert!(std::process::Command::new("mkfifo").arg(&go).status().unwrap().success());
+    daemon.type_into("p1", &format!("(read go < {}; exec sleep 30)", go.display()));
     let forked = running(&mut control, "dash");
-    daemon.type_into("p1", "go");
+    std::fs::write(&go, "go\n").unwrap();
     let started = running(&mut control, "sleep");
     assert_eq!(started.since_ms, forked.since_ms, "the same command all along");
 }
