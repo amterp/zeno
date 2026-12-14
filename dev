@@ -2121,6 +2121,11 @@ if ssh:
     announce("ssh")
     run_ssh_tier()
 
+// The live tests' agents and the tests themselves run `muster`, which building the daemon's tests
+// does not build: without this they fail in a fresh worktree, and drive an old CLI in any other.
+if claude_code or codex or opencode:
+    $`cargo build -p muster-daemon -p muster-cli`
+
 if claude_code:
     announce("claude-code")
     // The one tier that reaches the network and a real model, with whatever Claude Code is
