@@ -22,8 +22,8 @@ pub(super) fn start_time_ns(pid: i32) -> io::Result<Option<u64>> {
 
 #[cfg(target_os = "linux")]
 pub(super) fn start_time_ns(pid: i32) -> io::Result<Option<u64>> {
-    let stat = match std::fs::read(format!("/proc/{pid}/stat")) {
-        Ok(stat) => stat,
+    let proc_stat = match std::fs::read(format!("/proc/{pid}/stat")) {
+        Ok(proc_stat) => proc_stat,
         Err(error)
             if error.kind() == io::ErrorKind::NotFound
                 || error.raw_os_error() == Some(libc::ESRCH) =>
@@ -32,21 +32,20 @@ pub(super) fn start_time_ns(pid: i32) -> io::Result<Option<u64>> {
         }
         Err(error) => return Err(error),
     };
-    let (state, start_ticks) = stat_fields(&stat).ok_or_else(invalid_start)?;
+    let (state, start_ticks) = stat_fields(&proc_stat).ok_or_else(invalid_start)?;
     if matches!(state, "Z" | "X" | "x") {
         return Ok(None);
     }
     let (boot_at_s, ticks_per_s) = linux_clock()?;
-    let elapsed_s = start_ticks / ticks_per_s;
-    let elapsed_ns = ((u128::from(start_ticks % ticks_per_s) * 1_000_000_000)
+    let fraction_ns = ((u128::from(start_ticks % ticks_per_s) * 1_000_000_000)
         / u128::from(ticks_per_s))
     .try_into()
     .map_err(|_| invalid_start())?;
-    let start = Duration::from_secs(boot_at_s)
-        .checked_add(Duration::from_secs(elapsed_s))
-        .and_then(|start| start.checked_add(Duration::from_nanos(elapsed_ns)))
+    let started_at = Duration::from_secs(boot_at_s)
+        .checked_add(Duration::from_secs(start_ticks / ticks_per_s))
+        .and_then(|start| start.checked_add(Duration::from_nanos(fraction_ns)))
         .ok_or_else(invalid_start)?;
-    nanos(start).map(Some)
+    nanos(started_at).map(Some)
 }
 
 #[cfg(target_os = "linux")]

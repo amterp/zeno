@@ -3049,7 +3049,7 @@ impl Runtime {
                 });
                 if let Some((index, Some(callback))) = found {
                     self.call_process(index, callback, 0, |lua| {
-                        plugin_process::exit_table(lua, exit)
+                        plugin_process::exit_table(lua, &exit)
                     });
                 }
             }
@@ -3134,7 +3134,7 @@ impl Runtime {
             let spawns = std::mem::take(&mut loaded.shared.state().handed_off_spawns);
             for callback in spawns {
                 let exit = SpawnExit { reason: Some("handoff"), ..SpawnExit::default() };
-                self.call_process(index, callback, 0, |lua| plugin_process::exit_table(lua, exit));
+                self.call_process(index, callback, 0, |lua| plugin_process::exit_table(lua, &exit));
             }
         }
         for (id, exit) in std::mem::take(&mut self.held_pid_exits) {
