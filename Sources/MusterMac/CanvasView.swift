@@ -104,7 +104,7 @@ protocol CanvasBrowser: AnyObject {
   var onContentLost: ((CanvasDocumentVersion) -> Void)? { get set }
 
   func prepare(_ policy: CanvasPolicy) async throws
-  func load(_ page: CanvasPage, generation: UInt64) async throws
+  func load(_ page: CanvasPage, for pane: PaneKey, generation: UInt64) async throws
   func scrollPosition() async -> NSPoint?
   func update(appearance: CanvasAppearance, scrollTo: NSPoint?)
   func scroll(_ movement: CanvasScroll)
@@ -370,7 +370,7 @@ final class CanvasView: NSView, PaneContent {
     guard isLatest(page.revision, generation: generation) else { return }
     updateZoom()
     do {
-      try await browser.load(page, generation: generation)
+      try await browser.load(page, for: pane, generation: generation)
     } catch {
       if isLatest(page.revision, generation: generation) {
         failed("Could not display the canvas page.")

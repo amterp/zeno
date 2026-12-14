@@ -27,6 +27,37 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     let completion: CheckedContinuation<Void, any Error>
   }
 
+  /// Answers the web view's requests for `muster-canvas:` URLs. Held by the web view's
+  /// configuration, so it must not keep the browser alive.
+  private final class PageServer: NSObject, WKURLSchemeHandler {
+    weak var browser: WKCanvasBrowser?
+
+    init(browser: WKCanvasBrowser) {
+      self.browser = browser
+    }
+
+    func webView(_ webView: WKWebView, start task: any WKURLSchemeTask) {
+      // Answered before this returns: WebKit raises an exception when a task it has stopped
+      // is answered, and it cannot stop one in the middle of this call.
+      let page = browser?.takePage(for: task.request, in: webView)
+      guard let url = task.request.url,
+        let response = HTTPURLResponse(
+          url: url, statusCode: page == nil ? 404 : 200, httpVersion: "HTTP/1.1",
+          headerFields: [
+            "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store",
+          ])
+      else {
+        task.didFailWithError(URLError(.badURL))
+        return
+      }
+      task.didReceive(response)
+      task.didReceive(Data((page ?? "").utf8))
+      task.didFinish()
+    }
+
+    func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
+  }
+
   private final class LinkHandler: NSObject, WKScriptMessageHandler {
     weak var browser: WKCanvasBrowser?
 
@@ -48,7 +79,9 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   private var prepared: (policy: CanvasPolicy, rules: WKContentRuleList)?
   private var pending: Load?
   private var displayed: Document?
-  private var allowsStringLoad = false
+  /// The page `load` is navigating to and has not yet handed to the web view.
+  private var unserved: (url: URL, html: String)?
+  private var allowsDocumentLoad = false
   private var zoom: CGFloat = 1
   private var background: NSColor?
 
@@ -58,6 +91,13 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   var onContentLost: ((CanvasDocumentVersion) -> Void)?
 
   private static let linkMessage = "musterCanvasLink"
+  static let scheme = "muster-canvas"
+
+  /// Where a pane's page is served: an origin of its own, so the page has storage and
+  /// relative URLs, and a request from it names the pane it came from.
+  static func documentURL(for pane: PaneKey) -> URL? {
+    URL(string: "\(scheme)://\(pane.pane)/")
+  }
 
   func prepare(_ policy: CanvasPolicy) async throws {
     if self.policy == policy || prepared?.policy == policy { return }
@@ -94,6 +134,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     let controller = configuration.userContentController
     controller.add(rules)
     controller.add(LinkHandler(browser: self), contentWorld: world, name: Self.linkMessage)
+    configuration.setURLSchemeHandler(PageServer(browser: self), forURLScheme: Self.scheme)
 
     let webView = CanvasWebView(frame: view.bounds, configuration: configuration)
     webView.autoresizingMask = [.width, .height]
@@ -129,8 +170,10 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     return String(decoding: json, as: UTF8.self)
   }
 
-  func load(_ page: CanvasPage, generation: UInt64) async throws {
-    guard pending == nil else { throw Failure.navigationFailed }
+  func load(_ page: CanvasPage, for pane: PaneKey, generation: UInt64) async throws {
+    guard pending == nil, let url = Self.documentURL(for: pane) else {
+      throw Failure.navigationFailed
+    }
     try Task.checkCancellation()
     if policy != page.policy {
       guard let prepared, prepared.policy == page.policy else {
@@ -159,9 +202,11 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     displayed = nil
     try await withCheckedThrowingContinuation {
       (continuation: CheckedContinuation<Void, any Error>) in
-      allowsStringLoad = true
-      guard let navigation = webView.loadHTMLString(page.html, baseURL: nil) else {
-        allowsStringLoad = false
+      allowsDocumentLoad = true
+      unserved = (url, page.html)
+      guard let navigation = webView.load(URLRequest(url: url)) else {
+        allowsDocumentLoad = false
+        unserved = nil
         continuation.resume(throwing: Failure.navigationFailed)
         return
       }
@@ -183,6 +228,13 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     """
     globalThis.musterCanvasDocument = "\(token)";
 
+    function staysInDocument(url) {
+      const here = new URL(location.href);
+      if (!url.href.includes("#")) return false;
+      url.hash = here.hash = "";
+      return url.href === here.href;
+    }
+
     function interceptLink(event) {
       const anchor = event.composedPath().find(element =>
         element instanceof Element && ["a", "area"].includes(element.localName));
@@ -190,13 +242,18 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       const href = anchor.getAttribute("href") ??
         anchor.getAttributeNS("http://www.w3.org/1999/xlink", "href");
       if (href === null) return;
+      let url = null;
+      try { url = new URL(href, anchor.baseURI); } catch {}
+      // A link to a place in this document scrolls there and loads nothing.
+      if (url !== null && staysInDocument(new URL(url.href))) return;
 
       event.preventDefault();
+      if (url === null) return;
       if (!event.isTrusted || event.type !== "click" || event.button !== 0) return;
       try {
         window.webkit.messageHandlers.\(linkMessage).postMessage({
           token: globalThis.musterCanvasDocument,
-          url: new URL(href, anchor.baseURI).href
+          url: url.href
         });
       } catch {}
     }
@@ -231,16 +288,44 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       -> Void
   ) {
     let url = action.request.url
-    if webView === self.webView, allowsStringLoad, action.targetFrame?.isMainFrame == true,
-      action.navigationType == .other, url?.absoluteString == "about:blank",
-      !action.shouldPerformDownload
+    let inMainFrame =
+      webView === self.webView && action.targetFrame?.isMainFrame == true
+      && !action.shouldPerformDownload
+    if inMainFrame, allowsDocumentLoad, action.navigationType == .other, let url,
+      url == unserved?.url
     {
-      allowsStringLoad = false
+      allowsDocumentLoad = false
+      decisionHandler(.allow, preferences)
+    } else if inMainFrame, action.navigationType != .reload, let url,
+      Self.staysInDocument(url, shown: webView.url)
+    {
       decisionHandler(.allow, preferences)
     } else {
       onBlockedNavigation?(url)
       decisionHandler(.cancel, preferences)
     }
+  }
+
+  /// Whether going to `url` only moves within the document at `shown`: the same URL apart
+  /// from a fragment, which WebKit scrolls to without loading anything.
+  static func staysInDocument(_ url: URL, shown: URL?) -> Bool {
+    guard let shown, url.scheme == scheme, url.fragment != nil,
+      var target = URLComponents(url: url, resolvingAgainstBaseURL: false),
+      var current = URLComponents(url: shown, resolvingAgainstBaseURL: false)
+    else { return false }
+    target.fragment = nil
+    current.fragment = nil
+    return target == current
+  }
+
+  /// The page for a request the web view makes of this scheme: the document `load` is
+  /// navigating to, once, and nothing for any other URL.
+  private func takePage(for request: URLRequest, in webView: WKWebView) -> String? {
+    guard webView === self.webView, let unserved, request.url == unserved.url,
+      request.mainDocumentURL == unserved.url
+    else { return nil }
+    self.unserved = nil
+    return unserved.html
   }
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
@@ -265,7 +350,8 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   private func takeLoad(_ navigation: WKNavigation?) -> Load? {
     guard let pending, pending.navigation === navigation else { return nil }
     self.pending = nil
-    allowsStringLoad = false
+    allowsDocumentLoad = false
+    unserved = nil
     return pending
   }
 

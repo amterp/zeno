@@ -228,7 +228,8 @@ impl CanvasPolicy {
         let unrestricted = html && matches!(mode, CanvasPolicyMode::Unrestricted);
         let offline = html && matches!(mode, CanvasPolicyMode::Offline);
         Self {
-            load_schemes: &["data", "blob", "about"],
+            // `muster-canvas` is the scheme a shell serves the page itself from.
+            load_schemes: &["muster-canvas", "data", "blob", "about"],
             scripts_enabled: unrestricted || offline,
             external_link_schemes: &["http", "https", "mailto"],
             allow_network: unrestricted,

@@ -47,6 +47,107 @@ struct CanvasWebKitTests {
       canvas.webView.configuration.defaultWebpagePreferences?.allowsContentJavaScript == false)
   }
 
+  @Test("a page has its pane's origin, with storage, and its own URL answers nothing more")
+  func pageIsServedFromItsPanesOrigin() async throws {
+    let canvas = try await LoadedCanvas(
+      html: """
+        <p id="x">Static</p>
+        <script>
+        const result = document.documentElement.dataset;
+        try {
+          localStorage.setItem("kept", "yes");
+          result.stored = localStorage.getItem("kept");
+        } catch (error) {
+          result.stored = error.name;
+        }
+        Promise.all([
+          fetch("/other").then(response => String(response.status), error => error.name),
+          fetch(location.href).then(response => String(response.status), error => error.name),
+          fetch("muster-canvas://another-pane/").then(
+            response => String(response.status), error => error.name),
+        ]).then(statuses => { result.fetched = statuses.join(" "); });
+        </script>
+        """,
+      scripts: true)
+    defer { canvas.close() }
+    #expect(try await canvas.read("location.origin") == "muster-canvas://\(LoadedCanvas.pane.pane)")
+    #expect(try await canvas.read("document.URL") == "muster-canvas://\(LoadedCanvas.pane.pane)/")
+    #expect(try await canvas.read("document.documentElement.dataset.stored") == "yes")
+    try await answered("the page's fetches to settle") {
+      (try? await canvas.read("document.documentElement.dataset.fetched")) != nil
+    }
+    // The document is handed over once, to the load that asked for it, so the page's own
+    // origin answers 404 afterwards. Another pane's origin is a different one, and WebKit
+    // fails that fetch before it is answered at all.
+    let fetched = try await canvas.read("document.documentElement.dataset.fetched")
+    #expect(fetched == "404 404 TypeError", "\(fetched ?? "nil")")
+    #expect(canvas.seen.refused.isEmpty)
+  }
+
+  @Test("a link to a place in the document goes there, and one that would reload it is refused")
+  func fragmentLinksStayInTheDocument() async throws {
+    let canvas = try await LoadedCanvas(
+      html: """
+        <a id="place" href="#target">Place</a><a id="again" href="">Again</a>
+        <p id="target">Target</p>
+        """,
+      scripts: false)
+    defer { canvas.close() }
+    try await canvas.clickAsPage("place")
+    try await answered("the fragment to be reached") {
+      (try? await canvas.read("location.hash")) == "#target"
+    }
+    #expect(canvas.seen.refused.isEmpty)
+    #expect(canvas.seen.opened.isEmpty)
+    try await canvas.clickAsPage("again")
+    try await Task.sleep(for: .milliseconds(300))
+    #expect(try await canvas.read("location.hash") == "#target")
+    #expect(canvas.seen.opened.isEmpty)
+  }
+
+  @Test("only a fragment of the shown document counts as staying in it")
+  func staysInDocument() throws {
+    let shown = try #require(URL(string: "muster-canvas://pane/#a"))
+    let stays = { (url: String) in
+      WKCanvasBrowser.staysInDocument(try #require(URL(string: url)), shown: shown)
+    }
+    #expect(try stays("muster-canvas://pane/#b"))
+    #expect(try stays("muster-canvas://pane/#"))
+    #expect(try !stays("muster-canvas://pane/"))
+    #expect(try !stays("muster-canvas://pane/other#b"))
+    #expect(try !stays("muster-canvas://pane/?q#b"))
+    #expect(try !stays("muster-canvas://other/#b"))
+    #expect(try !stays("http://pane/#b"))
+    #expect(
+      !WKCanvasBrowser.staysInDocument(try #require(URL(string: "about:blank#b")), shown: nil))
+  }
+
+  /// A navigation the shell cancels while the page is still being parsed must not cost the
+  /// page its click interception: a later link click would open a connection before the
+  /// shell could cancel it.
+  @Test("a navigation refused during load leaves a later link click off the network")
+  func earlyNavigationDoesNotBreakListeners() async throws {
+    let tcp = try LoopbackListener(stream: true)
+    let host = "http://127.0.0.1:\(tcp.port)"
+    let canvas = try await LoadedCanvas(
+      html: """
+        <!doctype html><html><body>
+        <a id="link" href="\(host)/link">Link</a>
+        <a id="own" href="/elsewhere">Own</a>
+        <script>location.href = "\(host)/early";</script>
+        </body></html>
+        """,
+      scripts: true)
+    defer { canvas.close() }
+    try await canvas.clickAsPage("link")
+    try await canvas.clickAsPage("own")
+    try await Task.sleep(for: .milliseconds(500))
+    #expect(tcp.count() == 0)
+    #expect(canvas.seen.opened.isEmpty)
+    #expect(canvas.seen.refused == ["\(host)/early"])
+    #expect(try await canvas.read("document.URL") == "muster-canvas://\(LoadedCanvas.pane.pane)/")
+  }
+
   /// Every way a page with scripts tries to reach a listener. A control view without Muster's rules reaches the same kind of listener, so a zero here
   /// is the canvas refusing rather than a listener nothing could reach.
   @Test("a page with scripts on reaches no loopback listener over TCP or UDP")
@@ -124,7 +225,9 @@ private func isolationProbe(tcp: UInt16, udp: UInt16) -> String {
     <script src="\(host)/script.js"></script>
     </head><body>
     <img src="\(host)/image.png">
+    <img src="muster-canvas://another-pane/image.png">
     <iframe src="\(host)/frame"></iframe>
+    <iframe src="muster-canvas://another-pane/"></iframe>
     <iframe srcdoc="<script>parent.document.title = 'framed'</script>"></iframe>
     <form id="form" action="\(host)/form" method="post"><input name="q" value="x"></form>
     <a id="link" href="\(host)/link">Link</a>
@@ -174,6 +277,8 @@ private func isolationProbe(tcp: UInt16, udp: UInt16) -> String {
 
 @MainActor
 private struct LoadedCanvas {
+  static let pane = PaneKey(daemon: "local", pane: "p1w3r07bsd")
+
   let browser: WKCanvasBrowser
   let webView: WKWebView
   let seen: Seen
@@ -192,13 +297,13 @@ private struct LoadedCanvas {
     self.seen = seen
     browser.view.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
     let policy = CanvasPolicy(
-      loadSchemes: ["data", "blob", "about"], scriptsEnabled: scripts,
+      loadSchemes: ["muster-canvas", "data", "blob", "about"], scriptsEnabled: scripts,
       externalLinkSchemes: ["http", "https", "mailto"])
     do {
       try await browser.prepare(policy)
       try await browser.load(
         CanvasPage(revision: 1, kind: .html, title: nil, html: html, policy: policy),
-        generation: 1)
+        for: Self.pane, generation: 1)
       webView = try #require(browser.focusTarget as? WKWebView)
     } catch {
       browser.tearDown()

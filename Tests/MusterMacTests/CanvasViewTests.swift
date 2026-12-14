@@ -207,6 +207,7 @@ struct CanvasViewTests {
     #expect(request.canvasPage.daemonID == remote.daemon)
     #expect(request.canvasPage.paneID == remote.pane)
     let rendered = try #require(browser.loads.first)
+    #expect(browser.panes == [remote])
     #expect(rendered.revision == 5)
     #expect(rendered.kind == .image)
     #expect(rendered.html == "<p>From the canvas renderer</p>")
@@ -690,6 +691,7 @@ private final class TestCanvasBrowser: CanvasBrowser {
   var isLoading: Bool { pendingNavigation != nil }
   private var pendingNavigation: CheckedContinuation<Void, any Error>?
   var loads: [CanvasPage] = []
+  var panes: [PaneKey] = []
   var scroll: NSPoint?
   var updates: [(style: CanvasAppearance, scroll: NSPoint?)] = []
   var zoom: CGFloat = 1
@@ -719,7 +721,8 @@ private final class TestCanvasBrowser: CanvasBrowser {
     }
   }
 
-  func load(_ page: CanvasPage, generation: UInt64) async throws {
+  func load(_ page: CanvasPage, for pane: PaneKey, generation: UInt64) async throws {
+    panes.append(pane)
     #expect(installed == page.policy || prepared == page.policy)
     installed = page.policy
     loads.append(page)

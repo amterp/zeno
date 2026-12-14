@@ -40,7 +40,7 @@ fn canvas_can_be_written_by_its_opener_and_read_as_original_bytes_or_a_page() {
     let response::Payload::CanvasRendered(page) = page else { panic!("page returned {page:?}") };
     assert_eq!(page.revision, 2);
     assert!(page.html.contains("<h1>New heading</h1>"), "{}", page.html);
-    assert_eq!(page.load_schemes, ["data", "blob", "about"]);
+    assert_eq!(page.load_schemes, ["muster-canvas", "data", "blob", "about"]);
     assert_eq!(page.external_link_schemes, ["http", "https", "mailto"]);
     assert_eq!(permissions(&page), [false; 6], "a Markdown page under the default policy");
 }
