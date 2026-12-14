@@ -52,7 +52,7 @@
                         "plugin.run_command"
                       ],
                       "topics": ["TOPIC_PANES", "TOPIC_MACHINES", "TOPIC_MESSAGES", "TOPIC_ATTENTION", "TOPIC_PLACES", "TOPIC_PLUGINS"],
-                      "options": ["msg.post.answer_in_words", "msg.post.recommended", "msg.post.no_reply", "pane.reopen.machine", "msg.post.delivery", "pane.guards", "plugin.run_action.caller_pane", "workspace_verbs"],
+                      "options": ["msg.post.answer_in_words", "msg.post.recommended", "msg.post.no_reply", "pane.reopen.machine", "msg.post.delivery", "pane.guards", "plugin.run_action.caller_pane", "pane.new.env"],
                       "fields": ["pane.session_transcript", "msg.post.recipient_outcomes", "machines.linked", "groups.linked", "machines.ssh_links", "pane.facts.context_tokens", "pane.rest", "pane.last_input_at_ms", "pane.context_generation", "msg.post.via_plugin", "pane.program_status", "pane.decorations.color", "pane.facts.context_window_tokens", "pane.wait.deadline_ms", "pane.crash", "plugin.actions.menus", "plugin.actions.when", "plugin.actions.run_on"]
                     }
                   }

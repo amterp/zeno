@@ -41,4 +41,4 @@ entry = "plugin.actions.run_on"
 [[options]]
 field = "muster.api.NewPane.env"
 minor = 11
-entry = "workspace_verbs"
+entry = "pane.new.env"
