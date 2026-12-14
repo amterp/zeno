@@ -397,6 +397,11 @@ fn an_ssh_daemon_uses_its_default_shell_if_the_configured_one_is_missing() {
         make(&mut control, asked);
         assert_eq!(written(&out), "fallback\n");
     }
+    crate::reopen::close(&mut control, "p1");
+    let reopened = crate::reopen::reopened(&mut control, "p1", "t4");
+    let out = daemon.root().join("reopened");
+    daemon.type_into(&reopened.pane, &format!("echo reopened > {}", out.display()));
+    assert_eq!(written(&out), "reopened\n");
     let log = daemon.root().join("daemon.log");
     let log = written(&log);
     assert_eq!(log.matches("daemon.pane.shell_gone").count(), 1, "{log}");
