@@ -915,8 +915,8 @@ A store written before this change is named by the plugin's name alone. At the f
 the change, the plugin of that name in the highest layer takes it, since that is the plugin that
 was reading it, with its durable timers.
 
-Each plugin runs in a Lua state of its own with no access to files, the network or processes
-except through `muster`. The sandbox keeps `os.time`, `os.date` and `os.clock`. That is unchanged.
+Each plugin runs in a Lua state of its own. `muster.exec` and `muster.fs` reach the machine where
+that state runs (5.15). The Lua standard libraries include `os.time`, `os.date` and `os.clock`.
 
 ### 5.2 Events
 
@@ -1354,7 +1354,7 @@ Two limits are defaults a person can change under `[lua]` in `config.toml`: 16 M
 each plugin (`memory_mib`) and 10 million instructions for each handler (`handler_instructions`).
 The rest are fixed and are part of the contract: 250 ms of CPU time for each handler and 2 s for
 a load, 1 s of CPU time for one call of an action or a command across its start and every resume
-after a question or an awaited intent, 256 listeners and
+after a question, an awaited intent or an exec, 256 listeners and
 watches together, 1024 timers, 64 actions and 32 commands; a record of 16 KiB, 256 records and
 256 KiB of them for each plugin; 4 decorations on a pane from one plugin and 12 in all; a store of
 256 KiB; and the remembered operations of 4.4.
@@ -1385,6 +1385,21 @@ reference from that table, and four tests hold it:
   was raised;
 - the three plugins of section 8 load against the table's names and pass their tests:
   `compaction` and `helpers` as the built-ins they are, and `budget` as a fixture.
+
+### 5.15 Processes and local files
+
+`muster.exec(argv, opts?)` passes an argument vector to a program on the plugin's daemon.
+An action or command may await its result. A handler that cannot suspend supplies an `on_exit`
+callback. Prompts, awaited intents and execs share the limit of eight suspended handlers. The
+daemon limits the time, bytes and number of processes it accepts. Reload, disable, unload and
+handoff terminate active process groups and end their waiting calls. Exec results apply only to
+the plugin load that submitted them.
+
+`muster.fs.read`, `muster.fs.write` and `muster.fs.stat` operate on that daemon's files and expand
+a leading `~/`. A read or write is capped at 4 MiB. Write replaces a regular file atomically by
+default and can append or create missing parent directories when asked. Both exec and file
+operations go through the host that supplies the offline runtime with fixtures. See section 7.1
+of `docs/lua-plugins.md` for options and result fields.
 
 ## 6. The API for programs
 

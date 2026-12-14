@@ -604,12 +604,71 @@ test's fake clock governs them.
 refuses anything else, including `..`, an absolute path and a symlink that leaves the directory.
 `require("muster.test")` resolves to the test library, and only under `muster plugin test`.
 
-A plugin cannot read a file, open a socket, start a process or read the environment. It reaches
-the outside world only through intents, and each intent is one of nine typed requests the daemon
-checks. A plugin that needs to run a program types a command into a pane, where the person can
-see it.
+Plugins can start a process with `muster.exec` and read, write or inspect local files with
+`muster.fs`. Both go through the daemon that runs the plugin. Lua's standard libraries keep
+blocking process calls off the thread that runs every plugin. Muster loads only Lua source text.
+Each plugin gets a separate state and resource limits for daemon stability and offline testing.
 
-Lua bytecode is never loaded: `mlua` is set to accept text chunks only.
+#### Running a program
+
+`muster.exec(argv, opts?)` takes a nonempty list of strings. Each element becomes one argument.
+For shell syntax, pass a shell explicitly. The daemon uses its login-shell environment and lays
+`opts.env` over it. It reads that environment once at startup and again when it reloads pushed
+plugins. A probe that fails or takes more than two seconds falls back to the inherited environment.
+
+```lua
+muster.action("revision", { title = "Show Git revision" }, function()
+  local ran = muster.exec({ "git", "rev-parse", "HEAD" }, { cwd = "/path/to/checkout" })
+  if ran.ok then return ran.stdout end
+  return { exit = 1, stderr = ran.error or ran.reason or ran.stderr }
+end)
+```
+
+Use an absolute path or a daemon-relative path for `cwd`. The following options apply to one call.
+
+| Option | Meaning |
+|---|---|
+| `cwd` | Working directory. Defaults to the daemon's current directory. |
+| `env` | Map of environment variables to set for this process. |
+| `stdin` | Bytes to write to the program's stdin, up to 1 MiB. The daemon closes stdin after writing. |
+| `timeout_ms` | Deadline in milliseconds from admission. Defaults to 30,000 and accepts 1 through 300,000. |
+| `max_output_bytes` | Bytes retained per stream. Defaults to 1 MiB and accepts 0 through 4 MiB. |
+| `on_exit` | Function called with the result once an admitted process finishes. |
+
+An action or command that omits `on_exit` suspends its handler until the result arrives. Its
+wait shares the limit of eight suspended handlers with prompts and awaited verbs. A listener,
+timer or other handler that cannot suspend must pass `on_exit`. A callback call returns
+`{ ok = true }` when admitted. Either form returns `{ ok = false, reason = "exec_limit" }`
+when its allotment is full. The daemon owns eight exec workers. Set `exec_concurrency` (1 to 8)
+or `exec_timeout_ms` (1 to 300,000) in `[plugins.<name>]` when the plugin declares those
+integer settings in its manifest. They tune admission and the default timeout for that plugin.
+Each worker stays reserved until its result reaches the plugin runtime.
+
+A process result contains `ok`, `exit_code`, `signal`, `stdout`, `stderr`,
+`stdout_truncated`, `stderr_truncated`, `timed_out` and `duration_ms`. `ok` means the exit
+code was zero. `exit_code` and `signal` are present when they apply. Output is returned as Lua
+byte strings. The daemon drains both streams even after reaching their retention limits. A failure
+to start the program has `reason` and may include `error`.
+
+The timeout kills the process group. Disabling, unloading or reloading a plugin, or handing its
+daemon to a successor, sends TERM to its active groups, then KILL after two seconds. The daemon
+fails a waiting caller with `cancelled` or `handoff`. A handoff uses exit 75.
+
+#### Reading and writing files
+
+File paths expand `~` and `~/` against the daemon's home. Paths must be nonempty UTF-8 strings
+without NUL bytes. Relative paths resolve against the daemon's current directory. The file calls
+return synchronously.
+
+| Call | Result |
+|---|---|
+| `muster.fs.read(path, opts?)` | `{ ok, content, bytes }`. Reads a regular file as bytes. `max_bytes` can lower the 4 MiB limit. |
+| `muster.fs.write(path, content, opts?)` | `{ ok, bytes }`. Writes at most 4 MiB per call. Defaults to a same-directory temporary file and rename. Set `atomic = false` to write in place, `append = true` to append in place, or `create_parents = true` to make missing parent directories. |
+| `muster.fs.stat(path)` | `{ ok, exists, kind, size_bytes, modified_at_ms }`. Kinds include `file`, `directory` and `symlink`. The latter three fields apply when the entry exists. The timestamp is Unix milliseconds when available. |
+
+Reads can follow symlinks to regular files. Writes accept regular files or a new path. A failed
+call returns `{ ok = false, reason, error? }`. Reads or writes over the byte limit return
+`reason = "too_large"`. Invalid arguments raise an error.
 
 ### 7.2 Budgets
 
@@ -619,13 +678,14 @@ Lua bytecode is never loaded: `mlua` is set to accept text chunks only.
 | Instructions per handler | 10 million | The handler is interrupted with an error. The state is intact and the plugin keeps running. |
 | Instructions for `init.lua` | 50 million | The load fails. |
 | CPU time per handler | 250 ms | The CPU time of the worker thread, so time spent waiting on the machine is not charged. Measured, not enforced. The same hook reads the thread's CPU clock, and a handler found past the limit is interrupted like one past the instruction limit. A handler that returns past it is counted as a failure after the fact. |
-| CPU time for one call of an action or a command | 1 s | Summed over the handler's start and each resume after `ui.pick`, `ui.input` or a verb called with `await`. Each of those steps also has the handler's 250 ms. A handler past the sum when it next suspends is ended as failed. |
+| CPU time for one call of an action or a command | 1 s | Summed over the handler's start and each resume after a prompt, an awaited verb or `muster.exec`. Each of those steps also has the handler's 250 ms. A handler past the sum when it next suspends is ended as failed. |
 | CPU time for `init.lua` | 2 s | Measured the same way. The load fails. |
 | Registrations per plugin | 256 listeners, 1024 in-memory timers, 64 actions, 32 commands | The call that would pass the limit raises. |
 
 The CPU-time limit cannot be a hard deadline, because the hook runs only between Lua instructions
-and cannot interrupt native code. Every host function is non-blocking by contract: it reads the
-snapshot or pushes onto a queue, and takes no lock another thread holds for long (section 4.5).
+and cannot interrupt native code. The host serves snapshots and queues work without waiting for
+another thread to act (section 4.5). File calls bound the bytes they move. They still wait on the
+local filesystem.
 Lua's own pattern matcher is native code the hook cannot interrupt, and a pattern that backtracks
 over a long subject would run for minutes. So `string.find`, `match`, `gmatch` and `gsub` in a
 plugin are Muster's port of Lua 5.4's matcher, which answers as Lua's does and charges what it
@@ -655,9 +715,9 @@ nothing submits its intent last.
 
 When a plugin stops, for memory, a failed reload or `disable`, the host drops everything it held
 for it: listeners, timers, decorations, records that are not persisted, an open prompt, and a
-handler waiting on an intent it called with `await`, whose caller is answered that it failed.
-Operations in flight finish; their completions are not currently filtered by load generation, so an
-old load's completion can still arrive after a reload.
+handler waiting on an intent it called with `await` or on `muster.exec`. The caller gets a failure.
+Operations in flight finish and may deliver their ending to a newer load of the same plugin.
+Exec completion belongs to the load that submitted it.
 
 The instruction count comes from a Lua debug hook that fires every 10,000 instructions. `[lua]` in
 `config.toml` sets `memory_mib` and `handler_instructions` for every plugin. They are not settable
@@ -1230,7 +1290,9 @@ timers, actions, commands, with any error. It needs no daemon. `./dev` runs it o
 
 `muster plugin test <dir>` runs each `tests/*.lua` file in a fresh `Runtime` with a `FakeClock`, an
 in-memory `PluginStore`, and a `Host` that records. Nothing sleeps and nothing touches the network
-or the disk. `muster plugin test <dir> [TEST]...` runs the files named, or the `.lua` files of the
+or the disk while plugin handlers run. The host keeps plugin files in memory and refuses execs
+without a fixture. The runtime test harness can supply exec results on its fake clock.
+`muster plugin test <dir> [TEST]...` runs the files named, or the `.lua` files of the
 directories named, in their place.
 
 Both commands take the user plugin too, as `~/.muster/init.lua` or the directory holding it, and
