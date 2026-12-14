@@ -320,6 +320,36 @@ fn a_window_that_closes_hides_its_floats_and_keeps_them_running() {
     assert_eq!(floats_over(&mut control, "b"), (None, 4));
 }
 
+fn close_workspace_window(daemon: &Daemon, window: &str, guards: Option<api::Guards>) -> ApiAsked {
+    use api::workspace_request as workspace;
+
+    daemon.api().ask(api::request::Request::Workspace(api::WorkspaceRequest {
+        request: Some(workspace::Request::Change(workspace::Change {
+            guards,
+            request: Some(workspace::change::Request::WindowClose(workspace::WindowTarget {
+                window: window.into(),
+            })),
+        })),
+    }))
+}
+
+#[test]
+fn a_headless_window_close_hides_its_local_float() {
+    let (daemon, mut control) = a_workstation();
+    put(&mut control, "window-2", &[]);
+    expect(&mut control, put_float("local", "b", "window-1", 0), proto::Outcome::Done);
+    assert!(!api_pane(&daemon, "b").hidden);
+
+    let closed = close_workspace_window(&daemon, "window-1", None);
+    assert_eq!(closed.outcome(), api::Outcome::Done, "{:?}", closed.answer);
+
+    let workspace = get(&mut control);
+    assert!(!workspace.windows.iter().find(|window| window.window_id == "window-1").unwrap().open);
+    assert!(floats(&workspace, "window-1").is_empty());
+    assert_eq!(floats_over(&mut control, "b"), (None, 2));
+    assert!(api_pane(&daemon, "b").hidden, "the live pane is now hidden");
+}
+
 #[test]
 fn a_float_that_closes_or_is_placed_on_its_daemon_gives_up_its_place() {
     let (_daemon, mut control) = a_workstation();

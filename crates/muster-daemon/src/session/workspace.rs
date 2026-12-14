@@ -7,7 +7,7 @@
 
 use std::sync::Arc;
 
-use muster_core::composition::DaemonId;
+use muster_core::composition::{DaemonId, WindowName};
 use muster_core::diagnostics::log;
 use muster_core::fields;
 use muster_core::mirror::backend::PaneId;
@@ -328,7 +328,19 @@ pub(crate) fn change(
     }
     let state = shared.workspace.change(|state| update(&session, state))?;
     if let Some(state) = state {
+        let closed_with_floats = session.workspace.as_ref().is_some_and(|before| {
+            before.windows.iter().any(|window| {
+                !window.floating.is_empty()
+                    && state
+                        .window(&WindowName::new(&window.window_id))
+                        .is_none_or(|after| !after.open)
+            })
+        });
         session.workspace_is(&state);
+        if closed_with_floats {
+            // A headless close has no shell to finish hiding the panes.
+            session.settle_window_floats();
+        }
         drop(session);
         shared.workspace.save();
         Ok(true)
