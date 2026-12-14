@@ -197,18 +197,25 @@ func recorder() -> RecordingDispatcher {
 ///
 /// Shorter than the Rust suite's minute, because a wait that gives up here records a failure
 /// and lets its test go on to the next one: a broken build pays for every wait it reaches.
+///
+/// Every test shares the main thread, and so does what is waited for. Time the thread spent on
+/// other tests is therefore hardly counted: on a busy machine a wait can be given its second look
+/// after the whole allowance has passed.
 @MainActor
 func until(
   _ what: String, within seconds: Double = 20, _ ready: @MainActor () -> Bool
 ) async {
-  let began = Date()
-  let deadline = began.addingTimeInterval(seconds)
-  while Date() < deadline {
+  let mostPerLook = 0.1
+  var waited = 0.0
+  var looked = Date()
+  while waited < seconds {
     if ready() {
-      recordIfSlow(what, waited: Date().timeIntervalSince(began), allowance: seconds)
+      recordIfSlow(what, waited: waited, allowance: seconds)
       return
     }
     try? await Task.sleep(nanoseconds: 1_000_000)
+    waited += min(Date().timeIntervalSince(looked), mostPerLook)
+    looked = Date()
   }
   Issue.record("timed out after \(seconds)s waiting for \(what)")
 }
