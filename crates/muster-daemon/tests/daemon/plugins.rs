@@ -2741,3 +2741,67 @@ end)
     reload(&mut control);
     assert_eq!(exec_json(control.ask(exec_action("run")).answer)["reason"], "not_found");
 }
+
+#[test]
+fn fs_replaces_a_file_atomically_and_refuses_oversized_io() {
+    use std::io::Read;
+
+    let init = r#"
+local path = "~/nested/file"
+muster.action("file-create", { title = "Create" }, function()
+  assert(not muster.fs.stat(path).exists)
+  assert(muster.fs.write(path, "old\0data", {create_parents = true}).bytes == 8)
+end)
+muster.action("file-update", { title = "Update" }, function()
+  assert(muster.fs.write(path, "new").ok)
+  assert(muster.fs.write(path, "\255", {append = true}).bytes == 1)
+  local data = muster.fs.read(path)
+  local stat = muster.fs.stat(path)
+  assert(data.ok and data.content == "new\255" and data.bytes == 4)
+  assert(stat.ok and stat.exists and stat.kind == "file" and stat.size_bytes == data.bytes)
+  assert(type(stat.modified_at_ms) == "number")
+  assert(muster.fs.read(path, {max_bytes = 3}).reason == "too_large")
+  assert(muster.fs.write(path, string.rep("x", 4 * 1024 * 1024 + 1)).reason == "too_large")
+  assert(not pcall(muster.fs.read, "~/nested/file\0"))
+  return "updated"
+end)
+"#;
+    let files: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", init)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    let mut control = daemon.connect();
+    assert_eq!(exec_outcome(control.ask(exec_action("file-create")).answer).exit, 0);
+    let path = daemon.root().join("home/nested/file");
+    let mut old = std::fs::File::open(&path).unwrap();
+    let updated = exec_outcome(control.ask(exec_action("file-update")).answer);
+    assert_eq!((updated.exit, updated.stdout.as_str()), (0, "updated"), "{updated:?}");
+    assert_eq!(std::fs::read(path).unwrap(), b"new\xff");
+    let mut original = Vec::new();
+    old.read_to_end(&mut original).unwrap();
+    assert_eq!(original, b"old\0data");
+    assert_eq!(std::fs::read_dir(daemon.root().join("home/nested")).unwrap().count(), 1);
+}
+
+#[test]
+fn fs_refuses_io_on_a_fifo_and_reports_its_kind() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let init = r#"
+muster.action("fifo", { title = "Check FIFO" }, function()
+  local path = "~/pipe"
+  assert(muster.fs.stat(path).kind == "fifo")
+  assert(muster.fs.read(path).reason == "not_regular")
+  assert(muster.fs.write(path, "should not open", {append = true}).reason == "not_regular")
+  return "refused"
+end)
+"#;
+    let files: &[(&str, &str)] = &[("plugin.toml", MANIFEST), ("init.lua", init)];
+    let daemon =
+        Daemon::start_with_plugins(env!("CARGO_BIN_EXE_muster-daemon"), &[("fixture", files)]);
+    let path = daemon.root().join("home/pipe");
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+    // SAFETY: the path is a live C string under this test's private scratch directory.
+    assert_eq!(unsafe { libc::mkfifo(path.as_ptr(), 0o600) }, 0);
+    let outcome = exec_outcome(daemon.connect().ask(exec_action("fifo")).answer);
+    assert_eq!((outcome.exit, outcome.stdout.as_str()), (0, "refused"), "{outcome:?}");
+}

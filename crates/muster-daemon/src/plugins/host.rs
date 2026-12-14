@@ -7,8 +7,9 @@ use std::time::Duration;
 use muster_core::diagnostics::poison;
 
 use muster_lua::host::{
-    Bound, Called, Clock, Exec, ExecId, Host, Intent, IoFailure, JsonMap, Machine, MachineStatus,
-    PanePlacement, PluginId, PluginIdentity, Publication, RecordPane, Refused, SystemClock, World,
+    Bound, Called, Clock, Exec, ExecId, FileStat, Host, Intent, IoFailure, JsonMap, Machine,
+    MachineStatus, PanePlacement, PluginId, PluginIdentity, Publication, RecordPane, Refused,
+    SystemClock, World, WriteFile,
 };
 
 use crate::clock::{self, Moment};
@@ -62,6 +63,18 @@ impl Host for DaemonHost {
 
     fn cancel_exec(&self, id: ExecId) {
         self.exec.cancel(id);
+    }
+
+    fn read_file(&self, path: &str, max_bytes: usize) -> Result<Vec<u8>, IoFailure> {
+        super::files::read(path, &self.machine.home, max_bytes)
+    }
+
+    fn write_file(&self, path: &str, content: &[u8], options: WriteFile) -> Result<(), IoFailure> {
+        super::files::write(path, &self.machine.home, content, options)
+    }
+
+    fn stat_file(&self, path: &str) -> Result<Option<FileStat>, IoFailure> {
+        super::files::stat(path, &self.machine.home)
     }
 
     fn world(&self) -> World {

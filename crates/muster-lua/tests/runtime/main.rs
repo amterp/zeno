@@ -6,6 +6,7 @@ mod banners;
 mod bench;
 mod delivery;
 mod exec;
+mod fs;
 mod harness;
 mod hostile;
 mod identity;

@@ -1483,6 +1483,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     plugin.set("source", shared.source.layer.as_str())?;
     raw.set("plugin", plugin)?;
     crate::plugin_io::register_exec(lua, &raw, shared)?;
+    crate::plugin_io::register_fs(lua, &raw, shared)?;
 
     let this = Arc::clone(shared);
     raw.set("spent", lua.create_function(move |_, ()| Ok(this.state().budget.message()))?)?;

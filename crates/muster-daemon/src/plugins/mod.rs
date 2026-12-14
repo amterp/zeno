@@ -11,6 +11,7 @@
 pub(crate) mod actions;
 pub(crate) mod commands;
 mod exec;
+mod files;
 mod host;
 pub(crate) use host::banner_answer;
 mod observe;

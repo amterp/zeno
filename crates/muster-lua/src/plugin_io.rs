@@ -233,3 +233,134 @@ pub(crate) fn exec_table(lua: &Lua, result: &ExecResult) -> mlua::Result<Table> 
     }
     Ok(table)
 }
+
+pub(crate) fn register_fs(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlua::Result<()> {
+    use crate::host::{MAX_FILE_BYTES, WriteFile};
+
+    let fs = lua.create_table()?;
+    let this = Arc::clone(shared);
+    fs.raw_set(
+        "read",
+        located(lua, move |lua, (path, opts): (Value, Option<Table>)| {
+            let path = file_path(path)?;
+            let mut max_bytes = MAX_FILE_BYTES;
+            if let Some(opts) = opts {
+                for entry in opts.pairs::<Value, Value>() {
+                    let (key, value) = entry?;
+                    match (option_name(key)?.as_str(), value) {
+                        ("max_bytes", Value::Integer(value))
+                            if value >= 0 && value as u64 <= MAX_FILE_BYTES as u64 =>
+                        {
+                            max_bytes = value as usize;
+                        }
+                        ("max_bytes", _) => {
+                            return Err(fs_error(format!(
+                                "max_bytes must be an integer from 0 to {MAX_FILE_BYTES}"
+                            )));
+                        }
+                        (unknown, _) => {
+                            return Err(fs_error(format!("unknown read option {unknown}")));
+                        }
+                    }
+                }
+            }
+            let result = this.env.host().read_file(&path, max_bytes);
+            match result {
+                Ok(bytes) => {
+                    let table = fs_ok(lua)?;
+                    table.raw_set("content", lua.create_string(&bytes)?)?;
+                    table.raw_set("bytes", bytes.len())?;
+                    Ok(table)
+                }
+                Err(failure) => failure_table(lua, &failure),
+            }
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    fs.raw_set(
+        "write",
+        located(lua, move |lua, (path, content, opts): (Value, Value, Option<Table>)| {
+            let path = file_path(path)?;
+            let Value::String(content) = content else {
+                return Err(fs_error("content must be a string"));
+            };
+            let content = content.as_bytes();
+            let mut write = WriteFile::default();
+            if let Some(opts) = opts {
+                for entry in opts.pairs::<Value, Value>() {
+                    let (key, value) = entry?;
+                    let key = option_name(key)?;
+                    let Value::Boolean(value) = value else {
+                        return Err(fs_error(format!("{key} must be a boolean")));
+                    };
+                    match key.as_str() {
+                        "atomic" => write.atomic = value,
+                        "append" => write.append = value,
+                        "create_parents" => write.create_parents = value,
+                        _ => return Err(fs_error(format!("unknown write option {key}"))),
+                    }
+                }
+            }
+            if content.len() > MAX_FILE_BYTES {
+                return failure_table(lua, &IoFailure::new("too_large"));
+            }
+            let table = fs_ok(lua)?;
+            table.raw_set("bytes", content.len())?;
+            let result = this.env.host().write_file(&path, &content, write);
+            match result {
+                Ok(()) => Ok(table),
+                Err(failure) => failure_table(lua, &failure),
+            }
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    fs.raw_set(
+        "stat",
+        located(lua, move |lua, path: Value| {
+            let path = file_path(path)?;
+            let result = this.env.host().stat_file(&path);
+            match result {
+                Ok(stat) => {
+                    let table = fs_ok(lua)?;
+                    table.raw_set("exists", stat.is_some())?;
+                    if let Some(stat) = stat {
+                        table.raw_set("kind", stat.kind)?;
+                        table.raw_set("size_bytes", stat.size_bytes)?;
+                        table.raw_set("modified_at_ms", stat.modified_at_ms)?;
+                    }
+                    Ok(table)
+                }
+                Err(failure) => failure_table(lua, &failure),
+            }
+        })?,
+    )?;
+    #[cfg(test)]
+    lua.set_named_registry_value("reference.fs", fs.clone())?;
+    raw.raw_set("fs", fs)
+}
+
+fn fs_error(message: impl std::fmt::Display) -> mlua::Error {
+    mlua::Error::runtime(format!("muster.fs: {message}"))
+}
+
+fn file_path(value: Value) -> mlua::Result<String> {
+    let Value::String(path) = value else { return Err(fs_error("path must be a string")) };
+    let bytes = path.as_bytes();
+    if bytes.is_empty() || bytes.contains(&0) {
+        return Err(fs_error("path must be non-empty and contain no NUL byte"));
+    }
+    String::from_utf8(bytes.to_vec()).map_err(|_| fs_error("path must be UTF-8"))
+}
+
+fn option_name(value: Value) -> mlua::Result<String> {
+    let Value::String(value) = value else { return Err(fs_error("option names must be strings")) };
+    Ok(value.to_str()?.to_owned())
+}
+
+fn fs_ok(lua: &Lua) -> mlua::Result<Table> {
+    let table = lua.create_table()?;
+    table.raw_set("ok", true)?;
+    Ok(table)
+}

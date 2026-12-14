@@ -37,6 +37,10 @@ const FUNCTIONS: &[Item] = items![
     V02 "muster.on" "(kind, [opts], fn)" "Register an event handler. Pass a name, a list of names or a prefix ending in .*.";
     V01 "muster.every" "(duration, fn)" "Run a handler at an interval. Returns a cancellable timer.";
     V05 "muster.exec" "(argv, [opts])" "Run a command on this daemon. Pass `on_exit` for a callback, or omit it in an action or command to await the result.";
+    V05 "muster.fs" "" "Read, write and inspect local files on the daemon running this plugin.";
+    V05 "muster.fs.read" "(path, [opts])" "Read a regular file, up to 4 MiB. Returns a result with bytes and content.";
+    V05 "muster.fs.write" "(path, content, [opts])" "Write up to 4 MiB, atomically by default. Options are atomic, append and create_parents.";
+    V05 "muster.fs.stat" "(path)" "Read existence, kind, size in bytes and modification time in Unix milliseconds.";
     V01 "muster.after" "(duration, fn)" "Run once after a duration. Returns a cancellable timer.";
     V02 "muster.at" "(at_ms, fn)" "Run once at a Unix timestamp in milliseconds. Returns a cancellable timer.";
     V02 "muster.watch_panes" "(kinds, filter, fn)" "Run fn(pane) for each matching pane whose record or dependencies changed. Returns a watch.";
@@ -613,6 +617,8 @@ mod tests {
         exported.extend(names(&live, "muster."));
         exported.extend(names(&lua.globals().get("ui").unwrap(), "ui."));
         exported.extend(names(&muster.get("log").unwrap(), "muster.log."));
+        let fs: Table = lua.named_registry_value("reference.fs").unwrap();
+        exported.extend(names(&fs, "muster.fs."));
         exported.extend(names(&muster.get("pane").unwrap(), "muster.pane."));
         exported.extend(names(&muster.get("store").unwrap(), "store:"));
         exported.extend(names(&lua.globals().get("reference_timer").unwrap(), "timer."));

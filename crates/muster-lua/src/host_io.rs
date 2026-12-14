@@ -83,7 +83,7 @@ impl Default for WriteFile {
 pub struct FileStat {
     pub kind: &'static str,
     pub size_bytes: u64,
-    pub modified_at_ms: Option<u64>,
+    pub modified_at_ms: Option<i64>,
 }
 
 pub fn expand_home(path: &str, home: &str) -> String {

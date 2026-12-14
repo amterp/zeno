@@ -111,7 +111,7 @@ impl Files {
             Some(Entry { content, modified_at_ms }) => Some(FileStat {
                 kind: if content.is_some() { "file" } else { "directory" },
                 size_bytes: content.as_ref().map_or(0, |bytes| bytes.len() as u64),
-                modified_at_ms: Some(*modified_at_ms),
+                modified_at_ms: i64::try_from(*modified_at_ms).ok(),
             }),
             None if is_home_dir(&path, home) => {
                 Some(FileStat { kind: "directory", size_bytes: 0, modified_at_ms: None })
