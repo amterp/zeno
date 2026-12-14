@@ -1261,7 +1261,8 @@ impl Worker {
         let id = PluginId::new(name).ok()?;
         self.runtime.is_ephemeral(&id).then(|| {
             Reply::refused(format!(
-                "`{id}` is an ephemeral plugin, which is stopped rather than turned off or                  forgotten: stop it with `muster plugin stop {id}`"
+                "`{id}` is an ephemeral plugin, which is stopped rather than turned off or \
+                 forgotten: stop it with `muster plugin stop {id}`"
             ))
         })
     }
@@ -1274,6 +1275,14 @@ impl Worker {
         };
         if self.phase != Phase::Serving {
             return Reply::refused(crate::session::HANDING_OVER);
+        }
+        if self.unreadable.iter().any(|unreadable| unreadable.is(&id))
+            || self.rejected.iter().any(|rejected| rejected.name == id.as_str())
+        {
+            return Reply::refused(format!(
+                "A plugin named `{id}` was pushed here and not taken, and an ephemeral plugin \
+                 takes no other's name. Give it another name."
+            ));
         }
         let manifest = format!("name = \"{id}\"\napi = \"{}\"\n", muster_lua::PLUGIN_API);
         let files = [("init.lua", watch.source.as_str())];
@@ -1318,7 +1327,8 @@ impl Worker {
                 let listed = self.reports().iter().any(|report| report.name == id.as_str());
                 return if listed {
                     Reply::refused(format!(
-                        "`{id}` is not an ephemeral plugin, so it is not stopped:                          `muster plugin disable {id}` turns it off"
+                        "`{id}` is not an ephemeral plugin, so it is not stopped: \
+                         `muster plugin disable {id}` turns it off"
                     ))
                 } else {
                     no_plugin(name)
@@ -1363,7 +1373,7 @@ impl Worker {
         let Some(asker) = self.waiting.remove(&run) else { return };
         if let Some(mut outcome) = self.runtime.cancel_run(run, why) {
             outcome.exit = exit;
-            let detail = proto::answer::Detail::LuaRan(super::actions::outcome(outcome));
+            let detail = proto::answer::Detail::LuaRan(super::actions::script_outcome(outcome));
             let _ = asker.reply.send(Reply { detail: Some(Box::new(detail)), ..Reply::done() });
         }
     }

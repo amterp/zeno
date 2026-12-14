@@ -6,6 +6,7 @@ use std::time::Duration;
 use muster_lua::host::PluginId;
 use muster_lua::loader::Layer;
 use muster_lua::runtime::{Ephemeral, EphemeralRefused, MOST_EPHEMERAL};
+use muster_lua::testing::FixturePane;
 
 use crate::bench::{Bench, healthy, plugin, plugin_in};
 
@@ -155,6 +156,32 @@ fn nothing_of_it_is_saved_or_handed_on() {
     assert_eq!(names(bench.runtime.export()), ["healthy"]);
     bench.runtime.stop_ephemeral(&id("watch"));
     assert_eq!(names(bench.store.export()), ["healthy"]);
+}
+
+#[test]
+fn tied_to_a_pane_another_machine_runs_it_ends_when_that_pane_closes() {
+    let mut bench = Bench::new();
+    let far = bench.pane_like(FixturePane {
+        callsign: "heron".into(),
+        owned: false,
+        machine: "devenv".into(),
+        ..FixturePane::default()
+    });
+    let tied = Ephemeral { owner_pane: Some(far.id.clone()), ..watcher("watch") };
+    bench.runtime.load_ephemeral(tied).unwrap();
+    bench.close(&far);
+    assert!(!bench.loaded("watch"));
+    assert_eq!(
+        ended(&bench, "plugin.ephemeral.expired"),
+        [("watch".to_string(), "pane_closed".to_string())]
+    );
+}
+
+#[test]
+fn nothing_given_runs_while_plugins_that_are_not_built_in_are_off() {
+    let mut bench = Bench::new();
+    bench.runtime.disable_all_user();
+    assert_eq!(bench.runtime.load_ephemeral(watcher("watch")), Err(EphemeralRefused::UserOff));
 }
 
 #[test]

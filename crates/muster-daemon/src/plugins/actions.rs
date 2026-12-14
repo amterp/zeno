@@ -165,13 +165,28 @@ pub(crate) fn ask(shared: &Shared, asked: Asked) -> Reply {
 }
 
 pub(super) fn outcome(outcome: Outcome) -> proto::PluginActionOutcome {
+    outcome_within(outcome, ACTION_BYTES, "the plugin action's output exceeds 1 MiB")
+}
+
+/// What a script given to the daemon ran to. The runtime cuts what a script prints at 1 MiB
+/// and says so in a line after it, so the whole answer gets room for that and for what the
+/// script returned.
+pub(super) fn script_outcome(outcome: Outcome) -> proto::PluginActionOutcome {
+    outcome_within(outcome, 4 * ACTION_BYTES, "what the script printed and returned exceeds 4 MiB")
+}
+
+fn outcome_within(
+    outcome: Outcome,
+    most_bytes: usize,
+    too_much: &str,
+) -> proto::PluginActionOutcome {
     let json = outcome.json.map(|json| json.to_string());
     if outcome.stdout.len() + outcome.stderr.len() + json.as_ref().map_or(0, String::len)
-        > ACTION_BYTES
+        > most_bytes
     {
         return proto::PluginActionOutcome {
             exit: 1,
-            stderr: "the plugin action's output exceeds 1 MiB".to_string(),
+            stderr: too_much.to_string(),
             ..Default::default()
         };
     }

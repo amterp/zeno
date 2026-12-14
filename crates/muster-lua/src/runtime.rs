@@ -104,8 +104,15 @@ pub enum EphemeralRefused {
     NameTaken(Layer),
     Full,
     UnknownPane(String),
+    /// Every plugin that is not built in is turned off.
+    UserOff,
     NotLoaded(LoadOutcome),
 }
+
+/// Why Lua given to a daemon does not run while its plugins that are not built in are off.
+const USER_OFF: &str = "Plugins that are not built in are turned off on this daemon, by `muster \
+                        plugin disable --all-user` or --no-scripts, and Lua given to it runs as \
+                        one. They stay off until the daemon restarts.";
 
 impl EphemeralRefused {
     /// Why `plugin` was not loaded, in sentences for whoever asked.
@@ -123,6 +130,7 @@ impl EphemeralRefused {
                 "{MOST_EPHEMERAL} ephemeral plugins run already, which is the most. Stop one \
                  with `muster plugin stop <name>`; `muster plugin list` names them."
             ),
+            EphemeralRefused::UserOff => USER_OFF.to_string(),
             EphemeralRefused::UnknownPane(pane) => {
                 format!(
                     "No pane {pane} is open or can be reopened here, so nothing can end with it."
@@ -743,8 +751,12 @@ pub struct Runtime {
     ephemeral: Vec<Ephemeral>,
     /// Scripts [`Runtime::start_eval`] started that have yet to end, each a plugin of its own.
     evaluating: Vec<Evaluating>,
+    /// The ephemeral plugins tied to a pane another machine runs.
+    far_owned: BTreeSet<PluginId>,
     /// The number the last script's plugin was named with.
     last_eval: u64,
+    /// When this runtime was made, by its clock.
+    started_ms: u64,
     /// A plugin was unloaded outside a load, which the next load brings back.
     place_again: bool,
     /// The budgets in force at the last [`Runtime::load`].
@@ -852,6 +864,7 @@ impl Runtime {
         // A window can still show a question from before a restart, so the ids go on from where
         // any earlier runtime's could have got to rather than starting again.
         let last_prompt = clock.now_ms() << 12;
+        let started_ms = clock.now_ms();
         Runtime {
             loaded_under: limits.clone(),
             env: Arc::new(Env::new(host, clock, limits)),
@@ -868,7 +881,9 @@ impl Runtime {
             sources: Vec::new(),
             ephemeral: Vec::new(),
             evaluating: Vec::new(),
+            far_owned: BTreeSet::new(),
             last_eval: 0,
+            started_ms,
             place_again: false,
             settings: Settings::default(),
             quiesced: false,
@@ -1115,13 +1130,20 @@ impl Runtime {
         if let Some(layer) = taken {
             return Err(EphemeralRefused::NameTaken(layer));
         }
+        if self.user_off {
+            return Err(EphemeralRefused::UserOff);
+        }
         if self.ephemeral.len() >= MOST_EPHEMERAL {
             return Err(EphemeralRefused::Full);
         }
-        if let Some(pane) = &ephemeral.owner_pane
-            && !self.env.host().world().knows_pane(pane)
-        {
-            return Err(EphemeralRefused::UnknownPane(pane.clone()));
+        if let Some(pane) = &ephemeral.owner_pane {
+            let world = self.env.host().world();
+            if !world.knows_pane(pane) {
+                return Err(EphemeralRefused::UnknownPane(pane.clone()));
+            }
+            if world.pane(pane).is_some_and(|known| !known.owned) {
+                self.far_owned.insert(id.clone());
+            }
         }
         let (owner_pane, expires_at_ms) = (ephemeral.owner_pane.clone(), ephemeral.expires_at_ms);
         self.ephemeral.push(ephemeral);
@@ -1166,6 +1188,9 @@ impl Runtime {
     pub fn start_eval(&mut self, eval: &Eval) -> Ran {
         if self.quiesced {
             return Ran::failed(75, HANDING_OVER);
+        }
+        if self.user_off {
+            return Ran::failed(1, USER_OFF);
         }
         let Some(source) = self.eval_plugin() else {
             return Ran::failed(1, "No plugin could be made to run the script as.");
@@ -1221,7 +1246,9 @@ impl Runtime {
     fn eval_plugin(&mut self) -> Option<PluginSource> {
         loop {
             self.last_eval += 1;
-            let name = format!("lua_eval_{}", self.last_eval);
+            // The start time keeps a name from repeating in the next daemon, where an operation
+            // a script named would otherwise meet one an earlier script left.
+            let name = format!("lua_eval_{}_{}", self.started_ms, self.last_eval);
             let taken = self.sources.iter().any(|source| source.id().as_str() == name)
                 || self.slots.iter().any(|slot| slot.source.id().as_str() == name);
             if !taken {
@@ -1298,6 +1325,7 @@ impl Runtime {
             return false;
         };
         self.ephemeral.remove(at);
+        self.far_owned.remove(plugin);
         let slot = self
             .slots
             .iter()
@@ -2616,6 +2644,18 @@ impl Runtime {
                 for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
                     loaded.shared.state().kept.close_pane(pane);
                 }
+                // Nothing says when another machine forgets a pane it closed, so for a plugin
+                // tied to one the close is the end.
+                let far: Vec<PluginId> = self
+                    .ephemeral
+                    .iter()
+                    .filter(|ephemeral| ephemeral.owner_pane.as_deref() == Some(pane))
+                    .map(|ephemeral| ephemeral.source.id().clone())
+                    .filter(|id| self.far_owned.contains(id))
+                    .collect();
+                for plugin in far {
+                    self.end_ephemeral(&plugin, "plugin.ephemeral.expired", "pane_closed");
+                }
             }
             (Kind::PaneForgotten, Some(pane)) => {
                 self.env.host().pane_records(pane, crate::host::RecordPane::Forgotten);
@@ -2731,8 +2771,10 @@ impl Runtime {
                 ("check", "fix the error and reload the plugin; `muster plugin check` runs it with no daemon".to_string()),
             ]),
         );
-        if self.tells_load_error(source.id(), &error) {
-            self.note_stopped(source, "it did not load", error.clone(), error, None);
+        if self.tells_load_error(source.id(), &error)
+            && self.note_stopped(source, "it did not load", error.clone(), error.clone(), None)
+        {
+            self.told_load_error(source.id(), &error);
         }
     }
 
@@ -2743,12 +2785,12 @@ impl Runtime {
         let now_ms = self.env.clock.now_ms();
         let window_ms = u64::try_from(LOAD_ERROR_RETELL.as_millis()).unwrap_or(u64::MAX);
         self.told_load_errors.retain(|_, told_ms| now_ms.saturating_sub(*told_ms) < window_ms);
-        let key = (plugin.clone(), error.to_string());
-        if self.told_load_errors.contains_key(&key) {
-            return false;
-        }
-        self.told_load_errors.insert(key, now_ms);
-        true
+        !self.told_load_errors.contains_key(&(plugin.clone(), error.to_string()))
+    }
+
+    fn told_load_error(&mut self, plugin: &PluginId, error: &str) {
+        let now_ms = self.env.clock.now_ms();
+        self.told_load_errors.insert((plugin.clone(), error.to_string()), now_ms);
     }
 
     /// Queues for the person that a plugin given to the host was turned away before the runtime
@@ -2756,6 +2798,7 @@ impl Runtime {
     /// [`LOAD_ERROR_RETELL`].
     pub fn note_rejected(&mut self, plugin: &PluginId, layer: Layer, problem: &str) {
         if self.tells_load_error(plugin, problem) {
+            self.told_load_error(plugin, problem);
             self.stopped.push(Stopped {
                 plugin: plugin.clone(),
                 layer,
@@ -2795,14 +2838,14 @@ impl Runtime {
         detail: String,
         key: String,
         remedy: Option<String>,
-    ) {
+    ) -> bool {
         let id = source.id();
         // Whoever loaded an ephemeral plugin reads how it does from the plugin's status.
         if source.layer == Layer::Ephemeral {
-            return;
+            return false;
         }
         if self.told_stopped.get(id).is_some_and(|told| told.is_empty() || *told == key) {
-            return;
+            return false;
         }
         self.told_stopped.insert(id.clone(), key);
         self.stopped.push(Stopped {
@@ -2813,6 +2856,7 @@ impl Runtime {
             impact: impact_of(source),
             remedy,
         });
+        true
     }
 
     /// The plugins that stopped since the last call, each told once per load.

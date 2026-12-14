@@ -106,8 +106,10 @@ that.
 | With `--until-pane-closed <pane>` | When that pane is closed for good. |
 | With `--detached`, or outside any pane | At `--ttl <time>`, or never with `--no-ttl`. One of the two, or `--until-pane-closed`, is required. |
 
-`muster plugin stop <name>` ends it sooner, and so does its daemon ending or being replaced by a
-newer one. `--name` names it; otherwise the command mints a name such as `lua_kqzd` and prints
+A watcher tied to a pane on another machine than its daemon's, as one started in a pane on an SSH
+machine is, ends when that pane closes at all: its daemon is not told when the pane can no longer
+be reopened. `muster plugin stop <name>` ends any watcher sooner, and so does its daemon ending or
+being replaced by a newer one. `--name` names it; otherwise the command mints a name such as `lua_kqzd` and prints
 it. The name must be one no plugin has. `muster plugin list` shows it as `ephemeral` with what
 ends it. Nothing of it is kept on disk, and a daemon runs at most 16.
 

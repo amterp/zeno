@@ -821,8 +821,7 @@ impl Interrupting {
     fn of(asked: &Asked) -> Interrupting {
         match asked {
             Asked::Disable { all_user: true, .. } => Interrupting::NotBuiltIn,
-            Asked::Disable { name, all_user: false }
-            | Asked::StopPlugin { name, all_ephemeral: false } => {
+            Asked::Disable { name, all_user: false } => {
                 PluginId::new(name).map_or(Interrupting::Nothing, Interrupting::Plugin)
             }
             _ => Interrupting::Nothing,

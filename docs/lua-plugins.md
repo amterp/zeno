@@ -591,7 +591,8 @@ every plugin has. Nothing about it is written to disk: it has no store file, its
 with it, and a handoff does not carry it, so the daemon that takes over starts without it. A push,
 `muster plugin disable` of another plugin and a reload leave it running. It ends when
 `muster plugin stop <name>` or `muster plugin disable --all-user` names it, when the pane it is
-tied to is closed for good, when its time to live passes, or with its daemon. `disable`, `enable`
+tied to is closed for good (closed at all, for a pane another machine runs, whose forgetting this
+daemon never hears of), when its time to live passes, or with its daemon. `disable`, `enable`
 and `forget` refuse its name and say to stop it. A daemon runs at most 16.
 
 `muster lua` decides what ends a watcher from where it runs. Run in
