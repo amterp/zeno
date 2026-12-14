@@ -1064,7 +1064,7 @@ pub(crate) fn attention_shown(shown: &crate::proto::AttentionShown) {
 /// it changes is which finished agents this window has seen, so only those panes are
 /// re-announced and reported to their daemons - an agent-state change costs that change
 /// rather than a walk of every pane (`architecture.md`, fast is a feature).
-pub(crate) fn window_focused(window: WindowId, focused: bool) {
+pub(crate) fn window_focused(window: WindowId, focused: bool, by_workspace: bool) {
     let (noticed, focus, in_front) = {
         let mut session = poison::lock(&SESSION, "session");
         log::info(
@@ -1082,7 +1082,7 @@ pub(crate) fn window_focused(window: WindowId, focused: bool) {
             // Coming to the front is what makes this the window a tab nobody holds joins.
             let me = session.windows[window].name.clone();
             session.holding.focused(&me);
-            workspace_sync::focused(&mut session, &me);
+            workspace_sync::focused(&mut session, &me, by_workspace);
             // And the one whose panes count as seen, which attention and pane focus are told
             // before they hear it has focus, so what they notice is this window's panes.
             if session.front != window {

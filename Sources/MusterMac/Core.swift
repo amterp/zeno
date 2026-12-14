@@ -2681,9 +2681,19 @@ public enum Core {
     send(request)
   }
 
-  public static func windowFocused(_ focused: Bool) {
+  @MainActor private static var applyingWorkspaceWindowChange = false
+
+  @MainActor private static func applyWindowChange(byWorkspace: Bool, _ apply: () -> Void) {
+    let wasApplying = applyingWorkspaceWindowChange
+    applyingWorkspaceWindowChange = wasApplying || byWorkspace
+    defer { applyingWorkspaceWindowChange = wasApplying }
+    apply()
+  }
+
+  @MainActor public static func windowFocused(_ focused: Bool) {
     var focus = Muster_WindowFocus()
     focus.focused = focused
+    focus.byWorkspace = applyingWorkspaceWindowChange
     var request = Muster_Request()
     request.windowFocus = focus
     send(request)
@@ -3403,10 +3413,12 @@ public enum Core {
       // Going to a tab a closed window holds is going to that window, and opening one is
       // starting an app.
       info("window.reopen", ["window": reopen.name, "show": reopen.show])
-      openWindowAsked?(
-        WindowAsked(
-          name: reopen.name, show: reopen.show, fresh: reopen.fresh, any: reopen.any,
-          daemon: reopen.daemon, tab: reopen.tab))
+      applyWindowChange(byWorkspace: reopen.byWorkspace) {
+        openWindowAsked?(
+          WindowAsked(
+            name: reopen.name, show: reopen.show, fresh: reopen.fresh, any: reopen.any,
+            daemon: reopen.daemon, tab: reopen.tab))
+      }
     case .groupsChanged(let changed):
       messageGroups = changed.groups.map {
         SidebarModel.MessageGroup(
@@ -3431,18 +3443,18 @@ public enum Core {
       (window(for: event) as? ConversationWindow)?.apply(conversationMembers: changed)
     case .messageBoxChanged(let changed):
       (window(for: event) as? ConversationWindow)?.apply(messageBox: changed)
-    case .shutWindow:
+    case .shutWindow(let change):
       // `muster window close`: closed as its close button closes it, so a window closing says
       // where it was and tells the core, whichever way it was asked.
       info("window.shut", ["window": event.window])
       let shut = window(for: event)
-      shut?.close()
+      applyWindowChange(byWorkspace: change.byWorkspace) { shut?.close() }
       // A close that did not happen - a sheet up in the window disables its close button - is
       // said, or the core would count this window as closing for good.
       if shut == nil || Windows.all.contains(where: { $0 === shut }) {
         stillOpen(window: event.window)
       }
-    case .raiseWindow:
+    case .raiseWindow(let change):
       // Somebody went to one of this window's tabs from another window, or from a terminal. The
       // tab is already on screen; this is the window coming forward to show it.
       //
@@ -3450,8 +3462,10 @@ public enum Core {
       // yields, and a terminal running `muster tab focus` never does - so the tab changed inside
       // this window while it stayed behind. This one still forces it forward.
       info("window.raised", ["window": event.window])
-      NSApp.activate(ignoringOtherApps: true)
-      window(for: event)?.raise()
+      applyWindowChange(byWorkspace: change.byWorkspace) {
+        NSApp.activate(ignoringOtherApps: true)
+        window(for: event)?.raise()
+      }
     case .canvasChanged(let changed):
       let pane = PaneKey(daemon: changed.daemonID, pane: changed.paneID)
       for window in windows(for: event) {

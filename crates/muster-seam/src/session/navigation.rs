@@ -382,6 +382,7 @@ pub(crate) fn ask_for_window(ask: &crate::proto::AskForWindow, gone_to: bool) {
         any: ask.any,
         daemon: ask.daemon.clone(),
         tab: ask.tab.clone(),
+        ..ReopenWindow::default()
     })));
 }
 
@@ -673,5 +674,5 @@ pub(crate) fn address(typed: &mut [&mut String]) -> Result<(), String> {
 /// from somewhere else.
 pub(crate) fn raise(window: WindowId) {
     let name = window_name(window);
-    ffi::emit(&Event::new(event::Payload::RaiseWindow(RaiseWindow {})).for_window(name));
+    ffi::emit(&Event::new(event::Payload::RaiseWindow(RaiseWindow::default())).for_window(name));
 }

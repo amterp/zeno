@@ -275,7 +275,10 @@ fn anything_between_the_two_presses_takes_the_first_one_back() {
     // and it stands here for all of them: the rule is that anything which is not a read takes
     // the arm back. Asserted through what the window publishes rather than through where the
     // next press lands, because that is what a person is reading while deciding to press.
-    assert_ok(&answer(request::Payload::WindowFocus(WindowFocus { focused: false })));
+    assert_ok(&answer(request::Payload::WindowFocus(WindowFocus {
+        focused: false,
+        ..Default::default()
+    })));
     until(
         "the arm to be taken back",
         || armed_tabs().is_empty(),

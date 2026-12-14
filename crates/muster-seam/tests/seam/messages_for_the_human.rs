@@ -123,7 +123,10 @@ fn a_message_for_the_human_notifies_once_and_lands_on_its_conversation() {
     assert_eq!(asked[0].pane_id, "", "a message asks by its group, not by a pane");
 
     // ⌘⇧A is pressed in a focused window, and the conversation reads only while it is.
-    assert_ok(&answer(request::Payload::WindowFocus(WindowFocus { focused: true })));
+    assert_ok(&answer(request::Payload::WindowFocus(WindowFocus {
+        focused: true,
+        ..Default::default()
+    })));
     let went = focus_asking();
     assert_eq!(went.group, "g", "went to {went:?}");
     assert_eq!(went.pane_id, "");
@@ -173,7 +176,10 @@ fn the_humans_groups_are_listed_with_what_waits_in_each_until_they_leave() {
     post(&mut control, "a", "@human", "and this");
     until_groups(&[("g", 2, 2)]);
 
-    assert_ok(&answer(request::Payload::WindowFocus(WindowFocus { focused: true })));
+    assert_ok(&answer(request::Payload::WindowFocus(WindowFocus {
+        focused: true,
+        ..Default::default()
+    })));
     assert_ok(&answer(show_conversation("")));
     until_groups(&[("g", 0, 0)]);
 

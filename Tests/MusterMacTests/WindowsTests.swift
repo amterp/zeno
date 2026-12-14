@@ -244,6 +244,25 @@ struct WindowsTests {
     #expect(closing.applied == ["close"])
   }
 
+  @Test("a workspace reopen marks only the focus reports it causes")
+  func aWorkspaceReopenMarksItsFocusReports() {
+    let before = Core.openWindowAsked
+    defer { Core.openWindowAsked = before }
+    let recorder = recorder()
+    Core.openWindowAsked = { _ in Core.windowFocused(true) }
+
+    var event = Muster_Event()
+    event.reopenWindow.name = "window-2"
+    event.reopenWindow.byWorkspace = true
+    Core.deliver(event)
+    Core.windowFocused(true)
+
+    let reports = recorder.sent(since: 0) {
+      if case .windowFocus = $0.payload { true } else { false }
+    }
+    #expect(reports.map { $0.windowFocus.byWorkspace } == [true, false])
+  }
+
   /// A second launch and the Dock's reopen ask for any window, which the app answers by bringing
   /// one forward rather than opening one; what reaches the app says so.
   @Test("a request for any window says so to the app")

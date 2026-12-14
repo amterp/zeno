@@ -1675,10 +1675,12 @@ message AdoptOldState {
 //
 // So the shell reports what only it can see and the core decides what it means: which panes
 // are seen, and which pane a program that asked to hear focus (mode 1004) is told has it.
-// Nothing else crosses this seam about focus: which pane the keyboard feeds is Muster's own
-// cursor and already travels on the view.
+// The view carries the pane with the keyboard. The shell also says when applying a workspace
+// operation caused its window focus report.
 message WindowFocus {
   bool focused = 1;
+  // A report caused by applying a workspace window event.
+  bool by_workspace = 2;
 }
 
 // The shell showed the person something that asks for them: Muster's own banner for a message,
@@ -4210,6 +4212,8 @@ message ReopenWindow {
   // open onto instead. Handed back in the OpenWindow that opens it.
   string daemon = 5;
   string tab = 6;
+
+  bool by_workspace = 7;
 }
 
 // Bring a window to the front.
@@ -4224,6 +4228,7 @@ message ReopenWindow {
 message RaiseWindow {
   // The process to hand activation to, while windows were processes of their own.
   reserved 1;
+  bool by_workspace = 2;
 }
 
 // Close a window as its close button does (AskToCloseWindow).
@@ -4232,7 +4237,9 @@ message RaiseWindow {
 // rules for closing apply as they do to a click: the window says where it was, and reports
 // CloseWindow. A close that does not happen - a sheet up in the window, or no window by that
 // name - reports StillOpen.
-message ShutWindow {}
+message ShutWindow {
+  bool by_workspace = 1;
+}
 
 // Whether anything is asking for somebody now - a pane or a group with something waiting, the
 // set FocusAsking goes to the first of - sent app-wide the first time the core works it out, and

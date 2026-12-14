@@ -64,7 +64,10 @@ fn a_pane_says_since_when_its_agent_has_been_doing_it() {
         working.state_since_ms
     );
 
-    assert_ok(&dispatch(request::Payload::WindowFocus(WindowFocus { focused: true })));
+    assert_ok(&dispatch(request::Payload::WindowFocus(WindowFocus {
+        focused: true,
+        ..Default::default()
+    })));
     let seen = until_state(&open, "idle");
     assert_eq!(
         seen.state_since_ms, finished.state_since_ms,
@@ -117,7 +120,10 @@ fn focusing_the_window_clears_a_finished_shell_command_without_typing() {
         || format!("the pane reads {:?}", state()),
     );
 
-    assert_ok(&dispatch(request::Payload::WindowFocus(WindowFocus { focused: true })));
+    assert_ok(&dispatch(request::Payload::WindowFocus(WindowFocus {
+        focused: true,
+        ..Default::default()
+    })));
     until(
         "focus to clear the acknowledged command record",
         || snapshot(&mut control).panes[0].program_status.is_empty(),
@@ -180,7 +186,10 @@ fn a_finish_waits_in_the_daemon_until_a_window_with_the_keyboard_shows_it() {
     until_state(&open, "done");
     assert!(finished_unseen(&open), "a window that has not had the keyboard cleared the finish");
 
-    assert_ok(&dispatch(request::Payload::WindowFocus(WindowFocus { focused: true })));
+    assert_ok(&dispatch(request::Payload::WindowFocus(WindowFocus {
+        focused: true,
+        ..Default::default()
+    })));
     until_state(&open, "idle");
     until(
         "the daemon to clear the finish the window saw",
@@ -229,7 +238,10 @@ fn a_watch_starts_from_every_pane_and_hears_each_change() {
          change heard twice or one the caller never made: {finished:?}"
     );
 
-    assert_ok(&dispatch(request::Payload::WindowFocus(WindowFocus { focused: true })));
+    assert_ok(&dispatch(request::Payload::WindowFocus(WindowFocus {
+        focused: true,
+        ..Default::default()
+    })));
     let seen = state_frame(&mut watch);
     assert_eq!(seen.state, "idle");
     assert!(seen.state_since_ms >= finished.state_since_ms, "{seen:?}");

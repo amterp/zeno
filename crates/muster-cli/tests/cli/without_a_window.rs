@@ -2081,6 +2081,8 @@ fn window_new_focus_and_close_work_with_the_app_absent() {
     assert_eq!(first.trim(), "window-1");
     assert_eq!(second.trim(), "window-2");
     assert_eq!(ok(&here.muster(&["window", "close", "window-2"])).trim(), "window-2");
+    let wrong = here.muster(&["--socket", "another-window.sock", "window", "focus", "window-2"]);
+    assert!(refused_with(&wrong, 1).contains("MUSTER_DAEMON_SOCKET"));
     assert_eq!(ok(&here.muster(&["window", "focus", "window-2"])).trim(), "window-2");
     assert_eq!(snapshot(&mut control).panes.len(), 2);
 

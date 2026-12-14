@@ -1411,3 +1411,30 @@ fn id_of(window: &Value, callsign: &str) -> Option<String> {
     let pane = panes.iter().find(|pane| pane["callsign"] == json!(callsign))?;
     pane["pane"].as_str().map(str::to_string)
 }
+
+#[test]
+fn pane_move_to_a_named_tab_uses_the_windows_keyboard_when_no_pane_is_named() {
+    use muster_harness::requests::{create, in_new_tab, make};
+
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, create("p2", in_new_tab("t2")));
+    let mut environment = canvas_window(&daemon, &daemon.muster_config());
+    let pane = environment.pop().expect("the focused pane").1;
+    let tab = if pane == "p1" { "t2" } else { "t1" };
+    environment.push(("MUSTER_DAEMON_SOCKET", daemon.socket_path().to_string_lossy().into_owned()));
+
+    let moved = run(&["pane", "move", "--tab", tab], &environment);
+    assert_eq!(moved.code, 0, "{}", moved.errors);
+    until(
+        "the window to show the focused pane in the requested tab",
+        || {
+            json_from(&run(&["window", "--json"], &environment))["panes"]
+                .as_array()
+                .is_some_and(|rows| rows.iter().any(|row| row["pane"] == pane && row["tab"] == tab))
+        },
+        String::new,
+    );
+}

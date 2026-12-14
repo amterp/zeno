@@ -1786,7 +1786,7 @@ fn start(daemon: &Daemon, window: &str) {
 fn focus_window(window: &str) {
     assert_ok(&answer(&in_window(
         window,
-        request::Payload::WindowFocus(WindowFocus { focused: true }),
+        request::Payload::WindowFocus(WindowFocus { focused: true, ..Default::default() }),
     )));
 }
 

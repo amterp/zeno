@@ -30,7 +30,10 @@ fn a_window_tells_its_daemon_of_the_person_at_the_desk() {
     assert!(reported.attended, "{reported:?}");
     assert!(!reported.in_front, "no window has the OS's focus yet: {reported:?}");
 
-    assert_ok(&answer(request::Payload::WindowFocus(WindowFocus { focused: true })));
+    assert_ok(&answer(request::Payload::WindowFocus(WindowFocus {
+        focused: true,
+        ..Default::default()
+    })));
     until_presence(&mut client, "Muster to be in front", |presence| presence.in_front);
 
     let before = SystemTime::now().duration_since(UNIX_EPOCH).expect("after 1970").as_millis();
@@ -71,7 +74,10 @@ fn a_fresh_session_reports_nothing_of_the_person_in_the_last_one() {
     make(&mut client, create("p1", in_new_tab("t1")));
     until_text(&mut client, "p1", "$");
     open_window(&daemon);
-    assert_ok(&answer(request::Payload::WindowFocus(WindowFocus { focused: true })));
+    assert_ok(&answer(request::Payload::WindowFocus(WindowFocus {
+        focused: true,
+        ..Default::default()
+    })));
     press("KeyA", "a");
     until_presence(&mut client, "the first session to report its person", |presence| {
         presence.in_front && presence.last_input_at_ms.is_some()

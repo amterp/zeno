@@ -17,7 +17,10 @@ use prost::Message;
 fn the_pane_with_the_keyboard_hears_its_window_gain_and_lose_focus() {
     let _turn = muster::testing::fresh_session();
     let (_daemon, heard) = a_window_focused_on_a_program_that_asked();
-    assert_ok(&dispatch(request::Payload::WindowFocus(WindowFocus { focused: false })));
+    assert_ok(&dispatch(request::Payload::WindowFocus(WindowFocus {
+        focused: false,
+        ..Default::default()
+    })));
     holds(&heard, b"\x1b[I\x1b[O");
 }
 
@@ -60,7 +63,10 @@ fn a_window_focused_on_a_program_that_asked() -> (Daemon, std::path::PathBuf) {
 
     // A window starts unfocused, so opening onto the pane tells it nothing: the first report is
     // the focus this test gives it.
-    assert_ok(&dispatch(request::Payload::WindowFocus(WindowFocus { focused: true })));
+    assert_ok(&dispatch(request::Payload::WindowFocus(WindowFocus {
+        focused: true,
+        ..Default::default()
+    })));
     holds(&heard, b"\x1b[I");
     (daemon, heard)
 }

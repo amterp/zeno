@@ -273,7 +273,7 @@ fn write_parts(
     Ok(if changed.is_empty() { Ending::done().again() } else { Ending::done() })
 }
 
-fn explanation(ending: &Ending) -> &str {
+pub(super) fn explanation(ending: &Ending) -> &str {
     match &ending.detail {
         Some(Detail::Explanation { message }) => message,
         _ => ending.reason.map_or("no result", Reason::as_str),

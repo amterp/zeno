@@ -1483,7 +1483,7 @@ fn leave() -> request::Payload {
 }
 
 fn focus(focused: bool) -> request::Payload {
-    request::Payload::WindowFocus(WindowFocus { focused })
+    request::Payload::WindowFocus(WindowFocus { focused, ..Default::default() })
 }
 
 fn save_draft(text: &str, cursor: u32, to: &[&str]) -> request::Payload {

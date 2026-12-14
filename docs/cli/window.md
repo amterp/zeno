@@ -204,7 +204,8 @@ asked again.
 
 `muster window focus NAME` brings that window forward, reopening it if closed. `muster tab focus
 TAB` also selects its tab. Both can record their selection while the app is off and show it
-on the next attach.
+on the next attach. `window focus` and `window set-frame` use the workstation's daemon socket.
+Set `MUSTER_DAEMON_SOCKET` to select a different one.
 
 `muster window set-frame NAME --x X --y Y --width W --height H` records a window's position and
 size in logical points from the primary display's top left. Add `--display ID` to record its

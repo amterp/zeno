@@ -575,7 +575,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
             }
         }
         request::Payload::WindowFocus(focus) => {
-            session::window_focused(window, focus.focused);
+            session::window_focused(window, focus.focused, focus.by_workspace);
             Response::ok()
         }
         request::Payload::AttentionShown(shown) => {

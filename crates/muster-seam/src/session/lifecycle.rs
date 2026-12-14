@@ -171,7 +171,7 @@ pub(crate) fn close_window(window: WindowId) {
 pub(crate) fn ask_to_close_window(window: WindowId) -> Result<(), String> {
     let (name, event) = {
         let mut session = poison::lock(&SESSION, "session");
-        let Some(event) = closing(&mut session, window)? else { return Ok(()) };
+        let Some(event) = closing(&mut session, window, false)? else { return Ok(()) };
         (session.windows[window].name.clone(), event)
     };
     log::info("window.close.asked", fields! { "window" => name.to_string() });
@@ -182,6 +182,7 @@ pub(crate) fn ask_to_close_window(window: WindowId) -> Result<(), String> {
 pub(super) fn closing(
     session: &mut super::Session,
     window: WindowId,
+    by_workspace: bool,
 ) -> Result<Option<Event>, String> {
     let asked = &session.windows[window];
     if asked.lifecycle != Lifecycle::Open {
@@ -198,7 +199,7 @@ pub(super) fn closing(
     let name = asked.name.to_string();
     // Marked under the same lock as the count, so a second close asked at once counts this one.
     session.windows[window].lifecycle = Lifecycle::Closing;
-    Ok(Some(Event::new(event::Payload::ShutWindow(ShutWindow {})).for_window(name)))
+    Ok(Some(Event::new(event::Payload::ShutWindow(ShutWindow { by_workspace })).for_window(name)))
 }
 
 pub(crate) fn close_for_workspace(
@@ -228,7 +229,7 @@ pub(crate) fn close_for_workspace(
             }
             return asked.answer(Ending::NoWindow, String::new(), String::new());
         };
-        match closing(&mut session, id) {
+        match closing(&mut session, id, true) {
             Ok(Some(event)) => {
                 workspace_sync::await_close(&mut session, name.clone(), asked);
                 event

@@ -631,16 +631,22 @@ pub(super) fn opened(session: &Session) {
     }
 }
 
-/// Says a window came to the front, unless the workspace already asked the shell to raise it.
-pub(super) fn focused(session: &mut Session, window: &WindowName) {
+/// Says a window came to the front. A workspace operation can make several windows key while
+/// AppKit activates and rearranges them. Only the intended window finishes that raise.
+pub(super) fn focused(session: &mut Session, window: &WindowName, by_workspace: bool) {
     let sync = &mut session.workspace;
-    if let Some(raising) = &sync.raising {
-        if raising == window
+    if by_workspace {
+        if sync.raising.as_ref() == Some(window)
             && session.windows.values().any(|held| held.name == *window && held.is_open())
         {
             sync.raising = None;
         }
-    } else if sync.active() && sync.closing.is_empty() {
+        return;
+    }
+    if sync.active() {
+        sync.raising = None;
+        sync.raise_sent = None;
+        sync.applied_focus = Some(window.clone());
         sync.queue.owe(Owed::Focus(window.clone()));
     }
 }
@@ -1010,7 +1016,7 @@ fn window_events(session: &mut Session, confirmed: &Workspace, events: &mut Vec<
     for id in session.windows.opened() {
         let name = session.windows[id].name.clone();
         if confirmed.window(&name).is_some_and(|window| !window.open)
-            && let Ok(Some(shut)) = lifecycle::closing(session, id)
+            && let Ok(Some(shut)) = lifecycle::closing(session, id, true)
         {
             session.workspace.closing.insert(name);
             events.push(shut);
@@ -1037,6 +1043,7 @@ fn window_events(session: &mut Session, confirmed: &Workspace, events: &mut Vec<
             log::info("workspace.window_opened", fields! { "window" => said.name.to_string() });
             events.push(Event::new(event::Payload::ReopenWindow(ReopenWindow {
                 name: said.name.to_string(),
+                by_workspace: true,
                 ..ReopenWindow::default()
             })));
         }
@@ -1049,7 +1056,7 @@ fn window_events(session: &mut Session, confirmed: &Workspace, events: &mut Vec<
             session.workspace.raising = None;
         } else if session.workspace.raise_sent.as_ref() != Some(name) {
             events.push(
-                Event::new(event::Payload::RaiseWindow(RaiseWindow {}))
+                Event::new(event::Payload::RaiseWindow(RaiseWindow { by_workspace: true }))
                     .for_window(name.to_string()),
             );
             session.workspace.raise_sent = Some(name.clone());

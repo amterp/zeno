@@ -430,7 +430,10 @@ fn an_agent_finishing_unseen_waits_to_be_noticed() {
         || format!("the core last said {:?} about {SECOND}", latest_state(SECOND)),
     );
 
-    assert_ok(&answer(request::Payload::WindowFocus(WindowFocus { focused: true })));
+    assert_ok(&answer(request::Payload::WindowFocus(WindowFocus {
+        focused: true,
+        ..Default::default()
+    })));
     until(
         "looking at the pane to settle what it was waiting for",
         || latest_state(SECOND).as_deref() == Some("idle"),

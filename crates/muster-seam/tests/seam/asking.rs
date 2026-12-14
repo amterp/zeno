@@ -109,7 +109,10 @@ fn going_to_the_pane_that_asked_shows_it_and_then_nothing_is_left() {
     assert_eq!(keyboard(), (hidden_tab.to_string(), hidden_pane.to_string()));
 
     // Somebody looks: the window has the OS's focus with the pane on screen.
-    assert_ok(&answer(request::Payload::WindowFocus(WindowFocus { focused: true })));
+    assert_ok(&answer(request::Payload::WindowFocus(WindowFocus {
+        focused: true,
+        ..Default::default()
+    })));
     assert_eq!(read_asking(), muster::proto::Asking::default(), "something still asks");
     let nothing = focus_asking();
     assert_eq!(nothing, muster::proto::Asking::default(), "something still asks");

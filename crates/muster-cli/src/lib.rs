@@ -559,6 +559,11 @@ fn about_a_window(
 
     let opened = match asking {
         args::Asking::ChangeWindow { name, request, window } => {
+            if socket.is_some() {
+                return Err(Trouble::Refused(format!(
+                    "{name} asks the workstation daemon. Use MUSTER_DAEMON_SOCKET to select it."
+                )));
+            }
             workspace::ask(environment, name, request, &window, false)
                 .expect("this workspace verb requires an answer")?;
             return Ok(serde_json::json!({ "window": window }));
@@ -615,9 +620,12 @@ fn about_a_window(
                             "the daemon did not name the new window".into(),
                         ));
                     };
-                    return Ok(
-                        serde_json::json!({ "window": opened.name, "socket": opening::live_socket(environment).unwrap_or_default() }),
-                    );
+                    let socket = if no_window {
+                        String::new()
+                    } else {
+                        opening::live_socket(environment).unwrap_or_default()
+                    };
+                    return Ok(serde_json::json!({ "window": opened.name, "socket": socket }));
                 }
             }
             opening::another_window(environment, &onto)

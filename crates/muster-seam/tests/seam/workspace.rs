@@ -1212,7 +1212,7 @@ fn a_workspace_close_waits_for_the_shell_to_accept_it() {
             closing.join().unwrap()
         });
         if accept {
-            assert!(matches!(answered.outcome(), api::Outcome::Done | api::Outcome::AlreadySo));
+            assert_eq!(answered.outcome(), api::Outcome::Done);
             let closed = quiet(&mut control);
             assert!(!window(&closed, "window-2").open);
             assert_eq!(tabs_of(&closed, "window-2"), std::slice::from_ref(&second));
@@ -1226,7 +1226,6 @@ fn a_workspace_close_waits_for_the_shell_to_accept_it() {
 
 #[test]
 fn an_inbound_close_and_raise_wait_for_the_shell_without_an_echo() {
-    use muster::proto::WindowFocus;
     use muster_api::{self as api, workspace_request as wire};
 
     let _turn = quiet_session();
@@ -1262,10 +1261,7 @@ fn an_inbound_close_and_raise_wait_for_the_shell_without_an_echo() {
     until("the shell to raise it", || window_events("window-2", raise) == 1, String::new);
     let before_ack = quiet(&mut control);
     for name in ["window-1", "window-2"] {
-        assert_ok(&answer(&in_window(
-            name,
-            request::Payload::WindowFocus(WindowFocus { focused: true }),
-        )));
+        report_window_focus(name, true, true);
     }
     let raised = quiet(&mut control);
     assert_eq!(raised, before_ack);
@@ -1281,4 +1277,58 @@ fn window_events(window: &str, is: impl Fn(&event::Payload) -> bool) -> usize {
         .iter()
         .filter(|event| event.window == window && event.payload.as_ref().is_some_and(&is))
         .count()
+}
+
+#[test]
+fn local_focus_supersedes_an_unacknowledged_workspace_raise() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    two_windows(&daemon, &daemon.muster_config());
+    let mut control = daemon.connect();
+    quiet(&mut control);
+    change(&mut control, Ask::FocusWindow(ask::FocusWindow { window_id: "window-2".into() }));
+    let raises = |event: &event::Payload| matches!(event, event::Payload::RaiseWindow(_));
+    until("the shell to receive a raise", || window_events("window-2", raises) == 1, String::new);
+
+    report_window_focus("window-1", true, false);
+    let selected = until_workspace(&mut control, "focus to follow the user's window", |state| {
+        state.focused_window.as_deref() == Some("window-1")
+    });
+    report_window_focus("window-2", true, true);
+    assert_eq!(quiet(&mut control), selected);
+}
+
+#[test]
+fn an_echo_of_window_focus_leaves_the_app_in_the_background() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let (relay, gate) = daemon.holding_requests_where(|request| {
+        matches!(&request.service,
+            Some(daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
+                request: Some(session_request::Request::Workspace(asked)),
+            })) if matches!(asked.ask, Some(Ask::FocusWindow(_))))
+    });
+    two_windows(&daemon, &relay.muster_config());
+    let mut control = daemon.connect();
+    quiet(&mut control);
+    report_window_focus("window-2", true, false);
+    until("the relay to hold the focus report", || gate.held() > 0, String::new);
+
+    report_window_focus("window-2", false, false);
+    gate.release_all();
+    until_workspace(&mut control, "the daemon to record the focus report", |state| {
+        state.focused_window.as_deref() == Some("window-2")
+    });
+    quiet(&mut control);
+    assert_eq!(
+        window_events("window-2", |event| matches!(event, event::Payload::RaiseWindow(_))),
+        0
+    );
+}
+
+fn report_window_focus(window: &str, focused: bool, by_workspace: bool) {
+    assert_ok(&answer(&in_window(
+        window,
+        request::Payload::WindowFocus(muster::proto::WindowFocus { focused, by_workspace }),
+    )));
 }

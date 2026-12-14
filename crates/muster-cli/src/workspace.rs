@@ -70,15 +70,21 @@ pub(crate) fn verb(request: &Request, headless: bool) -> Option<(&'static str, V
         Payload::FocusPane(focus) if focus.daemon_id.is_empty() && !focus.pane_id.is_empty() => {
             ("pane.focus", Verb::PaneFocus(wire::PaneFocus { pane: focus.pane_id.clone() }))
         }
-        Payload::ArrangePane(moved) if !moved.tab_id.is_empty() && moved.daemon_id.is_empty() => (
-            "pane.move",
-            Verb::PaneMove(wire::PaneMove {
-                pane: moved.pane_id.clone(),
-                tab: Some(moved.tab_id.clone()),
-                window,
-                split: None,
-            }),
-        ),
+        Payload::ArrangePane(moved)
+            if !moved.pane_id.is_empty()
+                && !moved.tab_id.is_empty()
+                && moved.daemon_id.is_empty() =>
+        {
+            (
+                "pane.move",
+                Verb::PaneMove(wire::PaneMove {
+                    pane: moved.pane_id.clone(),
+                    tab: Some(moved.tab_id.clone()),
+                    window,
+                    split: None,
+                }),
+            )
+        }
         _ => return None,
     })
 }

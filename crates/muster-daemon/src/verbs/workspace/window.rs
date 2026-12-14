@@ -26,12 +26,17 @@ pub(super) fn perform(
             if !state.can_close(&window).map_err(|why| state_refusal(&why))? {
                 return Ok(Ending::done().again());
             }
-            let shell_closed = close_in_shell(shared, &window)?;
-            // After the shell accepts the close it can report the change before this update.
+            if close_in_shell(shared, &window)? {
+                update(shared, |_, state| state.set_open(&window, false)).map_err(|ending| {
+                    uncertain(format!(
+                        "the app closed {window}, then the daemon could not record it: {}",
+                        layout::explanation(&ending),
+                    ))
+                })?;
+                return Ok(Ending::done());
+            }
             update(shared, |_, state| {
-                if !shell_closed {
-                    guard(state)?;
-                }
+                guard(state)?;
                 state.close_window(&window)
             })
         }
@@ -86,9 +91,10 @@ fn new(
         Ok(true)
     })
     .map_err(|ending| match created_id {
-        Some(tab) => {
-            uncertain(format!("created tab {tab}, then could not place it in a window: {ending:?}"))
-        }
+        Some(tab) => uncertain(format!(
+            "created tab {tab}, then could not place it in a window: {}",
+            layout::explanation(&ending),
+        )),
         None => ending,
     })?;
     let window = opened.expect("creating a window records its name").to_string();
