@@ -228,13 +228,13 @@ fn run_command<W: Write>(
         }
         args::Asking::Reload { request, all } => {
             let result = if no_window {
-                reload::headless(environment, all, json)
+                reload::headless(environment, &reload::Headless::of_reload(all, json))
             } else {
                 match dial::ask(&request, named.as_deref(), environment) {
                     Err(Trouble::NoWindow { silent, .. })
                         if named.is_none() && request.window.is_empty() && silent.is_empty() =>
                     {
-                        reload::headless(environment, all, json)
+                        reload::headless(environment, &reload::Headless::of_reload(all, json))
                     }
                     Ok(response) => answer_here(&response, json, environment),
                     Err(trouble) => Err(trouble),

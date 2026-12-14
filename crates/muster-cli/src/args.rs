@@ -718,6 +718,19 @@ enum WithPlugin {
         /// The plugin
         name: String,
     },
+    /// Push the plugins and their settings again, as `muster reload` does
+    Reload {
+        /// With --from-disk: the one plugin whose load decides whether this fails
+        #[arg(requires = "from_disk")]
+        name: Option<String>,
+        /// Read the plugins from this machine's disk and push them to its daemon, whether or
+        /// not a window is open, and fail naming the file and line of each that did not load
+        #[arg(long)]
+        from_disk: bool,
+        /// With no window or with --from-disk, also push to reachable SSH daemons
+        #[arg(long)]
+        all: bool,
+    },
     /// Stop an ephemeral plugin, which `muster lua --watch` loads
     #[command(group = clap::ArgGroup::new("which").required(true).args(["name", "all_ephemeral"]))]
     Stop {
@@ -888,13 +901,30 @@ pub struct LuaWatch {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PluginTask {
     List,
-    Status { name: Option<String>, sort: Option<PluginSort> },
-    Disable { name: Option<String>, all_user: bool },
+    Status {
+        name: Option<String>,
+        sort: Option<PluginSort>,
+    },
+    Disable {
+        name: Option<String>,
+        all_user: bool,
+    },
     Enable(String),
     Forget(String),
-    Stop { name: Option<String>, all_ephemeral: bool },
+    Stop {
+        name: Option<String>,
+        all_ephemeral: bool,
+    },
+    /// `muster plugin reload --from-disk`.
+    Reload {
+        name: Option<String>,
+        all: bool,
+    },
     Check(PathBuf),
-    Test { path: PathBuf, tests: Vec<PathBuf> },
+    Test {
+        path: PathBuf,
+        tests: Vec<PathBuf>,
+    },
     Logs(PluginLogs),
 }
 
@@ -937,6 +967,9 @@ fn plugin_task(doing: &WithPlugin) -> PluginTask {
         WithPlugin::Check { path } => PluginTask::Check(path.clone()),
         WithPlugin::Test { path, tests } => {
             PluginTask::Test { path: path.clone(), tests: tests.clone() }
+        }
+        WithPlugin::Reload { name, all, .. } => {
+            PluginTask::Reload { name: name.clone(), all: *all }
         }
         WithPlugin::Set { .. } => unreachable!("sent to the window, as a pane's verbs are"),
     }
@@ -2498,6 +2531,12 @@ pub fn parse(
                     .map(|pane| (!pane.is_empty()).then(|| pane.clone())),
             }),
         }),
+        What::Plugin { doing: WithPlugin::Reload { from_disk: false, all, .. } } => {
+            Asking::Reload {
+                request: Box::new(Request::new(request::Payload::ReloadConfig(ReloadConfig {}))),
+                all: *all,
+            }
+        }
         What::Plugin { doing } => Asking::Plugin(plugin_task(doing)),
         What::Pkg { doing } => Asking::Package(package_task(doing)),
         What::Theme { doing: WithTheme::List } => Asking::ListThemes,

@@ -270,3 +270,37 @@ fn a_scheduled_post_wakes_the_agent_in_its_pane_after_a_restart() {
     let ran_at_ms = u128::from(ran["last_run"]["ran_at_ms"].as_u64().expect("a time"));
     assert!(ran_at_ms >= stopped_at_ms, "it ran before the restart, which this is not about");
 }
+
+/// `muster plugin reload --from-disk` pushes the plugins alone, and fails on one that does not
+/// load with the file and line an editor can open.
+#[test]
+fn a_plugin_reload_from_disk_names_the_line_that_did_not_load_and_pushes_no_schedule() {
+    let daemon = Daemon::start_detecting();
+    let home = daemon.root().join("home/.muster");
+    std::fs::create_dir_all(&home).unwrap();
+    std::fs::write(
+        home.join("config.toml"),
+        "[[schedule]]\nid = 'nightly'\ncron = '0 3 * * *'\ncommand = ['true']\ncwd = '~/'\n",
+    )
+    .unwrap();
+    let init = home.join("init.lua");
+    std::fs::write(&init, "local fine = 1\nerror('not today')\n").unwrap();
+
+    let broken = muster(&daemon, &["plugin", "reload", "--from-disk"]);
+    assert_eq!(broken.status.code(), Some(1), "{}", said(&broken));
+    let line = format!("{}:2: not today", init.display());
+    assert!(complained(&broken).contains(&line), "{}", complained(&broken));
+    let listed = json(&muster(&daemon, &["schedule", "list", "--json"]));
+    assert_eq!(listed["schedules"].as_array().unwrap().len(), 0, "{listed}");
+
+    let whole = muster(&daemon, &["reload", "--no-window"]);
+    assert_eq!(whole.status.code(), Some(1), "{}", said(&whole));
+    assert!(complained(&whole).contains(&line), "{}", complained(&whole));
+
+    let missing = muster(&daemon, &["plugin", "reload", "--from-disk", "absent"]);
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(complained(&missing).contains("no plugin called `absent`"), "{}", complained(&missing));
+
+    std::fs::write(&init, "local fine = 1\n").unwrap();
+    assert_eq!(ok(&muster(&daemon, &["plugin", "reload", "--from-disk", "user"])), "");
+}

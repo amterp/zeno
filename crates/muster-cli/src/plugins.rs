@@ -38,6 +38,23 @@ pub(crate) fn run(
     let path = match task {
         PluginTask::Check(path) | PluginTask::Test { path, .. } => path,
         PluginTask::Logs(asked) => return logs::run(asked, environment, json, out, errors),
+        PluginTask::Reload { name, all } => {
+            let asked = crate::reload::Headless {
+                all: *all,
+                json,
+                schedules: false,
+                only: name.as_deref(),
+            };
+            return match crate::reload::headless(environment, &asked) {
+                Ok(text) => {
+                    if !text.is_empty() {
+                        let _ = writeln!(out, "{text}");
+                    }
+                    0
+                }
+                Err(trouble) => crate::report(&trouble, json, errors),
+            };
+        }
         asked => {
             return match of_daemons(asked, environment, json, out) {
                 Ok(()) => 0,
@@ -244,7 +261,10 @@ fn request_of(task: &PluginTask) -> daemon_proto::session_request::Request {
             name: name.clone().unwrap_or_default(),
             all_ephemeral: *all_ephemeral,
         }),
-        PluginTask::Check(_) | PluginTask::Test { .. } | PluginTask::Logs(_) => {
+        PluginTask::Check(_)
+        | PluginTask::Test { .. }
+        | PluginTask::Logs(_)
+        | PluginTask::Reload { .. } => {
             unreachable!("answered elsewhere")
         }
     }
@@ -437,7 +457,10 @@ fn said(task: &PluginTask, answers: &[Answered]) -> String {
                     }
                 }
             }
-            PluginTask::Check(_) | PluginTask::Test { .. } | PluginTask::Logs(_) => {}
+            PluginTask::Check(_)
+            | PluginTask::Test { .. }
+            | PluginTask::Logs(_)
+            | PluginTask::Reload { .. } => {}
         }
     }
     lines.join("\n")
