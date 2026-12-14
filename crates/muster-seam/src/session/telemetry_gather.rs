@@ -414,9 +414,7 @@ fn copy(socket: &Path, directory: &Path, asker: Asker, copied: &mut Copied) -> R
             file_id: cursor.file_id.clone(),
         });
         let pulled = pull(&mut stream, parts.collect())?;
-        if asker.retain_days().is_none() {
-            break;
-        }
+        let Some(retain_days) = asker.retain_days() else { break };
         let unsent = pulled.available_files.iter().find(|name| {
             cursors.contains_key(*name) && !pulled.chunks.iter().any(|chunk| chunk.name == **name)
         });
@@ -425,6 +423,9 @@ fn copy(socket: &Path, directory: &Path, asker: Asker, copied: &mut Copied) -> R
         }
         let mut grew = false;
         for chunk in pulled.chunks {
+            if !is_kept(&chunk.name, now_ms, retain_days) {
+                continue;
+            }
             let Some(cursor) = cursors.get(&chunk.name) else { continue };
             match add(&locked, cursor, &chunk) {
                 Ok(true) => {
