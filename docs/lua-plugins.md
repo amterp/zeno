@@ -604,8 +604,9 @@ test's fake clock governs them.
 refuses anything else, including `..`, an absolute path and a symlink that leaves the directory.
 `require("muster.test")` resolves to the test library, and only under `muster plugin test`.
 
-Plugins can start a process with `muster.exec` and read, write or inspect local files with
-`muster.fs`. Both go through the daemon that runs the plugin. Lua's standard libraries keep
+Plugins can run programs with `muster.exec` and `muster.spawn`, watch a local process with
+`muster.proc.watch_pid`, and read, write or inspect local files with `muster.fs`. These calls go
+through the daemon that runs the plugin. Lua's standard libraries keep
 blocking process calls off the thread that runs every plugin. Muster loads only Lua source text.
 Each plugin gets a separate state and resource limits for daemon stability and offline testing.
 
@@ -653,6 +654,55 @@ to start the program has `reason` and may include `error`.
 The timeout kills the process group. Disabling, unloading or reloading a plugin, or handing its
 daemon to a successor, sends TERM to its active groups, then KILL after two seconds. The daemon
 fails a waiting caller with `cancelled` or `handoff`. A handoff uses exit 75.
+
+#### Streaming a program's output
+
+`muster.spawn(argv, opts?)` starts a process and returns a handle immediately. It uses the same
+argument vector and daemon login-shell environment as `muster.exec`. The built-in watch plugin's
+`--cmd` uses this environment too. To pass variables set only in the calling shell, supply them
+in `env`.
+
+| Option | Meaning |
+|---|---|
+| `cwd` | Working directory. Defaults to the local pane's directory when the handler is for a pane, or the daemon's home otherwise. |
+| `env` | Environment overrides. A spawn for a pane also gets `MUSTER_PANE`, which `env` can override. |
+| `streams` | `"stdout"` by default. Use `"stderr"` or `"both"` to select other streams. |
+| `match` | Rust byte regex applied by the reader before it wakes Lua. It matches the retained part of each line. |
+| `coalesce_ms` | Time from the first matching line to delivery. Defaults to 500 ms, up to 10,000 ms. Zero delivers one line per callback. |
+| `max_batch_bytes` | Bytes retained for a batch, including one byte per line delimiter. Defaults to 4,096 bytes and accepts 1 through 65,536. |
+| `max_line_bytes` | Bytes kept from one line before filtering. Defaults to 16,384 bytes and accepts 1 through 65,536. |
+| `on_lines` | Function called with a batch `{ lines, stream, dropped, truncated }`. |
+| `on_exit` | Function called after the last batch, with `{ exit_code, signal, reason? }`. The run reports `reason = "error"` if it could not start or read the process. |
+
+Lines are byte strings without their newline delimiters. A batch says `stdout`, `stderr`, or
+`mixed`. It counts lines discarded under backpressure in `dropped`. With coalescing disabled,
+the reader queues up to 64 lines at a time. A line clipped by the line or batch limit sets
+`truncated` on the batch. The reader delivers a final unterminated line when its stream closes.
+
+An admission failure returns `nil, { reason, error? }`. `spawn_limit` means the plugin already
+holds its allotment of `[plugins].max_spawns` children on this daemon, 32 by default. Streaming
+uses separate readers and leaves the exec worker pool available.
+
+`handle:stop()` suppresses future callbacks and sends TERM to the process group. The daemon
+sends KILL after two seconds and reaps the child. Reloading plugin code, disabling or unloading a
+plugin, changing global limits, and handing off or stopping the daemon also stop its spawns.
+An ordinary settings edit keeps a plugin's active spawns alive.
+
+`muster plugin status` shows active and total spawns and counts of delivered and dropped lines.
+Totals belong to the current plugin load. The daemon logs spawn start, stop and exit by job ID.
+
+#### Watching a PID
+
+Pass a positive process ID and an `on_exit` function to
+`muster.proc.watch_pid(pid, { expected_start_time_ns = stamp, on_exit = fn })`. The call returns a
+handle and `{ pid, start_time_ns }`. Keep the timestamp to check that a later registration still
+refers to the same process. Omit `expected_start_time_ns` to watch whichever process has the PID now.
+
+The callback receives `{ pid, already_gone, reason? }`. If the process has already exited, the
+callback runs after the registering handler with `already_gone = true` and `reason = "gone"`.
+The info table omits `start_time_ns` in that case. A different start time returns the current
+identity and delivers `reason = "pid_reused"` with `already_gone = true`. A registration failure
+returns `nil, { reason, error? }`. `handle:stop()` cancels the watch without signaling any process.
 
 #### Reading and writing files
 
@@ -1214,6 +1264,9 @@ Replaced by [`contracts.md`](contracts.md), sections 3.2 and 5.8.
 memory_mib = 16
 handler_instructions = 10000000
 
+[plugins]
+max_spawns = 32
+
 [plugins.compaction]
 compact_at = 85
 nudge_at = 70
@@ -1291,8 +1344,12 @@ timers, actions, commands, with any error. It needs no daemon. `./dev` runs it o
 
 `muster plugin test <dir>` runs each `tests/*.lua` file in a fresh `Runtime` with a `FakeClock`, an
 in-memory `PluginStore`, and a `Host` that records. Nothing sleeps and nothing touches the network
-or the disk while plugin handlers run. The host keeps plugin files in memory and refuses execs
-without a fixture. The runtime test harness can supply exec results on its fake clock.
+or the disk while plugin handlers run. The host keeps plugin files in memory and refuses
+subprocesses without a fixture. The Rust harness can supply exec results on its fake clock.
+Script the next spawn with `t.spawn_fixture(events)`. An event
+has `stdout`, `stderr` or `exit_code`, and can specify `at` as a duration after launch. Declare a
+process with `t.pid_fixture(pid, start_time_ns, exit_after?)`, then use `t.advance()` to deliver
+its exit. A PID with no fixture is already gone.
 `muster plugin test <dir> [TEST]...` runs the files named, or the `.lua` files of the
 directories named, in their place.
 
@@ -1588,6 +1645,9 @@ other warnings do.
 | `plugin.timer.dropped` | warn | `key`, `attempts`, `error` |
 | `plugin.action` | info | `action`, `caller`, `pane`, `exit`, `took_ms` |
 | `plugin.command` | info | `command`, `pane`, `exit`, `took_ms` |
+| `plugin.spawn.started` | info | `spawn_id` |
+| `plugin.spawn.stopped` | info | `spawn_id`, `reason` |
+| `plugin.spawn.exited` | info | `spawn_id`, `exit_code`, `signal`, `reason` when available |
 | `plugin.rate_limited` | warn | `what`, `limit` |
 | `plugin.observations.dropped` | warn | `dropped`, `queued` |
 | `plugin.store.corrupt`, `.write_failed` | warn | `path`, `error` |

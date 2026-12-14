@@ -964,8 +964,8 @@ A store written before this change is named by the plugin's name alone. At the f
 the change, the plugin of that name in the highest layer takes it, since that is the plugin that
 was reading it, with its durable timers.
 
-Each plugin runs in a Lua state of its own. `muster.exec` and `muster.fs` reach the machine where
-that state runs (5.15). The Lua standard libraries include `os.time`, `os.date` and `os.clock`.
+Each plugin runs in a Lua state of its own. Its process and file calls reach the machine where that
+state runs (5.15). The Lua standard libraries include `os.time`, `os.date` and `os.clock`.
 
 ### 5.2 Events
 
@@ -1458,11 +1458,25 @@ daemon limits the time, bytes and number of processes it accepts. Reload, disabl
 handoff terminate active process groups and end their waiting calls. Exec results apply only to
 the plugin load that submitted them.
 
+`muster.spawn(argv, opts?)` starts a program using the daemon's login-shell environment. Its
+reader filters lines before Lua, coalesces matching output, and counts lines dropped to bound
+memory. A batch reports its stream and whether any delivered line was truncated. The reader
+finishes output before calling `on_exit`. `[plugins].max_spawns` sets the per-plugin admission
+limit, separate from exec's slots. A stop, unload, global runtime-limit change or handoff
+terminates the group and suppresses later callbacks. An ordinary settings edit preserves active
+spawns when the plugin code stays the same.
+
+`muster.proc.watch_pid(pid, opts)` records the OS process start time as Unix nanoseconds and
+watches for exit. The daemon checks an optional `expected_start_time_ns` and reports `gone` or
+`pid_reused` immediately to the callback. The handle can stop the watch without affecting the
+process. The daemon uses native exit notifications on macOS and Linux, with a start-time check
+on each fallback probe when Linux lacks pidfds.
+
 `muster.fs.read`, `muster.fs.write` and `muster.fs.stat` operate on that daemon's files and expand
 a leading `~/`. A read or write is capped at 4 MiB. Write replaces a regular file atomically by
-default and can append or create missing parent directories when asked. Both exec and file
-operations go through the host that supplies the offline runtime with fixtures. See section 7.1
-of `docs/lua-plugins.md` for options and result fields.
+default and can append or create missing parent directories when asked. The host supplies
+process and file fixtures to the offline runtime. See section 7.1 of `docs/lua-plugins.md`
+for options and result fields.
 
 ## 6. The API for programs
 
