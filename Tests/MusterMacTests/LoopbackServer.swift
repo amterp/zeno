@@ -1,6 +1,7 @@
 import Darwin
 import Foundation
 import Testing
+import os
 
 /// A port on 127.0.0.1 that counts what reaches it: connections accepted, or datagrams received.
 final class LoopbackListener {
@@ -53,23 +54,30 @@ final class LoopbackListener {
 }
 
 /// A server on 127.0.0.1 that answers a request with the page staged for its path, or `ok`,
-/// allows any origin, and keeps what it was asked. It answers from a task on the main actor
-/// rather than a thread: a page's load does not finish until its images and frames are
-/// answered, so the test cannot be the one to prompt it.
+/// allows any origin, and keeps what it was asked. Accepts and reads run off the main thread so
+/// WebKit's speculative connections never block the main actor or stall subsequent requests.
 @MainActor
 final class LoopbackServer {
   /// What a path answers with, in place of `ok` as plain text.
-  struct Page {
+  struct Page: Sendable {
     var body: String
     var type = "text/html; charset=utf-8"
     var headers: [String: String] = [:]
   }
 
+  private struct Storage: Sendable {
+    var pages: [String: Page] = [:]
+    var requests: [String] = []
+    var stopped = false
+  }
+
   let port: UInt16
-  var pages: [String: Page] = [:]
-  private let descriptor: Int32
-  private var requests: [String] = []
-  private var answering: Task<Void, Never>?
+  var pages: [String: Page] {
+    get { storage.withLock { $0.pages } }
+    set { storage.withLock { $0.pages = newValue } }
+  }
+  private let storage = OSAllocatedUnfairLock(initialState: Storage())
+  private var source: (any DispatchSourceRead)?
 
   init() throws {
     let descriptor = socket(AF_INET, SOCK_STREAM, 0)
@@ -90,83 +98,100 @@ final class LoopbackServer {
       close(descriptor)
       throw POSIXError(.EADDRNOTAVAIL)
     }
-    self.descriptor = descriptor
     port = UInt16(bigEndian: address.sin_port)
     // A web view that refuses a response closes its connection, and a write to one would
     // otherwise end the test process.
     signal(SIGPIPE, SIG_IGN)
-    answering = Task { [weak self] in
-      while !Task.isCancelled, let self {
-        self.answerWaiting()
-        try? await Task.sleep(for: .milliseconds(5))
+    self.source = Self.startAcceptSource(descriptor: descriptor, storage: storage)
+  }
+
+  private nonisolated static func startAcceptSource(
+    descriptor: Int32, storage: OSAllocatedUnfairLock<Storage>
+  ) -> any DispatchSourceRead {
+    let acceptQueue = DispatchQueue(label: "muster.test.loopback.accept")
+    let source = DispatchSource.makeReadSource(fileDescriptor: descriptor, queue: acceptQueue)
+    source.setEventHandler {
+      while true {
+        let connection = accept(descriptor, nil, nil)
+        guard connection >= 0 else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+          Self.handle(connection: connection, storage: storage)
+        }
       }
     }
+    source.setCancelHandler {
+      close(descriptor)
+    }
+    source.resume()
+    return source
   }
 
   func stop() {
-    answering?.cancel()
-    answering = nil
-    close(descriptor)
+    storage.withLock { $0.stopped = true }
+    source?.cancel()
+    source = nil
   }
 
-  private func answerWaiting() {
-    while true {
-      let connection = accept(descriptor, nil, nil)
-      guard connection >= 0 else { return }
-      // The listener is nonblocking and macOS hands that on; a request's bytes may trail its
-      // connection, so wait for them, and not forever.
-      _ = fcntl(connection, F_SETFL, 0)
-      var patience = timeval(tv_sec: 2, tv_usec: 0)
-      setsockopt(
-        connection, SOL_SOCKET, SO_RCVTIMEO, &patience, socklen_t(MemoryLayout<timeval>.size))
-      var request = Data()
-      var buffer = [UInt8](repeating: 0, count: 4096)
-      while request.range(of: Data("\r\n\r\n".utf8)) == nil {
+  private nonisolated static func handle(
+    connection: Int32, storage: OSAllocatedUnfairLock<Storage>
+  ) {
+    defer { close(connection) }
+    // The listener is nonblocking and macOS hands that on; a request's bytes may trail its
+    // connection, so wait for them, and not forever.
+    _ = fcntl(connection, F_SETFL, 0)
+    var patience = timeval(tv_sec: 2, tv_usec: 0)
+    setsockopt(
+      connection, SOL_SOCKET, SO_RCVTIMEO, &patience, socklen_t(MemoryLayout<timeval>.size))
+    var request = Data()
+    var buffer = [UInt8](repeating: 0, count: 4096)
+    while request.range(of: Data("\r\n\r\n".utf8)) == nil {
+      let count = recv(connection, &buffer, buffer.count, 0)
+      guard count > 0 else { break }
+      request.append(buffer, count: count)
+    }
+    // A posted form's body follows its headers, and may trail them.
+    if let headersEnd = request.range(of: Data("\r\n\r\n".utf8))?.upperBound {
+      let headers = String(decoding: request[..<headersEnd], as: UTF8.self).lowercased()
+      let length =
+        headers.components(separatedBy: "\r\n")
+        .first { $0.hasPrefix("content-length:") }
+        .flatMap {
+          Int($0.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces))
+        }
+      while request.count < headersEnd + (length ?? 0) {
         let count = recv(connection, &buffer, buffer.count, 0)
         guard count > 0 else { break }
         request.append(buffer, count: count)
       }
-      // A posted form's body follows its headers, and may trail them.
-      if let headersEnd = request.range(of: Data("\r\n\r\n".utf8))?.upperBound {
-        let headers = String(decoding: request[..<headersEnd], as: UTF8.self).lowercased()
-        let length =
-          headers.components(separatedBy: "\r\n")
-          .first { $0.hasPrefix("content-length:") }
-          .flatMap {
-            Int($0.dropFirst("content-length:".count).trimmingCharacters(in: .whitespaces))
-          }
-        while request.count < headersEnd + (length ?? 0) {
-          let count = recv(connection, &buffer, buffer.count, 0)
-          guard count > 0 else { break }
-          request.append(buffer, count: count)
-        }
-      }
-      let text = String(decoding: request, as: UTF8.self)
-      requests.append(text)
-      let asked = text.split(separator: " ", maxSplits: 2).dropFirst().first.map(String.init)
-      let page =
-        asked.flatMap { pages[String($0.prefix { $0 != "?" && $0 != "#" })] }
-        ?? Page(body: "ok", type: "text/plain")
-      let headers = page.headers.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)\r\n" }
-      let reply =
-        "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: \(page.type)\r\n"
-        + headers.joined()
-        + "Content-Length: \(page.body.utf8.count)\r\nConnection: close\r\n\r\n\(page.body)"
-      _ = reply.withCString { send(connection, $0, strlen($0), 0) }
-      close(connection)
     }
+    let text = String(decoding: request, as: UTF8.self)
+    guard !text.isEmpty else { return }
+    let asked = text.split(separator: " ", maxSplits: 2).dropFirst().first.map(String.init)
+    let page: Page? = storage.withLock { state in
+      guard !state.stopped else { return nil }
+      state.requests.append(text)
+      return asked.flatMap { state.pages[String($0.prefix { $0 != "?" && $0 != "#" })] }
+        ?? Page(body: "ok", type: "text/plain")
+    }
+    guard let page else { return }
+    let headers = page.headers.sorted { $0.key < $1.key }.map { "\($0.key): \($0.value)\r\n" }
+    let reply =
+      "HTTP/1.1 200 OK\r\nAccess-Control-Allow-Origin: *\r\nContent-Type: \(page.type)\r\n"
+      + headers.joined()
+      + "Content-Length: \(page.body.utf8.count)\r\nConnection: close\r\n\r\n\(page.body)"
+    _ = reply.withCString { send(connection, $0, strlen($0), 0) }
   }
 
   /// The path of each request so far, in the order they arrived.
   func paths() -> [String] {
-    requests.compactMap { request in
+    storage.withLock { $0.requests }.compactMap { request in
       request.split(separator: " ", maxSplits: 2).dropFirst().first.map(String.init)
     }
   }
 
   /// The method and body of each request for `path`, in the order they arrived.
   func posts(to path: String) -> [String] {
-    requests.compactMap { request in
+    storage.withLock { $0.requests }.compactMap { request in
       let parts = request.split(separator: " ", maxSplits: 2).map(String.init)
       guard parts.count == 3, parts[1] == path else { return nil }
       let body = request.range(of: "\r\n\r\n").map { String(request[$0.upperBound...]) } ?? ""
@@ -176,7 +201,7 @@ final class LoopbackServer {
 
   /// A header of the first request for `path`, by its lowercased name.
   func header(_ name: String, of path: String) -> String? {
-    let request = requests.first { $0.hasPrefix("GET \(path) ") }
+    let request = storage.withLock { $0.requests }.first { $0.hasPrefix("GET \(path) ") }
     for line in request?.components(separatedBy: "\r\n").dropFirst() ?? [] {
       let parts = line.split(separator: ":", maxSplits: 1)
       if parts.count == 2, parts[0].lowercased() == name {
