@@ -108,3 +108,55 @@ fn a_machine_that_refused_the_login_says_why_and_an_unknown_one_is_refused() {
     let said = String::from_utf8_lossy(&asked.stderr).into_owned();
     assert!(!asked.status.success() && said.contains("elsewhere"), "{said}");
 }
+
+#[test]
+fn headless_reload_all_pushes_only_to_ssh_links_matching_the_config() {
+    let linked = Linked::reaching("devenv");
+    linked.once("connected");
+    let home = linked.near.root().join("no-window-here");
+    let config = home.join("config.toml");
+    let write_config = |options: &str, cron: &str| {
+        std::fs::write(
+            &config,
+            format!(
+                "[[daemon]]\nid = 'devenv'\nhost = 'devenv'\nsocket = {:?}\n{options}\n\
+                 [[schedule]]\nid = 'daily'\ncron = '{cron}'\ncommand = ['true']\n\
+                 daemons = ['local', 'devenv']\n",
+                linked.far.socket_path(),
+            ),
+        )
+        .unwrap();
+    };
+    let schedule = |daemon: &Daemon| {
+        use proto::schedule_request::{Ask, List};
+        use proto::session_request::Request::Schedule;
+        let listed = expect(
+            &mut daemon.connect(),
+            session(Schedule(proto::ScheduleRequest { ask: Some(Ask::List(List::default())) })),
+            proto::Outcome::Done,
+        );
+        match listed.answer.detail {
+            Some(proto::answer::Detail::Schedules(mut list)) if list.schedules.len() == 1 => {
+                list.schedules.pop().unwrap()
+            }
+            other => panic!("expected one schedule, got {other:?}"),
+        }
+    };
+
+    write_config("", "0 3 * * *");
+    let reloaded = linked.muster(&["reload", "--all", "--json"]);
+    assert!(reloaded.status.success(), "{}", String::from_utf8_lossy(&reloaded.stderr));
+    let result: Value = serde_json::from_slice(&reloaded.stdout).unwrap();
+    assert_eq!(result["reloaded"], json!(["local", "devenv"]));
+    let first = schedule(&linked.far);
+    assert!(first.source_install.is_some());
+    assert_eq!(first.source_install, schedule(&linked.near).source_install);
+
+    write_config("ssh_options = ['-o', 'ServerAliveInterval=30']", "0 4 * * *");
+    let refused = linked.muster(&["reload", "--all"]);
+    let stderr = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(1), "{stderr}");
+    assert!(stderr.contains("different configuration for devenv"), "{stderr}");
+    assert_eq!(schedule(&linked.far), first);
+    assert_eq!(schedule(&linked.near).when, Some(proto::schedule::When::Cron("0 4 * * *".into())));
+}
