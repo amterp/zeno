@@ -907,7 +907,7 @@ fn a_post_addressed_to_a_canvas_is_refused() {
     open(&mut control, "paper", "notes");
     let callsign = record(&snapshot(&mut control), "paper").callsign.clone().unwrap();
     let agent = Caller { pane: Some("p1".into()), ..Caller::default() };
-    let joining = Asked::Join(Join { name: Some("otter".into()), group: Some("crew".into()) });
+    let joining = Asked::Join(Join { name: None, group: Some("crew".into()) });
     expect(&mut control, msg(&agent, joining), Outcome::Done);
     let words = format!("pane {callsign} is a canvas; update it with muster canvas write");
 
