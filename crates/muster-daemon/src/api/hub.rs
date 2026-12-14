@@ -119,6 +119,8 @@ struct Holding {
 #[derive(Clone, Copy)]
 pub(crate) enum ForPeers {
     Same,
+    /// Only linked daemons need this projection.
+    Only,
     /// Nothing: the event is about something this daemon holds for its own programs alone,
     /// another machine's or a copy of one.
     Withheld,
@@ -388,7 +390,9 @@ impl Api {
         let mut projected = None;
         for open in connections.open.iter_mut().filter(|open| !open.ended) {
             let to_peer = open.reach == Reach::OwnOnly;
-            if to_peer && matches!(peers, ForPeers::Withheld) {
+            if (to_peer && matches!(peers, ForPeers::Withheld))
+                || (!to_peer && matches!(peers, ForPeers::Only))
+            {
                 continue;
             }
             let Some(subscription) = open.subscription.as_mut() else { continue };

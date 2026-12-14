@@ -55,6 +55,7 @@ pub(super) fn join_under_messages(
     let published = messages.published();
     if reach == Reach::OwnOnly {
         snapshot.groups = published.own_groups();
+        snapshot.plugin_holdings = published.plugin_holdings();
         shared.api.join(joining, api::Topic::Messages);
         return;
     }

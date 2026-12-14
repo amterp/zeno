@@ -33,6 +33,7 @@ struct Kept {
     unread: Option<Told>,
     /// Where each member on this machine has read.
     places: BTreeMap<String, u64>,
+    plugin_holdings: Vec<api::PluginHolding>,
 }
 
 #[derive(Debug)]
@@ -74,6 +75,9 @@ impl Published {
             self.groups.keys().filter(|name| !held.contains(name.as_str())).cloned().collect();
         for name in gone {
             if let Some(kept) = self.groups.remove(&name) {
+                if !kept.plugin_holdings.is_empty() {
+                    plugin_holdings_changed(&telling, &name, &[]);
+                }
                 deleted(&telling.about(&kept.group), kept);
             }
         }
@@ -81,7 +85,37 @@ impl Published {
             let api = &telling.about_summary(&summary);
             let place = service.human_place(&summary.name);
             let group = self.group_of(&summary, place);
-            let kept = match self.groups.remove(&summary.name) {
+            let places = service.places(&summary.name);
+            let previous = self.groups.remove(&summary.name);
+            let plugin_holdings = if previous.as_ref().is_some_and(|kept| {
+                !replaced(&kept.group, &group)
+                    && kept.group.latest == group.latest
+                    && kept.group.members == group.members
+                    && kept.places == places
+            }) {
+                previous.as_ref().expect("checked above").plugin_holdings.clone()
+            } else {
+                let holdings: Vec<_> = service
+                    .plugin_holdings(&summary.name)
+                    .into_iter()
+                    .map(|(plugin, held)| api::PluginHolding {
+                        plugin,
+                        member: held.name,
+                        pane: held.pane,
+                        first: held.first,
+                        first_at_ms: held.first_at_ms,
+                        author: held.authors.into_iter().next().unwrap_or_default(),
+                    })
+                    .collect();
+                let before =
+                    previous.as_ref().map_or(&[][..], |kept| kept.plugin_holdings.as_slice());
+                if before != holdings {
+                    // The peer observes the unread post before it hears the post's log entry.
+                    plugin_holdings_changed(&telling, &summary.name, &holdings);
+                }
+                holdings
+            };
+            let kept = match previous {
                 Some(kept) if replaced(&kept.group, &group) => {
                     deleted(api, kept);
                     made(api, service, group)
@@ -104,7 +138,6 @@ impl Published {
                 None => made(api, service, group),
             };
             let unread = unread(api, service, &summary, place, kept.unread);
-            let places = service.places(&summary.name);
             if places != kept.places {
                 api.publish(api::Topic::Places, || {
                     api::event::Event::Places(api::Places {
@@ -113,7 +146,7 @@ impl Published {
                     })
                 });
             }
-            self.groups.insert(summary.name, Kept { unread, places, ..kept });
+            self.groups.insert(summary.name, Kept { unread, places, plugin_holdings, ..kept });
         }
         api.linked.replicas_lost(api, replicas);
     }
@@ -121,6 +154,17 @@ impl Published {
     /// Every group, as last published.
     pub(crate) fn groups(&self) -> Vec<api::Group> {
         self.groups.values().map(|kept| kept.group.clone()).collect()
+    }
+
+    pub(crate) fn plugin_holdings(&self) -> Vec<api::PluginHoldings> {
+        self.groups
+            .iter()
+            .filter(|(_, kept)| !kept.plugin_holdings.is_empty())
+            .map(|(group, kept)| api::PluginHoldings {
+                group: group.clone(),
+                holdings: kept.plugin_holdings.clone(),
+            })
+            .collect()
     }
 
     /// The groups kept here, as another machine's daemon is shown them: without the copies of
@@ -219,6 +263,28 @@ struct Telling<'a> {
     peers: ForPeers,
 }
 
+fn plugin_holdings_changed(api: &Telling<'_>, group: &str, holdings: &[api::PluginHolding]) {
+    api.api.publish_for(api::Topic::Messages, api.cause, ForPeers::Only, || {
+        api::event::Event::PluginHoldings(api::PluginHoldings {
+            group: group.to_string(),
+            holdings: holdings.to_vec(),
+        })
+    });
+}
+
+pub(crate) fn plugin_holding(group: &str, row: &api::PluginHolding) -> muster_lua::host::Holding {
+    muster_lua::host::Holding {
+        member: row.member.clone(),
+        pane: Some(row.pane.clone()),
+        group: group.to_string(),
+        first: row.first,
+        first_at_ms: row.first_at_ms,
+        authors: vec![row.author.clone()],
+        can_ring: false,
+        ..muster_lua::host::Holding::default()
+    }
+}
+
 impl<'a> Telling<'a> {
     fn publish(&self, feed: impl Into<Feed>, event: impl FnOnce() -> api::event::Event) {
         self.api.publish_for(feed, self.cause, self.peers, event);
@@ -284,7 +350,7 @@ fn made<S: Store>(api: &Telling<'_>, service: &Messaging<S>, group: api::Group) 
         api::event::Event::GroupMade(api::GroupMade { group: Some(before_its_entries) })
     });
     logged(api, service, &group.group, group.held_after);
-    Kept { group, unread: None, places: BTreeMap::new() }
+    Kept { group, unread: None, places: BTreeMap::new(), plugin_holdings: Vec::new() }
 }
 
 /// Tells the subscribers `kept` is gone, and that nothing waits for the human there and nobody

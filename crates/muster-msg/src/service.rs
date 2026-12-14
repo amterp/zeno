@@ -4897,6 +4897,42 @@ impl<S: Store> Messaging<S> {
         holding
     }
 
+    /// The first directly addressed, unread post by each plugin, for each pane here.
+    pub fn plugin_holdings(&self, group: &str) -> Vec<(String, Holding)> {
+        let Some(kept) = self.groups.get(group) else { return Vec::new() };
+        let mut holding = Vec::new();
+        for member in &kept.members {
+            if split_machine(member).is_some() {
+                continue;
+            }
+            let Some(participant) = self.participants.get(member) else { continue };
+            let Some(pane) = &participant.pane else { continue };
+            let (cursor, until) = self.span(member, group);
+            let from = kept.log.partition_point(|entry| entry.seq <= cursor);
+            let mut plugins = BTreeSet::new();
+            for entry in kept.log[from..].iter().take_while(|entry| entry.seq < until) {
+                let What::Message { author, to, via_plugin: Some(plugin), .. } = &entry.what else {
+                    continue;
+                };
+                if is_muster(author) && to.contains(member) && plugins.insert(plugin) {
+                    holding.push((
+                        plugin.clone(),
+                        Holding {
+                            name: member.clone(),
+                            pane: pane.clone(),
+                            group: group.to_string(),
+                            first: entry.seq,
+                            first_at_ms: entry.at_ms,
+                            authors: vec![author.clone()],
+                            woken: false,
+                        },
+                    ));
+                }
+            }
+        }
+        holding
+    }
+
     /// `wake` as it would ring now: counted again from what still wakes its participant in its
     /// group, and a wake again if it was one. None when nothing there wakes it any more. A wake
     /// queued before its agent closed the pane a notice of Muster's was about may otherwise

@@ -668,13 +668,17 @@ impl Harness {
         *seq += 1;
         let seq = *seq;
         let now_ms = self.now_ms();
+        let author = given.remove("author").unwrap_or_else(|| Json::from("person"));
+        let to = given.remove("to").unwrap_or_else(|| Json::Array(Vec::new()));
+        let via_plugin = given.remove("via_plugin");
         let post = serde_json::json!({
             "number": seq,
             "at_ms": now_ms,
             "what": "post",
             "post": {
-                "author": given.remove("author").unwrap_or_else(|| Json::from("person")),
-                "to": given.remove("to").unwrap_or_else(|| Json::Array(Vec::new())),
+                "author": author,
+                "to": to,
+                "via_plugin": via_plugin,
                 "delivery": given.remove("delivery"),
                 "override": given.remove("override"),
                 "body": given.remove("body").unwrap_or_else(|| Json::from("")),
@@ -685,8 +689,47 @@ impl Harness {
         posted.owned = owned;
         if let Some(unknown) = given.keys().next() {
             return Err(format!(
-                "t.post: `{unknown}` is not a field. The fields are group, author, to, delivery, override and body"
+                "t.post: `{unknown}` is not a field. The fields are group, author, to, via_plugin, delivery, override and body"
             ));
+        }
+        if let Some(via_plugin) = &via_plugin {
+            let Some(plugin) = via_plugin.as_str() else {
+                return Err("t.post: `via_plugin` must be a plugin name".into());
+            };
+            let Some(author) = author.as_str().filter(|author| muster_msg::is_muster(author))
+            else {
+                return Err("t.post: `via_plugin` requires a Muster author".into());
+            };
+            let mut recorded = self.host.recorded();
+            let recipients: Vec<_> = recorded
+                .world
+                .groups
+                .iter()
+                .find(|kept| kept.group == group)
+                .into_iter()
+                .flat_map(|kept| &kept.members)
+                .filter(|member| {
+                    to.as_array().is_some_and(|to| {
+                        to.iter().any(|name| name.as_str() == Some(member.name.as_str()))
+                    })
+                })
+                .filter_map(|member| Some((member.name.clone(), member.pane.clone()?)))
+                .collect();
+            for (member, pane) in recipients {
+                recorded.unread_plugin_posts.push((
+                    plugin.to_string(),
+                    Holding {
+                        member,
+                        pane: Some(pane),
+                        group: group.clone(),
+                        first: seq,
+                        first_at_ms: now_ms,
+                        authors: vec![author.to_string()],
+                        can_ring: false,
+                        ..Holding::default()
+                    },
+                ));
+            }
         }
         self.send(posted);
         self.settle();
@@ -715,6 +758,9 @@ impl Harness {
         let last = self.last_seq.get(&group).copied().unwrap_or(0);
         let held = {
             let mut recorded = self.host.recorded();
+            recorded.unread_plugin_posts.retain(|(_, post)| {
+                post.member != member || post.group != group || post.first > through
+            });
             let at = recorded
                 .holdings
                 .iter()
@@ -747,6 +793,11 @@ impl Harness {
         let holding = match given {
             Some(given) => {
                 let mut holding: Holding = overlay("t.holding", given)?;
+                if holding.authors.iter().any(|author| muster_msg::is_muster(author)) {
+                    return Err(
+                        "t.holding: use t.post with via_plugin for a plugin's unread post".into()
+                    );
+                }
                 holding.member = member.to_string();
                 holding.group.clone_from(&group);
                 if holding.first_at_ms == 0 {

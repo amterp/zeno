@@ -295,10 +295,31 @@ pub struct World {
     pub machine: Machine,
     pub machines: Vec<MachineStatus>,
     pub holdings: Vec<Holding>,
+    pub plugin_holdings: BTreeMap<String, Vec<Holding>>,
     pub person: Person,
 }
 
 impl World {
+    pub(crate) fn holdings_with_own(&self, plugin: &str) -> Vec<Holding> {
+        let mut holdings = self.holdings.clone();
+        for own in self.plugin_holdings.get(plugin).into_iter().flatten() {
+            let normal = holdings
+                .iter_mut()
+                .find(|held| held.group == own.group && held.member == own.member);
+            if let Some(held) = normal {
+                if own.first < held.first {
+                    held.first = own.first;
+                    held.first_at_ms = own.first_at_ms;
+                }
+                held.authors.extend(own.authors.iter().cloned());
+                held.revision = None;
+            } else {
+                holdings.push(own.clone());
+            }
+        }
+        holdings
+    }
+
     /// A pane by its id, callsign or a participant name used in a group.
     pub fn pane(&self, reference: &str) -> Option<&Pane> {
         if let Some((name, machine)) = muster_msg::split_machine(reference) {
@@ -726,6 +747,8 @@ pub struct Observation {
     pub owned: bool,
     /// The one plugin this is for: an intent's outcome or a durable timer.
     pub to: Option<PluginIdentity>,
+    /// Only delivered after the plugin has read holdings with `own = true`.
+    pub own_holding: bool,
     /// Set by the daemon queue when one change produces several observations.
     pub batch_id: u64,
     /// The pane record for a local facts change, shared by that change's observations.
@@ -745,6 +768,7 @@ impl Observation {
             subject,
             owned: true,
             to: None,
+            own_holding: false,
             batch_id: 0,
             pane_after: None,
             linked_pane: None,

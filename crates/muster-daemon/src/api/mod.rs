@@ -20,7 +20,7 @@ mod topics;
 
 pub(crate) use hub::{Api, Cause};
 pub(crate) use intents::intent_ended;
-pub(crate) use messages::{Published, entry_of as message_entry};
+pub(crate) use messages::{Published, entry_of as message_entry, plugin_holding};
 pub(crate) use plugins::{carry_plugin_action, carry_plugin_command};
 pub(crate) use posting::is_invalid_post;
 pub(crate) use topics::attention_event;

@@ -375,13 +375,16 @@ muster = setmetatable_({
     end
     filter = filter or {}
     for key in pairs_(filter) do
-      if key ~= "group" and key ~= "member" and key ~= "pane" then
-        error_("muster.holding: the filters are group, member and pane", 2)
+      if key ~= "group" and key ~= "member" and key ~= "pane" and key ~= "own" then
+        error_("muster.holding: the filters are group, member, pane and own", 2)
       end
+    end
+    if filter.own ~= nil and type_(filter.own) ~= "boolean" then
+      error_("muster.holding: own must be a boolean", 2)
     end
     local pane = id_of(filter.pane)
     local held = {}
-    for _, each in ipairs_(raw.holding()) do
+    for _, each in ipairs_(raw.holding(filter.own == true)) do
       if (filter.group == nil or each.group == filter.group)
           and (filter.member == nil or each.member == filter.member)
           and (pane == nil or each.pane == pane) then

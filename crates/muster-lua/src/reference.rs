@@ -70,6 +70,7 @@ const FUNCTIONS: &[Item] = items![
     V02 "muster.groups" "()" "Read groups this daemon knows.";
     V02 "muster.group" "(name)" "Read one group. Returns nil when absent.";
     V02 "muster.holding" "([filter])" "Read unread holdings. Filters are group, member and pane.";
+    V05 "muster.holding" "({ own = true, [group], [member], [pane] })" "Also include unread posts the calling plugin addressed to a local or linked pane.";
     V01 "muster.now_ms" "()" "Unix time in milliseconds.";
     V01 "muster.duration_ms" "(duration)" "Parse a duration with units and return milliseconds.";
     V02 "muster.post" "(opts)" "Post a message. Returns an intent.";
@@ -118,6 +119,7 @@ const TEST_FUNCTIONS: &[Item] = items![
     V02 "t.null" "" "The value with which `t.update_pane` clears an optional field.";
     V01 "t.orphan" "(pane, parent)" "A helper's parent closed. `nil` for the parent undoes it.";
     V01 "t.post" "{ group, author, to, body, delivery, override }" "Store a post. `delivery` is `now` or `when_idle`. Returns the entry number.";
+    V05 "t.post" "{ group, author, to, body, via_plugin }" "Store a post by Muster for the named plugin. The addressed pane holds it for that plugin until `t.read`.";
     V01 "t.read" "(member, group, through)" "A member read up to a message.";
     V01 "t.holding" "(member, group, {...})" "What a member holds unread. `nil` in place of the table means nothing.";
     V01 "t.busy" "(participant, answer)" "`busy`, `free` or `unknown`.";

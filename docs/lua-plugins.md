@@ -1253,6 +1253,13 @@ outside the named facts live in `facts.other`. The pane adds `owned` and its met
 directory prefix. `muster.pane` also takes a participant name. Every read in one handler uses the
 same snapshot, including `muster.holding{ group, member, pane }` and `muster.machines()`.
 
+`muster.holding{ pane, own = true }` also counts unread posts that Muster made for the calling
+plugin and addressed to the pane. Its daemon supplies the view, including when the pane is linked.
+The plugin's own posts count until the recipient reads them. When those posts contribute to a
+holding, the view has no guard revision. A holding for one of those posts alone carries the
+recipient, group, sequence number, time and author. After a plugin uses this filter, its
+`scope = "all"` listeners also get `msg.holding` changes for those posts on linked panes.
+
 The holding's delivery facts are on the holding itself. Read the member's state and unread input
 with `muster.pane(holding.pane)`. Pass the holding or its opaque `revision` to a guard with the
 group, member and first unread post it identifies. A restart of the member's daemon or a new link
@@ -1466,7 +1473,7 @@ end)
 | `t.state(pane, to, source)`, `t.facts(pane, {...})`, `t.session(pane, id, change)`, `t.orphan(pane, parent)` | Change a pane. |
 | `t.turn(pane, {...})` | Begin a turn. By default, it starts now, takes the next episode number, and has `by = "typed"`. Override `since_ms`, `number`, or `by`. |
 | `t.update_pane(pane, {...})` | Change several pane fields in one batch. Use `t.null` to clear an optional field, such as `rest`. |
-| `t.post{...}`, `t.read(member, group, through)`, `t.holding(member, group, {...})`, `t.busy(participant, answer)`, `t.reach(in_reach)` | Change messaging. `t.read` part way moves a member's first unread message. |
+| `t.post{...}`, `t.read(member, group, through)`, `t.holding(member, group, {...})`, `t.busy(participant, answer)`, `t.reach(in_reach)` | Change messaging. `t.post` with a Muster author and `via_plugin` adds that plugin's unread post. `t.read` part way moves a member's first unread message. |
 | `t.link(machine, up)` | Take a link down or bring it up: mirrored panes become `unreachable`, holdings from that machine `stale`, and a try for it waits unsent until the link is back or its deadline ends it. |
 | `t.emit(name, value)` | Another plugin's event, `plugin.<id>.<namespace>.<name>`. It cannot forge a daemon's observation. |
 | `t.drop_observations(n)` | Lose the next `n` observations and deliver `resync`, as a full queue does. |

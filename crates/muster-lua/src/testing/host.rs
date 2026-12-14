@@ -90,6 +90,7 @@ pub struct Recorded {
     pub world: FixtureWorld,
     pub linked_settings: BTreeMap<(Option<String>, String), LinkedSettings>,
     pub holdings: Vec<Holding>,
+    pub unread_plugin_posts: Vec<(String, Holding)>,
     /// Every try a call began, in order.
     pub submissions: Vec<Submission>,
     /// How many calls reached the host, the ones it refused or answered from a binding included.
@@ -133,6 +134,7 @@ impl Default for Recorded {
             world: FixtureWorld::default(),
             linked_settings: BTreeMap::new(),
             holdings: Vec::new(),
+            unread_plugin_posts: Vec::new(),
             submissions: Vec::new(),
             calls: 0,
             asserted: 0,
@@ -450,6 +452,12 @@ impl Host for RecordingHost {
         let recorded = self.recorded();
         let mut world = recorded.world.project();
         world.holdings.clone_from(&recorded.holdings);
+        let mut seen = HashSet::new();
+        for (plugin, post) in &recorded.unread_plugin_posts {
+            if seen.insert((plugin, &post.group, &post.member)) {
+                world.plugin_holdings.entry(plugin.clone()).or_default().push(post.clone());
+            }
+        }
         world
     }
 

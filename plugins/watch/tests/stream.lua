@@ -38,20 +38,23 @@ t.case("streams wait for the read and throttle before sending buffered lines", f
   started("watch add --cmd checker --on-line", owner)
   t.advance("500ms")
   local first = t.expect_intent{ intent = "post", to = { owner.id } }
-  local entry = t.post{ group = inbox.group, author = "@muster", to = { "owner" }, body = first.body }
-  t.holding(owner, inbox, { first = entry, authors = { "@muster" } })
+  local entry = t.post{
+    group = inbox.group, author = "@muster", via_plugin = "watch", to = { "owner" }, body = first.body,
+  }
+  t.post{ group = inbox.group, author = "@muster", via_plugin = "stalls", to = { "owner" }, body = first.body }
   t.holding(owner, other, { first = 1, authors = { "elsewhere" } })
   t.finish(first, "done")
   t.advance("9s")
   t.expect_no_intent()
-  t.holding(owner, inbox, nil)
+  t.read(owner, inbox, entry)
 
   local second = t.expect_intent{ intent = "post", to = { owner.id } }
   assert(second.body:find("[+2 earlier matching lines dropped]\nccc\ndddd", 1, true), second.body)
-  entry = t.post{ group = inbox.group, author = "@muster", to = { "owner" }, body = second.body }
-  t.holding(owner, inbox, { first = entry, authors = { "@muster" } })
+  entry = t.post{
+    group = inbox.group, author = "@muster", via_plugin = "watch", to = { "owner" }, body = second.body,
+  }
   t.finish(second, "done")
-  t.holding(owner, inbox, nil)
+  t.read(owner, inbox, entry)
   t.advance("4999ms")
   t.expect_no_intent()
   t.advance("1ms")

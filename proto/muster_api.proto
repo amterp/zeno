@@ -1161,6 +1161,25 @@ message Snapshot {
   repeated PluginRecord plugin_records = 17;
   // Since 1.23. TOPIC_PANES, API 0.11: this daemon's reopenable panes. An older daemon omits it.
   ReopenablePanes reopenable_panes = 18;
+  // Since 1.23. For daemon peers only, on TOPIC_MESSAGES.
+  repeated PluginHoldings plugin_holdings = 19;
+}
+
+// Since 1.23. The unread plugin posts for panes here, in one group. A peer replaces the
+// previous list for this group, including when the list is empty.
+message PluginHoldings {
+  string group = 1;
+  repeated PluginHolding holdings = 2;
+}
+
+// Since 1.23. The first addressed unread post of this plugin for this member.
+message PluginHolding {
+  string plugin = 1;
+  string member = 2;
+  string pane = 3;
+  uint64 first = 4;
+  uint64 first_at_ms = 5;
+  string author = 6;
 }
 
 // Since 1.23.
@@ -1224,6 +1243,8 @@ message Event {
     Logged logged = 33;
     // TOPIC_MESSAGES or TOPIC_ATTENTION, sent once to a subscription that hears either.
     Unread unread = 34;
+    // Since 1.23. For daemon peers only, on TOPIC_MESSAGES.
+    PluginHoldings plugin_holdings = 35;
     // TOPIC_ATTENTION.
     Asking asking = 40;
     Presence presence = 41;

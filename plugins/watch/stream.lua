@@ -62,7 +62,7 @@ local function output_waiting(stream)
 end
 
 local function held_unread(wake, sent)
-  for _, held in ipairs(muster.holding{ pane = wake }) do
+  for _, held in ipairs(muster.holding{ pane = wake, own = true }) do
     if not sent.group or (held.group == sent.group and held.first <= sent.entry) then return true end
   end
   return false
@@ -102,7 +102,10 @@ return function(ops)
     local watch = stream.watch
     if not stream.ended and not output_waiting(stream) then return end
     if stream.sent then
-      if not stream.sent.ended or held_unread(watch.wake, stream.sent) then return end
+      local sent = stream.sent
+      if not sent.outcome then return end
+      if sent.outcome == "done" and not (sent.group or sent.recovered) then return end
+      if held_unread(watch.wake, sent) then return end
       stream.sent = nil
     end
     if stream.last_wake_at_ms then
@@ -129,7 +132,7 @@ return function(ops)
       ops.persist(watch)
       local heading = "watch " .. watch.id .. " output #" .. stream.sequence
       local intent = ops.post(watch, heading .. body, operation)
-      stream.sent = { ended = not intent or intent.outcome ~= nil }
+      stream.sent = { outcome = intent and intent.outcome or (not intent and "refused") }
     end
   end
 
@@ -144,7 +147,7 @@ return function(ops)
 
   muster.on("msg.posted", { scope = "all" }, function(ev)
     local entry = ev.entry
-    if not entry or not entry.post or entry.post.author ~= "@muster" then return end
+    if not entry or not entry.post or entry.post.via_plugin ~= "watch" then return end
     local id, sequence = entry.post.body:match("^watch (w_%d+) output #(%d+)")
     local stream = running[id]
     if not stream or not stream.sent or tonumber(sequence) ~= stream.sequence then return end
@@ -158,7 +161,7 @@ return function(ops)
     local id, sequence = ev.operation:match("^(w_%d+):wake:(%d+)$")
     local stream = running[id]
     if not stream or not stream.sent or tonumber(sequence) ~= stream.sequence then return end
-    stream.sent.ended = true
+    stream.sent.outcome = ev.outcome
     flush(stream)
   end)
 
@@ -196,9 +199,10 @@ return function(ops)
       if stream.sequence > 0 then
         local last = muster.intent(watch.id .. ":wake:" .. stream.sequence)
         stream.sent = {
-          ended = not last or last.outcome ~= nil,
+          outcome = last and last.outcome or (not last and "done"),
           group = watch.stream_group,
           entry = watch.stream_entry,
+          recovered = true,
         }
       end
     end,

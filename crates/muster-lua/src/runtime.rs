@@ -2444,7 +2444,10 @@ impl Runtime {
                 continue;
             }
             let Some(loaded) = &self.slots[index].loaded else { continue };
-            if loaded.stopped.is_some() {
+            if loaded.stopped.is_some()
+                || (observation.own_holding
+                    && !loaded.shared.reads_own_holdings.load(std::sync::atomic::Ordering::Relaxed))
+            {
                 continue;
             }
             if notify_watches && !loaded.shared.state().watches.is_empty() {
@@ -2603,7 +2606,10 @@ impl Runtime {
             return false;
         }
         // A targeted observation answers something this plugin did on either daemon.
-        if !listener.scope_all && !observation.owned && observation.to.is_none() {
+        if !listener.scope_all
+            && !observation.owned
+            && (observation.to.is_none() || observation.own_holding)
+        {
             return false;
         }
         if listener.pane.is_some() || listener.harness.is_some() {

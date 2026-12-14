@@ -531,6 +531,12 @@ impl Messages {
             }
             world.groups.push(muster_lua::host::Group { record, owned: summary.home.is_none() });
         }
+        for group in self.published.plugin_holdings() {
+            for row in group.holdings {
+                let holding = crate::api::plugin_holding(&group.group, &row);
+                world.plugin_holdings.entry(row.plugin).or_default().push(holding);
+            }
+        }
     }
 
     /// What the API's subscribers have been told of the messages, brought up to date.

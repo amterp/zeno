@@ -43,6 +43,31 @@ field = "muster.api.Post.author_kind"
 minor = 11
 entry = "msg.post.author_kind"
 
+[[fields]]
+field = "muster.api.Event.pane_forgotten"
+minor = 11
+entry = "pane.lifecycle"
+
+[[fields]]
+field = "muster.api.PaneClosed.reopenable"
+minor = 11
+entry = "pane.lifecycle"
+
+[[fields]]
+field = "muster.api.Snapshot.reopenable_panes"
+minor = 11
+entry = "pane.lifecycle"
+
+[[fields]]
+field = "muster.api.Event.plugin_holdings"
+minor = 11
+entry = "msg.peer_plugin_holdings"
+
+[[fields]]
+field = "muster.api.Snapshot.plugin_holdings"
+minor = 11
+entry = "msg.peer_plugin_holdings"
+
 [[options]]
 field = "muster.api.NewPane.env"
 minor = 11

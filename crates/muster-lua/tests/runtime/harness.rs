@@ -53,6 +53,40 @@ fn a_read_is_delivered_after_the_holding_it_changed() {
 }
 
 #[test]
+fn a_plugin_can_see_only_its_own_unread_posts_by_muster() {
+    let report = run(
+        "0.5",
+        r#"
+          muster.action("holds", { title = "Holdings" }, function()
+            local default = muster.holding{ pane = "p1" }
+            local own = muster.holding{ pane = "p1", own = true }
+            return { json = { default = #default, own = #own, first = own[1] and own[1].first } }
+          end)
+        "#,
+        r#"
+          t.case("plugin posts", function()
+            local pane = t.pane{ id = "p1", callsign = "otter" }
+            local inbox = t.group{ members = { "otter" } }
+            t.post{ group = inbox.group, author = "@muster", to = { "otter" } }
+            t.post{ group = inbox.group, author = "@muster", to = { "otter" }, via_plugin = "stalls" }
+            local first = t.post{
+              group = inbox.group, author = "@muster", to = { "otter" }, via_plugin = "subject",
+            }
+            local second = t.post{
+              group = inbox.group, author = "@muster", to = { "otter" }, via_plugin = "subject",
+            }
+            t.eq(t.run_action("holds").json, { default = 0, own = 1, first = first })
+            t.read(pane, inbox, first)
+            t.eq(t.run_action("holds").json, { default = 0, own = 1, first = second })
+            t.read(pane, inbox, second)
+            t.eq(t.run_action("holds").json, { default = 0, own = 0 })
+          end)
+        "#,
+    );
+    assert!(report.passed(), "{}", report.render());
+}
+
+#[test]
 fn a_state_set_to_what_it_already_is_tells_the_plugin_nothing() {
     passes(
         "muster.on('pane.state', function(ev) muster.emit('test', 'state', { to = ev.to }) end)",

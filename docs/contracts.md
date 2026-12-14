@@ -356,8 +356,10 @@ now the whole record, and the rest moved up into the holding. `parent_will_hear`
 being empty. `member_callsign` and `epoch` are gone: the first is the pane's `callsign`, and
 `revision` now says what `epoch` said.
 
-The API does not publish holdings. A program reads what waits on the person from
-`TOPIC_ATTENTION` and where members have read from `TOPIC_PLACES`, as today.
+A program reads what waits on the person from `TOPIC_ATTENTION` and where members have read
+from `TOPIC_PLACES`. A daemon peer also receives the number and attribution of the first unread
+post each plugin addressed to each pane on the sender. `muster.holding` uses those facts for the
+plugin that made the post.
 
 ### 3.6 What a plugin publishes
 
@@ -1050,7 +1052,7 @@ turned on again: `intent.ended` for what had already started, and `banner.answer
 | `muster.panes(filter)` | panes, each a record (3.2). `filter` matches `owned`, `harness`, `state`, `kind` and `parent` by value, `helper` (true for a pane with a parent), and `directory` by prefix |
 | `muster.pane(name)` | one pane by id, callsign or participant name, or nil |
 | `muster.groups()`, `muster.group(name)` | groups (3.4), each with `owned` |
-| `muster.holding(filter)` | holdings (3.5). `filter`: `group`, `member`, `pane` |
+| `muster.holding(filter)` | holdings (3.5). Filter by `group`, `member` or `pane`. Set `own = true` to include the calling plugin's posts to those panes. |
 | `muster.person` | `{ in_reach }` |
 | `muster.machine` | this daemon: `{ daemon, name, version, home }` |
 | `muster.machines()` | this daemon and each linked one: `{ daemon, name, version, state }` |

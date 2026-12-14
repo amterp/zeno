@@ -472,6 +472,7 @@ pub(crate) struct State {
 pub(crate) struct Shared {
     pub(crate) env: Arc<Env>,
     pub(crate) source: PluginSource,
+    pub(crate) reads_own_holdings: std::sync::atomic::AtomicBool,
     identity: PluginIdentity,
     state: Mutex<State>,
     /// What the plugin printed, when its prints are collected for a caller and not logged.
@@ -533,7 +534,14 @@ impl Shared {
             emitted: Vec::new(),
         };
         let identity = source.identity();
-        Shared { env, source, identity, state: Mutex::new(state), printed: Mutex::new(None) }
+        Shared {
+            env,
+            source,
+            reads_own_holdings: std::sync::atomic::AtomicBool::new(false),
+            identity,
+            state: Mutex::new(state),
+            printed: Mutex::new(None),
+        }
     }
 
     pub(crate) fn id(&self) -> &PluginId {
@@ -2323,9 +2331,17 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     let this = Arc::clone(shared);
     raw.set(
         "holding",
-        located(lua, move |lua, ()| {
+        located(lua, move |lua, own: bool| {
+            if own {
+                this.reads_own_holdings.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
             let world = this.world();
-            let holding = serde_json::to_value(&world.holdings).map_err(mlua::Error::external)?;
+            let holding = if own {
+                serde_json::to_value(world.holdings_with_own(this.id().as_str()))
+            } else {
+                serde_json::to_value(&world.holdings)
+            }
+            .map_err(mlua::Error::external)?;
             json_to_lua(lua, &holding)
         })?,
     )?;

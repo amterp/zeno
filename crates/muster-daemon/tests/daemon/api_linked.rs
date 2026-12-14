@@ -166,6 +166,103 @@ fn watch_waits_for_local_and_linked_panes_and_wakes_the_calling_pane() {
     assert_eq!(show(&mut client)["state"], "done");
 }
 
+#[test]
+fn watch_stream_waits_for_a_read_before_a_second_wake() {
+    for linked in [false, true] {
+        let near = Daemon::start_detecting();
+        let far = linked.then(Daemon::start_detecting);
+        let recipient = far.as_ref().unwrap_or(&near);
+        let owner = shell_on(&near, "watch-owner");
+        let wake = if linked { shell_on(recipient, "watch-recipient") } else { owner.clone() };
+        recipient.run_agent(&wake);
+        recipient.set_agent_state(&wake, proto::AgentState::Working);
+        let all: Vec<_> = std::iter::once(&near).chain(far.as_ref()).collect();
+        let _logs = LogsOnFailure(&all);
+        let mut client = near.api();
+        client.subscribe(&[api::Topic::Panes, api::Topic::Messages]);
+        let _link = far.as_ref().map(|far| {
+            let link = link(&near, far, &mut following(&near), 1);
+            until_machine(&[&near, far], &mut client, &identity(far), api::SourceState::Current);
+            link
+        });
+        let command = |client: &mut Api, argv: &[&str]| {
+            let asked = client.ask(api::request::Request::Plugin(api::PluginRequest {
+                request: Some(api::plugin_request::Request::RunCommand(api::RunPluginCommand {
+                    argv: argv.iter().map(ToString::to_string).collect(),
+                    cwd: near.root().display().to_string(),
+                    caller_pane: Some(owner.clone()),
+                    ..api::RunPluginCommand::default()
+                })),
+            }));
+            let Some(api::answer::Detail::PluginCommandOutcome(outcome)) = asked.answer.detail
+            else {
+                panic!("expected a command outcome, got {:?}", asked.answer);
+            };
+            assert_eq!(outcome.exit, 0, "{outcome:?}");
+            outcome
+        };
+        let script = "echo first; while [ ! -f next ]; do sleep .02; done; echo second; sleep 60";
+        let mut inbox = recipient.api();
+        inbox.subscribe(&[api::Topic::Messages]);
+        let added = command(
+            &mut client,
+            &["watch", "add", "--cmd", script, "--on-line", "--throttle", "0s", "--wake", &wake],
+        );
+        let id = added.stdout.split_whitespace().next().unwrap();
+        let next_output = |inbox: &mut Api, number| {
+            let prefix = format!("watch {id} output #{number}\n");
+            let event = inbox.event_matching(&prefix, |event| {
+                matches!(&event.event, Some(Event::Logged(logged))
+                    if logged.entry.as_ref().and_then(|entry| entry.what.as_ref()).is_some_and(|what|
+                        matches!(what, api::entry::What::Post(post)
+                            if post.body.starts_with(&prefix))))
+            });
+            let Some(Event::Logged(logged)) = event.event else { unreachable!() };
+            logged
+        };
+        let first = next_output(&mut inbox, 1);
+        std::fs::write(near.root().join("next"), []).unwrap();
+        let mut near_control = near.connect();
+        until_some("Watch to receive both lines", || {
+            let status = proto::session_request::Request::PluginStatus(
+                proto::session_request::PluginStatus { name: "watch".into() },
+            );
+            let asked = near_control.ask(session(status));
+            match asked.answer.detail {
+                Some(proto::answer::Detail::PluginStatus(report)) => {
+                    (report.spawn_lines_delivered >= 2).then_some(())
+                }
+                other => panic!("expected Watch's report, got {other:?}"),
+            }
+        });
+        let shown = command(&mut client, &["watch", "show", id, "--json"]);
+        let watch: serde_json::Value =
+            serde_json::from_str(shown.json.as_deref().unwrap()).unwrap();
+        assert_eq!(watch["stream_sequence"], 1, "linked = {linked}");
+
+        let page = inbox.ask(history(&first.group, 0, 0));
+        let posts: Vec<_> = page
+            .page()
+            .entries
+            .iter()
+            .filter(|entry| matches!(&entry.what, Some(api::entry::What::Post(_))))
+            .map(|entry| entry.number)
+            .collect();
+        assert_eq!(posts, [first.entry.unwrap().number], "linked = {linked}");
+
+        let caller = proto::msg_request::Caller { pane: Some(wake), ..Default::default() };
+        let read = proto::msg_request::Request::Read(proto::msg_request::Read {
+            group: Some(first.group),
+            ..Default::default()
+        });
+        expect(&mut recipient.connect(), crate::linked::msg(&caller, read), proto::Outcome::Done);
+        let second = next_output(&mut inbox, 2);
+        let Some(api::entry::What::Post(post)) = second.entry.unwrap().what else { unreachable!() };
+        assert!(post.body.ends_with("\nsecond"), "{post:?}");
+        command(&mut client, &["watch", "cancel", id]);
+    }
+}
+
 /// The card's proof, on one machine: a client of the near daemon sees the far daemon's pane,
 /// with the far daemon named as its source, types into it and reads the confirmation and what
 /// it printed, makes a pane there, and is answered the same pane when it asks again with the

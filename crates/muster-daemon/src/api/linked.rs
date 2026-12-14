@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 use muster_api as api;
 use muster_core::diagnostics::poison;
-use muster_lua::host::PanePlacement;
+use muster_lua::host::{Kind, Observation, PanePlacement, PluginId, PluginIdentity, Subject};
 use muster_msg::Peer;
 
 use super::followed;
@@ -85,6 +85,7 @@ struct Known {
     peer: Peer,
     /// The groups kept there, by the far daemon's names for them, as it last said them.
     groups: BTreeMap<String, api::Group>,
+    plugin_holdings: BTreeMap<String, Vec<api::PluginHolding>>,
     state: api::SourceState,
     unreachable_since_ms: Option<u64>,
     panes: BTreeMap<String, api::Pane>,
@@ -110,6 +111,53 @@ struct Taken {
 const CLOSED_REMEMBERED: usize = muster_daemon_proto::CLOSED_PANES_KEPT;
 
 impl Known {
+    fn tell_plugin_holdings(
+        &self,
+        hub: &Api,
+        group: &str,
+        before: &[api::PluginHolding],
+        now: &[api::PluginHolding],
+    ) {
+        let Some(feed) = hub.plugin_feed() else { return };
+        let group = self.peer.inward(group);
+        let indexed = |rows: &[api::PluginHolding]| {
+            rows.iter()
+                .map(|row| ((row.plugin.clone(), row.member.clone()), row.clone()))
+                .collect::<BTreeMap<_, _>>()
+        };
+        let before = indexed(before);
+        let now = indexed(now);
+        for (plugin, member) in before.keys().chain(now.keys()).collect::<BTreeSet<_>>() {
+            let key = (plugin.clone(), member.clone());
+            let after = now.get(&key);
+            if before.get(&key) == after {
+                continue;
+            }
+            let Ok(plugin) = PluginId::new(plugin) else { continue };
+            let holding = after.map(|row| self.plugin_holding(&group, row));
+            let holding = serde_json::to_value(holding).unwrap_or_default();
+            let mut observation = Observation::new(
+                Kind::MsgHolding,
+                Subject::Group(group.clone()),
+                crate::clock::now_ms(),
+            )
+            .with("member", self.peer.inward(member))
+            .with("holding", holding)
+            .only_for(&PluginIdentity::named(plugin));
+            observation.owned = false;
+            observation.own_holding = true;
+            feed.push(observation);
+        }
+    }
+
+    fn plugin_holding(&self, group: &str, row: &api::PluginHolding) -> muster_lua::host::Holding {
+        let mut holding = super::messages::plugin_holding(group, row);
+        holding.member = self.peer.inward(&row.member);
+        holding.authors = vec![self.peer.inward(&row.author)];
+        holding.stale = self.state != api::SourceState::Current;
+        holding
+    }
+
     fn status(&self) -> api::SourceStatus {
         api::SourceStatus {
             source: self.machine.source.clone(),
@@ -292,7 +340,7 @@ impl Known {
     ) {
         if let Some(gone) = self.panes.remove(pane) {
             if let Some(feed) = hub.plugin_feed()
-                && feed.wants(muster_lua::host::Kind::PaneClosed)
+                && feed.wants(Kind::PaneClosed)
             {
                 feed.push(crate::plugins::pane_deltas::linked_close(
                     crate::plugins::mirrored_pane(&gone, &self.peer.name),
@@ -410,6 +458,7 @@ impl Linked {
             machine: api::Machine::default(),
             peer: peer.clone(),
             groups: BTreeMap::new(),
+            plugin_holdings: BTreeMap::new(),
             state: api::SourceState::Unspecified,
             unreachable_since_ms: None,
             panes: BTreeMap::new(),
@@ -472,6 +521,12 @@ impl Linked {
         let Some(held) = Self::fed(machines, feeding) else { return };
         // Read without its groups, it is followed for its panes alone, and shows none.
         held.caught_up_groups(hub, replicated, snapshot.groups);
+        let old_holdings = std::mem::take(&mut held.plugin_holdings);
+        held.plugin_holdings = snapshot
+            .plugin_holdings
+            .into_iter()
+            .map(|group| (group.group, group.holdings))
+            .collect();
         let panes: BTreeMap<String, api::Pane> = snapshot
             .panes
             .into_iter()
@@ -523,6 +578,12 @@ impl Linked {
             }
         }
         held.set_state(hub, state, now_ms);
+        for group in old_holdings.keys().chain(held.plugin_holdings.keys()).collect::<BTreeSet<_>>()
+        {
+            let before = old_holdings.get(group).map_or(&[][..], Vec::as_slice);
+            let now = held.plugin_holdings.get(group).map_or(&[][..], Vec::as_slice);
+            held.tell_plugin_holdings(hub, group, before, now);
+        }
         if let Some(taken) = held.feed.as_mut() {
             taken.caught_up = true;
         }
@@ -577,6 +638,14 @@ impl Linked {
             }
             Some(api::event::Event::Logged(api::Logged { group, entry: Some(entry) })) => {
                 held.logged(hub, replicated, &group, entry, cause);
+            }
+            Some(api::event::Event::PluginHoldings(api::PluginHoldings { group, holdings })) => {
+                let old = held.plugin_holdings.remove(&group).unwrap_or_default();
+                if !holdings.is_empty() {
+                    held.plugin_holdings.insert(group.clone(), holdings);
+                }
+                let now = held.plugin_holdings.get(&group).map_or(&[][..], Vec::as_slice);
+                held.tell_plugin_holdings(hub, &group, &old, now);
             }
             // Published only by the daemon the verb was asked of, so each subscriber on either
             // machine hears it once: from its own daemon, or passed on here.
@@ -770,6 +839,16 @@ impl Linked {
                     .map(|pane| crate::plugins::mirrored_pane(pane, &held.peer.name)),
             );
             world.closed.extend(held.closed.iter().map(|closed| closed.pane.clone()));
+            for (group, rows) in &held.plugin_holdings {
+                let group = held.peer.inward(group);
+                for row in rows {
+                    world
+                        .plugin_holdings
+                        .entry(row.plugin.clone())
+                        .or_default()
+                        .push(held.plugin_holding(&group, row));
+                }
+            }
             let daemon = held.source().daemon;
             for group in held.groups.values() {
                 let record = followed::group(&held.peer, &daemon, group);

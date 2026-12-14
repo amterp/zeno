@@ -57,13 +57,14 @@ t.case("an unread stream wake holds the final handoff notice", function()
   t.eq(t.resumed().exit, 0)
   t.advance("500ms")
   local first = t.expect_intent{ intent = "post", to = { owner.id } }
-  local entry = t.post{ group = inbox.group, author = "@muster", to = { "owner" }, body = first.body }
-  t.holding(owner, inbox, { first = entry, authors = { "@muster" } })
+  local entry = t.post{
+    group = inbox.group, author = "@muster", via_plugin = "watch", to = { "owner" }, body = first.body,
+  }
   t.finish(first, "done")
   t.handoff()
   t.advance("10s")
   t.expect_no_intent()
-  t.holding(owner, inbox, nil)
+  t.read(owner, inbox, entry)
   local stopped = t.expect_intent{ intent = "post", to = { owner.id } }
   t.eq(stopped.body, "watch w_1 stopped because daemon restarted")
 end)
