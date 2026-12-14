@@ -204,6 +204,55 @@ struct CanvasWebKitTests {
     #expect(canvas.seen.opened.isEmpty)
   }
 
+  @Test("a form that posts to a fragment of an unrestricted page does not replace the page")
+  func formPostToAFragmentIsRefused() async throws {
+    let canvas = try await LoadedCanvas(
+      html: ##"<p id="x">Kept</p><form id="form" method="post" action="#"></form>"##,
+      row: .unrestricted)
+    defer { canvas.close() }
+    _ = try await canvas.webView.callAsyncJavaScript(
+      "document.getElementById('form').submit();", arguments: [:], in: nil, contentWorld: .page)
+    try await answered("the post to be refused") { !canvas.seen.refused.isEmpty }
+    #expect(canvas.seen.refused == ["muster-canvas://\(LoadedCanvas.pane.pane)/#"])
+    #expect(try await canvas.read("document.getElementById('x').textContent") == "Kept")
+  }
+
+  @Test("a link inside a frame of an unrestricted page navigates the frame")
+  func frameLinksBelongToTheFrame() async throws {
+    let server = try LoopbackServer()
+    defer { server.stop() }
+    let canvas = try await LoadedCanvas(
+      html: """
+        <iframe srcdoc="<a id=link href=http://127.0.0.1:\(server.port)/framed>Link</a>"></iframe>
+        """,
+      row: .unrestricted)
+    defer { canvas.close() }
+    _ = try await canvas.webView.callAsyncJavaScript(
+      "document.querySelector('iframe').contentDocument.getElementById('link').click();",
+      arguments: [:], in: nil, contentWorld: .page)
+    try await answered("the frame to load the link") { server.paths().contains("/framed") }
+    #expect(canvas.seen.refused.isEmpty)
+    #expect(canvas.seen.opened.isEmpty)
+  }
+
+  @Test("an offline page that reopens its document still has its link clicks intercepted")
+  func reopenedDocumentKeepsItsListeners() async throws {
+    let canvas = try await LoadedCanvas(html: "<p>Before</p>", scripts: true)
+    defer { canvas.close() }
+    _ = try await canvas.webView.callAsyncJavaScript(
+      """
+      document.open();
+      document.write('<a id="link" href="http://127.0.0.1:9/link">Link</a>');
+      document.close();
+      window.addEventListener("click", event => {
+        document.documentElement.dataset.prevented = String(event.defaultPrevented);
+      });
+      document.getElementById("link").click();
+      """, arguments: [:], in: nil, contentWorld: .page)
+    #expect(try await canvas.read("document.documentElement.dataset.prevented") == "true")
+    #expect(canvas.seen.refused.isEmpty)
+  }
+
   @Test("only an unrestricted page routes links within its own origin itself")
   func ownLinksAreThePagesOnlyWhenUnrestricted() async throws {
     let html = """
@@ -269,12 +318,10 @@ struct CanvasWebKitTests {
     }
   }
 
-  /// The rows with every permission off: an HTML page under `no-scripts`, and a Markdown or
-  /// image page under any setting, which is a page Muster built from a file nobody vetted.
-  @Test(
-    "a page with nothing allowed reaches no listener and cannot be inspected",
-    arguments: [CanvasPage.Kind.html, .markdown, .image])
-  func nothingAllowedReachesNoListener(kind: CanvasPage.Kind) async throws {
+  /// The row with every permission off, which the core gives an HTML page under `no-scripts`
+  /// and a Markdown or image page under any setting. The browser goes by the policy alone.
+  @Test("a page with nothing allowed reaches no listener and cannot be inspected")
+  func nothingAllowedReachesNoListener() async throws {
     let tcp = try LoopbackListener(stream: true)
     let host = "http://127.0.0.1:\(tcp.port)"
     let canvas = try await LoadedCanvas(
@@ -287,7 +334,7 @@ struct CanvasWebKitTests {
         <a id="link" href="\(host)/link">Link</a>
         </body></html>
         """,
-      row: .nothing, kind: kind)
+      row: .nothing)
     defer { canvas.close() }
     try await canvas.clickAsPage("link")
     try await Task.sleep(for: .milliseconds(500))
@@ -460,8 +507,7 @@ private struct LoadedCanvas {
   }
 
   init(
-    html: String, row: Row, kind: CanvasPage.Kind = .html,
-    dialogs: any CanvasDialogs = RecordingDialogs()
+    html: String, row: Row, dialogs: any CanvasDialogs = RecordingDialogs()
   ) async throws {
     let browser = WKCanvasBrowser(dialogs: dialogs)
     let seen = Seen()
@@ -473,7 +519,7 @@ private struct LoadedCanvas {
     do {
       try await browser.prepare(policy)
       try await browser.load(
-        CanvasPage(revision: 1, kind: kind, title: nil, html: html, policy: policy),
+        CanvasPage(revision: 1, kind: .html, title: nil, html: html, policy: policy),
         for: Self.pane, generation: 1)
       webView = try #require(browser.focusTarget as? WKWebView)
     } catch {

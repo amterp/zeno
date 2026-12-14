@@ -294,6 +294,11 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     }
   }
 
+  /// The event the page's world sends this one, on `visualViewport`, after a call that reopened
+  /// the document: reopening drops every listener on the window, this world's included, and
+  /// `visualViewport` is an event target both worlds share that reopening leaves alone.
+  private static let reopenedSignal = "muster-canvas-reopened"
+
   private static let pageHardeningScript = """
     (() => {
       Object.defineProperty(HTMLFormElement.prototype, "submit", {
@@ -301,6 +306,25 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
         configurable: false,
         writable: false,
       });
+      // Taken before the page's scripts can replace them.
+      const apply = Reflect.apply;
+      const dispatch = EventTarget.prototype.dispatchEvent;
+      const Signal = Event;
+      const shared = visualViewport;
+      for (const name of ["open", "write", "writeln"]) {
+        const native = Document.prototype[name];
+        Object.defineProperty(Document.prototype, name, {
+          value: function(...given) {
+            try {
+              return apply(native, this, given);
+            } finally {
+              apply(dispatch, shared, [new Signal("\(reopenedSignal)")]);
+            }
+          },
+          configurable: false,
+          writable: false,
+        });
+      }
     })();
     """
 
@@ -309,13 +333,9 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   private static func documentScript(token: String, policy: CanvasPolicy) -> String {
     let offline = """
       for (const type of ["contextmenu", "drop", "dragover", "submit"]) {
-        window.addEventListener(type, event => event.preventDefault(), true);
-      }
-      window.addEventListener("DOMContentLoaded", () => {
-        for (const control of document.querySelectorAll("input[type=file]")) {
-          control.disabled = true;
+          window.addEventListener(type, refuse, true);
         }
-      }, {once: true});
+        window.addEventListener("DOMContentLoaded", disableFileInputs, {once: true});
       """
     return """
       globalThis.musterCanvasDocument = "\(token)";
@@ -334,7 +354,20 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
         return url.href === here.href;
       }
 
+      function refuse(event) {
+        event.preventDefault();
+      }
+
+      function disableFileInputs() {
+        for (const control of document.querySelectorAll("input[type=file]")) {
+          control.disabled = true;
+        }
+      }
+
       function interceptLink(event) {
+        // A frame in a page allowed the network is a document of its own, which the shell lets
+        // navigate, so its links are its own too.
+        if (ownsItsLinks && window !== window.top) return;
         const anchor = event.composedPath().find(element =>
           element instanceof Element && ["a", "area"].includes(element.localName));
         if (!anchor) return;
@@ -357,9 +390,15 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
         } catch {}
       }
 
-      window.addEventListener("click", interceptLink, true);
-      window.addEventListener("auxclick", interceptLink, true);
+      // Adding a listener that is already there adds nothing, so this is safe to run again.
+      function listen() {
+        window.addEventListener("click", interceptLink, true);
+        window.addEventListener("auxclick", interceptLink, true);
         \(policy.allowNetwork ? "" : offline)
+      }
+
+      listen();
+      visualViewport.addEventListener("\(reopenedSignal)", listen);
       """
   }
 
@@ -388,8 +427,10 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     {
       allowsDocumentLoad = false
       decisionHandler(.allow, preferences)
-    } else if inMainFrame, action.navigationType != .reload, let url,
-      Self.staysInDocument(url, shown: webView.url)
+    } else if inMainFrame, action.navigationType != .reload,
+      // A form that posts to a fragment of its own page is a load, which nothing would answer.
+      action.navigationType != .formSubmitted, (action.request.httpMethod ?? "GET") == "GET",
+      let url, Self.staysInDocument(url, shown: webView.url)
     {
       decisionHandler(.allow, preferences)
     } else if webView === self.webView, policy?.allowNetwork == true,
