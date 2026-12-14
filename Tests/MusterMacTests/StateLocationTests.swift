@@ -148,6 +148,8 @@ private func open(
   #expect(
     tabHoldersPath(environment: [:], state: release)
       == "/home/a/.muster/state/release/holding/tabs.toml")
+  #expect(telemetryPath(state: release) == "/home/a/.muster/state/release/telemetry")
+  #expect(telemetryPath(state: nil) == nil)
 }
 
 @Test func aClosedWindowIsReopenedFromItsOwnRecord() {

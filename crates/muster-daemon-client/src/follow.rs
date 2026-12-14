@@ -965,6 +965,12 @@ fn send_settings(
     {
         sent.push(control.set_persist_scrollback(settings.persist_scrollback));
     }
+    // An older daemon records nothing, and would refuse the setting every time.
+    if minor >= muster_daemon_proto::version::TELEMETRY
+        && previous.is_none_or(|previous| previous.telemetry != settings.telemetry)
+    {
+        sent.push(control.set_telemetry(settings.telemetry));
+    }
     sent
 }
 

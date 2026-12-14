@@ -54,6 +54,7 @@ mod restarted;
 mod ssh_latency;
 mod stalled;
 mod surface_input;
+mod telemetry;
 mod text_size;
 mod unanswered;
 mod unreachable;

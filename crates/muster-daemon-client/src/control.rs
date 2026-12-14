@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
+use muster_core::telemetry::TelemetrySettings;
 use muster_daemon_proto::connection::{self, HandshakeError};
 use muster_daemon_proto::{
     self as proto, ConnectionKind, Welcome, answer, control_message, pane_request,
@@ -384,6 +385,14 @@ impl Control {
         self.ask(session(session_request::Request::SetPersistScrollback(
             proto::SetPersistScrollback { persist },
         )))
+    }
+
+    pub fn set_telemetry(&self, telemetry: TelemetrySettings) -> Pending {
+        self.ask(session(session_request::Request::SetTelemetry(proto::SetTelemetry {
+            enabled: telemetry.enabled,
+            retain_days: telemetry.retain_days,
+            max_disk_mb: telemetry.max_disk_mb,
+        })))
     }
 
     pub fn set_reopen_closed(&self, minutes: u32) -> Pending {

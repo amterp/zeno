@@ -3024,6 +3024,12 @@ message Startup {
   // installer. Empty with no command means a shell that has no way to upgrade at all.
   string upgrade_refused = 20;
 
+  // Where the app records how it is used (`[telemetry]`), or empty to record nothing.
+  //
+  // A directory of the app's own: each daemon records beside its socket, and each deletes only
+  // its own old files. Empty is what every test gets.
+  string telemetry_dir = 21;
+
   // trace, debug, info, warn, error. Empty means debug.
   string log_level = 2;
 

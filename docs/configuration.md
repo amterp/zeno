@@ -136,6 +136,11 @@ muted = false                  # silences all five, without forgetting which you
 warn_above_ms = 500            # three answers in a row slower than this raise the warning
 clear_below_ms = 300           # two in a row within this clear it
 measure_every_seconds = 15     # 0 times nothing and warns of nothing
+
+[telemetry]                    # a record of how Muster is used, kept on your machines
+enabled = true                 # false records nothing from then on
+retain_days = 365              # older records are deleted, a month at a time
+max_disk_mb = 256              # and the oldest first once a directory holds more than this
 ```
 
 `[keymap]` is partial, so a file that names one action rebinds one action. Chords are
@@ -711,6 +716,24 @@ where that could help. Raise both limits for a machine that is always far away. 
 cannot be above `warn_above_ms`, and a file that lowers only `warn_above_ms` below 300 lowers both.
 Saving the file is enough.
 
+`[telemetry]` decides whether Muster records how it is used, and how much of that it keeps. The
+records stay on the machine that made them, as lines of JSON, and Muster sends them nowhere. So far
+the only thing recorded is how Muster is set up, once when the app or a daemon starts and again
+when that changes:
+
+| Written by | File | What a record holds |
+|---|---|---|
+| the app | `~/.muster/state/<install>/telemetry/app-YYYY-MM.jsonl` | `canvas_scripts`, `open_urls`, whether the theme is one of your own, and how many included files, changed chords and `[[daemon]]` blocks there are |
+| each daemon | `~/.muster/daemon/<install>.telemetry/daemon-YYYY-MM.jsonl`, on its own machine | the names of the plugins that are on, the plugins that are off, and the harnesses it detects |
+
+A record never holds what you typed, a pane's text, a message, a path, a URL, or the name of a
+theme, pane, tab or machine. `enabled = false` stops the app and every daemon it is attached to, and
+keeps the files already written. Delete those directories to remove them. `retain_days` and
+`max_disk_mb` apply to each directory separately, and both must be whole numbers of at least 1. Files
+are deleted a whole month at a time, and the current month's goes too if it alone is over
+`max_disk_mb`. Saving the file is enough. If the config file is refused when Muster starts, the app
+records nothing until a save fixes it, since the file may be the one that says not to.
+
 `name_sessions` decides whether naming a pane - the chord, the menu, `muster pane rename` or `pane
 new --name` - also names the session of the agent running in it, which Muster does by typing the
 harness's own rename, `/rename <name>`, at the agent's prompt once it is idle (`muster docs
@@ -1195,7 +1218,7 @@ drawn when it is unreachable or holds no panes, carries the same swatch.
 Reload Configuration asks for the same thing when you would rather say so yourself - the
 watcher dispatches that action rather than being a second way in. Colours, fonts, the cursor,
 the keymap, `[text]`, `option_as_alt`, `resize_step`, `scroll_multiplier`, `hide_pointer_while_typing`, `clipboard_write`, `open_urls`, `canvas_scripts`,
-`[notifications]`, `sync_harnesses`, `name_sessions`, `[plugins]`, `[lua]`, `[harness.<name>]`, `[[directory]]`, `resume_agents`, `reopen_closed_minutes`, `persist_scrollback`, `human_name` and a `[[daemon]]` block's `color` all take effect where they are, including in panes that were already open; `pane_padding`
+`[notifications]`, `[telemetry]`, `sync_harnesses`, `name_sessions`, `[plugins]`, `[lua]`, `[harness.<name>]`, `[[directory]]`, `resume_agents`, `reopen_closed_minutes`, `persist_scrollback`, `human_name` and a `[[daemon]]` block's `color` all take effect where they are, including in panes that were already open; `pane_padding`
 reaches panes opened afterwards, because that is as far as the renderer takes it. `[shell]`
 reaches panes opened afterwards too, and for the same shape of reason: the daemon takes it when
 it builds a pane, so a pane you are already typing in keeps the shell it was made with.

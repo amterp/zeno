@@ -29,8 +29,8 @@ public enum Core {
   public static func start(
     logPath: String?, configPath: String? = nil, daemon: DaemonLocation? = nil,
     statePath: String? = nil, commandSocketPath: String? = nil, commandsPath: String? = nil,
-    daemonRecordsPath: String? = nil, tabHoldersPath: String? = nil, show: String? = nil,
-    upgrade: Upgrading.Plan? = nil, process: String = "app"
+    daemonRecordsPath: String? = nil, tabHoldersPath: String? = nil, telemetryPath: String? = nil,
+    show: String? = nil, upgrade: Upgrading.Plan? = nil, process: String = "app"
   ) {
     muster_set_event_callback(coreEventArrived)
 
@@ -45,6 +45,7 @@ public enum Core {
     startup.commandsPath = commandsPath ?? ""
     startup.daemonRecordsPath = daemonRecordsPath ?? ""
     startup.tabHoldersPath = tabHoldersPath ?? ""
+    startup.telemetryDir = telemetryPath ?? ""
     startup.show = show ?? ""
     switch upgrade {
     case .run(let command): startup.upgradeCommand = command

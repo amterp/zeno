@@ -1,6 +1,9 @@
 //! Following a daemon as the core's backend, against the real daemon.
 
 use std::collections::BTreeMap;
+use std::net::Shutdown;
+use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -18,12 +21,13 @@ use muster_core::mirror::backend::{PaneId, TabId};
 static NEXT_TAB: AtomicU32 = AtomicU32::new(10);
 use muster_core::names::{Mint, Minter};
 use muster_core::pane_text::Scope;
+use muster_core::telemetry::TelemetrySettings;
 use muster_daemon_client::backend::DaemonBackend;
 use muster_daemon_client::follow::{Connection, Follower, Following, Notice};
 use muster_daemon_client::records;
-use muster_daemon_proto as proto;
+use muster_daemon_proto::{self as proto, connection};
 use muster_harness::requests::{snapshot, until_text};
-use muster_harness::{Daemon, PATIENCE, until, until_some};
+use muster_harness::{Daemon, PATIENCE, Pump, Relay, until, until_some};
 
 struct Followed {
     follower: Follower,
@@ -39,11 +43,15 @@ fn follow(daemon: &Daemon) -> Followed {
 /// Follows `daemon` as a window does one on this machine, or, when `remote`, one it reaches over
 /// ssh.
 fn follow_as(daemon: &Daemon, remote: bool) -> Followed {
+    follow_at(daemon.socket_path(), remote)
+}
+
+fn follow_at(socket: &Path, remote: bool) -> Followed {
     let mirror = Arc::new(Mutex::new(Mirror::new()));
     let notices = Arc::new(Mutex::new(Vec::new()));
     let heard = Arc::clone(&notices);
     let follower = Follower::start(
-        Following { remote, ..crate::following(daemon.socket_path()) },
+        Following { remote, ..crate::following(socket) },
         Arc::clone(&mirror),
         Arc::new(move |notice| heard.lock().unwrap().push(notice)),
     )
@@ -283,6 +291,7 @@ fn settings_reach_the_daemon() {
         clipboard_write: ClipboardWrite::Deny,
         name_sessions: false,
         persist_scrollback: false,
+        telemetry: TelemetrySettings { enabled: false, retain_days: 30, max_disk_mb: 16 },
         human_name: Some("Alex".to_string()),
         shell: Shell {
             mode: ShellMode::Login,
@@ -305,6 +314,7 @@ fn settings_reach_the_daemon() {
             && settings.name_sessions.is_some()
             && settings.human_name.is_some()
             && settings.persist_scrollback.is_some()
+            && settings.telemetry.is_some()
             && settings.shell.is_some();
         arrived.then_some(settings)
     });
@@ -314,9 +324,60 @@ fn settings_reach_the_daemon() {
     assert_eq!(held.name_sessions, Some(false), "a pane's name is kept out of its agent's session");
     assert_eq!(held.human_name.as_deref(), Some("Alex"), "messages call the human by its name");
     assert_eq!(held.persist_scrollback, Some(false), "no pane's scrollback is saved to disk");
+    assert_eq!(
+        held.telemetry,
+        Some(proto::SetTelemetry { enabled: false, retain_days: 30, max_disk_mb: 16 }),
+        "the daemon records nothing of how it is used"
+    );
     let shell = held.shell.expect("the shell was sent");
     assert_eq!(shell.mode(), proto::ShellMode::Login);
     assert_eq!((shell.ssh_env, shell.ssh_terminfo, shell.sudo), (Some(false), None, Some(true)));
+}
+
+/// A daemon from before telemetry refuses the setting, so it is not sent it.
+#[test]
+fn a_daemon_from_before_telemetry_is_not_sent_its_settings() {
+    let daemon = Daemon::start_built();
+    let before = SayingMinor(proto::version::TELEMETRY - 1);
+    let relay = Relay::start(daemon.root(), daemon.socket_path(), Arc::new(before));
+    let followed = follow_at(relay.socket_path(), false);
+    let telemetry = TelemetrySettings { enabled: false, retain_days: 30, max_disk_mb: 16 };
+    let first =
+        DaemonSettings { telemetry, persist_scrollback: false, ..DaemonSettings::default() };
+    followed.follower.configure(&first);
+    // Sent after everything the first change sent, so once it has arrived so has all of that.
+    followed
+        .follower
+        .configure(&DaemonSettings { human_name: Some("Alex".to_string()), ..first.clone() });
+
+    let mut control = daemon.connect();
+    let held = until_some("the second change to arrive", || {
+        let settings = snapshot(&mut control).settings.unwrap_or_default();
+        (settings.human_name.as_deref() == Some("Alex")).then_some(settings)
+    });
+    assert_eq!(held.persist_scrollback, Some(false), "what it does know was sent");
+    assert_eq!(held.telemetry, None);
+}
+
+/// Stands in for a daemon that speaks an older minor of the protocol.
+struct SayingMinor(u32);
+
+impl Pump for SayingMinor {
+    fn carry(&self, mut client: UnixStream, daemon: &Path) {
+        let hello: proto::Hello = connection::receive(&mut client).unwrap().unwrap();
+        let (mut upstream, mut welcome) =
+            connection::connect(daemon, hello.kind(), "older daemon relay").unwrap();
+        welcome.protocol.as_mut().unwrap().minor = self.0;
+        let answer = proto::hello_answer::Answer::Welcome(welcome);
+        connection::send(&mut client, &proto::HelloAnswer { answer: Some(answer) }).unwrap();
+        let (mut asking, mut asked) = (client.try_clone().unwrap(), upstream.try_clone().unwrap());
+        std::thread::spawn(move || {
+            let _ = std::io::copy(&mut asking, &mut asked);
+            let _ = asked.shutdown(Shutdown::Both);
+        });
+        let _ = std::io::copy(&mut upstream, &mut client);
+        let _ = client.shutdown(Shutdown::Both);
+    }
 }
 
 /// A setting refused while the daemon was handing its panes over reaches it with the next

@@ -174,6 +174,14 @@ public func tabHoldersPath(
   return state?.appendingPathComponent("holding/tabs.toml").path
 }
 
+/// Where the app records how it is used, or nil to record nothing.
+///
+/// In the install's own state directory, so that a development build's use is never counted as
+/// the release's.
+public func telemetryPath(state: URL? = InstallState.directory) -> String? {
+  state?.appendingPathComponent("telemetry", isDirectory: true).path
+}
+
 /// This install's own state directory under the Muster home: `state/<install>/`, where its window
 /// arrangements and its record of which window holds each tab are kept (mip/0006-one-process.md,
 /// section 5).

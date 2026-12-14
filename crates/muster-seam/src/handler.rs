@@ -4024,6 +4024,7 @@ fn start(startup: &proto::Startup) -> Response {
     session::startup::set_commands_path(&startup.commands_path);
     session::startup::set_upgrade(&startup.upgrade_command, &startup.upgrade_refused);
     session::startup::set_daemon_records_path(&startup.daemon_records_path);
+    session::telemetry::set_directory(&startup.telemetry_dir);
 
     if let Err(refusal) = start_logging(startup) {
         return *refusal;
@@ -4120,6 +4121,7 @@ fn apply_config(path: &str) {
         // No file reads as an empty one, which names the default theme's colors: without
         // this, the daemons answer a program with libghostty's while the window draws those.
         session::set_daemon_settings(daemon_settings(&config::Config::default(), ""));
+        session::telemetry::configured(&config::Config::default());
         return;
     }
     session::startup::set_config_path(path);
@@ -4147,6 +4149,7 @@ fn apply_config(path: &str) {
     // pane opened in that moment would run last launch's shell.
     session::set_daemon_settings(daemon_settings(&config, path));
     session::startup::set_configured_daemons(&config.daemons);
+    session::telemetry::configured(&config);
     session::attaching::follow_configured(&config);
     // At launch only: `muster pkg` writes config.toml itself, so updating at every reload
     // would reach the network at every save. The update goes first, so the refresh decides which
@@ -4475,7 +4478,8 @@ fn reload_config() -> Response {
     // Recorded even though it is not acted on, so the next reload compares against this file
     // rather than reporting the same unapplied change forever.
     session::startup::set_configured_daemons(&config.daemons);
-    // Last of the four, because it is the one that reaches into panes that already exist.
+    session::telemetry::configured(&config);
+    // Last of these, because it is the one that reaches into panes that already exist.
     session::reset_pane_input(&config.input);
 
     log::info(

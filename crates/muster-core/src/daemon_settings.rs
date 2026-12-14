@@ -10,6 +10,7 @@
 
 use crate::config::{ClipboardWrite, Config, ConfigSchedule, Cursor, Rgb, Shell};
 use crate::plugin_code::PluginCode;
+use crate::telemetry::TelemetrySettings;
 
 /// Ghostty's own default background and foreground (`src/config/Config.zig`), which the
 /// renderer draws when the config names none.
@@ -47,6 +48,8 @@ pub struct DaemonSettings {
     /// Whether the daemon saves each pane's scrollback to disk, for a restart or a reopen to
     /// bring back.
     pub persist_scrollback: bool,
+    /// Whether the daemon records how Muster is used, and how much of it it keeps.
+    pub telemetry: TelemetrySettings,
     /// What messages call the human, as the file names it; none for the login name, which
     /// only the side that sends this can look up.
     pub human_name: Option<String>,
@@ -115,6 +118,7 @@ impl DaemonSettings {
             resume_agents: config.panes.resume_agents,
             reopen_closed_minutes: config.panes.reopen_closed_minutes,
             persist_scrollback: config.panes.persist_scrollback,
+            telemetry: config.telemetry,
             human_name: config.human_name.clone(),
             plugin_settings: config.panes.plugin_settings.clone(),
             plugin_code: PluginCode::default(),

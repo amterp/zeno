@@ -143,6 +143,9 @@ optional `init.lua` beside it for Lua plugin code (`docs/architecture.md`, Fenci
 `lua-agent-plugins`, `package-fetching-and-pinning`), and an optional `resume.toml` beside `config.toml` that each
 daemon reads itself for OSC 7577 program-resume trust rules (`osc-7501-and-7577-adoption`).
 
+The app and each daemon record how Muster is used, in files that stay on their own machine. No event may hold
+anything a person typed or named, or a path (`docs/architecture.md`, usage records; Fencil: `local-usage-telemetry`).
+
 `crates/muster-lua` is the runtime and `crates/muster-daemon/src/plugins/` hosts it: each daemon loads the
 built-in plugins in its data directory's `plugins/`, which `./dev` copies from the repo's `plugins/` (`compaction`
 decides when an agent's context is compacted and when it is told to compact itself), and `muster plugin list`, `status`, `logs`, `disable`, `enable` and

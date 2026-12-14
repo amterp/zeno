@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use super::TelemetrySettings;
-use super::event::{Envelope, TelemetryEvent};
+use super::event::{ConfigSnapshot, Envelope, Setup, SnapshotTrigger, TelemetryEvent};
 use super::files::Files;
 use crate::diagnostics::{log, poison};
 use crate::fields;
@@ -28,6 +28,13 @@ pub struct Recorder {
     messages: SyncSender<Message>,
     shared: Arc<Shared>,
     now_ms: fn() -> u64,
+    snapshots: Mutex<Snapshots>,
+}
+
+#[derive(Debug, Default)]
+struct Snapshots {
+    last: Option<Setup>,
+    launched: bool,
 }
 
 #[derive(Debug)]
@@ -75,7 +82,7 @@ impl Recorder {
         std::thread::Builder::new()
             .name("telemetry".to_string())
             .spawn(move || writer.run(&received))?;
-        Ok(Recorder { messages, shared, now_ms })
+        Ok(Recorder { messages, shared, now_ms, snapshots: Mutex::default() })
     }
 
     /// Records an event, dated now. It is dropped, and counted, when [`QUEUE`] others are waiting.
@@ -87,6 +94,27 @@ impl Recorder {
         if self.messages.try_send(Message::Record(envelope)).is_err() {
             self.shared.dropped.fetch_add(1, Ordering::Relaxed);
         }
+    }
+
+    /// Records how the program is set up, unless that is what was recorded last. The first is the
+    /// `Launch` one.
+    pub fn record_setup(&self, setup: Setup) {
+        let mut snapshots = poison::lock(&self.snapshots, "telemetry.snapshots");
+        if !self.settings().enabled {
+            // So that turning recording on again records the setup as it is by then.
+            snapshots.last = None;
+            return;
+        }
+        if snapshots.last.as_ref() == Some(&setup) {
+            return;
+        }
+        let trigger = if std::mem::replace(&mut snapshots.launched, true) {
+            SnapshotTrigger::Reload
+        } else {
+            SnapshotTrigger::Launch
+        };
+        snapshots.last = Some(setup.clone());
+        self.record(TelemetryEvent::ConfigSnapshot(ConfigSnapshot { trigger, setup }));
     }
 
     pub fn settings(&self) -> TelemetrySettings {
@@ -277,6 +305,39 @@ mod tests {
         assert!(recorder.flush(PATIENCE));
         assert!(!scratch.path().join(DISABLED).exists());
         assert!(lines(&scratch) > before);
+    }
+
+    #[test]
+    fn a_setup_is_recorded_at_launch_once_it_changes_and_once_recording_is_back_on() {
+        let scratch = Scratch::new("setups");
+        let on = TelemetrySettings::default();
+        let recorder = started(&scratch, on);
+        let setup = |daemons| Setup { daemon_count: Some(daemons), ..Setup::default() };
+        recorder.record_setup(setup(1));
+        recorder.record_setup(setup(1));
+        recorder.record_setup(setup(2));
+        // Recording off drops what is still queued.
+        assert!(recorder.flush(PATIENCE));
+        recorder.configure(TelemetrySettings { enabled: false, ..on });
+        recorder.record_setup(setup(2));
+        recorder.configure(on);
+        recorder.record_setup(setup(2));
+        assert!(recorder.flush(PATIENCE));
+
+        let file = fs::File::open(scratch.path().join("app-2026-12.jsonl")).unwrap();
+        let contents = super::super::read(io::BufReader::new(file)).unwrap();
+        let snapshots: Vec<_> = contents
+            .events
+            .into_iter()
+            .map(|envelope| match envelope.event {
+                TelemetryEvent::ConfigSnapshot(snapshot) => {
+                    (snapshot.trigger, snapshot.setup.daemon_count)
+                }
+                other => panic!("only setups were recorded, and this is {other:?}"),
+            })
+            .collect();
+        let (launch, reload) = (SnapshotTrigger::Launch, SnapshotTrigger::Reload);
+        assert_eq!(snapshots, [(launch, Some(1)), (reload, Some(2)), (reload, Some(2))]);
     }
 
     #[test]

@@ -1976,6 +1976,24 @@ set logs to `logs/` under that home instead, so an isolated run - a test, a bug 
 records into the person's own runs nor takes `latest.jsonl` from them. `MUSTER_LOG_FILE` names one file outright and
 wins over both.
 
+## Usage records
+
+How Muster is used is recorded apart from the diagnostic log, as typed events in `muster_core::telemetry` (Fencil:
+`local-usage-telemetry`). The log says what one run did and may name a path. A usage record is kept for a year, so
+no event has a field that could hold free text: each is a number, an enum, or a name checked against a short grammar
+when it is built and again when it is read.
+
+Each writer has a file of its own for each UTC month, `<role>-YYYY-MM.jsonl`, opening with a header line that carries
+a random `file_id`. Every line is one `write` of at most 4 KiB on an `O_APPEND` descriptor, so several processes can
+share a file without a lock. A recorder writes on a thread of its own and drops the newest events when the disk stalls,
+so a keystroke never waits for one.
+
+A daemon records in `<install>.telemetry/` beside its socket and the app in `state/<install>/telemetry/`, which the
+shell names in `Startup`. A checkout's use is therefore never counted as the release's, and a test that names no
+directory records nothing. Each deletes old files only from its own directory. A daemon reads no config, so the app
+sends it `[telemetry]` as `SetTelemetry`, which it keeps through a restart. While recording is off the directory holds
+an empty file named `disabled`, so that a `muster` command can find out with one `stat`.
+
 ## Seams and test hooks
 
 The injected edges, matching `testing.md`: the clock, and the renderer seam (tests feed pane channels through
