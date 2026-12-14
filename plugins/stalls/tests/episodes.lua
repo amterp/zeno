@@ -344,7 +344,8 @@ end)
 
 t.case("the parent and the member are not told about their own stall", function()
   local pane, group = setup()
-  held(pane, group, { authors = { "director", "otter", "@muster" } }, {
+  t.post{ group = group.group, author = "@muster", via_plugin = "stalls", to = { "otter" } }
+  held(pane, group, { authors = { "director", "otter" } }, {
     activity = "blocked", parents = { "director" },
   })
   t.advance("30s")

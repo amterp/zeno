@@ -251,6 +251,7 @@
                   "epoch": "$epoch",
                   "snapshot": {
                     "epoch": "$epoch",
+                    "reopenablePanes": {},
                     "topics": [
                       "TOPIC_PANES"
                     ],
@@ -491,6 +492,7 @@
                   "epoch": "$epoch",
                   "snapshot": {
                     "epoch": "$epoch",
+                    "reopenablePanes": {},
                     "topics": [
                       "TOPIC_PANES"
                     ],
@@ -634,6 +636,7 @@
                   "epoch": "$epoch",
                   "snapshot": {
                     "epoch": "$epoch",
+                    "reopenablePanes": {},
                     "topics": [
                       "TOPIC_PANES"
                     ],
@@ -903,6 +906,7 @@
                   "epoch": "$epoch",
                   "snapshot": {
                     "epoch": "$epoch",
+                    "reopenablePanes": {},
                     "topics": [
                       "TOPIC_PANES"
                     ],
@@ -1057,6 +1061,7 @@
                   "epoch": "$epoch",
                   "snapshot": {
                     "epoch": "$epoch",
+                    "reopenablePanes": {},
                     "topics": [
                       "TOPIC_PANES"
                     ],

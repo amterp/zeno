@@ -59,6 +59,7 @@
                   "epoch": "$epoch",
                   "snapshot": {
                     "epoch": "$epoch",
+                    "reopenablePanes": {},
                     "topics": [
                       "TOPIC_PANES"
                     ],
@@ -94,7 +95,7 @@
     },
     {
       "name": "a pane appearing and closing are an event each, and a close names only the pane",
-      "why": "A pane appears whole, and closing it sends its id and nothing else, since there is nothing left to describe (the header, Panes). Changes its shell makes in between are passed over: what this case is about is the two ends.",
+      "why": "A pane appears whole. Closing it sends its id and whether it can reopen. This case passes over changes its shell makes between those two events.",
       "given": {
         "daemon": {}
       },
@@ -195,7 +196,8 @@
                   "number": "*",
                   "source": "*",
                   "paneClosed": {
-                    "pane": "p1"
+                    "pane": "p1",
+                    "reopenable": true
                   }
                 }
               }
@@ -947,7 +949,7 @@
                   "number": "2",
                   "source": "$here",
                   "correlation": "3",
-                  "paneClosed": {"pane": "c1"}
+                  "paneClosed": {"pane": "c1", "reopenable": true}
                 }
               },
               {
@@ -1026,6 +1028,7 @@
                   "epoch": "$epoch",
                   "snapshot": {
                     "epoch": "$epoch",
+                    "reopenablePanes": {},
                     "topics": [
                       "TOPIC_PANES"
                     ],

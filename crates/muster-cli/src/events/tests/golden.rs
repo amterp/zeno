@@ -113,7 +113,7 @@ fn json_stream_matches_the_recording() {
             guard: "context_generation".into(),
             step: "line".into(),
         }),
-        PaneClosed(api::PaneClosed { pane: "p1".into(), reopenable: None }),
+        PaneClosed(api::PaneClosed { pane: "p1".into(), reopenable: Some(true) }),
         MachineLinkChanged(api::MachineLinkChanged {
             link: Some(api::MachineLink {
                 name: "devenv".into(),
@@ -156,18 +156,21 @@ fn json_recording_covers_each_streamed_event_once() {
     let payload = event.oneofs().find(|oneof| oneof.name() == "event").unwrap();
     // `muster events --json` streams panes, plugins, and linked-machine state changes, plus
     // events sent to any subscription. `machine_changed` arrives on `TOPIC_MACHINES` as well,
-    // and is deliberately omitted (only link-state transitions are streamed).
+    // and is deliberately omitted (only link-state transitions are streamed). The command
+    // reports a pane leaving the set of open panes. Forgetting its reopen record is quiet.
     let skipped = [
         "group_made",
         "group_changed",
         "group_deleted",
         "logged",
         "unread",
+        "plugin_holdings",
         "asking",
         "presence",
         "shown",
         "places",
         "machine_changed",
+        "pane_forgotten",
     ];
     let expected: BTreeSet<_> = payload
         .fields()
