@@ -91,9 +91,12 @@ every pane the plain answer lists: this window's, then each other window's, then
 
     muster window --json | jq -r '.panes[] | select(.state == "blocked") | .pane'
 
-Each pane's `layout` says `tiled`, `floating`, or `hidden`. A floating pane reports its
-fractional `bounds`, `stack_index` (zero is at the back), and `minimized` in `floating`. A
-minimized pane keeps its tab and has neither an on-screen rectangle nor the keyboard.
+Each pane's `layout` says `tiled`, `floating`, `window_float`, or `hidden`. A floating pane
+reports its fractional `bounds`, `stack_index` (zero is at the back), and `minimized` in
+`floating`. A minimized pane keeps its tab and has neither an on-screen rectangle nor the keyboard.
+A `window_float` pane floats over the window whichever tab it shows: its `tab` is null, its bounds
+are fractions of the window's content area, and the plain answer lists it under "floating over the
+window".
 `muster window --layout` lists the floats separately from the tab's splits.
 
 `asking[]` is who wants somebody, in the order `muster focus --asking` takes them, and it spans every

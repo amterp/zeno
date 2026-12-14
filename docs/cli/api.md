@@ -615,7 +615,9 @@ An older record whose store did not save `set_at_ms` uses the time it was restor
 `TOPIC_WORKSPACE`, since 0.11: what the workstation's windows hold. `Snapshot.workspace` is one
 `WorkspaceSnapshot`: each window with its tabs in order, the tab it shows, its frame and sidebar,
 and its floating panes, then the window the keyboard is in, the daemons the windows were attached
-to, and the screens the shell last reported. A tab is in at most one window. Each change sends a
+to, and the screens the shell last reported. A tab is in at most one window. A window's
+`floating` entries are the panes that float over it whichever tab it shows, from the back of their
+stack; such a pane's own daemon reports it as not hidden. Each change sends a
 `workspace_changed` event carrying the whole snapshot again, and `workspace_rev` rises by one with
 each, through a daemon restart and a handoff, so within one connection a client keeps the snapshot
 with the highest `workspace_rev` it has seen. The snapshot of a new connection replaces whatever

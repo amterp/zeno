@@ -638,6 +638,12 @@ split when the neighbors are still there, or adds a column at the right.
     muster pane float otter --lower
 
 Bounds are fractions of the tab's content area, in x, y, width, height order, from the top left.
+
+A pane can also float over its window, where it stays on screen whichever tab the window shows.
+The Pane menu's Float Pane in Window does that; no `muster` verb does yet. `muster pane tile` and
+the `--bounds`, `--minimize`, `--restore`, `--raise` and `--lower` forms of `muster pane float`
+then act on it, with bounds as fractions of the window's content area, and `muster window` lists
+it under "floating over the window".
 Moving or resizing a float leaves the splits and their zoom intact. A minimized float keeps its
 tab and position in the stack. Focusing it restores it and brings it to the front. Use `pane hide`
 to take the pane out of every window. When no window is open, these commands can arrange a tab

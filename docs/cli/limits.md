@@ -724,6 +724,27 @@ still reaches you. A machine taken out of the config is followed by no window: a
 reached over SSH, otherwise after the next launch. A helper whose parent was there is then taken for
 one whose parent closed, and closes once it is idle; `muster pane reopen` brings it back for the hour.
 
+## A pane floating over a window on another machine is settled only while a window is attached
+
+A pane floating over a window is kept as two facts: its own daemon keeps that it floats, and the
+daemon on the machine the windows are on keeps where. When the pane is on that same machine, one
+daemon holds both and keeps them agreeing with no window open.
+
+When the pane is on an SSH machine, the app compares the two and sends the correction, because it
+hears both daemons. With no window attached to both, a disagreement stays: a pane closed on the
+SSH machine keeps its place in the window's record, and a pane whose window was closed elsewhere
+keeps its mark. Nothing draws either meanwhile, and the next window to attach to both settles it.
+
+The two daemons do not settle it between themselves. A link between two daemons exists only while
+an app is attached to both, so a path from daemon to daemon would settle nothing in a case the
+app misses.
+
+While the pane's machine is unreachable the app changes nothing about the pane: it is neither
+hidden nor dropped from the window.
+
+No `muster` verb floats a pane over a window yet. The Pane menu, a pane's right-click menu, the
+omni bar and a `[keymap]` chord for `float_pane_in_window` do.
+
 ## With no window, helpers are handed over on this machine only
 
 `muster pane adopt` with no window open asks only this machine's daemon, so `--helpers-of` hands

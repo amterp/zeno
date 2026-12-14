@@ -206,8 +206,10 @@ the menu, one click away and one `[keymap]` line from a chord.
 
 `new_floating_pane` (`cmd+opt+return`) opens a shell over the current tab. `toggle_floating_pane`
 (`cmd+opt+shift+return`) minimizes or restores the tab's last float in stack order. The pane menu
-and omni bar offer `float_pane`, `tile_pane`, `minimize_floating_pane`, `restore_floating_pane`,
-`raise_floating_pane`, and `lower_floating_pane`. Bind any of them in `[keymap]`.
+and omni bar offer `float_pane`, `float_pane_in_window`, `tile_pane`, `minimize_floating_pane`,
+`restore_floating_pane`, `raise_floating_pane`, and `lower_floating_pane`. Bind any of them in
+`[keymap]`. `float_pane_in_window` floats the pane over its window, where it stays on screen
+through a tab switch, and the other five act on such a pane as they do on a tab's float.
 
 `move_pane_to_new_tab` is the third, and that one is Muster's own call rather than Ghostty's: it
 is the newest of them, and a chord invented for an action nobody has asked to reach by keyboard is a

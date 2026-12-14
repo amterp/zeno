@@ -1042,6 +1042,53 @@ The core draws missing foreign floats in place while their machine reconnects. T
 reuses the same pane view in the split tree and above it, and parks it while minimized. Dragging
 previews bounds in that window and commits the final position through the core.
 
+**A pane can float over its window instead, and then two daemons each keep one fact about it** (Fencil:
+`floating-pane-placement`, `local-daemon-workspace-state`). It stays on screen whichever tab the window shows. The
+pane's own daemon keeps that the pane floats, over which window and for which workstation: the pane sits alone in a
+hidden tab there, carrying a `WindowFloat` mark, and reads as not hidden to the API, plugins and telemetry. The
+workstation's daemon keeps where it floats: an entry in that window's `floating` list in the workspace, with bounds as
+fractions of the window's content area, whether it is minimized, and its place in the stack. For the usual case, a
+pane on the workstation's own daemon, one daemon holds both.
+
+Both facts carry a `rev` that counts decisions about whether the pane floats, and never moves or resizes. The
+workstation's daemon mints it when it writes the entry, one above any it or the asker has seen, and the pane's daemon
+raises its own by one when the pane stops floating there: tiled, hidden, moved or closed. Floating a pane writes the
+entry first and marks the pane second. Anybody who finds the first without the second can finish it, since marking
+is idempotent.
+
+The two can disagree after a request reached one daemon and not the other, or after one of them changed while the
+other was away. One pure function settles it, `muster_core::window_float::reconcile`, and answers plain data: what
+to ask the pane's daemon, and whether to drop the entry.
+
+| The pane's daemon says | The workstation's daemon says | What happens |
+|---|---|---|
+| the pane is gone | an entry | the entry is dropped |
+| it floats over this window | an entry in this window | nothing; the revs are not compared |
+| it floats over this window | no entry, or the window is gone or closed | the pane is hidden |
+| it floats over another window | an entry with a higher rev | the pane takes the entry's window and rev |
+| it floats over another window | an entry with the same or a lower rev | the entry is dropped |
+| it does not float | an entry with a higher rev | the pane is floated (a float half done) |
+| it does not float | an entry with the same or a lower rev | the entry is dropped |
+| it floats for another workstation | an entry here | the entry here is dropped, the pane left alone |
+| nothing heard | an entry | nothing, until the daemon is heard |
+
+A workstation's daemon applies the table to its own panes after every change to the workspace or to a pane's
+placement, and once at start, which covers a lost `workspace.json`. Between two machines the app applies it, since
+it hears both daemons (`muster-seam/src/session/window_floats.rs`). It does so only from what each daemon has said
+since it last connected and finished restoring. A mirror kept while a machine is away is a guess, and acting on one
+would hide a pane that is only unreachable. With no app attached, a disagreement between two machines waits
+(`docs/cli/limits.md`).
+
+A pane's own daemon writes saved-state format 9 only while one of its panes floats over a window. An older daemon
+starting cold on such a file leaves it alone and starts empty, and a live handoff to an older daemon is refused, so
+the running daemon keeps its panes.
+
+In the app, creating such a float waits for the pane's daemon, as a tab's float does, and a move, resize, minimize or
+restack shows at once and is sent after. A float is drawn only once its pane's daemon says it floats over that
+window, so a pane is never drawn both as a tile and as a float. The keyboard stays on a floating pane through a tab
+switch. The macOS shell draws these panes in a second layer of the view that draws the tab, in front of the tab's own
+floats, and the agent list gives each a row under no tab.
+
 ## Input precedence
 
 A keystroke resolves in fixed order: first the Muster keymap - if the chord is bound to an action, dispatch it and
@@ -1967,7 +2014,7 @@ those, unless the daemon records none.
 
 Not everything has moved. Launch still reads the arrangement files and `tabs.toml`, before any daemon is attached,
 and those files are still written. The attached daemons, text sizes and removed panes are written to the daemon
-and read from the files. A window's floating panes in the workspace are not written by the app yet. A daemon from
+and read from the files. A daemon from
 before workspaces (protocol minor under 23) is asked nothing, and the files are then the only record, as they were.
 
 **Every tab belongs to exactly one window, and that is written down where every window reads it** (kan
