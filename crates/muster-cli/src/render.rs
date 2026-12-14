@@ -297,6 +297,14 @@ pub fn answer(response: &Response, json: bool) -> Result<String, Trouble> {
     answer_on(response, json, &Local::default())
 }
 
+/// A JSON answer, with the window's note to the author beside it when there is one.
+fn noted(mut answer: Value, note: &str) -> String {
+    if !note.is_empty() {
+        answer["note"] = json!(note);
+    }
+    answer.to_string()
+}
+
 /// [`answer`], for a CLI that knows what is true of the machine it is on.
 pub fn answer_on(response: &Response, json: bool, local: &Local) -> Result<String, Trouble> {
     match &response.payload {
@@ -324,11 +332,7 @@ pub fn answer_on(response: &Response, json: bool, local: &Local) -> Result<Strin
         }
         Some(response::Payload::Made(made)) => Ok(if json {
             let callsign = Some(&made.callsign).filter(|callsign| !callsign.is_empty());
-            let mut answer = json!({ "pane": made.pane_id, "callsign": callsign });
-            if !made.note.is_empty() {
-                answer["note"] = json!(made.note);
-            }
-            answer.to_string()
+            noted(json!({ "pane": made.pane_id, "callsign": callsign }), &made.note)
         } else {
             // The callsign alone, with nothing around it, because the next line of a script, or
             // an agent's next message, is `muster pane send --pane "$(muster pane new --down)"`.
@@ -362,11 +366,7 @@ pub fn answer_on(response: &Response, json: bool, local: &Local) -> Result<Strin
             read.text.clone()
         }),
         Some(response::Payload::CanvasWritten(written)) => Ok(if json {
-            let mut answer = json!({ "revision": written.revision });
-            if !written.note.is_empty() {
-                answer["note"] = json!(written.note);
-            }
-            answer.to_string()
+            noted(json!({ "revision": written.revision }), &written.note)
         } else {
             written.revision.to_string()
         }),

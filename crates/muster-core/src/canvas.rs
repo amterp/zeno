@@ -199,6 +199,7 @@ pub struct CanvasPage {
 /// Popups stay off under every policy, and a link opens externally only when the person
 /// clicks it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[expect(clippy::struct_excessive_bools, reason = "independent permissions, one each")]
 pub struct CanvasPolicy {
     /// The URL schemes the page may load from while `allow_network` is false. Install the
     /// rules before showing the page and refuse to load it if that fails.
@@ -316,11 +317,11 @@ pub fn remote_resources_note(document: &CanvasDocument, mode: CanvasPolicyMode) 
     }
     let remote = remote_page_resources(from_utf8(&document.bytes).ok()?);
     let (first, rest) = remote.split_first()?;
-    let more = if rest.is_empty() { String::new() } else { format!(" and {} more", rest.len()) };
+    let others = if rest.is_empty() { String::new() } else { format!(" and {} more", rest.len()) };
     // The URL is the document's text, so escaping keeps its control characters off a terminal.
     let first = first.escape_debug();
     Some(format!(
-        "this page loads {first}{more} from the network, which `canvas_policy = \"{}\"` \
+        "this page loads {first}{others} from the network, which `canvas_policy = \"{}\"` \
          blocks; put its scripts and stylesheets in the document instead",
         mode.name()
     ))
