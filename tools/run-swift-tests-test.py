@@ -17,6 +17,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent
+CORE_PANIC = "muster: the core panicked answering a request, so this one went unanswered."
+PANIC_REASON = "a run log detail has the reserved key truncated"
 
 SWIFT = f"""\
 #!{sys.executable}
@@ -66,6 +68,10 @@ for number, test in enumerate(plan):
             time.sleep(60)
             os._exit(0)
         time.sleep(60)
+    if ended == "core panic":
+        print("thread '<unnamed>' panicked at crates/muster-seam/src/lib.rs:7:5:", file=sys.stderr)
+        print({PANIC_REASON!r}, file=sys.stderr)
+        print({CORE_PANIC!r}, file=sys.stderr)
     if ended == "fail":
         failed = True
         print(f"{{test}} said why", flush=True)
@@ -126,6 +132,19 @@ def expect(holds, ran):
 def a_green_run_records_nothing(swift):
     ran = Ran({PLAIN: ["pass"], NESTED: ["known"], LONGER: ["warn"]}, swift=swift)
     expect(ran.code == 0 and ran.failed == [] and ran.runs == [["test"]] and ran.report == "", ran)
+
+
+def a_core_panic_fails_an_otherwise_green_run(swift):
+    ran = Ran({PLAIN: ["core panic"]}, swift=swift)
+    expect(ran.code == 1 and ran.verdicts() == {None: "failed"} and ran.runs == [["test"]], ran)
+    expect(CORE_PANIC in ran.output and PANIC_REASON in ran.output, ran)
+    expect(CORE_PANIC in ran.failed[0]["output"] and PANIC_REASON in ran.failed[0]["output"], ran)
+
+
+def a_core_panic_on_retry_is_a_failure(swift):
+    ran = Ran({PLAIN: ["fail", "core panic", "pass"]}, swift=swift)
+    expect(ran.code == 1 and ran.verdicts() == {PLAIN: "failed"} and len(ran.runs) == 2, ran)
+    expect(CORE_PANIC in ran.output and PANIC_REASON in ran.failed[0]["output"], ran)
 
 
 def a_test_that_passes_alone_twice_is_flaky(swift):
@@ -213,6 +232,8 @@ def what_the_rust_run_recorded_is_kept(swift):
 
 CHECKS = [
     a_green_run_records_nothing,
+    a_core_panic_fails_an_otherwise_green_run,
+    a_core_panic_on_retry_is_a_failure,
     a_test_that_passes_alone_twice_is_flaky,
     a_test_that_fails_again_has_failed,
     a_failure_that_cannot_be_run_alone_has_failed,
