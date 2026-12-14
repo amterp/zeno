@@ -29,6 +29,7 @@ use super::{Asked, Feed, Started, WorkerSender};
 use crate::clock::{self, Moment};
 use crate::session::{Reply, Shared};
 use crate::settle::Round;
+use crate::test_hold;
 use crate::verbs::Verbs;
 
 /// How many observations are delivered between looks at the requests waiting, which go first.
@@ -392,6 +393,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
         failing: BTreeSet::new(),
     };
     worker.leave_turned_off(&state.with_file_name(TURNED_OFF), no_scripts);
+    test_hold::mark_and_wait(&state.with_file_name("reading-code.hold"));
     worker.pushed = worker.last_pushed();
     worker.load();
     worker.publish(true);

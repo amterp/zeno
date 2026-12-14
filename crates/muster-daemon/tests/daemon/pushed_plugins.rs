@@ -2,7 +2,8 @@
 //! checked plugin by plugin, written as the generation that runs, kept for a daemon that restarts
 //! with no app attached, and its settings resolved for each pane.
 
-use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::time::Duration;
 
 use proto::session_request::{ListPlugins, PluginFile, PushedPlugin, Request as S, SetPlugins};
 use serde_json::Value;
@@ -510,6 +511,73 @@ fn answer_to(control: &mut Control, id: u64) -> proto::Answer {
             _ => {}
         }
     }
+}
+
+/// Starts `daemon` again with its plugins' thread held before it reads the code last pushed. The
+/// thread goes on once the file answered with is removed.
+fn restart_before_it_reads_the_code(daemon: &mut Daemon) -> std::path::PathBuf {
+    let hold = daemon.socket_path().with_extension("plugins").join("reading-code.hold");
+    std::fs::create_dir_all(hold.parent().unwrap()).unwrap();
+    std::fs::write(&hold, "").unwrap();
+    daemon.restart();
+    until_some("the plugins' thread to be held", || {
+        (std::fs::read_to_string(&hold).ok()? == "held").then_some(())
+    });
+    hold
+}
+
+/// A push that arrives while the daemon starts is on the disk before the plugins' thread reads
+/// what was last pushed, so the thread loads it from there. The push itself still comes before the
+/// timers that load left due.
+#[test]
+fn a_push_to_a_daemon_that_is_starting_is_answered_before_its_timers_run() {
+    let mut daemon = daemon();
+    daemon.kill();
+    let hold = restart_before_it_reads_the_code(&mut daemon);
+    let mut control = daemon.connect();
+    let asked = control.send(set_plugins(vec![init_lua(BUSY)], &Value::Null));
+    let current = code_directory(&daemon).join("current");
+    until_some("the push to be written", || std::fs::read_to_string(&current).ok());
+    std::fs::remove_file(&hold).unwrap();
+
+    let answer = answer_to(&mut control, asked);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+    assert_still_at_work(&daemon, "the push waited for every timer");
+    disabled(&mut control, "user");
+}
+
+/// An app attaching to a daemon that crashed sends what the daemon has on its disk already.
+#[test]
+fn a_push_that_a_crashed_daemon_starts_to_find_loads_its_plugin_once_and_keeps_its_timers() {
+    const TIMED: &str = r#"
+muster.store:set("loads", (muster.store:get("loads") or 0) + 1)
+if muster.store:get("loads") == 1 then muster.schedule{ key = "kept", after = "1h" } end
+muster.on("timer", function(ev)
+  muster.store:set("fired", (muster.store:get("fired") or 0) + 1)
+  print("fired " .. ev.key)
+end)
+"#;
+    let mut daemon = Daemon::start_held();
+    let push_it = || set_plugins(vec![init_lua(TIMED)], &Value::Null);
+    expect(&mut daemon.connect(), push_it(), proto::Outcome::Done);
+    daemon.advance(Duration::from_secs(5));
+    loads(&daemon, 1);
+    daemon.kill();
+
+    let hold = restart_before_it_reads_the_code(&mut daemon);
+    let mut control = daemon.connect();
+    let current = code_directory(&daemon).join("current");
+    let inode = || std::fs::metadata(&current).unwrap().ino();
+    let before = inode();
+    let asked = control.send(push_it());
+    until_some("the push to be written again", || (inode() != before).then_some(()));
+    std::fs::remove_file(&hold).unwrap();
+    let answer = answer_to(&mut control, asked);
+    assert_eq!(answer.outcome(), proto::Outcome::Done, "{}", answer.reason);
+
+    daemon.advance(Duration::from_hours(1));
+    assert_eq!(printed(&daemon, "fired kept"), 1);
+    loads(&daemon, 2);
 }
 
 /// Pushes are written as they arrive, whatever the plugins' thread is doing, and it loads them in
