@@ -8,6 +8,7 @@ mod commands;
 mod logs;
 pub(crate) use commands::{command, command_catalog, root_help};
 
+use std::cmp::Reverse;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -18,7 +19,7 @@ use muster_daemon_proto::{self as daemon_proto, ConnectionKind};
 use muster_lua::loader::PluginSource;
 use serde_json::{Value, json};
 
-use crate::args::{ActionTask, PluginTask};
+use crate::args::{ActionTask, PluginSort, PluginTask};
 use crate::render::{NAME, QUIET};
 use crate::{Trouble, daemon, dial, windowless};
 
@@ -227,8 +228,10 @@ fn ask_since(
 fn request_of(task: &PluginTask) -> daemon_proto::session_request::Request {
     use daemon_proto::session_request::{self as asked, Request as S};
     match task {
-        PluginTask::List | PluginTask::Status(None) => S::ListPlugins(asked::ListPlugins {}),
-        PluginTask::Status(Some(name)) => {
+        PluginTask::List | PluginTask::Status { name: None, .. } => {
+            S::ListPlugins(asked::ListPlugins {})
+        }
+        PluginTask::Status { name: Some(name), .. } => {
             S::PluginStatus(asked::PluginStatus { name: name.clone() })
         }
         PluginTask::Disable { name, all_user } => S::DisablePlugin(asked::DisablePlugin {
@@ -297,7 +300,18 @@ fn reports_in(
              Ask again in a moment."
                 .to_string(),
         )),
-        Some(Detail::Plugins(plugins)) => Ok(plugins.plugins),
+        Some(Detail::Plugins(mut plugins)) => {
+            if let PluginTask::Status { sort: Some(sort), .. } = task {
+                plugins.plugins.sort_by_key(|plugin| {
+                    Reverse(match sort {
+                        PluginSort::Cpu => plugin.cpu_us_total,
+                        PluginSort::Errors => plugin.errors_total,
+                        PluginSort::Memory => plugin.memory_peak_bytes,
+                    })
+                });
+            }
+            Ok(plugins.plugins)
+        }
         Some(Detail::PluginStatus(report)) => Ok(vec![report]),
         _ if matches!(task, PluginTask::Forget(_)) => Ok(Vec::new()),
         other => Err(Trouble::Refused(format!(
@@ -394,7 +408,7 @@ fn said(task: &PluginTask, answers: &[Answered]) -> String {
                     lines.push(format!("{indent}{}", listed(report, width)));
                 }
             }
-            PluginTask::Status(name) => {
+            PluginTask::Status { name, .. } => {
                 if name.is_none() && !answered.pushed_by.is_empty() {
                     lines.push(format!("{indent}Pushed by {}.", answered.pushed_by));
                 }
@@ -540,7 +554,7 @@ fn said_json(task: &PluginTask, answers: &[Answered]) -> Value {
             Ok(reports) => {
                 plugins.extend(reports.iter().map(|report| {
                     let mut json = report_json(report, machine, &socket);
-                    if matches!(task, PluginTask::Status(_)) {
+                    if matches!(task, PluginTask::Status { .. }) {
                         add_diagnostics_json(report, &mut json);
                     }
                     json
@@ -1058,15 +1072,16 @@ mod tests {
             pushed_by: pushed_by.into(),
         };
         let pushed = [answered("Muster 0.31.0 on studio")];
-        let text =
-            anstream::adapter::strip_str(&said(&PluginTask::Status(None), &pushed)).to_string();
+        let all = PluginTask::Status { name: None, sort: None };
+        let text = anstream::adapter::strip_str(&said(&all, &pushed)).to_string();
         assert_eq!(text, "Pushed by Muster 0.31.0 on studio.\nNo plugins.");
-        let named = said(&PluginTask::Status(Some("compaction".into())), &pushed);
+        let named =
+            said(&PluginTask::Status { name: Some("compaction".into()), sort: None }, &pushed);
         assert!(!named.contains("Pushed by"), "{named}");
-        let json = said_json(&PluginTask::Status(None), &pushed);
+        let json = said_json(&all, &pushed);
         assert_eq!(json["pushes"][0]["pushed_by"], "Muster 0.31.0 on studio");
         assert_eq!(json["pushes"][0]["machine"], "devenv");
-        let nothing = said_json(&PluginTask::Status(None), &[answered("")]);
+        let nothing = said_json(&all, &[answered("")]);
         assert_eq!(nothing["pushes"], json!([]));
     }
 
@@ -1101,7 +1116,7 @@ mod tests {
             }]),
             pushed_by: String::new(),
         }];
-        let task = PluginTask::Status(Some("subject".into()));
+        let task = PluginTask::Status { name: Some("subject".into()), sort: None };
         let text = said(&task, &answered);
         for expected in [
             "handler steps 8 · errors 1 · breaker trips 2 · slow 3",
@@ -1130,6 +1145,56 @@ mod tests {
         assert!(
             said_json(&PluginTask::List, &answered)["plugins"][0].get("recent_errors").is_none()
         );
+    }
+
+    #[test]
+    fn status_sorts_each_daemon_for_both_renderers() {
+        let report = |name: &str, cpu_us_total, errors_total, memory_peak_bytes| {
+            daemon_proto::PluginReport {
+                name: name.into(),
+                cpu_us_total,
+                errors_total,
+                memory_peak_bytes,
+                ..Default::default()
+            }
+        };
+        for (sort, expected) in [
+            (None, ["charlie", "alpha", "bravo"]),
+            (Some(PluginSort::Cpu), ["charlie", "bravo", "alpha"]),
+            (Some(PluginSort::Errors), ["alpha", "charlie", "bravo"]),
+            (Some(PluginSort::Memory), ["bravo", "charlie", "alpha"]),
+        ] {
+            let task = PluginTask::Status { name: None, sort };
+            let answer = daemon_proto::Answer {
+                outcome: daemon_proto::Outcome::Done.into(),
+                detail: Some(daemon_proto::answer::Detail::Plugins(daemon_proto::Plugins {
+                    running: true,
+                    plugins: vec![
+                        report("charlie", 9, 1, 5),
+                        report("alpha", 1, 9, 5),
+                        report("bravo", 5, 1, 9),
+                    ],
+                    ..Default::default()
+                })),
+                ..Default::default()
+            };
+            let answered = [Answered {
+                target: Target { machine: "devenv".into(), socket: "/s".into() },
+                reports: reports_in(&task, answer),
+                pushed_by: String::new(),
+            }];
+            let rendered = said(&task, &answered);
+            let text = anstream::adapter::strip_str(&rendered).to_string();
+            let names = text
+                .lines()
+                .filter(|line| !line.starts_with(' '))
+                .map(|line| line.split_ascii_whitespace().next().unwrap());
+            assert_eq!(names.collect::<Vec<_>>(), expected);
+            let json = said_json(&task, &answered);
+            let names =
+                json["plugins"].as_array().unwrap().iter().map(|row| row["name"].as_str().unwrap());
+            assert_eq!(names.collect::<Vec<_>>(), expected);
+        }
     }
 
     #[test]

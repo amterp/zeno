@@ -628,10 +628,13 @@ fn milliseconds(typed: &str) -> Result<u64, String> {
 enum WithPlugin {
     /// Every plugin on every daemon the window is attached to: version, source and health
     List,
-    /// Health, handlers, memory and store of every plugin, or of one
+    /// Health and diagnostics of every plugin, or of one
     Status {
         /// The plugin; omit for every one
         name: Option<String>,
+        /// Show the largest value first on each daemon
+        #[arg(long, value_enum)]
+        sort: Option<PluginSort>,
     },
     /// Turn a plugin off until its daemon restarts
     #[command(group = clap::ArgGroup::new("which").required(true).args(["name", "all_user"]))]
@@ -800,13 +803,20 @@ fn package_task(doing: &WithPackage) -> PackageTask {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PluginTask {
     List,
-    Status(Option<String>),
+    Status { name: Option<String>, sort: Option<PluginSort> },
     Disable { name: Option<String>, all_user: bool },
     Enable(String),
     Forget(String),
     Check(PathBuf),
     Test { path: PathBuf, tests: Vec<PathBuf> },
     Logs(PluginLogs),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum PluginSort {
+    Cpu,
+    Errors,
+    Memory,
 }
 
 /// What `muster plugin logs` reads, and whether it goes on following.
@@ -822,7 +832,7 @@ pub struct PluginLogs {
 fn plugin_task(doing: &WithPlugin) -> PluginTask {
     match doing {
         WithPlugin::List => PluginTask::List,
-        WithPlugin::Status { name } => PluginTask::Status(name.clone()),
+        WithPlugin::Status { name, sort } => PluginTask::Status { name: name.clone(), sort: *sort },
         WithPlugin::Disable { name, all_user } => {
             PluginTask::Disable { name: name.clone(), all_user: *all_user }
         }
@@ -3565,6 +3575,24 @@ pub(crate) fn completion_shell(argv: &[String]) -> Option<Shell> {
         What::Completions { shell } => Some(shell),
         _ => None,
     }
+}
+
+#[cfg(test)]
+#[test]
+fn plugin_status_parses_its_sort_keys() {
+    for (key, expected) in
+        [("cpu", PluginSort::Cpu), ("errors", PluginSort::Errors), ("memory", PluginSort::Memory)]
+    {
+        let cli =
+            Cli::try_parse_from(["muster", "plugin", "status", "fixture", "--sort", key]).unwrap();
+        let What::Plugin { doing } = cli.what else { panic!("expected a plugin task") };
+        assert_eq!(
+            plugin_task(&doing),
+            PluginTask::Status { name: Some("fixture".into()), sort: Some(expected) }
+        );
+    }
+    let error = Cli::try_parse_from(["muster", "plugin", "status", "--sort", "wat"]).unwrap_err();
+    assert_eq!(error.kind(), clap::error::ErrorKind::InvalidValue);
 }
 
 #[cfg(test)]
