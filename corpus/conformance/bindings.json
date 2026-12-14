@@ -267,9 +267,9 @@
         ]
       },
       "expect": {
-        "actions": 91,
-        "bound": 61,
-        "distinct_chords": 61
+        "actions": 92,
+        "bound": 62,
+        "distinct_chords": 62
       }
     },
     {
@@ -407,6 +407,20 @@
         "chords": [
           "omni_bar=super+KeyP",
           "omni_bar_actions=shift+super+KeyP"
+        ]
+      }
+    },
+    {
+      "name": "copy mode sits one finger from Copy on cmd+shift+c",
+      "why": "Free in Ghostty's macOS defaults and Muster's, matches iTerm2, and sits beside cmd+c.",
+      "given": {
+        "actions": [
+          "copy_mode"
+        ]
+      },
+      "expect": {
+        "chords": [
+          "copy_mode=shift+super+KeyC"
         ]
       }
     }

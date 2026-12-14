@@ -92,6 +92,7 @@ pub(crate) fn bridge_exited(daemon: &str, pane: &str, process_alive: bool) {
         },
     );
     let key = PaneKey::new(&daemon, &PaneId::new(pane));
+    super::copy_mode::clear_pane(&key);
     if process_alive {
         // The wait starts again. A pane keeps its link while its surface is thrown away and
         // built again, so the replacement bridge has to attach too - and a replacement that

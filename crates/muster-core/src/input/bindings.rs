@@ -202,6 +202,8 @@ pub enum Action {
     /// walking matches usually has the keyboard in the pane rather than in the bar.
     FindNext,
     FindPrevious,
+    /// Enters keyboard copy mode on the focused terminal pane, or leaves it if already active.
+    CopyMode,
     /// Sends what is written in the text field holding the keyboard: a reply in a banner for a
     /// message, or a conversation's message box (mip/0009-group-conversation.md, section 3).
     ///
@@ -268,7 +270,7 @@ impl Action {
     /// Deliberately not alphabetical: a menu is read top to bottom, and the order here is what
     /// somebody scanning it expects - making something, then arranging it, then moving around
     /// it. A shell that sorted these would produce a menu nobody can find anything in.
-    pub const ALL: [Action; 91] = [
+    pub const ALL: [Action; 92] = [
         Action::NewWindow,
         Action::ReopenWindow,
         Action::CloseWindow,
@@ -330,6 +332,7 @@ impl Action {
         Action::Find,
         Action::FindNext,
         Action::FindPrevious,
+        Action::CopyMode,
         Action::SendMessage,
         Action::CloseConversation,
         Action::Zoom,
@@ -455,6 +458,7 @@ impl Action {
             Action::Find => "find",
             Action::FindNext => "find_next",
             Action::FindPrevious => "find_previous",
+            Action::CopyMode => "copy_mode",
             Action::SendMessage => "send_message",
             Action::CloseConversation => "close_conversation",
             Action::Zoom => "zoom",
@@ -559,6 +563,7 @@ impl Action {
             Action::Find => "Find",
             Action::FindNext => "Find Next",
             Action::FindPrevious => "Find Previous",
+            Action::CopyMode => "Copy Mode",
             Action::SendMessage => "Send Message",
             Action::CloseConversation => "Close Conversation",
             Action::Zoom => "Zoom Pane",
@@ -625,6 +630,7 @@ impl Action {
                 | Action::ResizeUp
                 | Action::ResizeDown
                 | Action::EqualizePanes
+                | Action::CopyMode
                 | Action::ReconnectSsh
                 | Action::CanvasFocusUrl
                 | Action::CanvasReload
@@ -691,6 +697,7 @@ impl Action {
                 | Action::RemovePaneFromZoom
                 | Action::UnzoomTab
                 | Action::EqualizePanes
+                | Action::CopyMode
                 | Action::ToggleSidebar
                 | Action::ToggleQuickTerminal
                 | Action::ReloadConfig
@@ -728,6 +735,7 @@ impl Action {
     /// `new_split:up` as actions and ships neither on a chord, so Muster does the same: the
     /// action exists and `[keymap]` turns it on, and nobody's ⌘D quietly starts meaning
     /// something else. It is the same state a config file produces by unbinding.
+    #[allow(clippy::too_many_lines)]
     pub fn default_chord(self) -> Option<Chord> {
         let command = Modifiers::SUPER;
         let shifted = Modifiers(Modifiers::SUPER.0 | Modifiers::SHIFT.0);
@@ -855,6 +863,8 @@ impl Action {
             Action::Find => Some(Chord::new(Key::KeyF, command)),
             Action::FindNext => Some(Chord::new(Key::KeyG, command)),
             Action::FindPrevious => Some(Chord::new(Key::KeyG, shifted)),
+            // Free in Ghostty's macOS defaults and Muster's; sits one finger from cmd+c Copy.
+            Action::CopyMode => Some(Chord::new(Key::KeyC, shifted)),
             // Send in Mail and Messages, and nothing else in Muster is on it. A command chord
             // normally never reaches a pane, but this one does whenever no text field of
             // Muster's holds the keyboard, since the shell gives it no menu key equivalent.

@@ -65,6 +65,7 @@ pub(crate) mod canvas_bridge;
 pub(crate) mod canvas_errors;
 pub(crate) mod canvas_navigation;
 pub(crate) mod conversation;
+pub(crate) mod copy_mode;
 mod intents;
 
 pub(crate) use intents::{
@@ -523,6 +524,7 @@ pub(crate) fn reset() {
     }
     ATTACH_ENDED.notify_all();
     machine_links::reset();
+    copy_mode::reset();
     crate::image_paste::forget();
     let session = std::mem::take(&mut *poison::lock(&SESSION, "session"));
     drop(session);

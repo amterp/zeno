@@ -445,6 +445,8 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::OpenCanvas(open) => open_canvas(window, open, from_pane),
         request::Payload::CanvasNavigate(navigate) => canvas_navigate(window, &navigate, from_pane),
         request::Payload::CanvasForward(forward) => canvas_forward(forward),
+        request::Payload::CopyMode(copy) => copy_mode(window, &copy),
+        request::Payload::CopyModeStep(step) => copy_mode_step(window, &step),
         request::Payload::OpenUrl(open) => {
             open_url(window, &open.url, from_pane, UrlMachine::Caller)
         }
@@ -3350,6 +3352,7 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
             pane_id,
             ..proto::EqualizePanes::default()
         }),
+        Action::CopyMode => request::Payload::CopyMode(proto::CopyMode { daemon_id, pane_id }),
         Action::ToggleSidebar => request::Payload::ToggleSidebar(proto::ToggleSidebar {}),
         Action::ToggleQuickTerminal => {
             request::Payload::SetQuickTerminal(proto::SetQuickTerminal::default())
@@ -4412,6 +4415,31 @@ fn canvas_navigate(window: WindowId, navigate: &proto::CanvasNavigate, from: &st
         },
     )));
     Response::ok()
+}
+
+/// Asks the window showing a terminal pane to enter or leave keyboard copy mode on it.
+fn copy_mode(window: WindowId, asked: &proto::CopyMode) -> Response {
+    let found = match target(window, &asked.daemon_id, &asked.pane_id) {
+        Ok(found) => found,
+        Err(refusal) => return *refusal,
+    };
+    let Some(pane) = found.pane else {
+        return Response::failure("no pane has this window's keyboard");
+    };
+    if let Err(refusal) = session::require_terminal(&found.daemon, &pane) {
+        return Response::failure(refusal);
+    }
+    crate::ffi::emit(&proto::Event::new(event::Payload::CopyModeRequested(
+        proto::CopyModeRequested { daemon_id: found.daemon.to_string(), pane_id: pane.to_string() },
+    )));
+    Response::ok()
+}
+
+fn copy_mode_step(window: WindowId, step: &proto::CopyModeStep) -> Response {
+    match session::copy_mode::step(window, step) {
+        Ok(result) => Response { payload: Some(response::Payload::CopyModeResult(result)) },
+        Err(refusal) => Response::failure(refusal),
+    }
 }
 
 /// Says where a URL canvas loads `url` from. A page on the loopback of the SSH machine the

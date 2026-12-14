@@ -159,6 +159,7 @@ pub(crate) fn close_window(window: WindowId) {
         }
         log::info("window.closed", fields! { "window" => name.to_string() });
     }
+    super::copy_mode::clear_window(window);
     publish("window_closed");
 }
 

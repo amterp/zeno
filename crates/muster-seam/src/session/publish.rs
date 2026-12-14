@@ -770,6 +770,7 @@ fn settle_windows(session: &mut Session) {
     for window in session.windows.ids() {
         super::zoom::prune_selection(session, window);
     }
+    super::copy_mode::prune(session);
 }
 
 /// Tells the shell what each window is showing.

@@ -15,6 +15,7 @@ pub mod compaction;
 pub mod composition;
 pub mod config;
 pub mod conversation;
+pub mod copy_mode;
 pub mod daemon_settings;
 pub mod daemons;
 pub mod diagnostics;

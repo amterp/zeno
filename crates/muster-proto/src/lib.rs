@@ -197,6 +197,8 @@ pub fn names(payload: &request::Payload) -> Option<Names<'_>> {
         Payload::CanvasBridgeCall(call) => pane(&call.pane_id),
         Payload::ReportCanvasScriptErrors(report) => pane(&report.pane_id),
         Payload::CanvasNavigate(navigate) => pane(&navigate.pane_id),
+        Payload::CopyMode(copy) => pane(&copy.pane_id),
+        Payload::CopyModeStep(step) => pane(&step.pane_id),
         Payload::CanvasForward(forward) => pane(&forward.pane_id),
         Payload::CreateTab(create) => pane(&create.pane_id),
         Payload::ZoomPane(zoom) => pane(if zoom.mode() == ZoomMode::Set {
@@ -265,6 +267,7 @@ pub fn typed_panes(payload: &mut request::Payload) -> Vec<&mut String> {
         Payload::WriteCanvas(write) => vec![&mut write.pane_id],
         Payload::ReadCanvas(read) => vec![&mut read.pane_id],
         Payload::CanvasNavigate(navigate) => vec![&mut navigate.pane_id],
+        Payload::CopyMode(copy) => vec![&mut copy.pane_id],
         Payload::CreateTab(create) => vec![&mut create.pane_id],
         Payload::ZoomPane(zoom) => {
             std::iter::once(&mut zoom.pane_id).chain(&mut zoom.pane_ids).collect()
