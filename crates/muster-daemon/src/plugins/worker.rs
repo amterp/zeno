@@ -792,6 +792,16 @@ impl Worker {
         }
     }
 
+    fn command_runs_on(&self, argv: &[String], caller_pane: Option<&str>) -> RunsOn {
+        let (name, words) = argv.split_first().expect("command_target has a name");
+        self.runtime
+            .commands()
+            .into_iter()
+            .find(|spec| spec.name == *name)
+            .and_then(|spec| spec.runs_on(words, caller_pane).ok())
+            .unwrap_or(RunsOn::Receiver)
+    }
+
     fn take(&mut self, message: ToWorker) {
         match message {
             ToWorker::Wake => {}
@@ -810,15 +820,7 @@ impl Worker {
                 self.carry_out(&reply, &interrupting, true, load);
             }
             ToWorker::CommandTarget { argv, caller_pane, reply } => {
-                let (name, words) = argv.split_first().expect("command_target has a name");
-                let runs_on = self
-                    .runtime
-                    .commands()
-                    .into_iter()
-                    .find(|spec| spec.name == *name)
-                    .and_then(|spec| spec.runs_on(words, caller_pane.as_deref()).ok())
-                    .unwrap_or(RunsOn::Receiver);
-                let _ = reply.send(runs_on);
+                let _ = reply.send(self.command_runs_on(&argv, caller_pane.as_deref()));
             }
             ToWorker::Quiesce { reply } => {
                 self.drain();
