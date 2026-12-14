@@ -24,7 +24,7 @@ use crate::convert::{json_to_lua, lua_to_json, map_to_lua, mark_array, readonly_
 use crate::duration;
 use crate::filter::Filter;
 use crate::host::{
-    Clock, Decoration, DecorationKind, Delivery, Guards, Host, Intent, Json, JsonMap, Kind,
+    Clock, Decoration, DecorationKind, Delivery, ExecId, Guards, Host, Intent, Json, JsonMap, Kind,
     Observation, PanePlacement, PluginId, PluginIdentity, Publication, Raise, Refused, Subject,
     Tone, TurnBy, World, caps, pane_facts,
 };
@@ -427,6 +427,8 @@ pub(crate) struct State {
     /// One breaker for the `after` timers armed at each place in the source, since each of
     /// them runs once and a chain that keeps failing must still stop.
     pub(crate) after_breakers: HashMap<String, Breaker>,
+    pub(crate) exec_breakers: HashMap<String, Breaker>,
+    pub(crate) execs: HashMap<ExecId, Option<crate::plugin_io::ExecCallback>>,
     next_ticker: u64,
     pub(crate) kept: Kept,
     /// What every other plugin's store holds, for the limit on all of them together.
@@ -479,6 +481,8 @@ impl Shared {
             group_defaults: None,
             defaults_declared: false,
             after_breakers: HashMap::new(),
+            exec_breakers: HashMap::new(),
+            execs: HashMap::new(),
             next_ticker: 0,
             kept,
             others_bytes: 0,
@@ -515,6 +519,19 @@ impl Shared {
 
     pub(crate) fn state(&self) -> MutexGuard<'_, State> {
         poison::lock(&self.state, "plugin.state")
+    }
+
+    pub(crate) fn cancel_exec(&self, id: ExecId) {
+        if self.state().execs.remove(&id).is_some() {
+            self.env.host().cancel_exec(id);
+        }
+    }
+
+    pub(crate) fn cancel_execs(&self) {
+        let jobs = std::mem::take(&mut self.state().execs);
+        for id in jobs.into_keys() {
+            self.env.host().cancel_exec(id);
+        }
     }
 
     /// Starts a handler's budget and forgets the last handler's snapshot.
@@ -577,6 +594,7 @@ pub(crate) struct Suspending {
     pub(crate) asked: Option<Asks>,
     /// The operation and the submission whose ending the handler waits for.
     pub(crate) awaited: Option<(String, u64)>,
+    pub(crate) exec: Option<ExecId>,
 }
 
 impl Suspending {
@@ -1395,7 +1413,7 @@ fn decoration_from(opts: &mut Opts) -> mlua::Result<Decoration> {
 
 /// A function of the API. An error it raises, a wrong argument among them, is given the place
 /// in the plugin's source that made the call, as an error raised in Lua has.
-fn located<A, R, F>(lua: &Lua, function: F) -> mlua::Result<Function>
+pub(crate) fn located<A, R, F>(lua: &Lua, function: F) -> mlua::Result<Function>
 where
     A: mlua::FromLuaMulti,
     R: mlua::IntoLuaMulti,
@@ -1464,6 +1482,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     plugin.set("version", shared.source.manifest.version.as_str())?;
     plugin.set("source", shared.source.layer.as_str())?;
     raw.set("plugin", plugin)?;
+    crate::plugin_io::register_exec(lua, &raw, shared)?;
 
     let this = Arc::clone(shared);
     raw.set("spent", lua.create_function(move |_, ()| Ok(this.state().budget.message()))?)?;

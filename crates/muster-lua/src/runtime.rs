@@ -20,14 +20,16 @@ use crate::breaker::{self, Breaker};
 use crate::command::{ActionSpec, CommandSpec, PaneUse, Parsed};
 use crate::convert::{lua_to_json, map_to_lua};
 use crate::host::{
-    BannerAnswer, Clock, Host, Json, JsonMap, Kind, Observation, Pane, PanePlacement, PluginId,
-    PluginIdentity, PluginStore, Publication, Settings, Subject, Wanted, World, ending_of,
+    BannerAnswer, Clock, ExecId, ExecResult, Host, Json, JsonMap, Kind, Observation, Pane,
+    PanePlacement, PluginId, PluginIdentity, PluginStore, Publication, Settings, Subject, Wanted,
+    World, ending_of,
 };
 use crate::loader::{Layer, PluginSource};
 use crate::operations::{HeldEnding, Operation, WatchRun};
 use crate::plugin::{
     self, Captured, Env, HandlerWorld, Interrupts, Limits, Phase, Settled, Shared,
 };
+use crate::plugin_io;
 use crate::store::{Kept, StoreError, Stored};
 use crate::watch::Watch;
 use crate::{ApiVersion, PLUGIN_API, PLUGIN_API_MINIMUM};
@@ -276,6 +278,20 @@ impl Outcome {
         Outcome { stderr: message.into(), exit, ..Outcome::default() }
     }
 
+    fn exec_cancelled(reason: &'static str) -> Outcome {
+        let (exit, stderr) = if reason == "handoff" {
+            (75, HANDING_OVER)
+        } else {
+            (1, "The plugin stopped while its handler waited for muster.exec.")
+        };
+        Outcome {
+            exit,
+            stderr: stderr.to_string(),
+            json: Some(serde_json::json!({"ok": false, "reason": reason})),
+            ..Outcome::default()
+        }
+    }
+
     fn from_lua(values: &MultiValue) -> Result<Outcome, String> {
         match values.front() {
             None | Some(Value::Nil) => Ok(Outcome::default()),
@@ -366,6 +382,7 @@ struct Running {
 enum Waits {
     Prompt(Prompt),
     Intent { operation: String, submission: u64 },
+    Exec(ExecId),
 }
 
 struct Parked {
@@ -377,7 +394,7 @@ impl Parked {
     fn prompt(&self) -> Option<&Prompt> {
         match &self.waits {
             Waits::Prompt(prompt) => Some(prompt),
-            Waits::Intent { .. } => None,
+            Waits::Intent { .. } | Waits::Exec(_) => None,
         }
     }
 }
@@ -411,6 +428,7 @@ enum Handler {
     Listener(usize, Option<Arc<muster_api::Pane>>),
     Watch(usize),
     Ticker { label: String, at: String },
+    Exec { at: String },
     Action(usize),
     Command(usize),
 }
@@ -1310,6 +1328,7 @@ impl Runtime {
     /// Drops a plugin's state, saving its store first. A store that cannot be saved is kept
     /// for the plugin's next load, so a reload during a full disk loses nothing.
     fn unload(&mut self, index: usize) {
+        self.cancel_execs(index, "cancelled");
         let Some(mut loaded) = self.slots[index].loaded.take() else { return };
         self.env.host().remove_plugin_records(loaded.shared.id());
         {
@@ -1535,10 +1554,12 @@ impl Runtime {
             (state.budget.spent, state.out_of_memory)
         };
         if let Err(error) = &ran {
+            shared.cancel_execs();
             self.env.host().remove_plugin_records(id);
             return Err(failed(describe(error)));
         }
         if spent.is_some() || out_of_memory {
+            shared.cancel_execs();
             self.env.host().remove_plugin_records(id);
             return Err(failed("init.lua ran past its budget".to_string()));
         }
@@ -2166,6 +2187,7 @@ impl Runtime {
     }
 
     fn stop_for_memory(&mut self, index: usize) {
+        self.cancel_execs(index, "cancelled");
         let limit = self.env.limits().memory_bytes;
         let slot = &mut self.slots[index];
         let Some(loaded) = &mut slot.loaded else { return };
@@ -2454,6 +2476,11 @@ impl Runtime {
             Handler::Ticker { label, at } => {
                 (label.clone(), at.clone(), state.after_breakers.entry(at.clone()).or_default())
             }
+            Handler::Exec { at } => (
+                "muster.exec on_exit".to_string(),
+                at.clone(),
+                state.exec_breakers.entry(at.clone()).or_default(),
+            ),
         };
         let Some((limit, error)) = failure else {
             breaker.succeeded();
@@ -2513,6 +2540,7 @@ impl Runtime {
                 Handler::Action(_) => "an action",
                 Handler::Command(_) => "a command",
                 Handler::Ticker { .. } => "a timer",
+                Handler::Exec { .. } => "an exec callback",
             };
             let detail =
                 format!("`{label}` at `{at}` failed {failures} times. Last error: `{error}`.");
@@ -2757,6 +2785,9 @@ impl Runtime {
     /// timers that come due fire at `resume`.
     pub fn quiesce(&mut self) {
         self.quiesced = true;
+        for index in 0..self.slots.len() {
+            self.cancel_execs(index, "handoff");
+        }
         // A handler waiting on an intent would be resumed by the successor's runtime, which does
         // not have it. The intent itself is untouched and ends as any other.
         for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
@@ -2766,6 +2797,27 @@ impl Runtime {
             self.finished.push((run, Ran::failed(75, HANDING_OVER)));
         }
         self.flush();
+    }
+
+    /// Cancels execs before the runtime's host is shut down.
+    pub fn stop_execs(&mut self) {
+        for index in 0..self.slots.len() {
+            self.cancel_execs(index, "cancelled");
+        }
+    }
+
+    fn cancel_execs(&mut self, index: usize, reason: &'static str) {
+        let Some(loaded) = self.slots[index].loaded.as_mut() else { return };
+        loaded.shared.cancel_execs();
+        loaded.parked.retain(|parked| {
+            if !matches!(parked.waits, Waits::Exec(_)) {
+                return true;
+            }
+            let run = parked.running.run;
+            self.awaited.remove(&run);
+            self.finished.push((run, Ran::Done(Outcome::exec_cancelled(reason))));
+            false
+        });
     }
 
     /// How each run that answered [`Ran::Waits`] went on since the last call: finished, or
@@ -2817,27 +2869,66 @@ impl Runtime {
             return;
         };
         let running = loaded.parked.remove(at).running;
-        let run = running.run;
         let intent = ended
             .filter(|ended| ended.submission == Some(ended_submission))
             .map(|ended| plugin::intent_table(&loaded.lua, ended_operation, &ended, false));
-        let ran = match intent {
-            Some(Ok(intent)) => {
-                let may_ask = running.may_ask;
-                self.step(index, running, intent, may_ask)
+        let result = match intent {
+            Some(intent) => intent.map_err(|error| describe(&error)),
+            None => Err(format!(
+                "The operation `{ended_operation}` was forgotten while its handler \
+                 waited for it to end. Forget an operation once nothing waits on it."
+            )),
+        };
+        self.resume_waiting(index, running, result);
+    }
+
+    pub fn exec_finished(&mut self, id: ExecId, result: ExecResult) {
+        if self.quiesced {
+            return;
+        }
+        let found = self.slots.iter().enumerate().find_map(|(index, slot)| {
+            let loaded = slot.loaded.as_ref().filter(|loaded| loaded.stopped.is_none())?;
+            Some((index, loaded.shared.state().execs.remove(&id)?))
+        });
+        let Some((index, callback)) = found else { return };
+        let loaded = self.slots[index].loaded.as_mut().expect("the exec's plugin is loaded");
+        if let Some(callback) = callback {
+            let disabled = loaded
+                .shared
+                .state()
+                .exec_breakers
+                .get(&callback.at)
+                .is_some_and(Breaker::is_disabled);
+            if !disabled {
+                match plugin_io::exec_table(&loaded.lua, &result) {
+                    Ok(table) => {
+                        let handler = Handler::Exec { at: callback.at };
+                        let _ = self.run(index, &handler, &callback.function, table);
+                    }
+                    Err(error) => self.failed_outside_a_handler(index, &error),
+                }
             }
-            Some(Err(error)) => self.ended(index, &running, Outcome::failed(1, describe(&error))),
-            None => self.ended(
-                index,
-                &running,
-                Outcome::failed(
-                    1,
-                    format!(
-                        "The operation `{ended_operation}` was forgotten while its handler \
-                         waited for it to end. Forget an operation once nothing waits on it."
-                    ),
-                ),
-            ),
+        } else if let Some(at) = loaded
+            .parked
+            .iter()
+            .position(|parked| matches!(parked.waits, Waits::Exec(job) if job == id))
+        {
+            let running = loaded.parked.remove(at).running;
+            let result =
+                plugin_io::exec_table(&loaded.lua, &result).map_err(|error| describe(&error));
+            self.resume_waiting(index, running, result);
+        }
+        self.settle();
+    }
+
+    fn resume_waiting(&mut self, index: usize, running: Running, result: Result<Table, String>) {
+        let run = running.run;
+        let ran = match result {
+            Ok(table) => {
+                let may_ask = running.may_ask;
+                self.step(index, running, table, may_ask)
+            }
+            Err(error) => self.ended(index, &running, Outcome::failed(1, error)),
         };
         if ran != Ran::Waits(run) {
             self.awaited.remove(&run);
@@ -3027,7 +3118,15 @@ impl Runtime {
     fn drop_waiting(&mut self, run: u64) -> Outcome {
         self.awaited.remove(&run);
         for loaded in self.slots.iter_mut().filter_map(|slot| slot.loaded.as_mut()) {
-            loaded.parked.retain(|parked| parked.running.run != run);
+            loaded.parked.retain(|parked| {
+                if parked.running.run != run {
+                    return true;
+                }
+                if let Waits::Exec(id) = parked.waits {
+                    loaded.shared.cancel_exec(id);
+                }
+                false
+            });
         }
         Outcome::failed(1, "The handler waited on an intent for a caller that cannot wait.")
     }
@@ -3216,7 +3315,7 @@ impl Runtime {
                 .position(|parked| parked.prompt().is_some_and(|prompt| prompt.id == id))?;
             match loaded.parked.remove(at) {
                 Parked { waits: Waits::Prompt(prompt), running } => Some((index, prompt, running)),
-                Parked { waits: Waits::Intent { .. }, .. } => None,
+                Parked { waits: Waits::Intent { .. } | Waits::Exec(_), .. } => None,
             }
         })
     }
@@ -3240,6 +3339,7 @@ impl Runtime {
             may_ask,
             asked: None,
             awaited: None,
+            exec: None,
         };
         running.may_ask = may_ask;
         let thread = running.thread.clone();
@@ -3249,10 +3349,11 @@ impl Runtime {
         });
         running.cpu += self.env.clock.thread_cpu().saturating_sub(before);
         let suspended = matches!(thread.status(), ThreadStatus::Resumable);
-        let (asked, awaited) = left.map_or((None, None), |left| (left.asked, left.awaited));
+        let (asked, awaited, exec) =
+            left.map_or((None, None, None), |left| (left.asked, left.awaited, left.exec));
         let call_cpu = self.env.limits().call_cpu;
-        let waits = match (&result, asked, awaited) {
-            (Ok(_), Some(asks), _) if suspended => {
+        let waits = match (&result, asked, awaited, exec) {
+            (Ok(_), Some(asks), _, _) if suspended => {
                 self.last_prompt += 1;
                 Some(Waits::Prompt(Prompt {
                     id: self.last_prompt,
@@ -3260,14 +3361,15 @@ impl Runtime {
                     asks,
                 }))
             }
-            (Ok(_), None, Some((operation, submission))) if suspended => {
+            (Ok(_), None, Some((operation, submission)), _) if suspended => {
                 Some(Waits::Intent { operation, submission })
             }
+            (Ok(_), None, None, Some(id)) if suspended => Some(Waits::Exec(id)),
             _ => None,
         };
         let outcome = match (result, waits) {
             (Err(error), _) => Outcome::failed(1, error),
-            (Ok(_), Some(_)) if running.cpu > call_cpu => Outcome::failed(
+            (Ok(_), _) if running.cpu > call_cpu => Outcome::failed(
                 1,
                 format!(
                     "The handler used more than {} ms of CPU across its waits.",
@@ -3277,7 +3379,7 @@ impl Runtime {
             (Ok(_), Some(waits)) => {
                 let ran = match &waits {
                     Waits::Prompt(prompt) => Ran::Asks(prompt.clone()),
-                    Waits::Intent { .. } => {
+                    Waits::Intent { .. } | Waits::Exec(_) => {
                         self.awaited.insert(running.run);
                         Ran::Waits(running.run)
                     }
@@ -3294,6 +3396,11 @@ impl Runtime {
                 Outcome::failed(1, format!("The handler returned {wrong}."))
             }),
         };
+        if let Some(id) = exec
+            && let Some(loaded) = &self.slots[index].loaded
+        {
+            loaded.shared.cancel_exec(id);
+        }
         self.ended(index, &running, outcome)
     }
 

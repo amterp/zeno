@@ -13,9 +13,9 @@ use serde::de::DeserializeOwned;
 use super::host::RecordingHost;
 use super::{FixtureGroup as Group, FixturePane as Pane};
 use crate::host::{
-    Activity, BannerAnswer, Busy, Clock, Episode, FakeClock, Holding, Intent, Json, JsonMap, Kind,
-    Machine, Observation, Orphan, PaneState, Person, Settings, StateSource, Subject, Turn, Work,
-    banner_answered,
+    Activity, BannerAnswer, Busy, Clock, Episode, Exec, ExecId, ExecResult, FakeClock, Holding,
+    Intent, Json, JsonMap, Kind, Machine, Observation, Orphan, PaneState, Person, Settings,
+    StateSource, Subject, Turn, Work, banner_answered,
 };
 use crate::loader::PluginSource;
 use crate::plugin::{Captured, Limits, Logged};
@@ -253,6 +253,7 @@ impl Harness {
 
     /// Replaces the runtime with a new one over `store`, as a daemon that starts does.
     fn replace_runtime(&mut self, store: MemoryStore, how: &str) -> Result<(), String> {
+        self.runtime.stop_execs();
         self.logged
             .append(&mut muster_core::diagnostics::poison::lock(&self.captured, "plugin.log"));
         self.daemon_instance += 1;
@@ -302,15 +303,26 @@ impl Harness {
                 recorded.deadlines();
                 recorded.completions.pop_front()
             };
-            match next {
-                Some(done) => self.runtime.deliver(done),
-                None => break,
+            if let Some(done) = next {
+                self.runtime.deliver(done);
+            } else if let Some((id, result)) = self.host.take_exec() {
+                self.runtime.exec_finished(id, result);
+            } else {
+                break;
             }
         }
         self.resumed.extend(self.runtime.take_finished().into_iter().map(|(_, ran)| ran));
     }
 
-    /// How the handler that has waited on an intent longest went on, once it has.
+    pub fn expect_exec(&self, delay: Duration, result: ExecResult) {
+        self.host.expect_exec(delay, result);
+    }
+
+    pub fn exec_requests(&self) -> Vec<(ExecId, Exec)> {
+        self.host.exec_requests()
+    }
+
+    /// How the handler that has waited longest went on, once it has.
     pub fn resumed(&mut self) -> Option<Ran> {
         self.resumed.pop_front()
     }
@@ -870,10 +882,8 @@ impl Harness {
                 .recorded()
                 .next_deadline_at_ms()
                 .map(|at_ms| Duration::from_millis(at_ms.saturating_sub(self.clock.now_ms())));
-            let next = match (timer, deadline) {
-                (Some(timer), Some(deadline)) => Some(timer.min(deadline)),
-                (timer, deadline) => timer.or(deadline),
-            };
+            let exec = self.host.next_exec();
+            let next = [timer, deadline, exec].into_iter().flatten().min();
             match next {
                 Some(wait) if wait <= remaining => {
                     self.clock.advance(wait);
@@ -1175,6 +1185,7 @@ impl Harness {
     /// Hands the plugin's state to a successor, which loads it from what was exported.
     pub fn handoff(&mut self) -> Result<(), String> {
         self.runtime.quiesce();
+        self.settle();
         let successor = MemoryStore::new();
         // The file first and then what is in memory, which is newer where a save has failed.
         successor.import(self.store.export());

@@ -1,0 +1,235 @@
+use std::collections::BTreeMap;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::Duration;
+
+use mlua::{Function, Lua, Table, Value};
+
+use crate::host::{
+    DEFAULT_EXEC_CONCURRENCY, DEFAULT_EXEC_OUTPUT_BYTES, DEFAULT_EXEC_TIMEOUT, Exec, ExecResult,
+    IoFailure, MAX_EXEC_OUTPUT_BYTES, MAX_EXEC_STDIN_BYTES, MAX_EXEC_TIMEOUT,
+};
+use crate::plugin::{Shared, located};
+use crate::prompt::MOST_WAITING;
+
+static LAST_EXEC: AtomicU64 = AtomicU64::new(0);
+
+const EXEC: &str = "muster.exec";
+
+pub(crate) struct ExecCallback {
+    pub(crate) function: Function,
+    pub(crate) at: String,
+}
+
+pub(crate) fn register_exec(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlua::Result<()> {
+    let shared = Arc::clone(shared);
+    raw.set(
+        "exec",
+        located(lua, move |lua, (argv, opts): (Value, Option<Table>)| {
+            let argv = argv_of(argv)?;
+            let opts = match opts {
+                Some(opts) => opts,
+                None => lua.create_table()?,
+            };
+            let (timeout, concurrency) = exec_settings(shared.state().settings.for_pane(None));
+            let (exec, callback) = exec_of(argv, opts, timeout, concurrency)?;
+            let waits = callback.is_none();
+            let callback =
+                callback.map(|function| ExecCallback { function, at: crate::plugin::caller(lua) });
+            let mut state = shared.state();
+            if callback.as_ref().is_some_and(|callback| {
+                state
+                    .exec_breakers
+                    .get(&callback.at)
+                    .is_some_and(crate::breaker::Breaker::is_disabled)
+            }) {
+                return Ok((failure_table(lua, &IoFailure::new("callback_disabled"))?, false));
+            }
+            if waits {
+                let suspending = state.suspending.as_ref().filter(|suspending| {
+                    suspending.thread == lua.current_thread().to_pointer().addr()
+                });
+                let Some(suspending) = suspending else {
+                    return Err(exec_error("pass on_exit outside an action or command handler"));
+                };
+                if !suspending.room {
+                    return Err(exec_error(format!(
+                        "{MOST_WAITING} of this plugin's handlers are already waiting"
+                    )));
+                }
+            }
+            // A failed Lua allocation after submission could leave a child without an owner.
+            let accepted = lua.create_table_with_capacity(0, 1)?;
+            accepted.raw_set("ok", true)?;
+            let id = LAST_EXEC.fetch_add(1, Ordering::Relaxed) + 1;
+            if let Err(failure) = shared.env.host().exec(shared.identity(), id, exec) {
+                return Ok((failure_table(lua, &failure)?, false));
+            }
+            state.execs.insert(id, callback);
+            if let Some(suspending) = state.suspending.as_mut().filter(|_| waits) {
+                suspending.exec = Some(id);
+            }
+            Ok((accepted, waits))
+        })?,
+    )
+}
+
+fn exec_error(message: impl std::fmt::Display) -> mlua::Error {
+    mlua::Error::runtime(format!("{EXEC}: {message}"))
+}
+
+fn argv_of(argv: Value) -> mlua::Result<Vec<String>> {
+    let invalid = || exec_error("argv must be a non-empty list of strings");
+    let Value::Table(argv) = argv else { return Err(invalid()) };
+    let len = argv.raw_len();
+    if len == 0 {
+        return Err(invalid());
+    }
+    for pair in argv.clone().pairs::<Value, Value>() {
+        let (key, _) = pair?;
+        if !matches!(key, Value::Integer(i) if i > 0 && i as u64 <= len as u64) {
+            return Err(invalid());
+        }
+    }
+    let argv: Vec<_> = (1..=len)
+        .map(|index| {
+            let Value::String(value) = argv.raw_get::<Value>(index)? else {
+                return Err(invalid());
+            };
+            text_of(&value, "argv")
+        })
+        .collect::<mlua::Result<_>>()?;
+    if argv[0].is_empty() {
+        return Err(exec_error("argv[1] must name a program"));
+    }
+    Ok(argv)
+}
+
+fn text_of(value: &mlua::LuaString, field: &str) -> mlua::Result<String> {
+    let bytes = value.as_bytes();
+    if bytes.contains(&0) {
+        return Err(exec_error(format!("{field} contains a NUL byte")));
+    }
+    String::from_utf8(bytes.to_vec()).map_err(|_| exec_error(format!("{field} must be UTF-8")))
+}
+
+fn exec_settings(config: &crate::host::JsonMap) -> (Duration, usize) {
+    let max_timeout_ms = MAX_EXEC_TIMEOUT.as_millis() as u64;
+    let default_timeout_ms = config
+        .get("exec_timeout_ms")
+        .and_then(crate::host::Json::as_u64)
+        .filter(|value| (1..=max_timeout_ms).contains(value))
+        .unwrap_or(DEFAULT_EXEC_TIMEOUT.as_millis() as u64);
+    let concurrency = config
+        .get("exec_concurrency")
+        .and_then(crate::host::Json::as_u64)
+        .and_then(|value| usize::try_from(value).ok())
+        .filter(|value| (1..=DEFAULT_EXEC_CONCURRENCY).contains(value))
+        .unwrap_or(DEFAULT_EXEC_CONCURRENCY);
+    (Duration::from_millis(default_timeout_ms), concurrency)
+}
+
+fn exec_of(
+    argv: Vec<String>,
+    opts: Table,
+    timeout: Duration,
+    concurrency: usize,
+) -> mlua::Result<(Exec, Option<Function>)> {
+    let max_timeout_ms = MAX_EXEC_TIMEOUT.as_millis() as u64;
+    let mut exec = Exec {
+        argv,
+        cwd: None,
+        env: BTreeMap::new(),
+        stdin: Vec::new(),
+        timeout,
+        max_output_bytes: DEFAULT_EXEC_OUTPUT_BYTES,
+        concurrency,
+    };
+    let mut callback = None;
+    for pair in opts.pairs::<Value, Value>() {
+        let (key, value) = pair?;
+        let Value::String(key) = key else {
+            return Err(exec_error("options keys must be strings"));
+        };
+        let key = key.to_str()?;
+        match (&*key, value) {
+            ("cwd", Value::String(value)) => exec.cwd = Some(text_of(&value, "cwd")?),
+            ("cwd", _) => return Err(exec_error("cwd must be a string")),
+            ("env", Value::Table(value)) => exec.env = env_of(value)?,
+            ("env", _) => return Err(exec_error("env must be a table of strings")),
+            ("stdin", Value::String(value)) if value.as_bytes().len() <= MAX_EXEC_STDIN_BYTES => {
+                exec.stdin = value.as_bytes().to_vec();
+            }
+            ("stdin", _) => return Err(exec_error("stdin must be a string of at most 1 MiB")),
+            ("timeout_ms", Value::Integer(value))
+                if value > 0 && value as u64 <= max_timeout_ms =>
+            {
+                exec.timeout = Duration::from_millis(value as u64);
+            }
+            ("timeout_ms", _) => {
+                return Err(exec_error(format!(
+                    "timeout_ms must be an integer from 1 to {max_timeout_ms}"
+                )));
+            }
+            ("max_output_bytes", Value::Integer(value))
+                if value >= 0 && value as u64 <= MAX_EXEC_OUTPUT_BYTES as u64 =>
+            {
+                exec.max_output_bytes = value as usize;
+            }
+            ("max_output_bytes", _) => {
+                return Err(exec_error(format!(
+                    "max_output_bytes must be an integer from 0 to {MAX_EXEC_OUTPUT_BYTES}"
+                )));
+            }
+            ("on_exit", Value::Function(value)) => callback = Some(value),
+            ("on_exit", _) => return Err(exec_error("on_exit must be a function")),
+            _ => return Err(exec_error(format!("unknown option {key}"))),
+        }
+    }
+    Ok((exec, callback))
+}
+
+fn env_of(env: Table) -> mlua::Result<BTreeMap<String, String>> {
+    let mut result = BTreeMap::new();
+    for entry in env.pairs::<Value, Value>() {
+        let (key, value) = entry?;
+        let (Value::String(key), Value::String(value)) = (key, value) else {
+            return Err(exec_error("env must be a table of strings"));
+        };
+        let key = text_of(&key, "env key")?;
+        if key.is_empty() || key.contains('=') {
+            return Err(exec_error("env keys must be non-empty and contain no '='"));
+        }
+        result.insert(key, text_of(&value, "env value")?);
+    }
+    Ok(result)
+}
+
+pub(crate) fn failure_table(lua: &Lua, failure: &IoFailure) -> mlua::Result<Table> {
+    let table = lua.create_table_with_capacity(0, 3)?;
+    set_failure(&table, failure)?;
+    Ok(table)
+}
+
+fn set_failure(table: &Table, failure: &IoFailure) -> mlua::Result<()> {
+    table.raw_set("ok", false)?;
+    table.raw_set("reason", failure.reason)?;
+    table.raw_set("error", failure.error.as_deref())
+}
+
+pub(crate) fn exec_table(lua: &Lua, result: &ExecResult) -> mlua::Result<Table> {
+    let table = lua.create_table_with_capacity(0, 11)?;
+    table.raw_set("ok", result.ok)?;
+    table.raw_set("exit_code", result.exit_code)?;
+    table.raw_set("signal", result.signal)?;
+    table.raw_set("stdout", lua.create_string(&result.stdout)?)?;
+    table.raw_set("stderr", lua.create_string(&result.stderr)?)?;
+    table.raw_set("stdout_truncated", result.stdout_truncated)?;
+    table.raw_set("stderr_truncated", result.stderr_truncated)?;
+    table.raw_set("timed_out", result.timed_out)?;
+    table.raw_set("duration_ms", result.duration_ms)?;
+    if let Some(failure) = &result.failure {
+        set_failure(&table, failure)?;
+    }
+    Ok(table)
+}

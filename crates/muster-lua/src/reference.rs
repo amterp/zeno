@@ -36,6 +36,7 @@ const FUNCTIONS: &[Item] = items![
     V02 "muster.machines" "()" "Known daemons and the state of their links.";
     V02 "muster.on" "(kind, [opts], fn)" "Register an event handler. Pass a name, a list of names or a prefix ending in .*.";
     V01 "muster.every" "(duration, fn)" "Run a handler at an interval. Returns a cancellable timer.";
+    V05 "muster.exec" "(argv, [opts])" "Run a command on this daemon. Pass `on_exit` for a callback, or omit it in an action or command to await the result.";
     V01 "muster.after" "(duration, fn)" "Run once after a duration. Returns a cancellable timer.";
     V02 "muster.at" "(at_ms, fn)" "Run once at a Unix timestamp in milliseconds. Returns a cancellable timer.";
     V02 "muster.watch_panes" "(kinds, filter, fn)" "Run fn(pane) for each matching pane whose record or dependencies changed. Returns a watch.";

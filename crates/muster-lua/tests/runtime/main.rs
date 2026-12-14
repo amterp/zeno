@@ -5,6 +5,7 @@ mod awaits;
 mod banners;
 mod bench;
 mod delivery;
+mod exec;
 mod harness;
 mod hostile;
 mod identity;

@@ -353,6 +353,11 @@ muster = setmetatable_({
   machines = function() return readonly(raw.machines(), "a machine") end,
   now_ms = raw.now_ms,
   duration_ms = raw.duration_ms,
+  exec = function(argv, opts)
+    local result, waits = raw.exec(argv, opts)
+    if waits then return yield_() end
+    return result
+  end,
 
   post = function(opts)
     opts = copied(opts, "muster.post")

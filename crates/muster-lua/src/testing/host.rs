@@ -329,6 +329,14 @@ impl RecordingHost {
         poison::lock(&self.execs, "plugin.test.exec").requests.clone()
     }
 
+    pub fn next_exec(&self) -> Option<Duration> {
+        poison::lock(&self.execs, "plugin.test.exec")
+            .waiting
+            .iter()
+            .map(|(_, ready, _)| ready.saturating_sub(self.clock.monotonic()))
+            .min()
+    }
+
     pub fn take_exec(&self) -> Option<(ExecId, ExecResult)> {
         poison::lock(&self.execs, "plugin.test.exec").take(self.clock.monotonic())
     }
