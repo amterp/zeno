@@ -292,6 +292,12 @@ fn refuse_unknown_terminal(
 /// What an open window says to floating a pane that floats over it.
 pub(crate) const FLOATS_OVER_ITS_WINDOW: &str = "the pane already floats over its window";
 
+/// Whether this daemon holds `pane` and it floats over a window, whichever daemon keeps that one.
+pub(crate) fn floats_over_a_window(socket: &Path, pane: &str) -> Result<bool, Trouble> {
+    let held = snapshot(socket)?.panes;
+    Ok(held.iter().any(|held| held.pane == pane && held.window_float.is_some()))
+}
+
 /// Raises or lowers a pane among the ones floating over its window.
 pub(crate) fn restack(
     socket: &Path,
@@ -356,7 +362,7 @@ fn set_floating(socket: &Path, set: &muster_proto::SetFloatingPane) -> Result<Re
     };
     // A pane floating over a window has its place kept by the daemon of the machine the app runs
     // on, so on this one there is nothing to arrange.
-    if snapshot(socket)?.panes.iter().any(|held| held.pane == pane && held.window_float.is_some()) {
+    if floats_over_a_window(socket, pane)? {
         return Ok(failure(if matches!(change, Change::Float(_)) {
             FLOATS_OVER_ITS_WINDOW.to_string()
         } else {

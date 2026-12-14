@@ -136,10 +136,17 @@ fn restack_window_float(
     let (mut stream, _) = events::connect(&socket).ok()?;
     let known = panes(&mut stream).ok()?;
     let pane = pane_id(&known, &set.pane_id).ok()?;
-    let windows = snapshot(&mut stream).ok()?.windows;
-    let float = windows.iter().flat_map(|window| &window.floating).find(|f| f.pane_id == pane)?;
+    let already = || Err(Trouble::Refused(windowless::FLOATS_OVER_ITS_WINDOW.into()));
+    let Ok(workspace) = snapshot(&mut stream) else {
+        // Another machine's daemon keeps the windows, and this one says only that its pane floats
+        // over one.
+        let floats = position.is_none() && windowless::floats_over_a_window(&socket, &pane).ok()?;
+        return floats.then(already);
+    };
+    let mut floats = workspace.windows.iter().flat_map(|window| &window.floating);
+    let float = floats.find(|float| float.pane_id == pane)?;
     Some(match position {
-        None => Err(Trouble::Refused(windowless::FLOATS_OVER_ITS_WINDOW.into())),
+        None => already(),
         Some(position) => windowless::restack(&socket, &float.daemon, &pane, position),
     })
 }

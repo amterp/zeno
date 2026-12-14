@@ -2410,3 +2410,37 @@ fn a_float_over_another_machines_window_is_refused_where_its_window_is_not_kept(
     let raised = refused_with(&here.muster(&["pane", "float", "p1", "--raise"]), 1);
     assert!(raised.contains("the machine running Muster's app"), "{raised}");
 }
+
+/// The SSH machine's daemon sends what it cannot place to the workstation's, which would take
+/// a bare float to mean the window's active tab.
+#[test]
+fn a_float_over_another_machines_window_stays_there_when_the_two_are_linked() {
+    use proto::msg_request::{Caller, Peer, Request as Asked};
+
+    let (desk, mut control) = workstation();
+    let away = Here::new(Daemon::start_built());
+    let mut far = away.daemon.connect();
+    make(&mut far, create("p1", in_new_tab("t1")));
+    let mut link = desk.daemon.connect();
+    let socket = away.daemon.socket_path().display().to_string();
+    link.send(proto::request::Service::Msg(proto::MsgRequest {
+        caller: Some(Caller { as_name: Some("app".into()), ..Caller::default() }),
+        request: Some(Asked::Peer(Peer { name: "far".into(), socket })),
+    }));
+    let over_window = ["pane", "float", "p1", "--scope", "window"];
+    until_some("the far pane to float over the window", || {
+        away.muster(&over_window).status.success().then_some(())
+    });
+    let mut floating = || -> Vec<String> {
+        let window = workspace(&mut control).windows.remove(0);
+        window.floating.into_iter().map(|entry| entry.pane_id).collect()
+    };
+    assert_eq!(floating(), ["p1"]);
+
+    let refused = refused_with(&away.muster(&["pane", "float", "p1"]), 1);
+    assert!(refused.contains("already floats over its window"), "{refused}");
+    assert_eq!(floating(), ["p1"]);
+
+    ok(&away.muster(&["pane", "float", "p1", "--scope", "tab"]));
+    assert!(floating().is_empty(), "{:?}", floating());
+}
