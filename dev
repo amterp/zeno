@@ -981,7 +981,7 @@ fn run_ssh_tier():
     //
     // muster-contract is left out because its ignored tests are the contract tier's: they
     // launch the app, and need a GUI session rather than a container.
-    stdout = $`MUSTER_DEVENV_HOST=dev@localhost MUSTER_DEVENV_SSH_OPTIONS={options} cargo test --workspace --exclude muster-contract -- --ignored --list --skip {MACOS_ONLY_IGNORED} --skip {DAEMON_STARTUP_TEST} --skip {TOOL_CALL_TEST}`
+    stdout = $`MUSTER_DEVENV_HOST=dev@localhost MUSTER_DEVENV_SSH_OPTIONS={options} python3 tools/test_environment.py cargo test --workspace --exclude muster-contract -- --ignored --list --skip {MACOS_ONLY_IGNORED} --skip {DAEMON_STARTUP_TEST} --skip {TOOL_CALL_TEST}`
     names = stdout.split("\n").filter(fn(line) line.ends_with(": test"))
     if len(names) == 0:
         print_err(red("The remote tier discovered no tests."))
@@ -995,7 +995,7 @@ fn run_ssh_tier():
     // --no-fail-fast, because cargo otherwise stops at the first test binary with a failure, and
     // the seam's remote tests come after the daemon's: one failure there hid every one of them
     // from this tier from 2026-10-28, when MACOS_ONLY_IGNORED landed, until it was skipped.
-    $`MUSTER_DEVENV_HOST=dev@localhost MUSTER_DEVENV_SSH_OPTIONS={options} cargo test --workspace --exclude muster-contract --no-fail-fast -- --ignored --skip {MACOS_ONLY_IGNORED} --skip {DAEMON_STARTUP_TEST} --skip {TOOL_CALL_TEST}`
+    $`MUSTER_DEVENV_HOST=dev@localhost MUSTER_DEVENV_SSH_OPTIONS={options} python3 tools/test_environment.py cargo test --workspace --exclude muster-contract --no-fail-fast -- --ignored --skip {MACOS_ONLY_IGNORED} --skip {DAEMON_STARTUP_TEST} --skip {TOOL_CALL_TEST}`
 
     // Said here because this is where it matters and nothing else says it. The container is
     // left up deliberately - a devenv is a thing you keep - but it goes on costing the machine
@@ -2089,7 +2089,7 @@ if contract:
     checkout = $`printf %s {root} | shasum -a 256`.stdout[:8]
     scratch = "/tmp/muster-contract-{checkout}"
     print("Each check's home and run log: {scratch}/<check>/")
-    $`MUSTER_CONTRACT_ROOT={scratch} MUSTER_CONTRACT_APP={swift_bin}/muster MUSTER_CONTRACT_BUNDLE={root}/{BUNDLE}/Contents/MacOS/muster cargo test -p muster-contract --test launch -- --ignored --test-threads=1` catch:
+    $`MUSTER_CONTRACT_ROOT={scratch} MUSTER_CONTRACT_APP={swift_bin}/muster MUSTER_CONTRACT_BUNDLE={root}/{BUNDLE}/Contents/MacOS/muster python3 tools/test_environment.py cargo test -p muster-contract --test launch -- --ignored --test-threads=1` catch:
         print_err(red("The app did not launch cleanly against a real daemon."))
         print_err("Each check's run log is under {scratch}/<check>/run.jsonl.")
         exit(1)
@@ -2098,7 +2098,7 @@ if contract:
     // view and so wants the same logged-in session the launch above does. They are ordinary
     // tests otherwise, and they skip themselves without this variable rather than failing -
     // the default gate lists them as skipped, which is how a reader knows they exist.
-    $`MUSTER_GUI_TESTS=1 swift test --filter SurfaceGUITests`
+    $`MUSTER_GUI_TESTS=1 python3 tools/test_environment.py swift test --filter SurfaceGUITests`
 
 if ssh:
     announce("ssh")
@@ -2112,21 +2112,21 @@ if claude_code:
     // this variable the test fails, saying which is missing, without claude or a login or
     // ANTHROPIC_API_KEY; without it the test skips itself, so the remote tier's run of every
     // ignored test leaves it alone.
-    $`MUSTER_CLAUDE_CODE_TESTS=1 cargo test -p muster-daemon --test daemon -- claude_code_live claude_code_wake_socket claude_code_doorbell claude_code_hooks claude_code_council --ignored --nocapture`
+    $`MUSTER_CLAUDE_CODE_TESTS=1 python3 tools/test_environment.py cargo test -p muster-daemon --test daemon -- claude_code_live claude_code_wake_socket claude_code_doorbell claude_code_hooks claude_code_council --ignored --nocapture`
 
 if codex:
     announce("codex")
     // The same for the Codex installed here, which reaches OpenAI: its hooks, its screen rules,
     // and the doorbell ringing it. It fails saying which is missing without codex or a login or
     // OPENAI_API_KEY, and trusts its scratch folders for the run only, leaving ~/.codex as it was.
-    $`MUSTER_CODEX_TESTS=1 cargo test -p muster-daemon --test daemon -- codex_live --ignored --nocapture`
+    $`MUSTER_CODEX_TESTS=1 python3 tools/test_environment.py cargo test -p muster-daemon --test daemon -- codex_live --ignored --nocapture`
 
 if opencode:
     announce("opencode")
     // The same for OpenCode, on a free model with no credential reachable: its plugin, its screen
     // rules, and the doorbell ringing it. Its free models refuse anything before 1.18, so it fails
     // saying so on an older one; MUSTER_OPENCODE_BINARY names a newer one than the PATH holds.
-    $`MUSTER_OPENCODE_TESTS=1 cargo test -p muster-daemon --test daemon -- opencode_live --ignored --nocapture`
+    $`MUSTER_OPENCODE_TESTS=1 python3 tools/test_environment.py cargo test -p muster-daemon --test daemon -- opencode_live --ignored --nocapture`
 
 // The remote tier needs docker anyway, and a remote pane is a Linux daemon's pane.
 if linux or ssh:
@@ -2162,13 +2162,13 @@ if perf:
     tool_call_status = 0
     if not record:
         // Keep the per-unit measurements available when startup exceeds its budget.
-        startup, stderr, startup_status = $`cargo test --release -p muster-daemon --test daemon -- {DAEMON_STARTUP_TEST} --ignored --exact --nocapture` catch:
+        startup, stderr, startup_status = $`python3 tools/test_environment.py cargo test --release -p muster-daemon --test daemon -- {DAEMON_STARTUP_TEST} --ignored --exact --nocapture` catch:
             print_err(stderr.trim())
         print(startup.trim())
         if startup_status == 0 and not matches(startup, "test result: ok. 1 passed;", partial=true):
             fail_empty_suite("daemon startup", "Check DAEMON_STARTUP_TEST and its #[ignore] in lifecycle.rs.")
         // What every session in a pane pays at every tool call: the hook's report and its read.
-        tool_call, stderr, tool_call_status = $`cargo test --release -p muster-daemon --test daemon -- {TOOL_CALL_TEST} --ignored --exact --nocapture` catch:
+        tool_call, stderr, tool_call_status = $`python3 tools/test_environment.py cargo test --release -p muster-daemon --test daemon -- {TOOL_CALL_TEST} --ignored --exact --nocapture` catch:
             print_err(stderr.trim())
         print(tool_call.trim())
         if tool_call_status == 0 and not matches(tool_call, "test result: ok. 1 passed;", partial=true):
