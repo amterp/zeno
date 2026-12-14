@@ -187,6 +187,14 @@ public final class MusterWindow: NSObject {
   /// from a person moving it.
   private var placed: Placement?
 
+  /// Whether the window is changing space because the core asked. The reports made on the way
+  /// are not a person's, and do not end `placed`.
+  private var togglingToPlace = false
+
+  /// Whether the core's frame is being applied this instant, when the moves it causes are not
+  /// reported one by one.
+  private var placing = false
+
   /// Asks for the agent list's width while its edge is dragged, one request at a time: a drag
   /// reports a width per frame of motion, and each one ends in a file write.
   private lazy var sidebarWidths = LatestRequestSender<Void>(
@@ -441,8 +449,9 @@ public final class MusterWindow: NSObject {
     window.makeKeyAndOrderFront(nil)
     // Where it actually opened, rather than where it wished to. A first launch has no saved
     // rectangle at all and a restored one may have been fitted to a different display, so
-    // without this the core would hold neither until somebody moved the window.
-    reportFrame()
+    // without this the core would hold neither until somebody moved the window. Nobody moved
+    // it here, so a frame the workstation's daemon records for it stands.
+    reportFrame(opening: true)
     // After that report, so the rectangle the window comes back out to is on the record before
     // the space takes it. The delegate reports the full-screen itself.
     if restoring.fullScreen {
@@ -1318,8 +1327,9 @@ extension MusterWindow: NSWindowDelegate {
       return false
     }
     if !fullScreen { settledFrame = window.frame }
+    let bySystem = movedByNobody()
     speaking {
-      Core.setWindowFrameNow(rect: settledFrame, fullScreen: fullScreen)
+      Core.setWindowFrameNow(rect: settledFrame, fullScreen: fullScreen, bySystem: bySystem)
       Core.closeWindow()
     }
     Windows.remove(self)
@@ -1408,6 +1418,12 @@ extension MusterWindow: NSWindowDelegate {
 
   public func windowDidExitFullScreen(_ notification: Notification) {
     fullScreen = false
+    togglingToPlace = false
+    // AppKit brings the window out at the frame it had going in. One the core sent while it
+    // was full-screen could not be applied then, and is applied now.
+    if let placed, window.frame != placed.rect {
+      window.setFrame(placed.rect, display: true)
+    }
     reportFrame()
   }
 
@@ -1416,7 +1432,12 @@ extension MusterWindow: NSWindowDelegate {
   /// full-screen and come back into a space it never entered.
   public func windowDidFailToEnterFullScreen(_ window: NSWindow) {
     fullScreen = false
+    togglingToPlace = false
     reportFrame()
+  }
+
+  public func windowDidEnterFullScreen(_ notification: Notification) {
+    togglingToPlace = false
   }
 }
 
@@ -1426,32 +1447,52 @@ extension MusterWindow {
   /// Called from four delegate methods and from `show`, all of which are the same fact arriving
   /// by different doors. The sender behind it coalesces, so a drag costs one round trip at a
   /// time and always ends on the position the gesture finished at.
-  private func reportFrame() {
+  private func reportFrame(opening: Bool = false) {
+    if placing { return }
     if !fullScreen {
       settledFrame = window.frame
     }
+    let bySystem = movedByNobody() || opening
+    speaking { frames.send(rect: settledFrame, fullScreen: fullScreen, bySystem: bySystem) }
+  }
+
+  /// Whether the frame about to be reported is one nobody chose, and forgets where the core
+  /// put the window once it is somewhere else: a later return to that rectangle, or out of
+  /// full-screen onto it, is then a person's.
+  private func movedByNobody() -> Bool {
     let bySystem = Placement.bySystem(
       rect: settledFrame, fullScreen: fullScreen, placed: placed,
       rearranging: Displays.rearranging())
-    speaking { frames.send(rect: settledFrame, fullScreen: fullScreen, bySystem: bySystem) }
+    if let placed, !togglingToPlace,
+      settledFrame.map({ Placement(rect: $0, fullScreen: fullScreen) }) != placed
+    {
+      self.placed = nil
+    }
+    return bySystem
   }
 }
 
 extension MusterWindow: PlacedWindow {
   /// Puts the window where the workstation's daemon has it, already fitted to the displays.
   ///
-  /// The moves this causes are reported like any other, and `reportFrame` marks them as nobody's
-  /// doing because the window is where `placed` says. One report is sent here all the same: a
-  /// window already at that rectangle moves nowhere and would say nothing, and the core would
-  /// go on holding an older one for the arrangement file.
+  /// One report follows, marked as nobody's doing because the window is where `placed` says, so
+  /// the core has the platform's rectangle for the arrangement file. A window that is
+  /// full-screen keeps its space and takes the rectangle when it leaves.
   func place(at rect: NSRect, fullScreen wanted: Bool) {
-    placed = Placement(rect: rect, fullScreen: wanted)
+    var landed = rect
     if !fullScreen {
+      // Its own moves say nothing until the window is where it is going: AppKit may settle on
+      // a rectangle a little off the one asked for, and that one is where it was put.
+      placing = true
       window.setFrame(rect, display: true)
+      placing = false
+      landed = window.frame
     }
-    settledFrame = rect
+    placed = Placement(rect: landed, fullScreen: wanted)
+    settledFrame = landed
     if wanted != fullScreen {
       // The delegate reports the change of space once it has happened.
+      togglingToPlace = true
       window.toggleFullScreen(nil)
     } else {
       reportFrame()

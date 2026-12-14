@@ -1948,8 +1948,9 @@ Frames at the daemon are in logical points from the primary display's top left, 
 report; the arrangement file keeps the platform's own rectangle. The shell reports its displays, and the core fits
 a recorded frame onto the ones present before sending it to the shell (`placement`). The fit is never recorded, so
 a window pushed onto the laptop's screen while its monitor is unplugged goes back when the monitor does. For the
-same reason the shell marks a frame report nobody caused, its own applying of a frame or macOS rearranging windows
-within two seconds of a change of displays, and the core leaves the daemon's frame alone for those.
+same reason the shell marks a frame report nobody caused: a window opening, its own applying of a frame, or macOS
+rearranging windows within two seconds of a change of displays. The core leaves the daemon's frame alone for
+those, unless the daemon records none.
 
 Not everything has moved. Launch still reads the arrangement files and `tabs.toml`, before any daemon is attached,
 and those files are still written. The attached daemons, text sizes and removed panes are written to the daemon

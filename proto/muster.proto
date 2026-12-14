@@ -332,7 +332,8 @@ message SetWindowFrame {
   // rearranged the windows as a display came or went. The arrangement file takes `frame`, so
   // the next launch opens the window where it is, and the core takes `top_left` as where the
   // window now sits. The frame the workstation's daemon records for the window is not
-  // changed, and neither is whether it is full-screen.
+  // changed, unless it records none. Whether the window is full-screen is taken as in any
+  // report. A window opening says where it is this way: nobody moved it there.
   bool by_system = 4;
 }
 

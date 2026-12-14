@@ -61,6 +61,11 @@ const ANSWER_WITHIN: Duration = Duration::from_secs(10);
 /// How long the worker waits before asking again a daemon that is connected and did not answer.
 const AGAIN_AFTER: Duration = Duration::from_millis(250);
 
+/// The reason a daemon being replaced gives for refusing a request that changes anything
+/// (`HANDING_OVER` in the daemon's `session/handoff.rs`).
+const HANDING_OVER: &str =
+    "the daemon is handing its panes to a new one; ask the new one once it serves";
+
 /// [`FRAME_SETTLES_AFTER`] as a test set it.
 static FRAME_SETTLES: Mutex<Option<Duration>> = Mutex::new(None);
 
@@ -90,9 +95,14 @@ impl Placed {
         Placed { frame, display_id, shown_at: frame }
     }
 
-    /// Where a shell says its window is after a move nobody made. The recorded frame stays.
-    pub(super) fn sits_at(&mut self, shown_at: Option<Frame>) {
-        self.shown_at = shown_at;
+    /// Where a shell says its window is after a move nobody made. A recorded frame stays; a
+    /// window with none recorded takes this one, since somewhere is better than nowhere.
+    pub(super) fn sits_at(&mut self, shown_at: Option<Frame>, display_id: Option<String>) {
+        if self.frame.is_none() {
+            *self = Placed::reported(shown_at, display_id);
+        } else {
+            self.shown_at = shown_at;
+        }
     }
 }
 
@@ -122,6 +132,10 @@ pub(super) struct Sync {
     /// of these with no row now was dropped here and is forgotten at the daemon; a window the
     /// daemon holds that never was one is new, and is taken into the record.
     known: BTreeSet<WindowName>,
+    /// Whether the accounts have been taken since the daemon was first heard. Until then
+    /// `records` says nothing of the windows that are not open here, and a comparison with the
+    /// daemon's account would read each of them as dropped.
+    taken: bool,
     displays: Vec<Display>,
     queue: Arc<Queue>,
 }
@@ -431,6 +445,11 @@ fn send(queue: &Arc<Queue>, owed: &Owed) -> Sent {
         daemon_proto::Outcome::try_from(answer.outcome),
         Ok(daemon_proto::Outcome::Done | daemon_proto::Outcome::AlreadySo)
     );
+    if !taken && answer.reason == HANDING_OVER {
+        // Refused without being judged, and with no workspace: the daemon taking over is the
+        // one to ask. Dropping the request would undo the change at the next settle.
+        return Sent::Unanswered { connected: true };
+    }
     if !taken {
         log::warn(
             "workspace.refused",
@@ -552,7 +571,9 @@ pub(super) fn focused(session: &Session, window: &WindowName) {
 
 /// Owes the daemon whatever differs between the windows as noted and what it was last sent.
 pub(super) fn follow(session: &mut Session) {
-    owe_differences(session, false);
+    if session.workspace.taken {
+        owe_differences(session, false);
+    }
 }
 
 fn owe_differences(session: &mut Session, settling: bool) {
@@ -850,16 +871,21 @@ fn arrange(session: &mut Session) -> (bool, Vec<Event>) {
             ..said.presentation.clone()
         }
         .with_sidebar_width(said.presentation.sidebar_width);
-        let moved = said.presentation.frame != window.placed.frame
+        // A window the daemon has no frame for keeps the one its shell reported, which is then
+        // what the daemon is told.
+        let recorded = said.presentation.frame.or(window.placed.frame);
+        let moved = recorded != window.placed.frame
             || said.presentation.full_screen != window.presentation.full_screen;
         if chrome != window.presentation {
             window.presentation = chrome;
             events.push(publish::presentation_event(&name, &window.presentation));
         }
-        window.placed.display_id.clone_from(&said.display_id);
+        if said.presentation.frame.is_some() {
+            window.placed.display_id.clone_from(&said.display_id);
+        }
         if moved {
-            window.placed.frame = said.presentation.frame;
-            if let Some(frame) = said.presentation.frame {
+            window.placed.frame = recorded;
+            if let Some(frame) = recorded {
                 let fitted = placement(frame, &displays);
                 window.placed.shown_at = Some(fitted);
                 events.push(frame_event(&name, fitted, said.presentation.full_screen));
@@ -986,6 +1012,7 @@ fn take_account(session: &mut Session) {
             sync.records.insert(said.name.clone(), said.clone());
         }
     }
+    sync.taken = true;
     sync.known = rows;
     sync.known.extend(open.iter().cloned());
     sync.adopted = open;

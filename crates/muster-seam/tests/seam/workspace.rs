@@ -550,6 +550,144 @@ fn a_window_made_at_the_daemon_is_opened_here_and_kept_there() {
     assert!(settled.windows.iter().any(|held| held.window_id == "shelf"));
 }
 
+/// Until the windows have taken the daemon's account once, a change saved here is compared
+/// with nothing: the daemon's windows that are not open here must not read as dropped.
+#[test]
+fn a_change_saved_before_the_first_settle_forgets_none_of_the_daemons_windows() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let mut control = configured(&daemon);
+    let mut shelf = bare("shelf", false);
+    shelf.title = Some("kept".to_string());
+    change(&mut control, Ask::PutWindow(ask::PutWindow { window: Some(shelf) }));
+
+    // The display report is the first request owed, and holding it keeps the settle away.
+    let (relay, gate) = daemon.holding_requests_where(changes_the_workspace);
+    start(&daemon, &relay.muster_config());
+    report_displays(&[display("laptop", rect(0.0, 0.0, 1512.0, 982.0), true)]);
+    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow::default()))));
+    until("the window to open onto a tab", || showing_in("window-1").is_some(), String::new);
+    until("a request to be held", || gate.held() > 0, String::new);
+    report_frame("window-1", rect(5.0, 6.0, 640.0, 480.0), None);
+    gate.release_all();
+
+    until_workspace(&mut control, "the daemon to hold the window's tab", |workspace| {
+        !tabs_of(workspace, "window-1").is_empty()
+    });
+    let settled = quiet(&mut control);
+    assert_eq!(window(&settled, "shelf").title.as_deref(), Some("kept"));
+}
+
+/// A window says where it is as it opens. Nobody moved it there, so a frame the daemon
+/// already records for it stands, and a window the daemon records no frame for gets this one.
+#[test]
+fn a_window_opening_keeps_the_daemons_frame_and_gives_one_where_there_is_none() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    one_window(&daemon, &daemon.muster_config());
+    let mut control = daemon.connect();
+    until_workspace(&mut control, "the daemon to hold the first window", |workspace| {
+        !tabs_of(workspace, "window-1").is_empty()
+    });
+    quiet(&mut control);
+    let recorded = frame(2000.0, 200.0, 1200.0, 800.0);
+    let mut studio = bare("studio", false);
+    studio.presentation.as_mut().expect("its chrome").frame = Some(recorded);
+    change(&mut control, Ask::PutWindow(ask::PutWindow { window: Some(studio) }));
+    change(&mut control, Ask::PutWindow(ask::PutWindow { window: Some(bare("shed", false)) }));
+    quiet(&mut control);
+
+    for name in ["studio", "shed"] {
+        assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
+            state_path: arrangement(&daemon, name).to_string_lossy().into_owned(),
+            ..OpenWindow::default()
+        }))));
+        // The shell builds its window between opening it in the core and saying where it is.
+        std::thread::sleep(Duration::from_millis(20));
+        report_opening(name, rect(10.0, 20.0, 900.0, 600.0));
+    }
+
+    let settled = until_workspace(&mut control, "the daemon to hold a frame for both", |held| {
+        ["studio", "shed"].iter().all(|name| frame_of(held, name).is_some())
+    });
+    quiet(&mut control);
+    assert_eq!(frame_of(&settled, "studio"), Some(recorded), "the file's frame replaced it");
+    assert_eq!(frame_of(&settled, "shed"), Some(frame(10.0, 20.0, 900.0, 600.0)));
+}
+
+/// A frame reported as nobody's move still says truly whether the window is full-screen.
+#[test]
+fn leaving_full_screen_is_recorded_however_the_frame_is_reported() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    one_window(&daemon, &daemon.muster_config());
+    let at = rect(100.0, 120.0, 800.0, 600.0);
+    let report = |full_screen, by_system| {
+        assert_ok(&answer(&in_window(
+            "window-1",
+            request::Payload::SetWindowFrame(SetWindowFrame {
+                frame: Some(WindowFrame { rect: Some(at), full_screen }),
+                top_left: Some(at),
+                display_id: None,
+                by_system,
+            }),
+        )));
+    };
+    let full_screen = |workspace: &WorkspaceSnapshot| {
+        window(workspace, "window-1").presentation.as_ref().is_some_and(|chrome| chrome.full_screen)
+    };
+    let mut control = daemon.connect();
+    report(false, false);
+    report(true, false);
+    until_workspace(&mut control, "the daemon to record full-screen", full_screen);
+
+    report(false, true);
+    until_workspace(&mut control, "the daemon to record leaving it", |held| !full_screen(held));
+}
+
+/// A daemon handing its panes to a newer one refuses every change until the new one serves.
+/// A change a person makes meanwhile is kept for the new daemon, and the windows are not put
+/// back to what the old one held.
+#[test]
+fn a_change_made_while_the_daemon_hands_over_is_kept() {
+    let _turn = quiet_session();
+    let mut daemon = Daemon::start_with(
+        muster_harness::built_daemon(),
+        &[("MUSTER_DAEMON_HANDOFF_FAULT", "pause-before-ready")],
+    );
+    let (first, _second) = two_windows(&daemon, &daemon.muster_config());
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::CreateTab(CreateTab { take_focus: true, ..CreateTab::default() }),
+    )));
+    until("the window to hold a second tab", || listed("window-1").len() == 2, String::new);
+    let made = listed("window-1").into_iter().find(|tab| tab != &first).expect("the new tab");
+    let mut control = daemon.connect();
+    until_workspace(&mut control, "the daemon to show the new tab", |workspace| {
+        showing(workspace, "window-1") == Some(made.clone())
+    });
+    quiet(&mut control);
+    drop(control);
+
+    let replacing = daemon.start_replacing(None);
+    daemon.paused();
+    focus_tab("window-1", &first);
+    assert_ok(&answer(&in_window("window-2", request::Payload::CloseWindow(CloseWindow {}))));
+    // Long enough for the old daemon to refuse both and for a settle to have followed.
+    std::thread::sleep(Duration::from_millis(700));
+    let shows = showing_in("window-1");
+    let reopened = asked_to_open("window-2");
+    daemon.resume();
+    daemon.finish_replacing(replacing);
+
+    assert_eq!(shows, Some(first.clone()), "the switch was undone while the daemon handed over");
+    assert!(!reopened, "the window closed while the daemon handed over was asked for again");
+    let mut control = daemon.connect();
+    until_workspace(&mut control, "the new daemon to hold both changes", |workspace| {
+        showing(workspace, "window-1") == Some(first.clone()) && !window(workspace, "window-2").open
+    });
+}
+
 /// A window whose display is unplugged is brought onto one that is left, and goes back when
 /// the display does. The frame the daemon records for it is not touched by either move.
 #[test]
@@ -677,6 +815,19 @@ fn report_frame(window: &str, at: WindowRect, display: Option<&str>) {
             top_left: Some(at),
             display_id: display.map(ToString::to_string),
             by_system: false,
+        }),
+    )));
+}
+
+/// Says where a window opened, as a shell does once it has built it: a place nobody chose.
+fn report_opening(window: &str, at: WindowRect) {
+    assert_ok(&answer(&in_window(
+        window,
+        request::Payload::SetWindowFrame(SetWindowFrame {
+            frame: Some(WindowFrame { rect: Some(at), full_screen: false }),
+            top_left: Some(at),
+            display_id: None,
+            by_system: true,
         }),
     )));
 }
@@ -903,6 +1054,18 @@ fn keyboard_pane(workspace: &WorkspaceSnapshot, tab: &str) -> Option<String> {
         .find(|region| region.keyboard)?
         .pane
         .clone()
+}
+
+/// A connection to a daemon told to keep a workspace, before any window has attached to it.
+fn configured(daemon: &Daemon) -> Control {
+    let mut control = daemon.connect();
+    let links = session_request::Request::SetMachineLinks(daemon_proto::SetMachineLinks::default());
+    assert_eq!(control.ask(session(links)).outcome(), daemon_proto::Outcome::Done);
+    control
+}
+
+fn frame_of(workspace: &WorkspaceSnapshot, name: &str) -> Option<wire::Frame> {
+    window(workspace, name).presentation.as_ref().and_then(|chrome| chrome.frame)
 }
 
 /// A window with no tabs, as something other than this app would add one.
