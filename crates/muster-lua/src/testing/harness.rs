@@ -6,7 +6,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::Duration;
 
-use muster_verbs::{Ending, GuardWord, Reason, Step};
+use muster_verbs::{Detail, Ending, GuardWord, Reason, Step};
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
@@ -31,13 +31,17 @@ pub enum Finishing {
     Submission(u64),
 }
 
-/// An ending as a test writes it: the outcome, and whichever of the reason, the guard that
-/// failed and the step it gives. A guard alone is refused for the reason `guard`.
+/// An ending as a test writes it: the outcome, whichever of the reason, the guard that failed and
+/// the step it gives, and optional detail fields (`pane`, `callsign`, `revision`) on a `done`
+/// ending. A guard alone is refused for the reason `guard`.
 pub(super) fn ending(
     outcome: &str,
     reason: Option<&str>,
     guard: Option<&str>,
     step: Option<&str>,
+    pane: Option<&str>,
+    callsign: Option<&str>,
+    revision: Option<u64>,
 ) -> Result<Ending, String> {
     fn word<T: Copy>(
         what: &str,
@@ -59,7 +63,28 @@ pub(super) fn ending(
     let reason = word("a reason", reason, Reason::parse, Reason::ALL, Reason::as_str)?
         .or(guard.map(|_| Reason::Guard));
     let step = word("a step", step, Step::parse, Step::ALL, Step::as_str)?.unwrap_or(Step::Line);
-    Ok(Ending { outcome, reason, guard, step, already: false, detail: None })
+    let detail = match (pane, callsign, revision) {
+        (None, None, None) => None,
+        _ if outcome != Ended::Done => {
+            return Err(
+                "t.finish: `pane`, `callsign` and `revision` are only valid on a `done` ending"
+                    .to_string(),
+            );
+        }
+        (Some(pane), Some(callsign), Some(revision)) => Some(Detail::MadeCanvas {
+            pane: pane.to_string(),
+            callsign: callsign.to_string(),
+            revision,
+        }),
+        (Some(pane), Some(callsign), None) => {
+            Some(Detail::Made { pane: pane.to_string(), callsign: callsign.to_string() })
+        }
+        (None, None, Some(revision)) => Some(Detail::CanvasWritten { revision }),
+        (Some(_), None, _) | (None, Some(_), _) => {
+            return Err("t.finish: `pane` and `callsign` must be given together".to_string());
+        }
+    };
+    Ok(Ending { outcome, reason, guard, step, already: false, detail })
 }
 
 #[derive(Debug)]

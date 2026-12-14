@@ -158,7 +158,7 @@ const TEST_FUNCTIONS: &[Item] = items![
     V01 "t.intents" "()" "Everything it asked for since the last assertion, which counts as asserting on it.";
     V02 "t.calls" "()" "Count calls that reached the daemon, including refusals and answers from existing bindings.";
     V02 "t.refuse" "([reason])" "Refuse calls that would begin a try. Omit reason to clear the refusal.";
-    V02 "t.finish" "(which, outcome, [why])" "End a try, which delivers `intent.ended`. `which` is an operation's name, a `submission` number, or the table `t.expect_intent` returned. `why` is a reason, or a table of `reason`, `guard` and `step`: `t.finish(asked, \"refused\", { guard = \"session\" })`. A try that was never sent, because its machine's link is down, cannot be finished. One that ended `no_answer` delivers no event: its late ending is read with `pane:intent`.";
+    V02 "t.finish" "(which, outcome, [why])" "End a try, which delivers `intent.ended`. `which` is an operation's name, a `submission` number, or the table `t.expect_intent` returned. `why` is a reason, or a table of `reason`, `guard`, `step`, and (on a `done` ending, since 0.5) `pane`, `callsign` and `revision`: `t.finish(asked, \"refused\", { guard = \"session\" })`, `t.finish(asked, \"done\", { pane = \"p2\", callsign = \"otter\" })`. A try that was never sent, because its machine's link is down, cannot be finished. One that ended `no_answer` delivers no event: its late ending is read with `pane:intent`.";
     V01 "t.posted" "()" "What the plugin posted, published, drew, emitted and logged.";
     V01 "t.records" "()" "What the plugin posted, published, drew, emitted and logged.";
     V01 "t.decorations" "(pane)" "What the plugin posted, published, drew, emitted and logged.";

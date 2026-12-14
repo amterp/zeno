@@ -838,22 +838,58 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
                 }
             };
             let why = match &why {
-                Value::String(reason) => {
-                    JsonMap::from_iter([("reason".to_string(), Json::from(reason.to_str()?.to_string()))])
-                }
+                Value::String(reason) => JsonMap::from_iter([(
+                    "reason".to_string(),
+                    Json::from(reason.to_str()?.to_string()),
+                )]),
                 other => fields(lua, "t.finish", other)?,
             };
-            if let Some(unknown) =
-                why.keys().find(|key| !["reason", "guard", "step"].contains(&key.as_str()))
-            {
+            if let Some(unknown) = why.keys().find(|key| {
+                !["reason", "guard", "step", "pane", "callsign", "revision"].contains(&key.as_str())
+            }) {
                 return Err(failed(
                     lua,
-                    format!("t.finish: `{unknown}` is not a field. The fields are reason, guard and step"),
+                    format!(
+                        "t.finish: `{unknown}` is not a field. The fields are reason, guard, \
+                         step, pane, callsign and revision"
+                    ),
                 ));
             }
             let word = |key: &str| why.get(key).and_then(Json::as_str);
-            let ending = ending(&outcome, word("reason"), word("guard"), word("step"))
-                .map_err(|error| failed(lua, error))?;
+            let text_field = |key: &str| -> mlua::Result<Option<&str>> {
+                match why.get(key) {
+                    None => Ok(None),
+                    Some(Json::String(text)) => Ok(Some(text.as_str())),
+                    Some(_) => Err(failed(lua, format!("t.finish: `{key}` must be a string"))),
+                }
+            };
+            let pane = text_field("pane")?;
+            let callsign = text_field("callsign")?;
+            let revision = match why.get("revision") {
+                None => None,
+                Some(Json::Number(number)) => match number.as_u64() {
+                    Some(revision) => Some(revision),
+                    None => {
+                        return Err(failed(
+                            lua,
+                            "t.finish: `revision` must be a non-negative integer",
+                        ));
+                    }
+                },
+                Some(_) => {
+                    return Err(failed(lua, "t.finish: `revision` must be a non-negative integer"));
+                }
+            };
+            let ending = ending(
+                &outcome,
+                word("reason"),
+                word("guard"),
+                word("step"),
+                pane,
+                callsign,
+                revision,
+            )
+            .map_err(|error| failed(lua, error))?;
             with(lua, &this, |harness| harness.finish(&which, ending))
         })?,
     )?;

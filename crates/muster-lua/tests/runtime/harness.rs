@@ -440,3 +440,67 @@ fn an_ending_a_test_gives_is_checked_against_the_words_there_are() {
     assert!(!report.passed());
     assert!(report.render().contains("`lost` is not an outcome"), "{}", report.render());
 }
+
+#[test]
+fn t_finish_carries_pane_callsign_and_revision_details_and_validates_them() {
+    let plugin = r#"
+        muster.action("spawn_and_write", { title = "Spawn", pane = "required" }, function(ctx)
+          local made = muster.pane.new{ operation = "mk", helper_of = ctx.pane, await = true }
+          local opened = muster.canvas.open{ operation = "cv", kind = "markdown", body = "hi",
+            beside = ctx.pane, await = true }
+          local wrote = muster.canvas.write(opened.pane, { operation = "wr", kind = "markdown",
+            body = "next", await = true })
+          return table.concat({
+            made.pane, made.callsign,
+            opened.pane, opened.callsign, tostring(opened.revision),
+            tostring(wrote.revision),
+          }, "|")
+        end)
+    "#;
+    let report = run(
+        "0.5",
+        plugin,
+        r#"
+        t.case("details reach awaited intents and intent.ended", function()
+          local otter = t.pane{ callsign = "otter" }
+          local first = t.run_action("spawn_and_write", {}, { pane = otter })
+          t.eq(first.waits, true)
+          local mk = t.expect_intent{ intent = "new", operation = "mk" }
+          t.finish(mk, "done", { pane = "p2", callsign = "heron" })
+          local cv = t.expect_intent{ intent = "canvas_open", operation = "cv" }
+          t.finish(cv, "done", { pane = "c1", callsign = "wren", revision = 1 })
+          local wr = t.expect_intent{ intent = "canvas_write", operation = "wr" }
+          t.finish(wr, "done", { revision = 3 })
+          local ran = t.resumed()
+          t.eq(ran.stdout, "p2|heron|c1|wren|1|3")
+        end)
+
+        t.case("detail validation rejects mismatched or mistyped fields", function()
+          local otter = t.pane{ callsign = "otter" }
+          t.run_action("spawn_and_write", {}, { pane = otter })
+          local mk = t.expect_intent{ intent = "new", operation = "mk" }
+
+          local ok, why = pcall(t.finish, mk, "refused", { pane = "p2", callsign = "heron" })
+          assert(not ok and why:find("only valid on a `done` ending", 1, true), why)
+
+          ok, why = pcall(t.finish, mk, "done", { pane = "p2" })
+          assert(not ok and why:find("must be given together", 1, true), why)
+
+          ok, why = pcall(t.finish, mk, "done", { callsign = "heron" })
+          assert(not ok and why:find("must be given together", 1, true), why)
+
+          ok, why = pcall(t.finish, mk, "done", { pane = 7, callsign = "heron" })
+          assert(not ok and why:find("`pane` must be a string", 1, true), why)
+
+          ok, why = pcall(t.finish, mk, "done", { revision = -1 })
+          assert(not ok and why:find("non-negative integer", 1, true), why)
+
+          ok, why = pcall(t.finish, mk, "done", { revision = 1.5 })
+          assert(not ok and why:find("non-negative integer", 1, true), why)
+
+          t.finish(mk, "done", { pane = "p2", callsign = "heron" })
+        end)
+        "#,
+    );
+    assert!(report.passed(), "{}", report.render());
+}
