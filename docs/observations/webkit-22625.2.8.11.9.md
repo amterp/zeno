@@ -3,7 +3,8 @@
 Measured on 2026-12-13, on macOS 27.2.1 (26B131) and WebKit 22625.2.8.11.9, with
 `Tests/MusterMacTests/CanvasWebKitTests.swift`. Each test there loads a page in the shipped
 `WKCanvasBrowser` with no window and repeats its row below in the Swift suite, so there are no
-separate transcripts. Listeners and the one HTTP server were on 127.0.0.1. The earlier file,
+separate transcripts. Sections 9 to 11 were measured the next day. Listeners and the one HTTP
+server were on 127.0.0.1. The earlier file,
 [webkit-21624.1.16.11.4.md](webkit-21624.1.16.11.4.md), covers pages loaded from a string.
 
 ## 1. A page served from `muster-canvas://<pane-id>/`
@@ -70,7 +71,7 @@ the shell's click script is for, but these clicks never reach a listener on the 
 |---|---|
 | a script calls `click()` on an `<a>` that is not in the document | the event has no path to the window |
 | a link in a closed shadow root, clicked by a script or a person; with scripts off, one in `<template shadowrootmode="closed">` | the event's path hides the link |
-| a link clicked after `document.open()`, or after `document.write()` once the page has loaded | reopening removes every listener on the window, in every script world |
+| a link clicked after `document.open()`, or after `document.write()` once the page has loaded | reopening removes every listener on the window, in every script world; the shell's script puts its own back when WebKit runs it again (section 9) |
 
 Each gave one accepted connection on a loopback listener in three runs of three, with the data
 store `WKWebsiteDataStore.nonPersistent()`. The first two rows gave the same at the commit before
@@ -151,3 +152,34 @@ listener the test starts, in a web view whose configuration has
   download, and whether one would pass a navigation decision, was not measured.
 - Whether a script's `a.click()` on a link arrives as `linkActivated`. The shell does not rely
   on it: a URL canvas's page opens no link of another scheme, whoever clicked.
+
+## 9. A document the page reopens
+
+A page reopens its document with `document.open()`, or by calling `document.write()` once the
+document has loaded. The window and both script worlds' globals stay as they were.
+
+| Question | Measured | Test |
+|---|---|---|
+| The listeners on `window` | removed, in the page's world and in the shell's | `reopenedDocumentKeepsItsListeners` |
+| The document-start user scripts | run again, each in its own world, with that world's globals from the first run still set | `scriptErrorsAreReportedAfterReopening` |
+| The same when the page calls an `open` and a `write` it took from an empty frame's document | the scripts run again in the page's document all the same | `documentReopenedThroughAFrameKeepsItsListeners` |
+
+A user script therefore has to run twice without failing. One that declares a top-level `const`,
+or redefines a property it made unchangeable, throws on its second run, and the throw arrives at
+the window as the page's own `Script error.`. A second set of listeners makes every later event
+arrive twice.
+
+`documentReopenedThroughAFrameKeepsItsListeners` fails when the shell's document script does
+nothing on its second run, which is how the re-run was told apart from the shell's own signal on
+`visualViewport` (section 5): a borrowed `open` never sends that signal.
+
+## 11. Script failures as a page's window sees them
+
+| Question | Measured | Test |
+|---|---|---|
+| `isTrusted` on an `error` event WebKit raised for an uncaught exception | true | `webKitsOwnRejectionEventsAreUntrusted` |
+| `isTrusted` on an `unhandledrejection` event WebKit raised | false, so it cannot be told from one a script dispatched | `webKitsOwnRejectionEventsAreUntrusted` |
+| An exception a built-in throws when a script calls it at its top level, as `JSON.parse("{")` alone in a `<script>` | the event's message is `Script error.`, with no line, as for a script from another origin | `scriptErrorsAreReported` |
+| The same built-in called from inside a function of the script | the real message and line | `scriptErrorsAreReported` |
+| A script in the document that does not parse | an `error` event whose `error` is a `SyntaxError` with no stack | `scriptErrorsAreReported` |
+| A script the page adds to itself that does not parse | the same, with the adding script's stack | `scriptErrorsAreReported` |

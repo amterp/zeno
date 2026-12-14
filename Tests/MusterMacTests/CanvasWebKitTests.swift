@@ -291,6 +291,32 @@ struct CanvasWebKitTests {
     #expect(canvas.seen.refused.isEmpty)
   }
 
+  /// An empty frame's `open` and `write` are not the ones the page-hardening script wrapped, so
+  /// nothing signals Muster's world. Its listeners come back because WebKit runs the document
+  /// script again in the reopened document.
+  @Test("an offline page that reopens its document with a frame's open keeps its link clicks")
+  func documentReopenedThroughAFrameKeepsItsListeners() async throws {
+    let canvas = try await LoadedCanvas(html: "<p>Before</p>", scripts: true)
+    defer { canvas.close() }
+    _ = try await canvas.webView.callAsyncJavaScript(
+      """
+      const frame = document.body.appendChild(document.createElement("iframe"));
+      const open = frame.contentDocument.open, write = frame.contentDocument.write;
+      const close = frame.contentDocument.close;
+      open.call(document);
+      write.call(document, '<a id="link" href="http://127.0.0.1:9/link">Link</a>');
+      close.call(document);
+      window.addEventListener("click", event => {
+        document.documentElement.dataset.prevented = String(event.defaultPrevented);
+      });
+      document.getElementById("link").click();
+      """, arguments: [:], in: nil, contentWorld: .page)
+    #expect(try await canvas.read("document.documentElement.dataset.prevented") == "true")
+    // The frame's own first document, which the shell is asked about and refuses. The frame
+    // has it regardless.
+    #expect(canvas.seen.refused == ["about:blank"])
+  }
+
   @Test("only an unrestricted page routes links within its own origin itself")
   func ownLinksAreThePagesOnlyWhenUnrestricted() async throws {
     let html = """
@@ -800,6 +826,31 @@ struct CanvasWebKitTests {
     #expect(canvas.failures.all.map(\.message) == ["Error: last"])
     // The page's own world has no way to say a script failed but to fail.
     #expect(try await canvas.read("document.documentElement.dataset.handler") == "undefined")
+  }
+
+  /// Why the collector takes every `unhandledrejection` while it takes only a trusted `error`:
+  /// WebKit 22625 marks the first as untrusted even when it raised the event itself.
+  @Test("WebKit marks its own error events as trusted and its own rejection events as not")
+  func webKitsOwnRejectionEventsAreUntrusted() async throws {
+    let canvas = try await LoadedCanvas(
+      html: """
+        <!doctype html>
+        <script>
+        const seen = document.documentElement.dataset;
+        window.addEventListener("error", event => { seen.error = String(event.isTrusted); });
+        window.addEventListener("unhandledrejection", event => {
+          seen.rejection = String(event.isTrusted);
+        });
+        Promise.reject(new Error("nothing handles this"));
+        throw new Error("nothing catches this");
+        </script>
+        """, row: .unrestricted)
+    defer { canvas.close() }
+    try await eventually("both events") {
+      (try? await canvas.read("document.documentElement.dataset.rejection")) != nil
+    }
+    #expect(try await canvas.read("document.documentElement.dataset.error") == "true")
+    #expect(try await canvas.read("document.documentElement.dataset.rejection") == "false")
   }
 
   @Test("a page whose scripts are off, or that Muster built itself, reports nothing")
