@@ -1,3 +1,5 @@
+local EXEC_TIMEOUT_MS = 300000
+
 return function(watches, notify)
   local recorded_at_load = {}
   for id, watch in pairs(watches) do
@@ -17,15 +19,20 @@ return function(watches, notify)
       cwd = action.cwd,
       env = { MUSTER_WATCH_ID = id, MUSTER_WATCH_EVENT = ev.data.event },
       max_output_bytes = 0,
+      timeout_ms = EXEC_TIMEOUT_MS,
       on_exit = function(result)
         if result.ok then return end
-        local reason = result.exit_code and "exited with status " .. result.exit_code
+        local reason = result.timed_out and "timed out"
+          or result.exit_code and "exited with status " .. result.exit_code
           or result.signal and "exited on signal " .. result.signal
-          or result.timed_out and "timed out" or "could not run"
+          or "could not run"
         failed(watch, ev.key, reason)
       end,
     })
-    if not admitted.ok then failed(watch, ev.key, "could not start") end
+    if not admitted.ok then
+      local reason = admitted.reason == "exec_limit" and "could not start (exec limit reached)" or "could not start"
+      failed(watch, ev.key, reason)
+    end
   end)
 
   return function(watch, event, number)

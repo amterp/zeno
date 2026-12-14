@@ -67,12 +67,14 @@ Choose one or more explicit delivery options to replace the implicit wake.
   ran `add`, with the daemon's login-shell environment. The program receives `MUSTER_WATCH_ID`
   and `MUSTER_WATCH_EVENT`. The event is `matched` for a one-shot match or `output` for a
   delivered stream batch. If the program fails, the banner gives the watch ID and the exit
-  status or failure. `list` and `show` say whether an action is configured.
+  status or failure. Actions use the plugin's exec slots and can run for up to five minutes.
+  A full set of exec slots raises a launch failure. `list` and `show` say whether an action
+  is configured.
 
 Outside a pane, or with `--detached`, specify a delivery option and either `--timeout DURATION`
 or `--forever`. A timeout or unsatisfiable condition sends a wake or banner. With a command as
-the sole delivery option, a timeout or failure raises a banner. Commands run on matches and
-delivered stream batches.
+the sole delivery option, a watch that ends without a one-shot match raises a banner. Commands
+run on matches and delivered stream batches.
 
 Pane, PID, file and polling conditions survive daemon replacement, along with the configured
 delivery options. A stream with an open pipe ends at replacement and sends a notice through

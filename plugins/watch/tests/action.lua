@@ -21,10 +21,31 @@ t.case("a detached trigger action keeps argv and cwd through handoff", function(
   t.advance("2s")
   t.eq(t.exec_requests(), { {
     argv = argv, cwd = "/work", env = { MUSTER_WATCH_ID = "w_1", MUSTER_WATCH_EVENT = "matched" },
+    timeout_ms = 300000,
   } })
   t.expect_no_intent()
   t.handoff()
   t.advance("10s")
+  t.eq(#t.exec_requests(), 1)
+  t.expect_no_intent()
+end)
+
+t.case("an action timeout reports the deadline even if exec killed the child", function()
+  t.exec_fixture{ at = "5m", timed_out = true, signal = 9 }
+  t.eq(t.run_command("watch add --pid 123 --forever -- program").exit, 0)
+  t.advance("30s")
+  t.expect_no_intent()
+  t.advance("270s")
+  local banner = t.expect_intent{ intent = "post", to = { "@human" } }
+  t.eq(banner.body, "watch w_1 action timed out")
+end)
+
+t.case("an exec admission refusal raises a banner without retrying", function()
+  t.eq(t.run_command("watch add --pid 123 --forever -- program").exit, 0)
+  t.advance("0s")
+  local banner = t.expect_intent{ intent = "post", to = { "@human" } }
+  t.eq(banner.body, "watch w_1 action could not start")
+  t.handoff()
   t.eq(#t.exec_requests(), 1)
   t.expect_no_intent()
 end)
@@ -74,4 +95,23 @@ t.case("a successful polling check can wait for a file before launching an actio
   local requests = t.exec_requests()
   t.eq(#requests, 3)
   t.eq(requests[3].argv, { "program" })
+end)
+
+t.case("a command-only stream keeps its final notice and expires after handoff", function()
+  t.config{ max_total = 1 }
+  t.spawn_fixture{ { stdout = "first\n" }, { at = "1s", exit_code = 0 } }
+  t.exec_fixture{}
+  local ran = t.run_command("watch add --cmd checker --on-line --forever -- program")
+  assert(ran.waits, ran.stderr)
+  t.eq(t.resumed().exit, 0)
+  t.advance("1s")
+  t.eq(t.exec_requests()[1].env.MUSTER_WATCH_EVENT, "output")
+  t.expect_no_intent()
+  t.handoff()
+  t.advance("4500ms")
+  local banner = t.expect_intent{ intent = "post", to = { "@human" } }
+  t.eq(banner.body, "watch w_1 exited with status 0")
+  t.eq(#t.exec_requests(), 1)
+  t.advance("1h")
+  t.eq(t.run_command("watch show w_1").exit, 1)
 end)

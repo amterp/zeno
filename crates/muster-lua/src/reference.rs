@@ -155,7 +155,7 @@ const TEST_FUNCTIONS: &[Item] = items![
     V05 "t.pid_fixture" "(pid, start_time_ns, [exit_after])" "Make a process available to `muster.proc.watch_pid` with the given start time and an optional duration until it exits.";
     V05 "t.file_fixture" "(path, [content])" "Write bytes to the fake filesystem, creating parents. Omit content to remove the file.";
     V05 "t.exec_fixture" "(result)" "Queue a result for the next exec. Fields are at, exit_code, signal, stdout, stderr and timed_out. An otherwise empty result exits zero.";
-    V05 "t.exec_requests" "()" "Read the fake host's exec requests in arrival order, each with argv, cwd and env.";
+    V05 "t.exec_requests" "()" "Read the fake host's exec requests in arrival order, each with argv, cwd, env and timeout_ms.";
     V01 "t.run_command" "(argv, [{ pane, cwd }])" "Run a command as typed after `muster`: a string, or a list of words. Returns `{ waits = true }` when the handler waits on an intent.";
     V01 "t.fail_saves" "(failing)" "Make saving the store fail, as a full disk does.";
     V01 "t.now_ms" "()" "The fake clock's time.";

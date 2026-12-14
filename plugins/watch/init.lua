@@ -147,7 +147,7 @@ end
 
 local function delivers(watch, delivery)
   return watch[delivery.enabled] or (delivery.enabled == "notify" and watch.action and not watch.wake
-    and (watch.state == "failed" or watch.state == "timed_out"))
+    and not watch.triggered)
 end
 
 local function terminal_post(watch, body)
@@ -787,7 +787,7 @@ local function boot(how)
       end
     else
       local at_ms = watch.retain_until_ms
-        or (watch.notice_sent or watch.notice_body) and watch.ended_at_ms + RETENTION_MS
+        or (watch.notice_sent or watch.notice_body or not notice_pending(watch)) and watch.ended_at_ms + RETENTION_MS
       if at_ms then retain_until(watch, at_ms) end
       if watches[watch.id] and watch.triggered then run_action(watch, "matched", 1) end
       if watches[watch.id] and notice_pending(watch) then

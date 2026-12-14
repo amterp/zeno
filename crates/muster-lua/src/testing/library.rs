@@ -723,9 +723,15 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
         "exec_requests",
         lua.create_function(move |lua, ()| {
             let requests = with(lua, &this, |harness| Ok(harness.exec_requests()))?;
-            let requests = requests.into_iter().map(|(_, request)| {
-                serde_json::json!({ "argv": request.argv, "cwd": request.cwd, "env": request.env })
-            }).collect();
+            let requests = requests
+                .into_iter()
+                .map(|(_, request)| {
+                    serde_json::json!({
+                        "argv": request.argv, "cwd": request.cwd, "env": request.env,
+                        "timeout_ms": request.timeout.as_millis(),
+                    })
+                })
+                .collect();
             json_to_lua(lua, &Json::Array(requests))
         })?,
     )?;
