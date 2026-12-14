@@ -993,17 +993,18 @@ pub(crate) fn forward_link_port(
         state.daemon_socket(daemon).ok_or("the pane's SSH link is no longer attached")?
     };
     let target = link_target(daemon, pane, host, port);
-    let forward = if answered_here(port) {
-        machine_links::prepare_forward(daemon, pane, socket, target, 0)?
-    } else {
+    let prepare = || {
+        if answered_here(port) {
+            return machine_links::prepare_forward(daemon, pane, socket, target, 0);
+        }
         machine_links::prepare_forward(daemon, pane, socket.clone(), target, port)
-            .or_else(|_| machine_links::prepare_forward(daemon, pane, socket, target, 0))?
+            .or_else(|_| machine_links::prepare_forward(daemon, pane, socket, target, 0))
     };
-    let forward = kept_while_pane_open(daemon, pane, forward)?;
-    if used_by == ForwardUse::Browser {
-        machine_links::opened_in_a_browser(&forward);
-    }
-    Ok(forward.local_port)
+    let forward = match used_by {
+        ForwardUse::Browser => machine_links::for_a_browser(prepare)?,
+        ForwardUse::Page => prepare()?,
+    };
+    Ok(kept_while_pane_open(daemon, pane, forward)?.local_port)
 }
 
 /// `forward`, made for `pane`, if the pane is still open. Its close releases the forwards made
@@ -1101,7 +1102,7 @@ pub(crate) fn machine_link(
 
 /// Removes a forward this window made for a pane's port and could not use.
 pub(crate) fn remove_forward(id: &str) {
-    if let Err(why) = machine_links::remove_forward(id.to_string()) {
+    if let Err(why) = machine_links::remove_forward(id) {
         log::warn(
             "forward.release_failed",
             fields! {

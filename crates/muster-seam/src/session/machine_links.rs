@@ -1,5 +1,6 @@
 //! Gives the local daemon the app's SSH configuration and attaches to the forwards it owns.
 
+use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::io::{self, Read};
 use std::os::unix::net::UnixStream;
@@ -114,6 +115,7 @@ pub(super) fn configure(daemons: &[Daemon], sync_harnesses: bool, retry_refused:
 pub(super) fn reset() {
     let _ = take_coordinator();
     remember_in(None);
+    poison::lock(&IN_A_BROWSER, "forwards in a browser").clear();
 }
 
 pub(super) fn take_coordinator() -> Option<PathBuf> {
@@ -484,10 +486,19 @@ pub(crate) enum ForwardUse {
 }
 
 /// The ids of the forwards a browser was sent to.
+///
+/// Locked while a forward is made or shared for a browser, and while forwards are listed and
+/// removed, so that a page's forward a click has just shared is never taken for the page's alone.
 static IN_A_BROWSER: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
-pub(super) fn opened_in_a_browser(forward: &PanePortForward) {
-    poison::lock(&IN_A_BROWSER, "forwards in a browser").insert(forward.id.clone());
+/// The forward `prepare` makes or shares, remembered as one a browser is sent to.
+pub(super) fn for_a_browser(
+    prepare: impl FnOnce() -> Result<PanePortForward, String>,
+) -> Result<PanePortForward, String> {
+    let mut in_a_browser = poison::lock(&IN_A_BROWSER, "forwards in a browser");
+    let forward = prepare()?;
+    in_a_browser.insert(forward.id.clone());
+    Ok(forward)
 }
 
 /// Removes the forwards opened for panes of `daemon` that `gone` says have closed, on a thread of
@@ -548,18 +559,33 @@ fn release_now(
     uses: &[ForwardUse],
 ) -> Result<(), String> {
     let Ok(coordinator) = coordinator() else { return Ok(()) };
-    let (mut stream, _) = connect(&coordinator)?;
-    let list = proto::forward_request::Action::List(proto::forward_request::List {
-        machine: Some(daemon.to_string()),
-    });
-    let answer = ask(&mut stream, Asked::Forward(proto::ForwardRequest { action: Some(list) }))?;
-    let Some(proto::answer::Detail::Forwards(forwards)) = answer.detail else {
-        return Err(answer.reason);
+    let (stream, _) = connect(&coordinator)?;
+    // Both the listing and the removals ask on it.
+    let stream = RefCell::new(stream);
+    let list = || {
+        let list = proto::forward_request::Action::List(proto::forward_request::List {
+            machine: Some(daemon.to_string()),
+        });
+        let asked = Asked::Forward(proto::ForwardRequest { action: Some(list) });
+        let answer = ask(&mut stream.borrow_mut(), asked)?;
+        match answer.detail {
+            Some(proto::answer::Detail::Forwards(forwards)) => Ok(forwards.entries),
+            _ => Err(answer.reason),
+        }
     };
-    let in_a_browser = poison::lock(&IN_A_BROWSER, "forwards in a browser").clone();
-    for id in released(&forwards.entries, gone, &in_a_browser, uses) {
-        remove_on(&mut stream, id.clone())?;
-        poison::lock(&IN_A_BROWSER, "forwards in a browser").remove(&id);
+    release_listed(list, |id| remove_on(&mut stream.borrow_mut(), id), gone, uses)
+}
+
+fn release_listed(
+    list: impl FnOnce() -> Result<Vec<proto::ForwardEntry>, String>,
+    remove: impl Fn(String) -> Result<(), String>,
+    gone: &dyn Fn(&PaneId) -> bool,
+    uses: &[ForwardUse],
+) -> Result<(), String> {
+    let mut in_a_browser = poison::lock(&IN_A_BROWSER, "forwards in a browser");
+    for id in released(&list()?, gone, &in_a_browser, uses) {
+        remove(id.clone())?;
+        in_a_browser.remove(&id);
     }
     Ok(())
 }
@@ -591,9 +617,11 @@ fn released(
 
 /// Removes the forward `id`, which this window made a moment ago for a browser it then could not
 /// open.
-pub(super) fn remove_forward(id: String) -> Result<(), String> {
+pub(super) fn remove_forward(id: &str) -> Result<(), String> {
     let (mut stream, _) = connect(&coordinator()?)?;
-    remove_on(&mut stream, id)
+    remove_on(&mut stream, id.to_string())?;
+    poison::lock(&IN_A_BROWSER, "forwards in a browser").remove(id);
+    Ok(())
 }
 
 fn remove_on(stream: &mut UnixStream, id: String) -> Result<(), String> {
@@ -680,6 +708,45 @@ mod tests {
         let closed =
             released(&entries, &canvas, &in_a_browser, &[ForwardUse::Page, ForwardUse::Browser]);
         assert_eq!(closed, ["page", "link"]);
+    }
+
+    /// The release is asked for while the click is being answered with the page's own forward.
+    #[test]
+    fn a_click_sharing_a_pages_forward_keeps_it_from_the_pages_release() {
+        let _turn = crate::testing::fresh_session();
+        let (preparing, prepared) = std::sync::mpsc::channel();
+        let (removing, removed) = std::sync::mpsc::channel();
+        let page = || proto::ForwardEntry {
+            id: "shared".into(),
+            spec: Some(proto::ForwardSpec {
+                opened_for_pane: Some("canvas".into()),
+                ..proto::ForwardSpec::default()
+            }),
+            ..proto::ForwardEntry::default()
+        };
+        std::thread::scope(|scope| {
+            let removing = removing.clone();
+            scope.spawn(move || {
+                prepared.recv().unwrap();
+                let remove = |id| removing.send(id).map_err(|error| error.to_string());
+                release_listed(|| Ok(vec![page()]), remove, &|_| true, &[ForwardUse::Page])
+                    .unwrap();
+            });
+            for_a_browser(|| {
+                preparing.send(()).unwrap();
+                let taken = removed.recv_timeout(Duration::from_millis(300));
+                assert!(taken.is_err(), "the forward was removed as the click shared it");
+                Ok(PanePortForward { id: "shared".into(), local_port: 1, made: None })
+            })
+            .unwrap();
+        });
+        assert!(removed.try_recv().is_err(), "the page's release removed the browser's forward");
+
+        let remove = |id| removing.send(id).map_err(|error| error.to_string());
+        let every_use = [ForwardUse::Page, ForwardUse::Browser];
+        release_listed(|| Ok(vec![page()]), remove, &|_| true, &every_use).unwrap();
+        assert_eq!(removed.try_recv().as_deref(), Ok("shared"));
+        assert!(!poison::lock(&IN_A_BROWSER, "forwards in a browser").contains("shared"));
     }
 
     #[test]
