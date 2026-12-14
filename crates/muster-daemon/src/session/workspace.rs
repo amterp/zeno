@@ -506,9 +506,7 @@ fn answer(shared: &Arc<Shared>, base_rev: Option<u64>, ask: Ask) -> (Reply, bool
 
 #[cfg(test)]
 mod tests {
-    use crate::workspace::Endpoint;
-
-    use muster_core::composition::{Daemon, FontSizes};
+    use muster_core::composition::{Daemon, Endpoint, FontSizes};
 
     use super::super::tests::{scratch, session};
     use super::*;

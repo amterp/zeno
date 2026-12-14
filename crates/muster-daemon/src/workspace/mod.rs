@@ -19,7 +19,6 @@ use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_daemon_proto as proto;
 
-pub(crate) use muster_core::composition::Endpoint;
 #[cfg(test)]
 pub(crate) use state::WindowRecord;
 pub(crate) use state::{FloatChange, FloatingBounds, Refused, WindowFloatingEntry, WorkspaceState};
