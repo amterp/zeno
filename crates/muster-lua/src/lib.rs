@@ -12,6 +12,7 @@ mod group_defaults;
 pub mod host;
 mod host_io;
 pub mod identity;
+mod link_rule;
 pub mod loader;
 pub mod operations;
 pub mod pane_events;

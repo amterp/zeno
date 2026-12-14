@@ -925,9 +925,15 @@ fn send_settings(
     if previous.is_none_or(|previous| {
         previous.plugin_settings != settings.plugin_settings
             || previous.plugin_code != settings.plugin_code
+            || previous.link_rules_generation != settings.link_rules_generation
     }) && takes_plugins(control.welcome())
     {
-        sent.push(control.set_plugins(&settings.plugin_code, &settings.plugin_settings));
+        let generation = if remote { "" } else { &settings.link_rules_generation };
+        sent.push(control.set_plugins(
+            &settings.plugin_code,
+            &settings.plugin_settings,
+            generation,
+        ));
     }
     if let Some(schedules) = &settings.config_schedules {
         if minor >= proto::version::CONFIG_SCHEDULES {

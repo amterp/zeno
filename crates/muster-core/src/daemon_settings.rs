@@ -58,6 +58,7 @@ pub struct DaemonSettings {
     /// The plugins beside the config file, which the side that reads the file reads too: a
     /// config alone pushes none.
     pub plugin_code: PluginCode,
+    pub link_rules_generation: String,
     pub config_schedules: Option<ConfigSchedules>,
 }
 
@@ -122,6 +123,7 @@ impl DaemonSettings {
             human_name: config.human_name.clone(),
             plugin_settings: config.panes.plugin_settings.clone(),
             plugin_code: PluginCode::default(),
+            link_rules_generation: String::new(),
             config_schedules: None,
         }
     }

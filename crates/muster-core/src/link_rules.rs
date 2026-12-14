@@ -80,6 +80,19 @@ pub struct PluginLinkRule {
     pub rule: LinkRule,
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PluginLinkRules {
+    pub generation: String,
+    pub rules: Result<Vec<PluginLinkRule>, String>,
+    pub failures: Vec<PluginLinkFailure>,
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct PluginLinkFailure {
+    pub plugin: String,
+    pub detail: String,
+}
+
 impl PluginLinkRule {
     pub fn label(&self) -> String {
         format!("plugin `{}` link rule `{}`", self.plugin, self.id)

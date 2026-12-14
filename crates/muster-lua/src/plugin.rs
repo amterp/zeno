@@ -424,6 +424,8 @@ pub(crate) struct State {
     pub(crate) running_watch: Option<WatchRun>,
     pub(crate) tickers: Vec<Ticker>,
     pub(crate) actions: Vec<Action>,
+    pub(crate) link_rules: Vec<muster_core::link_rules::PluginLinkRule>,
+    pub(crate) link_rule_problem: Option<String>,
     pub(crate) commands: Vec<Command>,
     pub(crate) group_defaults: Option<GroupDefaults>,
     /// Set when `muster.group_defaults` declared, for the runtime to republish.
@@ -472,6 +474,7 @@ pub(crate) struct State {
 pub(crate) struct Shared {
     pub(crate) env: Arc<Env>,
     pub(crate) source: PluginSource,
+    workstation: bool,
     pub(crate) reads_own_holdings: std::sync::atomic::AtomicBool,
     identity: PluginIdentity,
     state: Mutex<State>,
@@ -488,6 +491,7 @@ impl Shared {
         source: PluginSource,
         kept: Kept,
         settings: Settled,
+        workstation: bool,
     ) -> Shared {
         let state = State {
             phase: Phase::Idle,
@@ -496,6 +500,8 @@ impl Shared {
             running_watch: None,
             tickers: Vec::new(),
             actions: Vec::new(),
+            link_rules: Vec::new(),
+            link_rule_problem: None,
             commands: Vec::new(),
             group_defaults: None,
             defaults_declared: false,
@@ -537,6 +543,7 @@ impl Shared {
         Shared {
             env,
             source,
+            workstation,
             reads_own_holdings: std::sync::atomic::AtomicBool::new(false),
             identity,
             state: Mutex::new(state),
@@ -2188,6 +2195,34 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                 )));
             }
             state.actions.push(Action { spec, at: caller(lua), func, breaker: Breaker::default() });
+            Ok(())
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    raw.set(
+        "link_rule",
+        located(lua, move |_, spec: Value| {
+            registering(&this, "muster.link_rule")?;
+            let parsed = crate::link_rule::parse(
+                this.id().as_str(),
+                this.source.layer,
+                this.workstation,
+                spec,
+            );
+            let mut state = this.state();
+            let result = parsed.and_then(|rule| {
+                if state.link_rules.iter().any(|held| held.id == rule.id) {
+                    return Err(format!("link rule `{}` is registered twice", rule.id));
+                }
+                muster_core::link_rules::check_count(state.link_rules.len() + 1)?;
+                state.link_rules.push(rule);
+                Ok(())
+            });
+            if let Err(problem) = result {
+                state.link_rule_problem = Some(problem.clone());
+                return Err(wrong(problem));
+            }
             Ok(())
         })?,
     )?;

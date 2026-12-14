@@ -425,9 +425,15 @@ impl Control {
         &self,
         code: &muster_core::plugin_code::PluginCode,
         settings_json: &str,
+        link_rules_generation: &str,
     ) -> Pending {
         let minor = self.welcome().protocol.unwrap_or_default().minor;
-        let request = crate::config::set_plugins(code, settings_json);
+        let mut request = crate::config::set_plugins(code, settings_json);
+        if minor >= proto::version::PLUGIN_LINK_RULES
+            && let session_request::Request::SetPlugins(plugins) = &mut request
+        {
+            plugins.link_rules_generation = link_rules_generation.to_string();
+        }
         self.ask(session(crate::config::plugins_for_minor(request, minor)))
     }
 

@@ -61,6 +61,7 @@ pub fn set_plugins(code: &PluginCode, settings_json: &str) -> session_request::R
         plugins,
         settings_json: settings_json.to_string(),
         pushed_by,
+        link_rules_generation: String::new(),
     })
 }
 

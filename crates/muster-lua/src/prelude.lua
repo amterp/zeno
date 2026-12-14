@@ -351,6 +351,7 @@ muster = setmetatable_({
   action = function(name, spec, handler)
     return raw.action(name, spec, with_pane(handler, "muster.action"))
   end,
+  link_rule = raw.link_rule,
   command = function(name, spec)
     local runs = {}
     local ok, data = pcall_(runs_of, spec, "", runs)

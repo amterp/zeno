@@ -811,6 +811,7 @@ pub struct Snapshot {
     /// The closed panes a reopen can still bring back, newest first.
     pub closed: Vec<ClosedPane>,
     pub plugin_actions: Vec<PluginAction>,
+    pub plugin_link_rules: Option<crate::link_rules::PluginLinkRules>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -1073,8 +1073,9 @@ impl Session {
             settings: Some(self.settings.clone()),
             restoring: self.restoring,
             restored_from_file: self.restored_from_file,
-            plugin_actions: (!self.plugin_actions.actions.is_empty())
-                .then(|| self.plugin_actions.clone()),
+            plugin_actions: (!self.plugin_actions.actions.is_empty()
+                || self.plugin_actions.link_rules.is_some())
+            .then(|| self.plugin_actions.clone()),
             workspace: self.workspace.clone(),
             asking,
             presence: Some(presence),

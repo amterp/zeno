@@ -395,7 +395,7 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
     worker.leave_turned_off(&state.with_file_name(TURNED_OFF), no_scripts);
     worker.pushed = worker.last_pushed();
     worker.load();
-    worker.publish();
+    worker.publish(true);
     worker.tell_telemetry();
     let now_ms = clock::now_ms();
     worker.runtime.deliver(
@@ -510,6 +510,9 @@ impl Worker {
         }
         let settings = self.settings();
         let limits = self.pushed.as_ref().map(|push| push.settings.limits()).unwrap_or_default();
+        self.runtime.set_workstation(
+            self.pushed.as_ref().is_some_and(|push| !push.link_rules_generation.is_empty()),
+        );
         if let Some(spawns) = &self.spawns {
             spawns.set_limit(limits.max_spawns);
         }
@@ -640,7 +643,7 @@ impl Worker {
             self.deliver_queued(receiver);
             if self.phase == Phase::Serving {
                 sleep = self.maintain();
-                self.publish();
+                self.publish(false);
                 self.tell_stopped();
             }
             if self.phase == Phase::Quiesced || sleep != Some(Duration::ZERO) {
@@ -922,7 +925,7 @@ impl Worker {
                 }
                 if self.phase == Phase::Serving {
                     self.runtime.exec_finished(id, &result);
-                    self.publish();
+                    self.publish(false);
                 }
             }
             ToWorker::SpawnReady(id) => self.spawn_ready(id),
@@ -987,7 +990,7 @@ impl Worker {
         let answer = answer(self);
         self.interrupts.hold(false);
         interrupting.release(&self.interrupts);
-        self.publish();
+        self.publish(loads);
         self.tell_telemetry();
         if let Some(answer) = answer {
             let _ = reply.send(answer);
@@ -1437,19 +1440,22 @@ impl Worker {
     fn actions(&self) -> proto::PluginActions {
         proto::PluginActions {
             actions: self.runtime.actions().into_iter().map(super::actions::describe).collect(),
+            link_rules: None,
         }
     }
 
-    fn publish(&mut self) {
+    fn publish(&mut self, loaded_plugins: bool) {
         let actions = self.runtime.action_revision();
         let defaults = self.runtime.group_defaults_revision();
-        if self.action_revision == actions && self.group_defaults_revision == defaults {
+        let publish_actions = loaded_plugins || self.action_revision != actions;
+        if !publish_actions && self.group_defaults_revision == defaults {
             return;
         }
         let Some(shared) = self.shared.upgrade() else { return };
-        if self.action_revision != actions {
+        if publish_actions {
             self.action_revision = actions;
-            let actions = self.actions();
+            let mut actions = self.actions();
+            actions.link_rules = self.link_rules();
             shared.lock().set_plugin_actions(actions);
         }
         if self.group_defaults_revision != defaults {
@@ -1457,6 +1463,57 @@ impl Worker {
             let defaults = self.runtime.group_defaults();
             shared.messages().set_group_defaults(defaults);
         }
+    }
+
+    fn link_rules(&self) -> Option<proto::PluginLinkRules> {
+        use muster_core::link_rules::{MAX_RULES, PluginLayer, Target};
+
+        let push = self.pushed.as_ref().filter(|push| !push.link_rules_generation.is_empty())?;
+        let mut rules: Vec<_> = self.runtime.link_rules().take(MAX_RULES + 1).collect();
+        let over_limit = rules.len() > MAX_RULES;
+        if over_limit {
+            rules.clear();
+        }
+        let rules = rules
+            .into_iter()
+            .map(|rule| proto::PluginLinkRule {
+                plugin: rule.plugin,
+                layer: match rule.layer {
+                    PluginLayer::Package => proto::PluginSourceKind::Package,
+                    PluginLayer::Local => proto::PluginSourceKind::Local,
+                    PluginLayer::User => proto::PluginSourceKind::User,
+                }
+                .into(),
+                id: rule.id,
+                priority: rule.priority,
+                pattern: rule.rule.pattern,
+                preview: rule.rule.preview.map(|preview| preview.source().to_string()),
+                target: Some(match rule.rule.target {
+                    Target::Url(url) => {
+                        proto::plugin_link_rule::Target::Url(url.source().to_string())
+                    }
+                    Target::Action(action) => proto::plugin_link_rule::Target::Action(action),
+                }),
+            })
+            .collect();
+        let failures = self
+            .runtime
+            .link_rule_failures()
+            .map(|(plugin, detail)| proto::PluginLinkFailure {
+                plugin: plugin.to_string(),
+                detail: detail.unwrap_or_default().to_string(),
+            })
+            .chain(self.rejected.iter().filter_map(|rejected| {
+                let plugin = PluginId::new(&rejected.name).ok()?;
+                Some(proto::PluginLinkFailure { plugin: plugin.to_string(), detail: String::new() })
+            }))
+            .collect();
+        Some(proto::PluginLinkRules {
+            generation: push.link_rules_generation.clone(),
+            rules,
+            failures,
+            over_limit,
+        })
     }
 
     /// Says which plugins are turned on and which off. One that failed is still turned on.

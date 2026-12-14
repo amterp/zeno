@@ -13,6 +13,7 @@ mod harness;
 mod hostile;
 mod identity;
 mod intents;
+mod link_rules;
 mod loading;
 mod pacing;
 mod pane_verbs;

@@ -50,6 +50,7 @@ const FUNCTIONS: &[Item] = items![
     V02 "muster.watch" "(kinds, fn)" "Run fn() when an event or a requested dependency changes. Returns a watch.";
     V02 "muster.again" "(opts)" "From a watch, request one more run at a time (at_ms or after), when pane changes, or when panes matching a filter change.";
     V01 "muster.action" "(name, spec, fn)" "Register an action for the omni bar and CLI.";
+    V05 "muster.link_rule" "({ id, pattern, [priority], [preview], url or action })" "Register a custom terminal link rule at workstation plugin load. A lower priority matches earlier (default 100). Pass a URL template or an action registered by this plugin.";
     V01 "muster.command" "(name, spec)" "Register a CLI command.";
     V02 "muster.group_defaults" "({ default, named })" "Declare a default policy and policies for named groups, applied when a group is made.";
     V02 "muster.panes" "([filter])" "Read local and linked panes. Filters are owned, harness, state, kind, directory, parent and helper.";

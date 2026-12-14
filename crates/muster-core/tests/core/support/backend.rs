@@ -68,6 +68,7 @@ pub(crate) fn read_snapshot(given: &Value) -> Snapshot {
             .collect(),
         closed: collect(given, "closed", read_closed),
         plugin_actions: Vec::new(),
+        plugin_link_rules: None,
     }
 }
 

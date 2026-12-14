@@ -361,6 +361,9 @@ message SessionRequest {
     string settings_json = 2;
     // Which app pushed it, for `muster plugin status`: the last push wins.
     string pushed_by = 3;
+    // Since 1.23. Only the app's workstation attachment sends a generation. An SSH
+    // attachment leaves this empty even when it pushes the same plugin code.
+    string link_rules_generation = 4;
   }
 
   message PushedPlugin {
@@ -2498,6 +2501,34 @@ enum PluginCaller {
 
 message PluginActions {
   repeated PluginActionSpec actions = 1;
+  // Since 1.23. Included in snapshots and events from the workstation attachment.
+  PluginLinkRules link_rules = 2;
+}
+
+message PluginLinkRules {
+  string generation = 1;
+  repeated PluginLinkRule rules = 2;
+  repeated PluginLinkFailure failures = 3;
+  bool over_limit = 4;
+}
+
+message PluginLinkRule {
+  string plugin = 1;
+  PluginSourceKind layer = 2;
+  string id = 3;
+  int64 priority = 4;
+  string pattern = 5;
+  optional string preview = 6;
+  oneof target {
+    string url = 7;
+    string action = 8;
+  }
+}
+
+message PluginLinkFailure {
+  string plugin = 1;
+  // A link rule refused during registration. Empty for other plugin load failures.
+  string detail = 2;
 }
 
 message PluginActionSpec {

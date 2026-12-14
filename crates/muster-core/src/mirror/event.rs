@@ -17,7 +17,10 @@ use crate::mirror::backend::{
 #[derive(Debug, Clone, PartialEq)]
 pub enum BackendEvent {
     MessagingChanged,
-    PluginActionsChanged(Vec<PluginAction>),
+    PluginActionsChanged {
+        actions: Vec<PluginAction>,
+        link_rules: Option<crate::link_rules::PluginLinkRules>,
+    },
     /// A pane exists. Its tab is whichever tree names it; the daemon names a pane in a tree only
     /// after it has opened it.
     PaneOpened(Pane),
@@ -88,6 +91,7 @@ pub struct Restored {
 pub enum Change {
     MessagingChanged,
     PluginActionsChanged,
+    PluginLinkRulesChanged,
     PaneAdded(PaneId),
     CanvasChanged {
         pane: PaneId,
@@ -188,6 +192,7 @@ impl Change {
         match self {
             Change::MessagingChanged => "messaging_changed",
             Change::PluginActionsChanged => "plugin_actions_changed",
+            Change::PluginLinkRulesChanged => "plugin_link_rules_changed",
             Change::PaneAdded(_) => "pane_added",
             Change::CanvasChanged { .. } => "canvas_changed",
             Change::PaneRemoved { .. } => "pane_removed",
@@ -244,6 +249,7 @@ impl Change {
                 | Change::ConversationRouteChanged
                 | Change::MessagingChanged
                 | Change::PluginActionsChanged
+                | Change::PluginLinkRulesChanged
         )
     }
 

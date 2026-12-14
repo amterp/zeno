@@ -531,6 +531,7 @@ struct Slot {
     source: PluginSource,
     report: LoadReport,
     loaded: Option<Loaded>,
+    link_rule_problem: Option<String>,
 }
 
 impl Slot {
@@ -765,6 +766,8 @@ pub struct Runtime {
     place_again: bool,
     /// The budgets in force at the last [`Runtime::load`].
     loaded_under: Limits,
+    workstation: bool,
+    loaded_as_workstation: bool,
     settings: Settings,
     quiesced: bool,
     /// What arrived while quiesced.
@@ -871,6 +874,8 @@ impl Runtime {
         let started_ms = clock.now_ms();
         Runtime {
             loaded_under: limits.clone(),
+            workstation: true,
+            loaded_as_workstation: true,
             env: Arc::new(Env::new(host, clock, limits)),
             store,
             slots: Vec::new(),
@@ -962,7 +967,10 @@ impl Runtime {
     /// them. Each other plugin loads or is reported; one that fails leaves the others loaded.
     pub fn load(&mut self, sources: &[PluginSource], settings: &Settings) -> Vec<LoadReport> {
         let limits = self.env.limits();
-        let load_all = std::mem::replace(&mut self.loaded_under, limits.clone()) != limits;
+        let role_changed = std::mem::replace(&mut self.loaded_as_workstation, self.workstation)
+            != self.workstation;
+        let load_all =
+            std::mem::replace(&mut self.loaded_under, limits.clone()) != limits || role_changed;
         if load_all || std::mem::take(&mut self.place_again) || self.sources != sources {
             self.place_new(sources, settings, load_all);
         }
@@ -1879,7 +1887,8 @@ impl Runtime {
         if let Some(mark) = self.loading_mark.as_mut() {
             mark(Some(&id));
         }
-        let outcome = self.try_load(&source);
+        let mut link_rule_problem = None;
+        let outcome = self.try_load(&source, &mut link_rule_problem);
         if let Some(mark) = self.loading_mark.as_mut() {
             mark(None);
         }
@@ -1962,7 +1971,7 @@ impl Runtime {
             outcome,
             shadows,
         };
-        Slot { source, report, loaded }
+        Slot { source, report, loaded, link_rule_problem }
     }
 
     /// The state `plugin` loads on, and where it is kept.
@@ -2008,7 +2017,11 @@ impl Runtime {
         Ok((kept_as, kept))
     }
 
-    fn try_load(&mut self, source: &PluginSource) -> Result<Loaded, LoadOutcome> {
+    fn try_load(
+        &mut self,
+        source: &PluginSource,
+        link_rule_problem: &mut Option<String>,
+    ) -> Result<Loaded, LoadOutcome> {
         let failed = |error: String| LoadOutcome::Failed { error };
         let id = source.id();
         if self.is_turned_off(source) {
@@ -2029,7 +2042,13 @@ impl Runtime {
         let (kept_as, kept) = self.kept_for(&identity)?;
         let restored_at_ms = self.env.clock.now_ms();
         let persisted = kept.stored().records.clone();
-        let shared = Arc::new(Shared::new(Arc::clone(&self.env), source.clone(), kept, settled));
+        let shared = Arc::new(Shared::new(
+            Arc::clone(&self.env),
+            source.clone(),
+            kept,
+            settled,
+            self.workstation,
+        ));
         let lua = plugin::new_state(&shared).map_err(|error| failed(describe(&error)))?;
         for record in persisted {
             // Published again before any of the plugin's code runs, so a client that joins
@@ -2052,26 +2071,32 @@ impl Runtime {
         shared.begin(Phase::Loading, instructions, cpu, others_bytes, HandlerWorld::Unread, None);
         let init = source.files.get("init.lua").map(String::as_str).unwrap_or_default();
         let ran = lua.load(init).set_name("@init.lua").set_mode(ChunkMode::Text).exec();
-        let (spent, out_of_memory) = {
+        let checked = {
             let mut state = shared.state();
             state.counters.observe_memory(lua.used_memory());
             state.phase = Phase::Idle;
             state.emitted.clear();
-            (state.budget.spent, state.out_of_memory)
+            match ran {
+                Err(error) => {
+                    let detail = describe(&error);
+                    *link_rule_problem =
+                        state.link_rule_problem.take().filter(|problem| detail.contains(problem));
+                    Err(detail)
+                }
+                Ok(()) if state.budget.spent.is_some() || state.out_of_memory => {
+                    Err("init.lua ran past its budget".to_string())
+                }
+                Ok(()) => crate::link_rule::resolve_actions(&mut state).inspect_err(|problem| {
+                    *link_rule_problem = Some(problem.clone());
+                }),
+            }
         };
-        if let Err(error) = &ran {
+        if let Err(problem) = checked {
             shared.cancel_execs();
             shared.cancel_spawns("load_failed");
             shared.cancel_pid_watches();
             self.env.host().remove_plugin_records(id);
-            return Err(failed(describe(error)));
-        }
-        if spent.is_some() || out_of_memory {
-            shared.cancel_execs();
-            shared.cancel_spawns("load_failed");
-            shared.cancel_pid_watches();
-            self.env.host().remove_plugin_records(id);
-            return Err(failed("init.lua ran past its budget".to_string()));
+            return Err(failed(problem));
         }
         self.unsaved.remove(&kept_as);
         let mut loaded = Loaded {
@@ -3744,6 +3769,22 @@ impl Runtime {
 
     pub fn action_revision(&self) -> u64 {
         self.action_revision
+    }
+
+    pub fn set_workstation(&mut self, workstation: bool) {
+        self.workstation = workstation;
+    }
+
+    pub fn link_rules(&self) -> impl Iterator<Item = muster_core::link_rules::PluginLinkRule> + '_ {
+        self.running().flat_map(|loaded| loaded.shared.state().link_rules.clone())
+    }
+
+    pub fn link_rule_failures(&self) -> impl Iterator<Item = (&PluginId, Option<&str>)> + '_ {
+        self.slots.iter().filter_map(|slot| {
+            crate::link_rule::layer(slot.source.layer)?;
+            matches!(slot.report.outcome, LoadOutcome::Failed { .. })
+                .then(|| (slot.source.id(), slot.link_rule_problem.as_deref()))
+        })
     }
 
     /// What another thread sets to stop plugins' handlers while this runtime runs them.

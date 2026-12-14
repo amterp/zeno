@@ -9,6 +9,9 @@ use muster_core::config::{CursorStyle, Rgb, ShellMode};
 use muster_core::daemon_settings::{DaemonSettings, Palette};
 use muster_core::input::{InputEvent, KeyAction, MouseAction, MouseButton, OptionAsAlt};
 use muster_core::intent::{Branch, Side};
+use muster_core::link_rules::{
+    LinkRule, PluginLayer, PluginLinkFailure, PluginLinkRule, PluginLinkRules,
+};
 use muster_core::mirror::backend::{
     Adapter, AgentFacts, ClosedPane, CopyNode, Pane, PaneId, PaneKind, PluginAction, PluginPaneUse,
     Progress, ProgressState, Resume, SplitAxis, Tab, TabId, UnreadInput,
@@ -20,6 +23,7 @@ pub mod messaging;
 
 /// A snapshot, with any tab whose tree will not read left out and counted.
 pub fn snapshot(snapshot: proto::Snapshot) -> (Snapshot, usize) {
+    let plugins = snapshot.plugin_actions.unwrap_or_default();
     let mut unreadable = 0;
     let tabs = snapshot
         .tabs
@@ -44,7 +48,8 @@ pub fn snapshot(snapshot: proto::Snapshot) -> (Snapshot, usize) {
             .filter(|(_, notice)| notice.listed())
             .collect(),
         closed: snapshot.closed.into_iter().map(closed).collect(),
-        plugin_actions: plugin_actions(snapshot.plugin_actions.unwrap_or_default()),
+        plugin_actions: plugin_actions(plugins.actions),
+        plugin_link_rules: plugins.link_rules.map(plugin_link_rules),
     };
     (converted, unreadable)
 }
@@ -86,9 +91,10 @@ pub fn closed(record: proto::ClosedPane) -> ClosedPane {
 pub fn event(event: proto::Event) -> Option<BackendEvent> {
     Some(match event.event? {
         event::Event::MessagingChanged(_) => BackendEvent::MessagingChanged,
-        event::Event::PluginActionsChanged(actions) => {
-            BackendEvent::PluginActionsChanged(plugin_actions(actions))
-        }
+        event::Event::PluginActionsChanged(plugins) => BackendEvent::PluginActionsChanged {
+            actions: plugin_actions(plugins.actions),
+            link_rules: plugins.link_rules.map(plugin_link_rules),
+        },
         event::Event::PaneOpened(opened) => BackendEvent::PaneOpened(pane(opened.pane?)),
         event::Event::PaneChanged(changed) => BackendEvent::PaneChanged(pane(changed.pane?)),
         event::Event::PaneClosed(gone) => {
@@ -138,11 +144,51 @@ pub fn event(event: proto::Event) -> Option<BackendEvent> {
     })
 }
 
-fn plugin_actions(actions: proto::PluginActions) -> Vec<PluginAction> {
+fn plugin_link_rules(rules: proto::PluginLinkRules) -> PluginLinkRules {
+    let converted = if rules.over_limit {
+        Err("The workstation plugins registered more than 64 custom link rules.".to_string())
+    } else {
+        rules.rules.into_iter().map(plugin_link_rule).collect()
+    };
+    PluginLinkRules {
+        generation: rules.generation,
+        rules: converted,
+        failures: rules
+            .failures
+            .into_iter()
+            .map(|failure| PluginLinkFailure { plugin: failure.plugin, detail: failure.detail })
+            .collect(),
+    }
+}
+
+fn plugin_link_rule(rule: proto::PluginLinkRule) -> Result<PluginLinkRule, String> {
+    let layer = match rule.layer() {
+        proto::PluginSourceKind::Package => PluginLayer::Package,
+        proto::PluginSourceKind::Local => PluginLayer::Local,
+        proto::PluginSourceKind::User => PluginLayer::User,
+        _ => return Err("A custom link rule came from an unsupported plugin layer.".to_string()),
+    };
+    let (url, action) = match rule.target {
+        Some(proto::plugin_link_rule::Target::Url(url)) => (Some(url), None),
+        Some(proto::plugin_link_rule::Target::Action(action)) => (None, Some(action)),
+        None => (None, None),
+    };
+    let spec = LinkRule::new(rule.pattern, url, action, rule.preview).map_err(|why| {
+        format!("Plugin `{}` link rule `{}` is invalid ({why}).", rule.plugin, rule.id)
+    })?;
+    Ok(PluginLinkRule {
+        plugin: rule.plugin,
+        layer,
+        id: rule.id,
+        priority: rule.priority,
+        rule: spec,
+    })
+}
+
+fn plugin_actions(actions: Vec<proto::PluginActionSpec>) -> Vec<PluginAction> {
     use muster_core::plugin_action::{ActionMenu, ActionRunOn};
 
     actions
-        .actions
         .into_iter()
         .filter_map(|action| {
             let pane = match action.pane() {

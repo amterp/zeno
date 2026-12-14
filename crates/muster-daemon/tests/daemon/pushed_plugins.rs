@@ -37,6 +37,7 @@ fn set_plugins(plugins: Vec<PushedPlugin>, settings: &Value) -> proto::request::
         plugins,
         settings_json: if settings.is_null() { String::new() } else { settings.to_string() },
         pushed_by: "a test".to_string(),
+        link_rules_generation: String::new(),
     }))
 }
 
@@ -97,6 +98,57 @@ fn a_pushed_init_lua_runs_after_the_built_in_plugins_and_is_listed_as_the_users(
     loads(&daemon, 1);
 }
 
+#[test]
+fn link_rules_come_from_the_workstation_push_and_report_rejected_edits() {
+    let mut daemon = daemon();
+    let mut control = daemon.connect();
+    let rule = "muster.link_rule { id = 'issue', pattern = 'REF-[0-9]+', \
+                url = 'https://docs.example/$0' }";
+    let send = |control: &mut Control, generation: &str, init: &str| {
+        expect(
+            control,
+            session(S::SetPlugins(SetPlugins {
+                plugins: vec![init_lua(init)],
+                link_rules_generation: generation.into(),
+                ..SetPlugins::default()
+            })),
+            proto::Outcome::Done,
+        );
+    };
+    let link_rules = |control: &mut Control| {
+        snapshot(control).plugin_actions.and_then(|plugins| plugins.link_rules)
+    };
+
+    send(&mut control, "", rule);
+    assert!(link_rules(&mut control).is_none());
+    let plugins = listed(&mut control);
+    assert!(report(&plugins, "user").problem.contains("workstation daemon"));
+
+    send(&mut control, "first", rule);
+    let published = link_rules(&mut control).unwrap();
+    assert_eq!(published.generation, "first");
+    assert_eq!(published.rules.len(), 1);
+    assert_eq!(published.rules[0].id, "issue");
+
+    crate::persistence::stop(&mut daemon, &mut control);
+    daemon.restart();
+    let mut control = daemon.connect();
+    listed(&mut control);
+    assert_eq!(link_rules(&mut control).unwrap(), published);
+
+    send(&mut control, "bad-edit", &rule.replace("docs.example", "$1"));
+    let refused = link_rules(&mut control).unwrap();
+    assert_eq!(refused.generation, "bad-edit");
+    assert!(refused.rules.is_empty());
+    assert_eq!(refused.failures[0].plugin, "user");
+    assert!(refused.failures[0].detail.contains("link rule `issue`"));
+    assert!(!refused.failures[0].detail.contains("https://$1"));
+
+    send(&mut control, "removed", "-- empty plugin");
+    let removed = link_rules(&mut control).unwrap();
+    assert!(removed.rules.is_empty() && removed.failures.is_empty());
+}
+
 /// A plugin that fails a check is rejected alone: the rest of the push runs, the rejected one is
 /// listed as failed with its problem, and a built-in plugin of its name runs in its place.
 #[test]
@@ -152,6 +204,7 @@ fn a_push_refused_whole_changes_nothing() {
         plugins: vec![init_lua("-- replaced\n")],
         settings_json: "{".to_string(),
         pushed_by: "a test".to_string(),
+        link_rules_generation: String::new(),
     };
     let answer = control.ask(session(S::SetPlugins(set))).answer;
     assert_eq!(answer.outcome(), proto::Outcome::Refused, "{}", answer.reason);

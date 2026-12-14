@@ -38,6 +38,7 @@ pub(crate) struct Push {
     pub(crate) plugins: Vec<Plugin>,
     pub(crate) settings: PushedSettings,
     pub(crate) pushed_by: String,
+    pub(crate) link_rules_generation: String,
 }
 
 impl Push {
@@ -130,7 +131,15 @@ pub(crate) fn check(
             settings.keep_only_enabled(&one.name);
         }
     }
-    Ok((Push { plugins, settings, pushed_by: set.pushed_by }, rejected))
+    Ok((
+        Push {
+            plugins,
+            settings,
+            pushed_by: set.pushed_by,
+            link_rules_generation: set.link_rules_generation,
+        },
+        rejected,
+    ))
 }
 
 fn layer_of(pushed: &proto::session_request::PushedPlugin) -> Result<Layer, String> {
@@ -267,6 +276,8 @@ impl Plugin {
 #[derive(Serialize, Deserialize)]
 struct Manifest {
     pushed_by: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    link_rules_generation: String,
     settings: serde_json::Value,
     plugins: Vec<ManifestPlugin>,
 }
@@ -289,6 +300,7 @@ impl Manifest {
     fn of(push: &Push) -> Manifest {
         Manifest {
             pushed_by: push.pushed_by.clone(),
+            link_rules_generation: push.link_rules_generation.clone(),
             settings: push.settings.to_json(),
             plugins: push
                 .plugins
@@ -575,7 +587,12 @@ fn read_generation(path: &Path) -> Result<Push, String> {
         plugin.source()?;
         plugins.push(plugin);
     }
-    Ok(Push { plugins, settings, pushed_by: manifest.pushed_by })
+    Ok(Push {
+        plugins,
+        settings,
+        pushed_by: manifest.pushed_by,
+        link_rules_generation: manifest.link_rules_generation,
+    })
 }
 
 #[cfg(test)]
@@ -610,6 +627,7 @@ mod tests {
             plugins,
             settings_json: String::new(),
             pushed_by: "test".to_string(),
+            link_rules_generation: String::new(),
         }
     }
 

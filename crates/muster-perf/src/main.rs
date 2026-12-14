@@ -497,6 +497,7 @@ fn full_window(panes: usize) -> (Composition, Mirror) {
         restoring: false,
         human: std::collections::BTreeMap::new(),
         plugin_actions: Vec::new(),
+        plugin_link_rules: None,
         closed: Vec::new(),
     });
 

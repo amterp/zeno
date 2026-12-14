@@ -12,6 +12,7 @@ use std::collections::BTreeMap;
 
 use crate::AgentState;
 use crate::attention::HumanNotice;
+use crate::link_rules::PluginLinkRules;
 use crate::mirror::backend::{
     CLOSED_PANES_KEPT, ClosedPane, Health, LayoutNode, Pane, PaneId, PluginAction, Progress,
     Snapshot, Tab, TabId,
@@ -49,6 +50,7 @@ pub struct Mirror {
     /// time; [`Mirror::closed`] leaves it out.
     closed: Closed,
     plugin_actions: Vec<PluginAction>,
+    plugin_link_rules: Option<PluginLinkRules>,
     health: Health,
     /// Why the health is what it is, for anyone who has to say so out loud. Empty when
     /// connected, because a live connection needs no excuse.
@@ -108,7 +110,8 @@ impl Mirror {
             }
         }
 
-        let mut changes = self.set_plugin_actions(snapshot.plugin_actions);
+        let mut changes =
+            self.set_plugin_actions(snapshot.plugin_actions, snapshot.plugin_link_rules);
         for id in self.tabs.keys() {
             if !previous_tabs.contains_key(id) {
                 changes.push(Change::TabAdded(id.clone()));
@@ -224,12 +227,25 @@ impl Mirror {
         &self.plugin_actions
     }
 
-    fn set_plugin_actions(&mut self, actions: Vec<PluginAction>) -> Vec<Change> {
-        if self.plugin_actions == actions {
-            return Vec::new();
+    pub fn plugin_link_rules(&self) -> Option<&PluginLinkRules> {
+        self.plugin_link_rules.as_ref()
+    }
+
+    fn set_plugin_actions(
+        &mut self,
+        actions: Vec<PluginAction>,
+        link_rules: Option<PluginLinkRules>,
+    ) -> Vec<Change> {
+        let mut changes = Vec::new();
+        if self.plugin_actions != actions {
+            self.plugin_actions = actions;
+            changes.push(Change::PluginActionsChanged);
         }
-        self.plugin_actions = actions;
-        vec![Change::PluginActionsChanged]
+        if self.plugin_link_rules != link_rules {
+            self.plugin_link_rules = link_rules;
+            changes.push(Change::PluginLinkRulesChanged);
+        }
+        changes
     }
 
     fn apply_event(&mut self, event: BackendEvent) -> Vec<Change> {
@@ -290,7 +306,9 @@ impl Mirror {
                 if before == progress { Vec::new() } else { vec![Change::ProgressChanged(pane)] }
             }
             BackendEvent::MessagingChanged => vec![Change::MessagingChanged],
-            BackendEvent::PluginActionsChanged(actions) => self.set_plugin_actions(actions),
+            BackendEvent::PluginActionsChanged { actions, link_rules } => {
+                self.set_plugin_actions(actions, link_rules)
+            }
             BackendEvent::HumanNotice { group, notice } => {
                 let before = if notice.listed() {
                     self.human.insert(group.clone(), notice.clone())
