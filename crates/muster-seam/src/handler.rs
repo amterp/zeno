@@ -144,6 +144,80 @@ fn nothing_was_asked() -> Response {
     )
 }
 
+/// The refusal for a request that only the window may send, when a program sent it over the
+/// command socket, which every pane can reach.
+fn refused_from_the_socket(payload: &request::Payload, from_pane: &str) -> Option<Response> {
+    if matches!(payload, request::Payload::ReportQuickTerminalHotkey(_)) {
+        return Some(Response::failure(
+            "only the shell reports quick terminal hotkey registration",
+        ));
+    }
+    if matches!(payload, request::Payload::QuickTerminalInput(_)) {
+        return Some(Response::failure("quick terminal input comes from its panel"));
+    }
+    if matches!(payload, request::Payload::CanvasPage(_)) {
+        return Some(Response::failure("canvas pages are for the shell. Use `muster canvas read`"));
+    }
+    // Every pane can reach this socket, and a call that says it is a canvas's page would post
+    // and act as that canvas. Only the window, for the web view that drew the page, may say so.
+    if matches!(payload, request::Payload::CanvasBridgeCall(_)) {
+        return Some(Response::failure(
+            "a canvas page's calls come from the page itself, through window.muster. Post with \
+             `muster msg post` and run an action with `muster action run`",
+        ));
+    }
+    // A page's errors are whatever its web view saw, and only the window has that web view.
+    if matches!(payload, request::Payload::ReportCanvasScriptErrors(_)) {
+        return Some(Response::failure(
+            "a canvas page's script errors are reported by the window that draws it. Read them \
+             with `muster canvas read --json`",
+        ));
+    }
+    if matches!(payload, request::Payload::TerminalLinkClick(_)) {
+        return Some(Response::failure("terminal link rules are clicked in the window itself"));
+    }
+    // `open_urls` is about programs asking, as it is for `muster open`: it refuses a URL canvas
+    // asked for over the command socket and nothing the window sends itself.
+    if !session::open_urls_allowed() && asks_for_url_canvas(payload) {
+        let reason = "open_urls is set to deny in config.toml";
+        log::warn(
+            "canvas_url.refused",
+            fields! {
+                "pane" => from_pane,
+                "reason" => reason,
+                "impact" => "no URL canvas was opened or written",
+            },
+        );
+        return Some(Response::failure(reason));
+    }
+    // The page a URL canvas goes to is its web view's to say, and a forward opens a port here.
+    if matches!(payload, request::Payload::CanvasForward(_)) {
+        return Some(Response::failure(
+            "a URL canvas's forwards are asked for by the window that draws it. Forward a port \
+             with `muster forward`",
+        ));
+    }
+    // A drop copies a file of this Mac's, and a click opens a browser without the checks a
+    // program's `muster open` meets: both are the person's own gestures, and every SSH pane can
+    // reach this socket.
+    if matches!(payload, request::Payload::DropFiles(_) | request::Payload::OpenPaneLink(_)) {
+        return Some(Response::failure(
+            "dropping files and clicking links are the person's to do, in the window itself",
+        ));
+    }
+    if matches!(payload, request::Payload::ActionUsed(_)) {
+        return Some(Response::failure(
+            "only the window says which actions the person picked; nothing was recorded",
+        ));
+    }
+    if matches!(payload, request::Payload::AnswerPluginPrompt(_)) {
+        return Some(Response::failure(
+            "a plugin's question is for the person, who answers it in the window that shows it",
+        ));
+    }
+    None
+}
+
 fn handle(mut request: Request, origin: Origin) -> Response {
     if let Some(payload) = request.payload.as_mut()
         && let Err(ambiguous) = session::address_panes(payload)
@@ -165,75 +239,10 @@ fn handle(mut request: Request, origin: Origin) -> Response {
     let Some(payload) = request.payload else {
         return nothing_was_asked();
     };
-    if origin == Origin::Socket && matches!(payload, request::Payload::ReportQuickTerminalHotkey(_))
-    {
-        return Response::failure("only the shell reports quick terminal hotkey registration");
-    }
-    if origin == Origin::Socket && matches!(payload, request::Payload::QuickTerminalInput(_)) {
-        return Response::failure("quick terminal input comes from its panel");
-    }
-    if origin == Origin::Socket && matches!(payload, request::Payload::CanvasPage(_)) {
-        return Response::failure("canvas pages are for the shell. Use `muster canvas read`");
-    }
-    // Every pane can reach this socket, and a call that says it is a canvas's page would post
-    // and act as that canvas. Only the window, for the web view that drew the page, may say so.
-    if origin == Origin::Socket && matches!(payload, request::Payload::CanvasBridgeCall(_)) {
-        return Response::failure(
-            "a canvas page's calls come from the page itself, through window.muster. Post with \
-             `muster msg post` and run an action with `muster action run`",
-        );
-    }
-    // A page's errors are whatever its web view saw, and only the window has that web view.
-    if origin == Origin::Socket && matches!(payload, request::Payload::ReportCanvasScriptErrors(_))
-    {
-        return Response::failure(
-            "a canvas page's script errors are reported by the window that draws it. Read them \
-             with `muster canvas read --json`",
-        );
-    }
-    if origin == Origin::Socket && matches!(payload, request::Payload::TerminalLinkClick(_)) {
-        return Response::failure("terminal link rules are clicked in the window itself");
-    }
-    // `open_urls` is about programs asking, as it is for `muster open`: it refuses a URL canvas
-    // asked for over the command socket and nothing the window sends itself.
-    if origin == Origin::Socket && !session::open_urls_allowed() && asks_for_url_canvas(&payload) {
-        let reason = "open_urls is set to deny in config.toml";
-        log::warn(
-            "canvas_url.refused",
-            fields! {
-                "pane" => request.from_pane.as_str(),
-                "reason" => reason,
-                "impact" => "no URL canvas was opened or written",
-            },
-        );
-        return Response::failure(reason);
-    }
-    // The page a URL canvas goes to is its web view's to say, and a forward opens a port here.
-    if origin == Origin::Socket && matches!(payload, request::Payload::CanvasForward(_)) {
-        return Response::failure(
-            "a URL canvas's forwards are asked for by the window that draws it. Forward a port \
-             with `muster forward`",
-        );
-    }
-    // A drop copies a file of this Mac's, and a click opens a browser without the checks a
-    // program's `muster open` meets: both are the person's own gestures, and every SSH pane can
-    // reach this socket.
     if origin == Origin::Socket
-        && matches!(payload, request::Payload::DropFiles(_) | request::Payload::OpenPaneLink(_))
+        && let Some(refused) = refused_from_the_socket(&payload, request.from_pane.as_str())
     {
-        return Response::failure(
-            "dropping files and clicking links are the person's to do, in the window itself",
-        );
-    }
-    if origin == Origin::Socket && matches!(payload, request::Payload::ActionUsed(_)) {
-        return Response::failure(
-            "only the window says which actions the person picked; nothing was recorded",
-        );
-    }
-    if origin == Origin::Socket && matches!(payload, request::Payload::AnswerPluginPrompt(_)) {
-        return Response::failure(
-            "a plugin's question is for the person, who answers it in the window that shows it",
-        );
+        return refused;
     }
 
     // A numbered chord is armed by one request and spent by the next, so the rule that
