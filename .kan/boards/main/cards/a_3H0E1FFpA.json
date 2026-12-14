@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "an-ephemeral-watcher",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797222101141,
+  "creator": "Alexander Terp",
+  "description": "A linked daemon was never told when a far pane is forgotten, so M1.4 ends a far-tied muster lua --watch at the pane's close, and it does not come back if the pane is reopened. The watch plugin work (a_3GoaTzZMT) adds pane.forgotten over the link; once that lands, end the watcher at forgotten as for a local pane. Defect in landed work.",
+  "id": "a_3H0E1FFpA",
+  "position": "b6O",
+  "provenance": "agent-approved",
+  "title": "An ephemeral watcher tied to a pane on another machine ends at its close",
+  "type": "bug",
+  "updated_at_millis": 1797222101141,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797222101141}
+  ]
+}

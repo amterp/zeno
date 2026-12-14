@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "verify-muster-lua",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1797222100708,
+  "creator": "Alexander Terp",
+  "description": "M1.4 (a_3GnaWGYct) relays muster lua from a pane on an SSH machine through the window to the workstation's daemon. It is tested against a real daemon through the seam and with a stand-in window, never across two linked daemons. Add --ssh tier checks for the default target, --daemon, --here and --watch tied to the SSH pane. Finishes work the owner asked for; adds no interface.",
+  "id": "a_3H0E0YHUE",
+  "position": "b4B",
+  "provenance": "agent-approved",
+  "title": "Verify muster lua from a real SSH pane in the --ssh tier",
+  "type": "chore",
+  "updated_at_millis": 1797222100708,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797222100708}
+  ]
+}

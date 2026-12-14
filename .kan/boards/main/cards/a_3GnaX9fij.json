@@ -5,18 +5,19 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1797191983994,
   "creator": "Alexander Terp",
   "description": "Create the durable `WorkspaceState` store in the SSH-coordinating local workstation daemon (`local-daemon-workspace-state@59msy41d`).\n\n## Scope\n- Enable workspace ownership only on the SSH-coordinating local workstation daemon (`daemon-owns-ssh-links`, advertised via `Features.workspace = true`); remote SSH daemons keep `Features.workspace = false`.\n- Create `crates/muster-daemon/src/workspace/` mapping every field of `composition/saved.rs` (`Saved`) and `composition/holding.rs` (`HeldWindow`):\n  - `WorkspaceState`: `schema_version = 1`, `workspace_rev: u64` (monotonic), `daemons` (`Saved.daemons` / `HeldWindow.daemons`), `windows: Vec\u003cWindowRecord\u003e`, `focused_window: Option\u003cWindowId\u003e`, `font_sizes` (`Saved.font_sizes`), `removed` (`Saved.removed`), `departed_parts` (`Saved.departed_parts`), and ephemeral (unpersisted) `displays: Vec\u003cDisplayInfo\u003e`.\n  - `WindowRecord`: `window_id`, `title?`, `tabs: Vec\u003cSavedTab\u003e` (preserving `regions`, legacy `weight`, `pane`, `keyboard`), `active_tab: Option\u003cTabId\u003e`, `presentation` (`Saved.presentation`), `display_id: Option\u003cString\u003e`, `last_focused_at_ms` (`HeldWindow.last_focused`), `floating: Vec\u003cWindowFloatingEntry\u003e`.\n  - Enforce the `Holders` invariant atomically (a tab belongs to at most one window at a time).\n- Persist atomically to `\u003cdaemon-state-dir\u003e/workspace.json` (intent only, never ephemeral `displays`), and carry live `WorkspaceState` across `muster-daemon` live handoffs.\n- No legacy TOML composition importer (`breaking-changes-pre-v1`): when `workspace.json` is absent on first launch, the front window claims unheld tabs once.\n- Add `WorkspaceRequest`, `WorkspaceSnapshot`, `WorkspaceEvent`, and `TOPIC_WORKSPACE` to `proto/muster_daemon.proto` and `proto/muster_api.proto` (update `crates/muster-baseline`).\n\n## Verification \u0026 Docs\n- Daemon unit and integration tests for `WorkspaceState` mutations, `Holders` single-window invariant, `workspace.json` persistence/reload, and live daemon handoff preservation.\n- Update `docs/architecture.md`.",
   "id": "a_3GnaX9fij",
   "parent": "a_3Geyqm6yy",
-  "position": "b3j",
+  "position": "Zs",
   "provenance": "approved",
   "title": "M2.1: Local workstation daemon WorkspaceState store, persistence, and handoff",
   "type": "feature",
-  "updated_at_millis": 1797191983994,
+  "updated_at_millis": 1797222100280,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797191983994}
+    {"field":"column","value":"backlog-hi","at":1797191983994},
+    {"field":"column","value":"in-progress","at":1797222100280}
   ]
 }

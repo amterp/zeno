@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "a-muster-lua-watcher",
+  "alias_explicit": false,
+  "column": "ideas",
+  "created_at_millis": 1797222101634,
+  "creator": "Alexander Terp",
+  "description": "For 24 hours a watcher started again with the same --name sees the operations its previous run left. Declined in M1.4's review as how any plugin of one name behaves; raise only if it surprises someone.",
+  "id": "a_3H0E20v6Y",
+  "position": "b0h",
+  "provenance": "ai-proposed",
+  "title": "A muster lua watcher rerun under one --name meets its last run's named operations",
+  "type": "enhancement",
+  "updated_at_millis": 1797222101634,
+  "history": [
+    {"field":"column","value":"ideas","at":1797222101634}
+  ]
+}
