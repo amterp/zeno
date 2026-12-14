@@ -4169,9 +4169,11 @@ fn muster_home() -> Option<std::path::PathBuf> {
 /// What `config` tells each daemon, with the Lua plugins beside the file at `path` and those of
 /// the installed packages, which are read whenever the file is.
 fn daemon_settings(config: &config::Config, path: &str) -> DaemonSettings {
+    use muster_daemon_client::config as pushing;
+
+    const SCHEDULES_PROBLEM: &str = "config-schedule-source";
     let mut settings = DaemonSettings::from(config);
     let home = muster_home();
-    use muster_daemon_client::config as pushing;
     if let Some(directory) = std::path::Path::new(path).parent() {
         settings.plugin_code = pushing::plugins(config, directory, home.as_deref());
         for unread in &settings.plugin_code.unread {
@@ -4186,7 +4188,6 @@ fn daemon_settings(config: &config::Config, path: &str) -> DaemonSettings {
             );
         }
     }
-    const SCHEDULES_PROBLEM: &str = "config-schedule-source";
     let disabled = std::env::var(pushing::DISABLE_SCHEDULES).as_deref() == Ok("1");
     match pushing::schedules(config, home.as_deref(), disabled) {
         Ok(schedules) => {

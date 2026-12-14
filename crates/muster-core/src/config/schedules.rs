@@ -58,7 +58,10 @@ fn read_block(block: &Table, where_: &str) -> Result<ConfigSchedule, String> {
         return Err(invalid("cwd", "use an absolute path or start it with `~/`".into()));
     }
     let catch_up_ms = string(block, "catch_up", where_)?
-        .map_or(Ok(0), |text| crate::duration::parse(&text).map(|span| span.as_millis() as u64))
+        .map_or(Ok(0), |text| {
+            let span = crate::duration::parse(&text)?;
+            u64::try_from(span.as_millis()).map_err(|_| "the duration is too long".to_string())
+        })
         .map_err(|why| invalid("catch_up", why))?;
     let daemons = match (string(block, "daemon", where_)?, strings(block, "daemons", where_)?) {
         (Some(_), Some(_)) => return Err(format!("{where_} must choose `daemon` or `daemons`")),

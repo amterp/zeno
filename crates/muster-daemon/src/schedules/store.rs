@@ -24,7 +24,7 @@ struct Saved {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Record {
     pub(crate) id: String,
-    #[serde(default, skip_serializing_if = "Source::is_runtime")]
+    #[serde(default)]
     pub(crate) source: Source,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) source_install: Option<String>,
@@ -64,12 +64,6 @@ pub(crate) enum Source {
     #[default]
     Runtime,
     Config,
-}
-
-impl Source {
-    fn is_runtime(&self) -> bool {
-        *self == Self::Runtime
-    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

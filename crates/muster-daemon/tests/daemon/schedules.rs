@@ -156,7 +156,11 @@ fn config_schedules_reconcile_one_install_and_survive_restart() {
     expect(&mut control, pushing("first", vec![first.clone()]), proto::Outcome::Done);
     assert_eq!(shown(&mut control, "nightly (first)"), completed);
 
-    first.cron = "0 0 * * *".to_string();
+    let old_clock = muster_core::schedule::format_clock(
+        completed.next_due_at_ms.unwrap(),
+        completed.utc_offset_s,
+    );
+    first.cron = if old_clock == "00:00" { "0 1 * * *" } else { "0 0 * * *" }.to_string();
     expect(&mut control, pushing("first", vec![first.clone()]), proto::Outcome::Done);
     let edited = shown(&mut control, "nightly (first)");
     assert_eq!(edited.last_run, completed.last_run);
