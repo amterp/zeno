@@ -58,6 +58,7 @@ pub mod spanning;
 pub mod telemetry;
 pub mod typeable;
 pub mod unconfirmed;
+pub mod window_float;
 pub mod zoom;
 
 pub use agent_state::{AgentState, Until};
