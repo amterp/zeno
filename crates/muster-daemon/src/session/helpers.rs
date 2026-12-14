@@ -273,10 +273,13 @@ impl Session {
     }
 
     /// Why `parent` cannot be the parent of `helper`, called `called`, if it cannot: it is a
-    /// helper of `helper` here, at any depth, or a pane that has closed here.
+    /// helper of `helper` here, at any depth, the quick terminal, or a pane that has closed here.
     fn adoption_refusal(&self, helper: &str, called: &str, parent: &str) -> Option<String> {
         if parent == helper {
             return Some("a pane cannot be its own helper".to_string());
+        }
+        if self.is_quick_terminal(parent) {
+            return Some("the quick terminal cannot have helpers".to_string());
         }
         let record = |pane: &str| self.pane_index(pane).map(|index| &self.panes[index].record);
         let parent_called =

@@ -113,6 +113,26 @@ struct QuickTerminalTests {
     #expect(!hotkey.receive(id: 3, pressed: true))
   }
 
+  @Test("only the standard copy and paste chords are handled without the app menu")
+  func clipboardShortcuts() {
+    func shortcut(
+      _ characters: String, _ flags: NSEvent.ModifierFlags = .command,
+      _ type: NSEvent.EventType = .keyDown
+    ) -> QuickTerminalPanel.ClipboardShortcut? {
+      let event = NSEvent.keyEvent(
+        with: type, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0,
+        context: nil, characters: characters, charactersIgnoringModifiers: characters,
+        isARepeat: false, keyCode: 0)!
+      return QuickTerminalPanel.clipboardShortcut(for: event)
+    }
+    #expect(shortcut("c") == .copy)
+    #expect(shortcut("v") == .paste)
+    #expect(shortcut("q") == nil)
+    #expect(shortcut("v", .control) == nil)
+    #expect(shortcut("v", [.command, .shift]) == nil)
+    #expect(shortcut("c", .command, .keyUp) == nil)
+  }
+
   @Test("the sidebar shows the separate core row without a place or a shortcut")
   func sidebar() throws {
     var changed = Muster_RosterChanged()

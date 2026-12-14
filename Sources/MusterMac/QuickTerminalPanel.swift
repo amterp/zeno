@@ -83,7 +83,9 @@ final class QuickTerminalPanel: NSPanel, NSWindowDelegate, QuickTerminalPresenti
       backing: .buffered, defer: false)
     title = "Quick Terminal"
     level = .floating
-    collectionBehavior = [.canJoinAllSpaces, .canJoinAllApplications, .ignoresCycle]
+    collectionBehavior = [
+      .canJoinAllSpaces, .canJoinAllApplications, .fullScreenAuxiliary, .ignoresCycle,
+    ]
     animationBehavior = .none
     hidesOnDeactivate = false
     isExcludedFromWindowsMenu = true
@@ -164,6 +166,35 @@ final class QuickTerminalPanel: NSPanel, NSWindowDelegate, QuickTerminalPresenti
     } completionHandler: {
       MainActor.assumeIsolated { then() }
     }
+  }
+
+  enum ClipboardShortcut {
+    case copy, paste
+  }
+
+  static func clipboardShortcut(for event: NSEvent) -> ClipboardShortcut? {
+    guard event.type == .keyDown,
+      event.modifierFlags.intersection([.command, .control, .option, .shift]) == .command
+    else { return nil }
+    switch event.charactersIgnoringModifiers?.lowercased() {
+    case "c": return .copy
+    case "v": return .paste
+    default: return nil
+    }
+  }
+
+  override func sendEvent(_ event: NSEvent) {
+    // A nonactivating panel can have this app's keyboard while another app owns the menu bar.
+    if NSApp?.isActive == false, let terminal, firstResponder === terminal,
+      let shortcut = Self.clipboardShortcut(for: event)
+    {
+      switch shortcut {
+      case .copy: terminal.copy(nil)
+      case .paste: terminal.paste(nil)
+      }
+      return
+    }
+    super.sendEvent(event)
   }
 
   func windowDidBecomeKey(_ notification: Notification) {

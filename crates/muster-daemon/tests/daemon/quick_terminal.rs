@@ -18,6 +18,27 @@ fn ensured(asked: Asked) -> String {
 }
 
 #[test]
+fn the_quick_terminal_cannot_adopt_a_helper() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let id = ensured(control.ask(ensure_request()));
+    make(&mut control, create("p2", in_new_tab("t2")));
+    make(&mut control, helper("h1", "p2", among_helpers("t3", "helpers")));
+    let adopted = control.ask(pane(pane_request::Request::Adopt(pane_request::Adopt {
+        pane: "h1".to_string(),
+        parent: id,
+        tab: "t4".to_string(),
+        label: None,
+    })));
+    assert_eq!(adopted.outcome(), proto::Outcome::Refused);
+    assert!(adopted.answer.reason.contains("quick terminal"), "{adopted:?}");
+    let after = snapshot(&mut control);
+    let helper = after.panes.iter().find(|pane| pane.pane == "h1").unwrap();
+    assert_eq!(helper.parent.as_deref(), Some("p2"));
+    assert!(after.tabs.iter().any(|tab| tab.tab == "t3"));
+}
+
+#[test]
 fn one_quick_terminal_keeps_its_identity_through_handoff_and_restart() {
     let mut daemon = daemon();
     let mut control = daemon.connect();

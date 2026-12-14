@@ -1454,7 +1454,7 @@ SSH Quick Terminals are unavailable.
 
 ```toml
 [quick_terminal]
-global_hotkey = "ctrl+opt+space"
+global_hotkey = "ctrl+shift+space"
 height_fraction = 0.5
 hide_on_focus_loss = true
 show_in_agent_list = false
