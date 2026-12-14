@@ -776,6 +776,7 @@ extension SurfaceGUITests {
       in: view, command: "/bin/sh -c 'printf \"\\033[H\\033[2JREF-42\"; sleep 10'")
     view.attach(surface, typeable: false)
     view.apply(windowIsKey: true)
+    view.heldModifiers = { .command }
     surface.setSize(width: 800, height: 600)
     var clicked: [CustomLinkMatch] = []
     view.onCustomLinkClick = { clicked.append($0) }

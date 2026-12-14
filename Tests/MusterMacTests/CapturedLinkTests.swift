@@ -176,6 +176,7 @@ struct CapturedLinkTests {
   func customLinkClickAfterTheRulesChange() {
     let (view, surface) = pane()
     view.apply(windowIsKey: true)
+    view.heldModifiers = { .command }
     let matched = CustomLinkMatch(
       ruleIndex: 0, textBytes: Data("REF-42".utf8), captureBytes: [Data("42".utf8)])
     surface.customLinkAtPoint = { _ in matched }

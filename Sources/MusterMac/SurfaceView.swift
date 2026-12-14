@@ -115,7 +115,8 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     }
   }
   private var pointerPosition: NSPoint?
-  private var pointerModifiers: NSEvent.ModifierFlags = []
+  /// The modifiers held now. Those on the last event go stale while another app has the keyboard.
+  var heldModifiers: @MainActor () -> NSEvent.ModifierFlags = { NSEvent.modifierFlags }
   private var leftButtonIsDown = false
   /// Whether the link rules changed and what is under the pointer has not been looked at since.
   private var linkRefreshOwed = false
@@ -671,19 +672,31 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   /// would show behind it, and while looking would show a hidden pointer or extend a drag.
   private func refreshLinkIfOwed() {
     guard linkRefreshOwed, windowIsKey, seen, !pointerHidden, !leftButtonIsDown,
-      pressedLink == nil, let pointerPosition, let surface
+      pressedLink == nil, let surface, let point = stillPointer()
     else { return }
     linkRefreshOwed = false
     if surface.mouseCaptured {
-      refreshCapturedLink(at: pointerPosition, modifiers: pointerModifiers)
+      refreshCapturedLink(at: point, modifiers: heldModifiers())
     } else {
-      surface.refreshPointer(at: pointerPosition, modifiers: pointerModifiers)
+      surface.refreshPointer(at: point, modifiers: heldModifiers())
     }
+  }
+
+  /// Where the pointer is over this pane, or nil when it is elsewhere.
+  ///
+  /// Asked of the window, because the last event's position is out of date for a pane that was off
+  /// screen while the pointer moved.
+  private func stillPointer() -> NSPoint? {
+    guard let window else { return pointerPosition }
+    let location = window.mouseLocationOutsideOfEventStream
+    guard let content = window.contentView,
+      content.hitTest(content.superview?.convert(location, from: nil) ?? location) === self
+    else { return nil }
+    return flipped(location)
   }
 
   private func refreshCapturedLink(at point: NSPoint, modifiers: NSEvent.ModifierFlags) {
     pointerPosition = point
-    pointerModifiers = modifiers
     guard modifiers.contains(.command), let surface, surface.mouseCaptured,
       let match = surface.linkMatch(at: point)
     else {
@@ -751,8 +764,10 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   ///
   /// AppKit measures this view from the bottom left and the surface measures itself from the
   /// top left, so an unflipped position selects the mirror image of the drag.
-  private func flipped(_ event: NSEvent) -> NSPoint {
-    let point = convert(event.locationInWindow, from: nil)
+  private func flipped(_ event: NSEvent) -> NSPoint { flipped(event.locationInWindow) }
+
+  private func flipped(_ locationInWindow: NSPoint) -> NSPoint {
+    let point = convert(locationInWindow, from: nil)
     return NSPoint(x: point.x, y: frame.height - point.y)
   }
 
@@ -923,25 +938,31 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
 
   /// libghostty stops drawing a surface only when told it cannot be seen.
   public func apply(windowIsVisible visible: Bool) {
-    let before = seen
-    windowIsVisible = visible
-    if seen != before { surface?.setOcclusion(visible: seen) }
+    changeSeen { windowIsVisible = visible }
   }
 
   /// A parked pane is in a hidden view inside a window that may well be visible, so its window
   /// being seen says nothing about it: without this it drew at full rate for nobody.
   public func apply(parked: Bool) {
-    let before = seen
-    self.parked = parked
-    if seen != before { surface?.setOcclusion(visible: seen) }
+    changeSeen { self.parked = parked }
   }
 
   /// A covered pane is in the tab on screen, hidden under a group's conversation, so it is
   /// drawn for nobody as a parked one would be.
   public func apply(covered: Bool) {
+    changeSeen { self.covered = covered }
+  }
+
+  private func changeSeen(_ change: () -> Void) {
     let before = seen
-    self.covered = covered
-    if seen != before { surface?.setOcclusion(visible: seen) }
+    change()
+    guard seen != before else { return }
+    surface?.setOcclusion(visible: seen)
+    if seen, linkRefreshOwed {
+      // A pane coming back is told before it is laid out, so where the pointer is in it is not
+      // known until the next turn.
+      Task { [weak self] in self?.refreshLinkIfOwed() }
+    }
   }
 
   public override func becomeFirstResponder() -> Bool {

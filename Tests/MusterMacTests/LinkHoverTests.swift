@@ -78,6 +78,7 @@ struct LinkHoverTests {
     let view = SurfaceView(frame: NSRect(x: 0, y: 0, width: 100, height: 100))
     view.attach(surface, typeable: true)
     view.apply(windowIsKey: true)
+    view.heldModifiers = { .command }
     view.mouseMoved(with: event(.mouseMoved))
     return (view, surface)
   }
@@ -121,6 +122,37 @@ struct LinkHoverTests {
     view.apply(windowIsKey: true)
     view.apply(windowIsKey: true)
     #expect(surface.pointerRefreshes == [lookedAgain])
+  }
+
+  @Test("new link rules are looked up with the modifiers held now, not those last seen")
+  func newRulesUseTheModifiersHeld() {
+    _ = recorder()
+    let (view, surface) = pointedAt()
+    view.apply(windowIsKey: false)
+    surface.onLinkRulesChanged?()
+    view.heldModifiers = { [] }
+
+    view.apply(windowIsKey: true)
+
+    #expect(surface.pointerRefreshes == [.init(point: lookedAgain.point, modifiers: [])])
+  }
+
+  @Test("new link rules wait for a pane that is off screen to come back")
+  func newRulesWaitForThePane() async {
+    _ = recorder()
+    let (view, surface) = pointedAt()
+    let hide: [@MainActor (Bool) -> Void] = [
+      { view.apply(parked: $0) }, { view.apply(covered: $0) },
+      { view.apply(windowIsVisible: !$0) },
+    ]
+    for (times, hidden) in hide.enumerated() {
+      hidden(true)
+      surface.onLinkRulesChanged?()
+      #expect(surface.pointerRefreshes.count == times)
+      hidden(false)
+      await until("the link to be looked up") { surface.pointerRefreshes.count == times + 1 }
+    }
+    #expect(surface.pointerRefreshes == [lookedAgain, lookedAgain, lookedAgain])
   }
 
   @Test("new link rules leave a pointer that has gone alone, and one hidden by typing hidden")
