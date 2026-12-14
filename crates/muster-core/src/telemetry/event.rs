@@ -4,7 +4,7 @@ use std::fmt;
 
 use serde::{Deserialize, Deserializer, Serialize, Serializer, de};
 
-use crate::canvas::CanvasScripts;
+use crate::canvas;
 use crate::config::OpenUrls;
 use crate::input::Action;
 use crate::names;
@@ -206,8 +206,8 @@ answers! {
     /// Who ran a command, as far as its own environment says.
     Caller { Agent, Human, Unknown }
     SnapshotTrigger { Launch, Reload }
-    /// Whether an HTML canvas runs its scripts (`canvas_scripts`).
-    CanvasPolicyMode { ScriptsOn, ScriptsOff }
+    /// What an HTML canvas may do (`canvas_policy`).
+    CanvasPolicyMode { Unrestricted, Offline, NoScripts }
     OpenUrlsPolicy { Allow, Deny }
     PaneEvent {
         Created, Closed, Reopened, Hidden, Shown, Zoomed, Crashed, Stuck, Compacted, Restarted,
@@ -218,11 +218,12 @@ answers! {
     ErrorCode { Refused, TimedOut, Unreachable, Invalid, Unreadable, Unwritable, Failed }
 }
 
-impl From<CanvasScripts> for CanvasPolicyMode {
-    fn from(scripts: CanvasScripts) -> CanvasPolicyMode {
-        match scripts {
-            CanvasScripts::On => CanvasPolicyMode::ScriptsOn,
-            CanvasScripts::Off => CanvasPolicyMode::ScriptsOff,
+impl From<canvas::CanvasPolicyMode> for CanvasPolicyMode {
+    fn from(mode: canvas::CanvasPolicyMode) -> CanvasPolicyMode {
+        match mode {
+            canvas::CanvasPolicyMode::Unrestricted => CanvasPolicyMode::Unrestricted,
+            canvas::CanvasPolicyMode::Offline => CanvasPolicyMode::Offline,
+            canvas::CanvasPolicyMode::NoScripts => CanvasPolicyMode::NoScripts,
         }
     }
 }
@@ -370,13 +371,13 @@ mod tests {
                 TelemetryEvent::ConfigSnapshot(ConfigSnapshot {
                     trigger: SnapshotTrigger::Launch,
                     setup: Setup {
-                        canvas_policy: Some(CanvasPolicyMode::ScriptsOff),
+                        canvas_policy: Some(CanvasPolicyMode::NoScripts),
                         open_urls: Some(OpenUrlsPolicy::Allow),
                         include_count: Some(0),
                         ..Setup::default()
                     },
                 }),
-                r#"{"kind":"config_snapshot","trigger":"launch","canvas_policy":"scripts_off","open_urls":"allow","include_count":0}"#,
+                r#"{"kind":"config_snapshot","trigger":"launch","canvas_policy":"no_scripts","open_urls":"allow","include_count":0}"#,
             ),
             (
                 TelemetryEvent::PaneLifecycle {
@@ -444,7 +445,7 @@ mod tests {
         let names: Vec<String> = (0..40).map(|n| format!("{}{n:02}", "a".repeat(30))).collect();
         let names = || names.iter().map(String::as_str);
         let setup = Setup {
-            canvas_policy: Some(CanvasPolicyMode::ScriptsOff),
+            canvas_policy: Some(CanvasPolicyMode::NoScripts),
             open_urls: Some(OpenUrlsPolicy::Allow),
             theme_custom: Some(false),
             include_count: Some(u32::MAX),

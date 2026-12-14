@@ -729,7 +729,7 @@ when that changes:
 
 | Written by | File | What a record holds |
 |---|---|---|
-| the app | `~/.muster/state/<install>/telemetry/app-YYYY-MM.jsonl` | `canvas_scripts`, `open_urls`, whether the theme is one of your own, and how many included files, changed chords and `[[daemon]]` blocks there are |
+| the app | `~/.muster/state/<install>/telemetry/app-YYYY-MM.jsonl` | `canvas_policy`, `open_urls`, whether the theme is one of your own, and how many included files, changed chords and `[[daemon]]` blocks there are |
 | each daemon | `~/.muster/daemon/<install>.telemetry/daemon-YYYY-MM.jsonl`, on its own machine | the names of the plugins that are on, the plugins that are off, and the harnesses it detects |
 
 The plugins and harnesses named include your own. A record never holds what you typed, a pane's

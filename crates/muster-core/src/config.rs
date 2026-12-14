@@ -674,7 +674,7 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 35] = [
+const ROOT_KEYS: [&str; 36] = [
     "theme",
     "chrome",
     "daemon",

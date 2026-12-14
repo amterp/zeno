@@ -80,7 +80,7 @@ fn setup(config: &Config) -> Setup {
     let rebound =
         config.bindings.all().filter(|(action, chord)| *chord != shipped.chord(*action)).count();
     Setup {
-        canvas_policy: Some(config.canvas_scripts.into()),
+        canvas_policy: Some(config.canvas_policy.into()),
         open_urls: Some(config.open_urls.into()),
         theme_custom: Some(config.theme_custom),
         include_count: Some(config.include_count),
