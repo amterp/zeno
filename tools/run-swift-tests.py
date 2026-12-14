@@ -8,6 +8,9 @@ not what `swift test --filter` goes by.
 A run is ended once no test has started or ended for 180 seconds. The tests that hung fail, and are not
 run again.
 
+An unanswered request due to a caught core panic also fails the run. A test that deliberately
+panics the core should capture the diagnostic in its own child process and assert it there.
+
 Usage: tools/run-swift-tests.py --failed-tests PATH
 """
 
@@ -26,15 +29,23 @@ from failed_tests import LARGEST_OUTPUT_CHARS, TEST_HANGS_SECONDS, Failure, reco
 
 # Past this many tests in progress, their names do not tell which one hung.
 MOST_NAMED_HUNG = 10
+CORE_PANIC = "muster: the core panicked answering a request, so this one went unanswered."
+PANIC_HEADER = re.compile(r"^thread .* panicked at ", re.MULTILINE)
 
 
 class SwiftFailure(Failure):
+    def __init__(self, run, test, panic=""):
+        super().__init__(run, test)
+        self.panic = panic
+
     def output(self):
         # Not what the run printed, which is every test's and too long to keep.
         said = [describe(event) for event in self.run.events if is_failure(event) and event.get("testID") == self.test]
         if self.test and said:
+            if self.panic:
+                said.append(self.panic)
             return "\n".join(said)
-        return self.run.stacks[:LARGEST_OUTPUT_CHARS] or super().output()
+        return self.panic or self.run.stacks[:LARGEST_OUTPUT_CHARS] or super().output()
 
 
 class Ran:
@@ -48,7 +59,7 @@ class Ran:
             with printed.open("wb") as output:
                 process = subprocess.Popen(
                     ["swift", "test", *arguments, "--event-stream-output-path", stream, "--event-stream-version", "0"],
-                    stdout=output, stderr=subprocess.DEVNULL if alone else None)
+                    stdout=output, stderr=subprocess.STDOUT)
                 self.timed_out = not ends_itself(process, stream, alone)
                 self.stacks = ""
                 if self.timed_out:
@@ -61,6 +72,7 @@ class Ran:
                             pass
                 self.status = process.wait()
             self.output = printed.read_text(errors="replace")
+            self.panic = core_panic(self.output)
             self.events = list(events(stream.read_text(errors="replace").splitlines())) if stream.exists() else []
 
     def group(self):
@@ -82,6 +94,17 @@ class Ran:
         return blocked or (running if len(running) <= MOST_NAMED_HUNG else [])
 
     def failures(self):
+        failures = self.test_failures()
+        if self.panic:
+            for failure in failures:
+                if failure.test is None:
+                    failure.panic = self.panic
+                    break
+            else:
+                failures.append(SwiftFailure(self, None, self.panic))
+        return failures
+
+    def test_failures(self):
         if self.status == 0:
             return []
         tests = {}
@@ -187,8 +210,23 @@ def function(test):
     return test.split("/")[-2].partition("(")[0].rpartition(".")[2]
 
 
+def core_panic(output):
+    before, marker, _ = output.partition(CORE_PANIC)
+    if not marker:
+        return ""
+    nearby = before[-(LARGEST_OUTPUT_CHARS - len(marker)):]
+    start = None
+    for header in PANIC_HEADER.finditer(nearby):
+        start = header.start()
+    return marker if start is None else nearby[start:] + marker
+
+
 def passes_alone(failure):
     alone = Ran("--skip-build", "--filter", f"^{re.escape(failure.test)}$", alone=True)
+    if alone.panic:
+        failure.panic = alone.panic
+        print(alone.panic, flush=True)
+        return False
     # A filter that matches nothing passes, which would call a real failure flaky.
     return alone.status == 0 and alone.started() == [failure.test]
 
