@@ -20,8 +20,9 @@ deps/*
 __pycache__/
 *.py[cod]
 
-# devenv SSH keypair, generated on first use
+# Local devenv keypair and anonymous Docker config
 devenv/.ssh/
+devenv/.docker/
 
 # Rust
 target

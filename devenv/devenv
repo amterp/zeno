@@ -85,15 +85,20 @@ build_fixture() {
         return
     fi
 
-    local config context shared
+    local config context buildx
     context="$(docker context show)"
-    config="$REPO_ROOT/target/devenv-docker/$context"
+    config="$REPO_ROOT/devenv/.docker/$context"
+    buildx="$(docker info --format '{{range .ClientInfo.Plugins}}{{if eq .Name "buildx"}}{{.Path}}{{end}}{{end}}' 2>/dev/null)" ||
+        buildx="$real/cli-plugins/docker-buildx"
+    if [[ -x "$buildx" ]]; then
+        config="$config/buildx"
+        mkdir -p "$config/cli-plugins"
+        ln -sfn "$buildx" "$config/cli-plugins/docker-buildx"
+    fi
     mkdir -p "$config"
-    for shared in contexts cli-plugins; do
-        if [[ -e "$real/$shared" ]]; then
-            ln -sfn "$real/$shared" "$config/$shared"
-        fi
-    done
+    if [[ -d "$real/contexts" ]]; then
+        ln -sfn "$real/contexts" "$config/contexts"
+    fi
     # An empty auths map lets Docker discover the system credential helper again.
     printf '{"currentContext":"%s","auths":{"https://index.docker.io/v1/":{}}}\n' \
         "$context" > "$config/config.json.$$"

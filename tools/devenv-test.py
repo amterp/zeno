@@ -18,13 +18,21 @@ from pathlib import Path
 match sys.argv[1:]:
     case ["context", "show"]:
         print("desktop-linux")
+    case ["info", "--format", _]:
+        config = Path.home() / ".docker"
+        extra = json.loads((config / "config.json").read_text()).get("cliPluginsExtraDirs", [])
+        for directory in [config / "cli-plugins", *map(Path, extra)]:
+            buildx = directory / "docker-buildx"
+            if buildx.is_file():
+                print(buildx)
+                break
     case ["build", *_]:
         config = Path(os.environ.get("DOCKER_CONFIG", Path.home() / ".docker"))
         files = config / "config.json"
         result = {
             "directory": str(config),
             "config": json.loads(files.read_text()) if files.exists() else None,
-            "buildx": (config / "cli-plugins" / "docker-buildx").is_file(),
+            "buildx": str((config / "cli-plugins" / "docker-buildx").resolve()),
             "context": (config / "contexts" / "fixture").is_file(),
             "host": os.environ.get("DOCKER_HOST"),
         }
@@ -53,7 +61,9 @@ def main():
         (config_dir / "contexts").mkdir(parents=True)
         (config_dir / "contexts" / "fixture").touch()
         (config_dir / "cli-plugins").mkdir()
-        (config_dir / "cli-plugins" / "docker-buildx").touch()
+        buildx = config_dir / "cli-plugins" / "docker-buildx"
+        buildx.touch()
+        buildx.chmod(0o755)
         config_path = config_dir / "config.json"
         credentials = {"currentContext": "desktop-linux", "credsStore": "desktop"}
         config_path.write_text(json.dumps(credentials))
@@ -74,7 +84,18 @@ def main():
             "currentContext": "desktop-linux",
             "auths": {"https://index.docker.io/v1/": {}},
         }, isolated
-        assert isolated["buildx"] and isolated["context"], isolated
+        assert isolated["buildx"] == str((config_dir / "cli-plugins/docker-buildx").resolve()), isolated
+        assert isolated["context"], isolated
+        assert not (devenv.parent / "target").exists()
+        assert json.loads(config_path.read_text()) == credentials
+
+        extra = home / "plugins"
+        extra.mkdir()
+        (config_dir / "cli-plugins/docker-buildx").rename(extra / "docker-buildx")
+        credentials["cliPluginsExtraDirs"] = [str(extra)]
+        config_path.write_text(json.dumps(credentials))
+        isolated = run()
+        assert isolated["buildx"] == str((extra / "docker-buildx").resolve()), isolated
         assert json.loads(config_path.read_text()) == credentials
 
         assert run("build")["config"] == credentials
