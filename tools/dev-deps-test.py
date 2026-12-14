@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise dev's target/debug/deps counting, pruning, and red-suite warning without building."""
+"""Exercise dev's build directory reporting, pruning, and red-suite warning without building."""
 
 import os
 import re
@@ -14,11 +14,14 @@ def extract_helpers(source: str) -> str:
     start = source.index("fn debug_deps_count(")
     end = source.index("// What this repo's own tooling has left running,")
     deps_fns = source[start:end]
+    doctor_start = source.index("fn doctor_build_dirs(")
+    doctor_end = source.index("// Every muster-daemon on this machine")
+    doctor_fn = source[doctor_start:doctor_end]
 
     explain_start = source.index("fn explain_red_run(")
     explain_end = source.index("// The highest one-minute load")
     explain_fn = source[explain_start:explain_end]
-    return deps_fns + "\n" + explain_fn
+    return deps_fns + "\n" + doctor_fn + "\n" + explain_fn
 
 
 def run_rad(script_path: Path, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess:
@@ -48,21 +51,34 @@ def main() -> None:
         checkout.mkdir()
         (checkout / "target").symlink_to(external_target)
 
-        # Fake `cargo` on PATH that removes target/debug when called with `clean --profile dev`.
+        # Stand-ins keep the cleanup and doctor checks inside the fixture.
         bin_dir = root / "bin"
         bin_dir.mkdir()
         fake_cargo = bin_dir / "cargo"
         fake_cargo.write_text(
             "#!/bin/sh\n"
             'if [ "$1" = "clean" ] && [ "$2" = "--profile" ] && [ "$3" = "dev" ]; then\n'
-            '    rm -rf target/debug\n'
+            '    mv target/debug moved-debug\n'
             "    exit 0\n"
             "fi\n"
             "exit 1\n"
         )
         fake_cargo.chmod(0o755)
+        fake_git = bin_dir / "git"
+        fake_git.write_text(
+            "#!/bin/sh\n"
+            'if [ "$*" = "worktree list --porcelain" ]; then\n'
+            '    printf "worktree %s\\n\\nworktree %s\\n" "$PWD" "$SECOND_CHECKOUT"\n'
+            "    exit 0\n"
+            "fi\n"
+            "exit 1\n"
+        )
+        fake_git.chmod(0o755)
         env = dict(os.environ)
         env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
+        second = root / "second checkout"
+        second.mkdir()
+        env["SECOND_CHECKOUT"] = str(second.resolve())
 
         # Populate 5 files inside the symlinked target/debug/deps.
         for i in range(5):
@@ -89,6 +105,18 @@ def main() -> None:
         assert res.returncode == 0, (res.stdout, res.stderr)
         assert "COUNT=5" in res.stdout, res.stdout
         assert "target/debug/deps holds 5 files" in res.stderr, res.stderr
+
+        incremental = external_target / "debug" / "incremental"
+        incremental.mkdir()
+        (incremental / "artifact").write_bytes(os.urandom(8192))
+        size_kib = int(subprocess.check_output(["du", "-sk", incremental], text=True).split()[0])
+        doctor_script = root / "doctor.rad"
+        doctor_script.write_text(stubs + helpers + "\ndoctor_build_dirs()\n")
+        res = run_rad(doctor_script, checkout.resolve(), env)
+        assert res.returncode == 0, (res.stdout, res.stderr)
+        assert "incremental bytes" in res.stdout, res.stdout
+        assert re.search(rf"\b5\s+{size_kib * 1024}\s+this checkout", res.stdout), res.stdout
+        assert re.search(r"\b0\s+0\s+.*second checkout", res.stdout), res.stdout
 
         # 2. Prune when at/above threshold: announces, clears target/debug, prints elapsed time.
         prune_script = root / "prune.rad"
