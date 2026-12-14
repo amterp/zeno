@@ -1,5 +1,6 @@
 local function parse(ctx)
   local flags = ctx.flags
+  if flags.every then return end
   if not flags.cmd then
     if flags["on-line"] or flags.once or flags.throttle or flags.match then
       return nil, "stream options require --cmd <shell-command>"
@@ -88,9 +89,9 @@ return function(ops)
   local running = {}
   local daemon = muster.machine.daemon
 
-  local function new_stream(watch)
+  local function new_stream(watch, part)
     local stream = {
-      watch = watch, lines = {}, first = 1, last = 0, bytes = 0,
+      watch = watch, details = part.details, lines = {}, first = 1, last = 0, bytes = 0,
       dropped = 0, truncated = false, sequence = watch.stream_sequence or 0,
       last_wake_at_ms = watch.last_wake_at_ms,
     }
@@ -110,7 +111,7 @@ return function(ops)
       stream.sent = nil
     end
     if stream.last_wake_at_ms then
-      local interval_ms = watch.details.throttle_ms or muster.config.stream_min_interval_ms
+      local interval_ms = stream.details.throttle_ms or muster.config.stream_min_interval_ms
       local due_ms = stream.last_wake_at_ms + math.min(interval_ms, math.maxinteger - stream.last_wake_at_ms)
       if muster.now_ms() < due_ms then
         stream.timer = muster.at(due_ms, function() flush(stream) end)
@@ -183,21 +184,31 @@ return function(ops)
 
   return {
     parse = parse,
-    start = function(watch)
-      local stream = new_stream(watch)
-      local opts = ops.command_options(watch)
+    start = function(watch, part)
+      local stream = new_stream(watch, part)
+      local details = part.details
+      local opts = ops.command_options(details)
       opts.await = true
       opts.on_lines = function(batch)
         append(stream, batch)
-        if watch.details.once then
-          ops.finish(watch, "done", "matched " .. watch.details.description)
+        if details.once then
+          local note
+          if watch.condition ~= "stream" then
+            local text = ops.readable_output(drain(stream))
+            if text ~= "" then note = "\n" .. text end
+          end
+          ops.matched(watch, part, note)
         else
           flush(stream)
         end
       end
       opts.on_exit = function(result)
         stream.handle = nil
-        if result.reason == "handoff" then
+        if watch.condition ~= "stream" and not part.satisfied then
+          local reason = result.reason == "handoff" and "stopped during daemon handoff"
+            or result.error or exit_reason(result)
+          ops.finish(watch, "failed", "failed: command " .. reason .. " before matching")
+        elseif result.reason == "handoff" then
           ops.finish(watch, "done", "stopped during daemon handoff")
         elseif result.reason == "error" then
           ops.finish(watch, "failed", "failed: " .. (result.error or "stream error"))
@@ -205,13 +216,13 @@ return function(ops)
           ops.finish(watch, "done", exit_reason(result))
         end
       end
-      local handle, err = muster.spawn(ops.command_argv(watch), opts)
-      if not handle then return "could not start " .. watch.details.cmd .. " (" .. (err.error or err.reason) .. ")" end
+      local handle, err = muster.spawn(ops.command_argv(details), opts)
+      if not handle then return "could not start " .. details.cmd .. " (" .. (err.error or err.reason) .. ")" end
       if running[watch.id] ~= stream then handle:stop() return end
       stream.handle = handle
     end,
-    recover = function(watch)
-      local stream = new_stream(watch)
+    recover = function(watch, part)
+      local stream = new_stream(watch, part)
       if stream.sequence > 0 then
         local last = muster.intent(watch.id .. ":wake:" .. stream.sequence)
         stream.sent = {

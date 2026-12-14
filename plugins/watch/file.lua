@@ -32,10 +32,10 @@ return function(ops)
     timer = nil
   end
 
-  local function check(watch)
+  local function check(watch, part)
     if ops.expire(watch) then return end
     local ready, changed = true, false
-    for _, file in ipairs(watch.details.files) do
+    for _, file in ipairs(part.details.files) do
       if not file.matched then
         local stat = muster.fs.stat(file.path)
         if not stat.ok then
@@ -50,7 +50,7 @@ return function(ops)
       ready = ready and file.matched
     end
     if ready then
-      ops.finish(watch, "done", "matched " .. watch.details.description)
+      ops.matched(watch, part)
     elseif changed then
       ops.persist(watch)
     end
@@ -60,7 +60,7 @@ return function(ops)
     if timer or not next(pending) then return end
     local interval_ms = math.max(1, muster.config.file_poll_interval_ms)
     timer = muster.at(ops.after_ms(interval_ms), function()
-      for _, watch in pairs(pending) do check(watch) end
+      for watch, part in pairs(pending) do check(watch, part) end
       timer = nil
       arm()
     end)
@@ -75,10 +75,6 @@ return function(ops)
     parse = function(ctx)
       local flags = ctx.flags
       if #flags.file == 0 then return end
-      if flags.pid or #flags.pane > 0 or flags.cmd or flags.every or flags.match
-        or flags["on-line"] or flags.once or flags.throttle then
-        return nil, "--file cannot be combined with another condition"
-      end
       local files, paths, seen = {}, {}, {}
       for _, name in ipairs(flags.file) do
         local path = path_at_add(ctx, name)
@@ -95,12 +91,12 @@ return function(ops)
       end
       return { files = files, description = "file " .. table.concat(paths, ", ") }
     end,
-    start = function(watch)
-      pending[watch.id] = watch
+    start = function(watch, part)
+      pending[watch] = part
       arm()
     end,
     stop = function(watch)
-      pending[watch.id] = nil
+      pending[watch] = nil
       if not next(pending) then disarm() end
     end,
   }
