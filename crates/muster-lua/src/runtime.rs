@@ -1639,7 +1639,7 @@ impl Runtime {
         for mut observation in observations {
             let ended = self.take_in(&mut observation);
             self.deliver_now(&observation);
-            self.resume_awaiting(&observation, ended);
+            self.resume_awaiting(&observation, ended.as_ref());
             resynced |= observation.kind == Kind::Resync;
         }
         // What a feed dropped may have held an answer, which nothing else would tell again
@@ -2857,33 +2857,43 @@ impl Runtime {
         })
     }
 
-    /// Resumes the handler waiting on the ending an `intent.ended` tells of, with the intent as
-    /// it ended.
-    fn resume_awaiting(&mut self, observation: &Observation, ended: Option<Operation>) {
+    /// Resumes each handler waiting on the ending an `intent.ended` tells of, with the intent as
+    /// it ended. Two runs that called one operation while its try was in flight wait on the one
+    /// ending.
+    fn resume_awaiting(&mut self, observation: &Observation, ended: Option<&Operation>) {
         if observation.kind != Kind::IntentEnded {
             return;
         }
-        let Some(to) = &observation.to else { return };
+        while self.resume_one_awaiting(observation, ended) {}
+    }
+
+    /// Resumes one such handler. False when none waits on that ending.
+    fn resume_one_awaiting(
+        &mut self,
+        observation: &Observation,
+        ended: Option<&Operation>,
+    ) -> bool {
+        let Some(to) = &observation.to else { return false };
         let named = observation
             .body
             .get("operation")
             .and_then(Json::as_str)
             .zip(observation.body.get("submission").and_then(Json::as_u64));
-        let Some((ended_operation, ended_submission)) = named else { return };
-        let Some(index) = self.slots.iter().position(|slot| slot.hears(to)) else { return };
+        let Some((ended_operation, ended_submission)) = named else { return false };
+        let Some(index) = self.slots.iter().position(|slot| slot.hears(to)) else { return false };
         let Some(loaded) = self.slots[index].loaded.as_mut().filter(|l| l.stopped.is_none()) else {
-            return;
+            return false;
         };
         let Some(at) = loaded.parked.iter().position(|parked| {
             matches!(&parked.waits, Waits::Intent { operation, submission }
                 if operation == ended_operation && *submission == ended_submission)
         }) else {
-            return;
+            return false;
         };
         let running = loaded.parked.remove(at).running;
         let intent = ended
             .filter(|ended| ended.submission == Some(ended_submission))
-            .map(|ended| plugin::intent_table(&loaded.lua, ended_operation, &ended, false));
+            .map(|ended| plugin::intent_table(&loaded.lua, ended_operation, ended, false));
         let result = match intent {
             Some(intent) => intent.map_err(|error| describe(&error)),
             None => Err(format!(
@@ -2892,6 +2902,7 @@ impl Runtime {
             )),
         };
         self.resume_waiting(index, running, result);
+        true
     }
 
     pub fn exec_finished(&mut self, id: ExecId, result: &ExecResult) {

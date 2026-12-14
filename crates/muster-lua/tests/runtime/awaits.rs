@@ -87,6 +87,25 @@ fn an_action_that_awaits_is_resumed_with_the_intent_as_it_ended() {
     assert!(bench.runtime.take_finished().is_empty(), "a run is told of once");
 }
 
+/// Two runs of an action call one operation while its try is in flight, as a key pressed twice
+/// does, and the one ending resumes both.
+#[test]
+fn every_handler_waiting_on_one_ending_is_resumed() {
+    let mut bench = Bench::running(WAITS);
+    bench.pane("otter");
+    let first = run_of(&bench.runtime.start_action("subject.shut", &on("id-otter")));
+    let second = run_of(&bench.runtime.start_action("subject.shut", &on("id-otter")));
+    assert_eq!(bench.host.recorded().submissions.len(), 1, "one try serves both");
+
+    bench.finish(1, Ending::done());
+    let finished = bench.runtime.take_finished();
+    let runs: Vec<u64> = finished.iter().map(|(run, _)| *run).collect();
+    assert_eq!(runs, [first, second]);
+    for (_, ran) in finished {
+        assert_eq!(said(&done(ran)), (0, "done nil 1"));
+    }
+}
+
 #[test]
 fn a_handler_may_await_one_verb_after_another() {
     let mut bench = Bench::running(WAITS);
