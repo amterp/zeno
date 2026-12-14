@@ -1,7 +1,9 @@
 // OpenCode calls every function this module exports as a plugin, so it exports only `Muster`.
 //
 // Tells the Muster daemon that owns this pane what OpenCode is doing: working, waiting on you or
-// idle, its model and how full its context is, and the session's id. It mints a delegated
+// idle, its model and how full its context is, and the session's id. After each completed tool
+// call in the top-level session, it also pulls unread at-work messages from the daemon and appends
+// them to the tool's output so the model sees them in the same turn. It mints a delegated
 // attachment token (`MUSTER_PANE_TOKEN`) via `"$MUSTER_DAEMON" delegate mint`, passes it to
 // `"$MUSTER_DAEMON" report` and shell commands, rotates it on top-level session switches, and does
 // nothing outside a Muster pane.
@@ -186,20 +188,55 @@ function envWithoutToken() {
   return env;
 }
 
+const EXEC_TIMEOUT_MS = 6000;
+const EXEC_MAX_BUFFER = 16 * 1024 * 1024;
+
 function execDaemon(daemon, args, env, input) {
   return new Promise((resolve) => {
-    const child = execFile(daemon, args, { timeout: 5000, env }, (error, stdout, stderr) =>
-      resolve({
-        ok: !error,
-        stdout: typeof stdout === "string" ? stdout.trim() : "",
-        stderr: typeof stderr === "string" ? stderr : "",
-      }),
+    const child = execFile(
+      daemon,
+      args,
+      { timeout: EXEC_TIMEOUT_MS, maxBuffer: EXEC_MAX_BUFFER, env },
+      (error, stdout, stderr) =>
+        resolve({
+          ok: !error,
+          stdout: typeof stdout === "string" ? stdout.trimEnd() : "",
+          stderr: typeof stderr === "string" ? stderr : "",
+        }),
     );
     if (input !== undefined && child.stdin) {
       child.stdin.on("error", () => {});
       child.stdin.end(input);
     }
   });
+}
+
+// Whether a `report --read-messages` failure says the daemon binary is too old to know the flag.
+function readMessagesFlagUnsupported(result) {
+  return !result.ok && !result.stdout.trim() && result.stderr.includes("is not an option");
+}
+
+// Resolves a resumed session that did not publish `session.created` and records sub-agent children.
+async function resolveTopLevelSession(client, seen, sessionID) {
+  if (seen.session !== undefined) {
+    return;
+  }
+  let session;
+  try {
+    session = await client.session.get({ path: { id: sessionID } });
+  } catch {
+    return;
+  }
+  if (session?.data?.id !== sessionID) {
+    return;
+  }
+  if (session.data.parentID) {
+    seen.children.set(sessionID, session.data.parentID);
+    return;
+  }
+  if (seen.session === undefined) {
+    start(seen, sessionID);
+  }
 }
 
 // Whether a `delegate mint` failure says the daemon does not support delegated attachments at all,
@@ -223,14 +260,16 @@ export const Muster = async ({ client, _musterExec = execDaemon }) => {
   const external = Object.prototype.hasOwnProperty.call(process.env, "MUSTER_PANE_TOKEN");
   let token = external ? process.env.MUSTER_PANE_TOKEN : null;
   let unsupported = false;
+  let readMessagesUnsupported = false;
 
   const mint = async () => {
     if (external || unsupported) {
       return token;
     }
     const result = await _musterExec(daemon, ["delegate", "mint"], envWithoutToken());
-    if (result.ok && result.stdout) {
-      return result.stdout;
+    const minted = result.stdout.trim();
+    if (result.ok && minted) {
+      return minted;
     }
     if (!result.ok && delegationUnsupported(result.stderr)) {
       unsupported = true;
@@ -335,21 +374,7 @@ export const Muster = async ({ client, _musterExec = execDaemon }) => {
         return;
       }
       await (queue = queue.then(async () => {
-        if (seen.session === undefined) {
-          // A resumed session need not publish session.created.
-          let session;
-          try {
-            session = await client.session.get({ path: { id: sessionID } });
-          } catch {
-            return;
-          }
-          if (session?.data?.id !== sessionID || session.data.parentID) {
-            return;
-          }
-          if (seen.session === undefined) {
-            start(seen, sessionID);
-          }
-        }
+        await resolveTopLevelSession(client, seen, sessionID);
         await ensureToken();
         if (
           sessionID !== seen.session ||
@@ -373,6 +398,38 @@ export const Muster = async ({ client, _musterExec = execDaemon }) => {
         );
         if (report.ok && seen.session === sessionID) {
           seen.acceptedPromptID = id;
+        }
+      }));
+    },
+    "tool.execute.after": async (input, output) => {
+      const sessionID = input?.sessionID;
+      if (
+        readMessagesUnsupported ||
+        !sessionID ||
+        typeof output?.output !== "string" ||
+        seen.children.has(sessionID) ||
+        (seen.session !== undefined && seen.session !== sessionID)
+      ) {
+        return;
+      }
+      await (queue = queue.then(async () => {
+        if (readMessagesUnsupported) {
+          return;
+        }
+        await resolveTopLevelSession(client, seen, sessionID);
+        if (sessionID !== seen.session || seen.children.has(sessionID)) {
+          return;
+        }
+        await ensureToken();
+        const args =
+          seen.permissions.size === 0 && seen.state === "working"
+            ? ["--agent", "opencode", "--state", "working", "--read-messages", "at-work"]
+            : ["--agent", "opencode", "--read-messages", "at-work"];
+        const result = await send(args);
+        if (result.stdout.trim()) {
+          output.output = output.output ? `${output.output}\n\n${result.stdout}` : result.stdout;
+        } else if (readMessagesFlagUnsupported(result)) {
+          readMessagesUnsupported = true;
         }
       }));
     },

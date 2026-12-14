@@ -60,13 +60,17 @@ For a short message typed into an idle prompt, the plugin reports the text and I
 user prompt when OpenCode prepares it for the model. Muster marks the carried message read when
 that prompt contains the wake it typed.
 
+After each completed tool call in the top-level session (`tool.execute.after`), the plugin passes
+`--read-messages at-work` to `report` and appends any unread `--now` messages to the tool's output
+so the model sees them in the same turn. Sub-agent tool calls are ignored so sub-agents do not
+consume the main session's messages.
+
 ## Not here yet
 
 - **Waiting declared.** Claude Code's and Codex's adapters tell the model, as a session starts, how
   to say it ended a turn to wait on its own work. Whether a plugin can add to OpenCode's context
   that way was not measured.
 - **Sub-agents counted.** The sessions are seen, and left out, but not counted.
-- **Messages fetched by hooks.** OpenCode is rung at an empty prompt instead.
 
 Because the plugin exports `MUSTER_PANE_TOKEN` through `shell.env`, any nested agent started from
 OpenCode's shell (such as `opencode run`, `claude -p`, or `codex exec`) inherits that token, skips
@@ -79,5 +83,7 @@ their own.
 
 `crates/muster-daemon/tests/daemon/harness_hooks.rs` runs the plugin under `node` on the events
 OpenCode 1.18.34 was recorded publishing - a turn, a refused permission, a turn ended with Esc,
-and a sub-agent's session - and pins every report it makes, in order. OpenCode loads it as it is:
-one turn through the real 1.18.34 made the same reports.
+and a sub-agent's session - pins every report it makes, and verifies `tool.execute.after` message
+delivery (including against a real `muster-daemon`). `crates/muster-daemon/tests/daemon/opencode_live.rs`
+(`./dev --opencode`) checks the live plugin on OpenCode 1.19.6, including delivering a `--now`
+message to a working pane at its next tool call.

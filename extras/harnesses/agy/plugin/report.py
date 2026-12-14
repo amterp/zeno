@@ -6,6 +6,8 @@ import json
 import math
 import os
 from pathlib import Path
+import re
+import shlex
 import stat
 import subprocess
 import sys
@@ -21,22 +23,101 @@ STATES = {
 }
 
 TRANSCRIPT_TAIL_BYTES = 1024 * 1024
+# Antigravity truncates injected PreInvocation system messages at ~48 KiB. Stay safely below that
+# cap so our truncation footer always reaches the model intact.
+MAX_INJECTED_BYTES = 40_000
+HEADER_RE = re.compile(r"^--- (\S+) #(\d+) \| ")
 
 
-def send(daemon, cwd, arguments, state=None):
+def decode_stdout(raw):
+    if not raw:
+        return ""
+    if isinstance(raw, str):
+        return raw.rstrip("\r\n")
+    return raw.decode("utf-8", errors="replace").rstrip("\r\n")
+
+
+def bounded_system_message(text):
+    encoded = text.encode("utf-8")
+    if len(encoded) <= MAX_INJECTED_BYTES:
+        return text
+    earliest = {}
+    for line in text.split("\n"):
+        match = HEADER_RE.match(line)
+        if match:
+            group, seq = match.group(1), int(match.group(2))
+            if group not in earliest or seq < earliest[group]:
+                earliest[group] = seq
+    generic_footer = (
+        "\n\n[muster] truncated to fit Antigravity's hook limit; "
+        "read the full messages with `muster msg log --group <group>`"
+    )
+    if earliest:
+        commands = ", ".join(
+            f"`muster msg log --group {shlex.quote(group)} --since {max(0, seq - 1)}`"
+            for group, seq in earliest.items()
+        )
+        footer = (
+            f"\n\n[muster] truncated to fit Antigravity's hook limit; "
+            f"read the full messages with {commands}"
+        )
+    else:
+        footer = generic_footer
+    footer_bytes = footer.encode("utf-8")
+    if len(footer_bytes) >= MAX_INJECTED_BYTES:
+        footer = generic_footer
+        footer_bytes = footer.encode("utf-8")
+    budget = MAX_INJECTED_BYTES - len(footer_bytes)
+    prefix = encoded[:budget].decode("utf-8", errors="ignore")
+    newline = prefix.rfind("\n")
+    if newline != -1 and len(prefix) - newline <= 1024:
+        prefix = prefix[:newline]
+    return prefix + footer
+
+
+def send(daemon, cwd, arguments, state=None, read_messages=False):
     agent = ["--agent", "agy"] if state is None else ["--agent", "agy", "--state", state]
+    if not read_messages:
+        try:
+            return (
+                subprocess.run(
+                    [daemon, "report", *agent, *arguments],
+                    cwd=cwd,
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    timeout=3,
+                    check=False,
+                ).returncode
+                in (0, 4),
+                "",
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            return False, ""
+
     try:
-        return subprocess.run(
-            [daemon, "report", *agent, *arguments],
+        result = subprocess.run(
+            [daemon, "report", *agent, *arguments, "--read-messages", "at-work"],
             cwd=cwd,
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            timeout=3,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            timeout=6,
             check=False,
-        ).returncode in (0, 4)
-    except (OSError, subprocess.TimeoutExpired):
-        return False
+        )
+    except subprocess.TimeoutExpired as exc:
+        return False, decode_stdout(exc.stdout)
+    except OSError:
+        return False, ""
+
+    text = decode_stdout(result.stdout)
+    if (
+        result.returncode == 2
+        and not text.strip()
+        and b"is not an option" in (result.stderr or b"")
+    ):
+        return send(daemon, cwd, arguments, state, read_messages=False)
+    return result.returncode in (0, 4), text
 
 
 def last_compaction(transcript):
@@ -73,12 +154,12 @@ def last_compaction(transcript):
 def hook_report(daemon, payload, seen, sampled_at):
     conversation = payload.get("conversationId")
     if not conversation or conversation != os.environ.get("ANTIGRAVITY_CONVERSATION_ID"):
-        return
+        return ""
     root = payload.get("rootConversationId")
     if isinstance(root, str) and root and root != conversation:
-        return
+        return ""
     if sampled_at < seen.get("hook_sampled_at", 0):
-        return
+        return ""
 
     event = payload.get("hookEventName")
     known = seen.get("conversation")
@@ -91,15 +172,15 @@ def hook_report(daemon, payload, seen, sampled_at):
     )
     if event == "PreInvocation":
         if known and changed and seen.get("pending_conversation") != conversation:
-            return
+            return ""
         state = "working"
     elif event == "Stop":
         if changed:
-            return
+            return ""
         if payload.get("fullyIdle") is True and payload.get("continuationActive") is False:
             state = "idle"
     elif event != "SessionStart":
-        return
+        return ""
 
     if event in ("SessionStart", "PreInvocation"):
         if changed or has_transcript:
@@ -123,13 +204,16 @@ def hook_report(daemon, payload, seen, sampled_at):
         args.extend(("--context-compacted", "--context-change-id", f"{conversation}:{compaction}"))
 
     if not (args or state):
-        return
-    if not send(daemon, payload["cwd"], args, state):
+        return ""
+    ok, messages = send(
+        daemon, payload["cwd"], args, state, read_messages=(event == "PreInvocation")
+    )
+    if not ok:
         if event == "SessionStart" and known and changed:
             # The next PreInvocation can retry this transition if the start report failed.
             seen["pending_conversation"] = conversation
             seen["hook_sampled_at"] = sampled_at
-        return
+        return messages
     seen["conversation"] = conversation
     seen["hook_sampled_at"] = sampled_at
     seen["sampled_at"] = max(seen.get("sampled_at", 0), sampled_at)
@@ -148,6 +232,7 @@ def hook_report(daemon, payload, seen, sampled_at):
     if changed or state is not None:
         seen["turn_stopped"] = state == "idle"
         seen.pop("status", None)
+    return messages
 
 
 def status_state(payload):
@@ -216,7 +301,8 @@ def status_report(daemon, payload, seen, state, sampled_at):
     status = [state, args]
     if seen.get("status") == status or not (args or state):
         return
-    if send(daemon, payload["cwd"], args, state):
+    ok, _ = send(daemon, payload["cwd"], args, state)
+    if ok:
         seen["status"] = status
         seen["sampled_at"] = sampled_at
 
@@ -235,44 +321,51 @@ def foreground_group(mode):
 def report(mode, daemon, socket, pane, payload, sampled_at):
     cwd = payload.get("cwd")
     if not isinstance(cwd, str) or not os.path.isabs(cwd):
-        return
+        return ""
     group = foreground_group(mode)
     if group is None:
-        return
+        return ""
 
     directory = Path(tempfile.gettempdir()) / f"muster-agy-{os.getuid()}"
     directory.mkdir(mode=0o700, exist_ok=True)
     info = directory.lstat()
     if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077:
-        return
+        return ""
     key = hashlib.sha256(f"{socket}\0{pane}".encode()).hexdigest()
     fd = os.open(directory / key, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-    with os.fdopen(fd, "r+") as cache:
-        state = status_state(payload) if mode == "status" else None
-        lock = fcntl.LOCK_EX
-        # Esc and a Stop that still has background tasks can leave idle to the status line.
-        # Let that final sample reach the daemon even if the preceding report is still sending.
-        if mode == "status" and state != "idle":
-            lock |= fcntl.LOCK_NB
-        fcntl.flock(cache, lock)
-        if foreground_group(mode) != group:
-            return
-        try:
-            seen = json.load(cache)
-        except ValueError:
-            seen = {}
-        if not isinstance(seen, dict) or seen.get("group") != group:
-            seen = {"group": group}
-        previous = seen.copy()
+    messages = ""
+    try:
+        with os.fdopen(fd, "r+") as cache:
+            state = status_state(payload) if mode == "status" else None
+            lock = fcntl.LOCK_EX
+            # Esc and a Stop that still has background tasks can leave idle to the status line.
+            # Let that final sample reach the daemon even if the preceding report is still sending.
+            if mode == "status" and state != "idle":
+                lock |= fcntl.LOCK_NB
+            fcntl.flock(cache, lock)
+            if foreground_group(mode) != group:
+                return ""
+            try:
+                seen = json.load(cache)
+            except ValueError:
+                seen = {}
+            if not isinstance(seen, dict) or seen.get("group") != group:
+                seen = {"group": group}
+            previous = seen.copy()
 
-        if mode == "hook":
-            hook_report(daemon, payload, seen, sampled_at)
-        else:
-            status_report(daemon, payload, seen, state, sampled_at)
-        if seen != previous:
-            cache.seek(0)
-            json.dump(seen, cache)
-            cache.truncate()
+            if mode == "hook":
+                messages = hook_report(daemon, payload, seen, sampled_at)
+            else:
+                status_report(daemon, payload, seen, state, sampled_at)
+            if seen != previous:
+                cache.seek(0)
+                json.dump(seen, cache)
+                cache.truncate()
+    except OSError:
+        if messages.strip():
+            return messages
+        raise
+    return messages
 
 
 def main():
@@ -281,19 +374,28 @@ def main():
     daemon = os.environ.get("MUSTER_DAEMON")
     socket = os.environ.get("MUSTER_DAEMON_SOCKET")
     pane = os.environ.get("MUSTER_PANE")
-    if mode == "hook":
-        print("{}")
-    if not (daemon and socket and pane):
-        return
+    messages = ""
     try:
-        payload = json.load(sys.stdin)
-        if not isinstance(payload, dict):
-            return
-        if mode == "status" and sys.argv[2:] == ["--background"] and os.fork() != 0:
-            return
-        report(mode, daemon, socket, pane, payload, sampled_at)
+        if daemon and socket and pane:
+            payload = json.load(sys.stdin)
+            if isinstance(payload, dict):
+                if mode == "status" and sys.argv[2:] == ["--background"] and os.fork() != 0:
+                    return
+                messages = report(mode, daemon, socket, pane, payload, sampled_at) or ""
     except (OSError, ValueError, TypeError, OverflowError):
         pass
+    finally:
+        if mode == "hook":
+            output = (
+                {
+                    "injectSteps": [
+                        {"systemMessage": {"systemMessage": bounded_system_message(messages)}}
+                    ]
+                }
+                if messages.strip()
+                else {}
+            )
+            print(json.dumps(output), flush=True)
 
 
 if __name__ == "__main__":

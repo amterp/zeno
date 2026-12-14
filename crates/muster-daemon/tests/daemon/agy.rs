@@ -88,11 +88,21 @@ impl AntigravityPane {
     }
 
     fn hook_as(&mut self, action: &str, payload: &Value, conversation: &str) {
+        assert_eq!(self.hook_output_as(action, payload, conversation), serde_json::json!({}));
+    }
+
+    fn hook_output(&mut self, payload: &Value, conversation: &str) -> Value {
+        self.hook_output_as("hook", payload, conversation)
+    }
+
+    fn hook_output_as(&mut self, action: &str, payload: &Value, conversation: &str) -> Value {
         let hooks: Value = serde_json::from_str(HOOKS).unwrap();
         let event = payload["hookEventName"].as_str().unwrap();
         let command = hooks["muster"][event][0]["command"].as_str().unwrap();
         self.send(&format!("{action} {{number}} {conversation} {command}"), payload);
-        assert_eq!(written(&self.work.join("hook-output")), "{}\n");
+        let raw = written(&self.work.join("hook-output"));
+        serde_json::from_str(&raw)
+            .unwrap_or_else(|error| panic!("invalid hook JSON ({error}): {raw}"))
     }
 
     fn status(&mut self, payload: &Value) {
@@ -705,4 +715,242 @@ fn antigravity_ignores_subagent_hooks_carrying_a_different_root_conversation() {
     assert_eq!(pane.agent_state(), Working);
     assert!(pane.context_change.is_none());
     assert_eq!(agent.transcript(), Some(before_transcript));
+}
+
+fn injected_system_message(output: &Value) -> &str {
+    output["injectSteps"][0]["systemMessage"]["systemMessage"]
+        .as_str()
+        .unwrap_or_else(|| panic!("expected injectSteps systemMessage, got {output}"))
+}
+
+#[test]
+fn antigravity_pre_invocation_hands_over_now_messages_and_leaves_when_idle_unread() {
+    let mut agent = AntigravityPane::start();
+    let mut client = agent.daemon.api();
+    let start = payload("start");
+    let root = conversation(&start).to_string();
+    agent.hook(&start, &root);
+    agent.command("frame {number} working");
+    agent.until_state(Working);
+
+    let pre = payload("pre-invocation");
+    assert_eq!(agent.hook_output(&pre, &root), serde_json::json!({}));
+
+    let now_post = client.ask(post(api::NewPost {
+        operation: "now-1".into(),
+        to: vec!["p1".into()],
+        body: "take the parser".into(),
+        delivery: proto::Delivery::Now.into(),
+        ..Default::default()
+    }));
+    assert_eq!(now_post.outcome(), api::Outcome::Done, "{:?}", now_post.answer);
+    let group = now_post.posted().group.clone();
+
+    let out = agent.hook_output(&pre, &root);
+    let text = injected_system_message(&out);
+    assert!(text.contains("take the parser"), "{text}");
+    agent.until_state(Working);
+
+    // Second PreInvocation sees nothing unread: `--now` was counted read.
+    assert_eq!(agent.hook_output(&pre, &root), serde_json::json!({}));
+
+    // A `--when-idle` post while working stays unread across PreInvocation.
+    let idle_post = client.ask(post(api::NewPost {
+        operation: "idle-1".into(),
+        group: group.clone(),
+        to: vec!["p1".into()],
+        body: "save until idle".into(),
+        delivery: proto::Delivery::WhenIdle.into(),
+        ..Default::default()
+    }));
+    assert_eq!(idle_post.outcome(), api::Outcome::Done, "{:?}", idle_post.answer);
+    assert_eq!(agent.hook_output(&pre, &root), serde_json::json!({}));
+
+    // The daemon now knows this pane is hooked (`receives_at_work`), so a `--now` post while
+    // working does not ring the doorbell and is delivered at the next PreInvocation.
+    assert!(!agent.work.join("wakes").exists());
+    let second_now = client.ask(post(api::NewPost {
+        operation: "now-2".into(),
+        group: group.clone(),
+        to: vec!["p1".into()],
+        body: "and the lexer".into(),
+        delivery: proto::Delivery::Now.into(),
+        ..Default::default()
+    }));
+    assert_eq!(second_now.outcome(), api::Outcome::Done, "{:?}", second_now.answer);
+    let who = expect(
+        &mut agent.control,
+        msg(
+            &msg_request::Caller { pane: Some("p1".into()), ..Default::default() },
+            Asked::Who(msg_request::Who { group: Some(group.clone()) }),
+        ),
+        proto::Outcome::Done,
+    );
+    let Some(proto::answer::Detail::Msg(proto::MsgAnswer {
+        answer: Some(proto::msg_answer::Answer::Members(members)),
+        ..
+    })) = who.answer.detail
+    else {
+        panic!("expected members, got {:?}", who.answer);
+    };
+    let me = members.members.iter().find(|m| m.name == "p1").expect("p1 in group");
+    assert_eq!(me.receives_at_work, Some(true), "expected hooked pane: {me:?}");
+    assert!(!agent.work.join("wakes").exists(), "hooked pane must not receive typed wakes");
+
+    let out2 = agent.hook_output(&pre, &root);
+    assert!(injected_system_message(&out2).contains("and the lexer"), "{out2}");
+
+    // Another `--when-idle` post after `--now` is read remains unread for p1.
+    let final_idle = client.ask(post(api::NewPost {
+        operation: "idle-2".into(),
+        group: group.clone(),
+        to: vec!["p1".into()],
+        body: "after the turn".into(),
+        delivery: proto::Delivery::WhenIdle.into(),
+        ..Default::default()
+    }));
+    assert_eq!(final_idle.outcome(), api::Outcome::Done, "{:?}", final_idle.answer);
+    assert_eq!(agent.hook_output(&pre, &root), serde_json::json!({}));
+
+    let read = expect(
+        &mut agent.control,
+        msg(
+            &msg_request::Caller { pane: Some("p1".into()), ..Default::default() },
+            Asked::Read(msg_request::Read { group: Some(group), ..Default::default() }),
+        ),
+        proto::Outcome::Done,
+    );
+    let Some(proto::answer::Detail::Msg(proto::MsgAnswer {
+        answer: Some(proto::msg_answer::Answer::Entries(entries)),
+        ..
+    })) = read.answer.detail
+    else {
+        panic!("expected entries, got {:?}", read.answer);
+    };
+    let bodies: Vec<&str> = entries
+        .groups
+        .iter()
+        .flat_map(|g| &g.entries)
+        .filter_map(|e| match &e.what {
+            Some(proto::msg_answer::entry::What::Post(p)) => Some(p.body.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(bodies, ["after the turn"]);
+}
+
+#[test]
+fn antigravity_subagent_pre_invocation_leaves_parents_now_messages_unread() {
+    let mut agent = AntigravityPane::start();
+    let mut client = agent.daemon.api();
+    let mut start = payload("start");
+    let root = conversation(&start).to_string();
+    start["rootConversationId"] = root.clone().into();
+    agent.hook(&start, &root);
+    agent.command("frame {number} working");
+    agent.until_state(Working);
+
+    let mut parent_pre = payload("pre-invocation");
+    parent_pre["rootConversationId"] = root.clone().into();
+    assert_eq!(agent.hook_output(&parent_pre, &root), serde_json::json!({}));
+
+    let posted = client.ask(post(api::NewPost {
+        operation: "sub-now".into(),
+        to: vec!["p1".into()],
+        body: "parent eyes only".into(),
+        delivery: proto::Delivery::Now.into(),
+        ..Default::default()
+    }));
+    assert_eq!(posted.outcome(), api::Outcome::Done, "{:?}", posted.answer);
+
+    let subagent = "00000000-0000-4000-8000-000000000088";
+    let mut sub_pre = payload("pre-invocation");
+    sub_pre["conversationId"] = subagent.into();
+    sub_pre["rootConversationId"] = root.clone().into();
+    assert_eq!(agent.hook_output(&sub_pre, subagent), serde_json::json!({}));
+
+    let out = agent.hook_output(&parent_pre, &root);
+    assert!(injected_system_message(&out).contains("parent eyes only"), "{out}");
+}
+
+#[test]
+fn antigravity_caps_long_hook_messages_below_its_step_limit_with_log_pointer() {
+    let mut agent = AntigravityPane::start();
+    let mut client = agent.daemon.api();
+    let start = payload("start");
+    let root = conversation(&start).to_string();
+    agent.hook(&start, &root);
+    agent.command("frame {number} working");
+    agent.until_state(Working);
+    let pre = payload("pre-invocation");
+    assert_eq!(agent.hook_output(&pre, &root), serde_json::json!({}));
+
+    let long_body = format!("START_MARKER\n{}\nEND_MARKER", "a".repeat(52_000));
+    let posted = client.ask(post(api::NewPost {
+        operation: "long-now".into(),
+        to: vec!["p1".into()],
+        body: long_body,
+        delivery: proto::Delivery::Now.into(),
+        ..Default::default()
+    }));
+    assert_eq!(posted.outcome(), api::Outcome::Done, "{:?}", posted.answer);
+    let group = posted.posted().group.clone();
+    let expected_since = posted.posted().number.saturating_sub(1);
+
+    let out = agent.hook_output(&pre, &root);
+    let text = injected_system_message(&out);
+    assert!(text.len() <= 40_000, "exceeded 40_000 bytes: {}", text.len());
+    assert!(text.contains("START_MARKER"), "missing start marker");
+    assert!(!text.contains("END_MARKER"), "expected tail to be truncated");
+    let expected_cmd = format!("muster msg log --group {group} --since {expected_since}");
+    assert!(
+        text.contains(&expected_cmd),
+        "missing log pointer {expected_cmd} in tail:\n{}",
+        &text[text.len().saturating_sub(300)..]
+    );
+}
+
+#[test]
+fn antigravity_delivers_stdout_printed_before_report_times_out() {
+    let mut agent = AntigravityPane::start();
+    let start = payload("start");
+    let root = conversation(&start).to_string();
+    agent.hook(&start, &root);
+
+    std::fs::write(
+        agent.work.join("print-then-hold"),
+        "--- crew #1 | lead ---\nprinted before timeout\n--- end crew #1 | lead ---\n",
+    )
+    .unwrap();
+    let out = agent.hook_output(&payload("pre-invocation"), &root);
+    assert!(agent.work.join("printed-then-held").exists());
+    assert!(injected_system_message(&out).contains("printed before timeout"), "{out}");
+}
+
+#[test]
+fn antigravity_falls_back_when_older_binary_rejects_read_messages_and_on_protocol_1_18() {
+    let mut agent = AntigravityPane::start();
+    let start = payload("start");
+    let root = conversation(&start).to_string();
+
+    // Older `muster-daemon` binary rejects `--read-messages` with exit 2: report.py retries once
+    // without `--read-messages`, so PreInvocation still lands state, session, and transcript.
+    std::fs::write(agent.work.join("reject-read-messages"), "1\n").unwrap();
+    let pre = payload("pre-invocation");
+    assert_eq!(agent.hook_output(&pre, &root), serde_json::json!({}));
+    agent.until_state(Working);
+    assert_eq!(agent.pane().session.as_deref(), Some(root.as_str()));
+    assert_eq!(agent.transcript().unwrap().session_id, root);
+    let last = written(&agent.work.join("last-report"));
+    assert!(!last.contains("--read-messages"), "retry should omit --read-messages: {last}");
+    std::fs::remove_file(agent.work.join("reject-read-messages")).unwrap();
+
+    // Older daemon speaking protocol 1.18: report lands, read is skipped, hook emits `{}`.
+    let socket = agent.daemon.root().join("old-pre.sock");
+    std::fs::write(agent.work.join("old-socket"), socket.display().to_string()).unwrap();
+    let receiver = legacy_report(&socket);
+    assert_eq!(agent.hook_output_as("old-hook", &pre, &root), serde_json::json!({}));
+    let report = receiver.join().unwrap();
+    assert_eq!(report.state(), Working);
+    assert_eq!(report.session.as_deref(), Some(root.as_str()));
 }

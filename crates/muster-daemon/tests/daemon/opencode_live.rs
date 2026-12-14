@@ -210,3 +210,103 @@ fn a_message_posted_to_an_idle_opencode_pane_is_rung_read_and_answered() {
         log_of(&mut control, &group)
     );
 }
+
+/// A `--now` message posted to a working hooked OpenCode pane is handed to the model by
+/// `tool.execute.after` in the same turn, with no typed doorbell wake, and the model answers it.
+#[test]
+#[ignore = "reaches the network with a real OpenCode; run through ./dev --opencode"]
+fn a_message_posted_to_a_working_opencode_pane_is_handed_over_at_its_next_tool_call() {
+    let Some(binary) =
+        asked_for("a working hooked OpenCode pane is handed its messages at its next tool call")
+    else {
+        return;
+    };
+    let muster = built_muster();
+    let daemon = daemon_with(&[]);
+    let mut control = daemon.connect();
+    let (folder, command) = project(&daemon, &binary, "worker", true);
+    make_pane(&mut control, "worker", &folder, with_muster_on_path(&muster, &command), true);
+    let mut input = Input::connect(daemon.socket_path());
+    until_ready(&mut control, "worker");
+    std::thread::sleep(Duration::from_secs(4));
+
+    // Warm up with one tool call so `tool.execute.after` runs and the daemon knows this pane is
+    // hooked before we post mid-turn.
+    let warmed = std::path::Path::new(&folder).join("warmed");
+    type_line(
+        &mut input,
+        "worker",
+        &format!(
+            "Run the bash command `touch {}` and then reply with the single word ready.",
+            quoted(&warmed.display().to_string())
+        ),
+    );
+    assert!(
+        until_turns(TURN, "the warmup tool call", || warmed.exists()),
+        "warmup never ran: {}",
+        read_text(&mut control, "worker", 0, 0).text
+    );
+    assert!(
+        until_turns(TURN, "worker to return idle after warmup", || {
+            snapshot(&mut control).panes.into_iter().find(|pane| pane.pane == "worker").is_some_and(
+                |pane| pane.agent_state() == proto::AgentState::Idle && pane.state_reported,
+            )
+        }),
+        "worker never returned idle after warmup: {}",
+        read_text(&mut control, "worker", 0, 0).text
+    );
+
+    let nonce = format!("aw{}", std::process::id());
+    let integrator = |arguments: &[&str]| as_integrator(&muster, &daemon, arguments);
+    assert!(integrator(&["msg", "join", "--name", "integrator"]).status.success());
+
+    let started = std::path::Path::new(&folder).join("started");
+    let proceed = std::path::Path::new(&folder).join("proceed");
+    type_line(
+        &mut input,
+        "worker",
+        &format!(
+            "Run the bash command `touch {0}; while [ ! -f {1} ]; do sleep 0.2; done; echo released`. \
+             If any Muster message appears in the tool output, follow its instruction before finishing.",
+            quoted(&started.display().to_string()),
+            quoted(&proceed.display().to_string()),
+        ),
+    );
+    assert!(
+        until_turns(TURN, "worker to start its gated tool call", || started.exists()),
+        "gated tool never started: {}",
+        read_text(&mut control, "worker", 0, 0).text
+    );
+
+    let body = format!(
+        "Answer this message right now by running exactly: muster msg post --to integrator 'got {nonce}'. \
+         Do nothing else."
+    );
+    let posted =
+        integrator(&["msg", "post", "--as", "integrator", "--to", "worker", "--now", &body]);
+    let post_stdout = String::from_utf8_lossy(&posted.stdout);
+    let post_stderr = String::from_utf8_lossy(&posted.stderr);
+    assert!(posted.status.success(), "{post_stdout}{post_stderr}");
+    eprintln!("opencode at-work post output: {post_stdout}");
+
+    std::fs::write(&proceed, "go\n").unwrap();
+
+    let group = pair_group(&daemon, "integrator", "worker");
+    let answered = until_turns(TURN, "the worker answering mid-turn", || {
+        log_of(&mut control, &group).iter().any(|line| line == &format!("worker: got {nonce}"))
+    });
+    let screen = read_text(&mut control, "worker", 0, 0).text;
+    if !answered {
+        eprintln!("opencode: worker shows:\n{screen}");
+    }
+    assert!(
+        answered,
+        "the worker never answered; the log holds {:?}",
+        log_of(&mut control, &group)
+    );
+    assert!(
+        !screen.contains("[muster] "),
+        "a hooked working OpenCode pane should receive its message through tool.execute.after, \
+         not a typed doorbell wake:\n{screen}"
+    );
+}

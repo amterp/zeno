@@ -52,5 +52,12 @@ manifest lets Muster issue `/compact`. A hook reports a compaction, typed or aut
 transcript records it. Context usage is then left out until the status line gives a new figure,
 because Antigravity goes on giving the old one until its next turn ends.
 
+On every main-conversation `PreInvocation`, the hook also passes `--read-messages at-work` to
+`report` and injects any unread `--now` messages into the turn through Antigravity's `injectSteps`
+`systemMessage` response. Sub-agent hooks (whose `rootConversationId` differs from
+`conversationId`) are ignored so sub-agents neither consume the parent's messages nor alter its
+session state. Messages longer than 40,000 UTF-8 bytes are capped safely below Antigravity's ~48 KiB
+step limit with a `muster msg log --group <group> --since <N>` footer pointing at the full entries.
+
 [Antigravity plugin reference](https://antigravity.google/docs/plugins?tab=cli) ·
 [Antigravity status-line settings](https://antigravity.google/docs/cli/statusline/)

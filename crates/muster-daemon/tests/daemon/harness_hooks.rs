@@ -911,7 +911,7 @@ const OPENCODE_PLUGIN: &str =
 const OPENCODE_DRIVER: &str = r#"
 import { appendFileSync, readFileSync } from "node:fs";
 const { Muster } = await import(process.argv[2]);
-const [eventsPath, saidPath, reportTokensPath, delegationsPath, shellOut] = process.argv.slice(3);
+const [eventsPath, saidPath, reportTokensPath, delegationsPath, shellOut, toolOut] = process.argv.slice(3);
 const models = { "big-pickle": { limit: { context: 200000 } } };
 const sessions = new Map();
 const client = {
@@ -924,9 +924,11 @@ const initialEnvToken = Object.prototype.hasOwnProperty.call(process.env, "MUSTE
 
 let attempts = 0;
 let minted = 0;
+let nextReadMessages = "";
 const failUntil = process.env.FAKE_MINT_FAIL_UNTIL ? Number(process.env.FAKE_MINT_FAIL_UNTIL) : 0;
 const failOn = process.env.FAKE_MINT_FAIL_ON ? Number(process.env.FAKE_MINT_FAIL_ON) : 0;
 const mintMode = process.env.FAKE_MINT_MODE ?? "";
+const readMode = process.env.FAKE_READ_MODE ?? "";
 
 const _musterExec = async (_daemon, args, env, input) => {
   if (args[0] === "delegate" && args[1] === "mint") {
@@ -970,6 +972,18 @@ const _musterExec = async (_daemon, args, env, input) => {
     : "<unset>";
   appendFileSync(reportTokensPath, `${tok}\n`);
   appendFileSync(saidPath, `${args.map((a) => `[${a}]`).join("")}${input ?? ""}\n`);
+  if (args.includes("--read-messages")) {
+    if (readMode === "unsupported") {
+      return {
+        ok: false,
+        stdout: "",
+        stderr: "muster-daemon report: --read-messages is not an option",
+      };
+    }
+    const delivered = nextReadMessages;
+    nextReadMessages = "";
+    return { ok: true, stdout: delivered, stderr: "" };
+  }
   return { ok: true, stdout: "", stderr: "" };
 };
 
@@ -985,6 +999,15 @@ for (const line of readFileSync(eventsPath, "utf8").split("\n").filter(Boolean))
     appendFileSync(shellOut, `${item.sessionID ?? "<none>"}=${val}\n`);
   } else if (item.sessionInfo) {
     sessions.set(item.sessionInfo.id, item.sessionInfo);
+  } else if (Object.prototype.hasOwnProperty.call(item, "next_messages")) {
+    nextReadMessages = item.next_messages;
+  } else if (item.tool_after) {
+    const output = { title: "", metadata: {}, output: item.tool_after.output };
+    await plugin["tool.execute.after"]?.(
+      { tool: item.tool_after.tool ?? "bash", sessionID: item.tool_after.sessionID, callID: "call_1", args: {} },
+      output,
+    );
+    appendFileSync(toolOut, `${JSON.stringify(output.output)}\n`);
   } else if (item.messages) {
     await plugin["experimental.chat.messages.transform"]?.({}, { messages: item.messages });
   } else {
@@ -1014,6 +1037,7 @@ struct OpencodeRun {
     report_tokens: Vec<String>,
     delegations: Vec<String>,
     shell_env: Vec<String>,
+    tool_outputs: Vec<serde_json::Value>,
 }
 
 /// Runs OpenCode's plugin against an in-process Node fake daemon runner that handles
@@ -1031,6 +1055,7 @@ fn run_opencode_plugin(
     let report_tokens = scratch.0.join("report_tokens");
     let delegations = scratch.0.join("delegations");
     let shell_env = scratch.0.join("shell_env");
+    let tool_out = scratch.0.join("tool_out");
     let driver = scratch.0.join("driver.mjs");
     std::fs::write(&driver, OPENCODE_DRIVER).unwrap();
     // As `.mjs`: OpenCode loads the `.js` as a module, and a node before 22 does so only by the
@@ -1047,6 +1072,7 @@ fn run_opencode_plugin(
         .arg(&report_tokens)
         .arg(&delegations)
         .arg(&shell_env)
+        .arg(&tool_out)
         .env_remove("MUSTER_DAEMON")
         .env_remove("MUSTER_PANE_TOKEN");
     if in_a_pane {
@@ -1062,14 +1088,17 @@ fn run_opencode_plugin(
         )
     });
     assert!(ran.status.success(), "the plugin failed: {}", String::from_utf8_lossy(&ran.stderr));
-    let lines = |path: &Path| {
+    let lines = |path: &Path| -> Vec<String> {
         std::fs::read_to_string(path).unwrap_or_default().lines().map(str::to_string).collect()
     };
+    let tool_outputs =
+        lines(&tool_out).into_iter().map(|line| serde_json::from_str(&line).unwrap()).collect();
     OpencodeRun {
         reports: lines(&said),
         report_tokens: lines(&report_tokens),
         delegations: lines(&delegations),
         shell_env: lines(&shell_env),
+        tool_outputs,
     }
 }
 
@@ -1347,6 +1376,334 @@ fn opencodes_plugin_revokes_previous_token_if_switch_mint_fails() {
     );
     assert_eq!(run.report_tokens, ["mdt_fixture_1", "mdt_fixture_1", "<unset>", "<unset>"]);
     assert_eq!(run.shell_env, ["ses_b=mdt_fixture_2"]);
+}
+
+#[test]
+fn opencodes_plugin_delivers_messages_in_tool_execute_after_and_skips_other_sessions() {
+    let long =
+        format!("--- crew #2 | lead ---\n{}\n--- end crew #2 | lead ---", "x".repeat(200_000));
+    let events = [
+        serde_json::json!({"type": "session.created", "properties": {"sessionID": "ses_main", "info": {"id": "ses_main"}}}),
+        serde_json::json!({"type": "session.status", "properties": {"sessionID": "ses_main", "status": {"type": "busy"}}}),
+        serde_json::json!({"next_messages": "--- crew #1 | lead ---\ntake the parser\n--- end crew #1 | lead ---"}),
+        serde_json::json!({"tool_after": {"sessionID": "ses_main", "output": "ok"}}),
+        // Empty output gets the message directly without leading blank lines.
+        serde_json::json!({"next_messages": "  indented line"}),
+        serde_json::json!({"tool_after": {"sessionID": "ses_main", "output": ""}}),
+        // Nothing unread leaves output untouched.
+        serde_json::json!({"tool_after": {"sessionID": "ses_main", "output": "plain"}}),
+        // Large message past 128 KiB passes through whole.
+        serde_json::json!({"next_messages": long}),
+        serde_json::json!({"tool_after": {"sessionID": "ses_main", "output": "head"}}),
+        // While a permission prompt is open, omit `--state working` so `blocked` stays intact.
+        serde_json::json!({"type": "permission.asked", "properties": {"id": "per_1", "sessionID": "ses_main"}}),
+        serde_json::json!({"next_messages": "while blocked"}),
+        serde_json::json!({"tool_after": {"sessionID": "ses_main", "output": "parallel"}}),
+        serde_json::json!({"type": "permission.replied", "properties": {"sessionID": "ses_main", "requestID": "per_1", "reply": "once"}}),
+        // Sub-agent, unrelated session, and non-string output never read messages.
+        serde_json::json!({"type": "session.created", "properties": {"sessionID": "ses_child", "info": {"id": "ses_child", "parentID": "ses_main"}}}),
+        serde_json::json!({"next_messages": "must stay for parent"}),
+        serde_json::json!({"tool_after": {"sessionID": "ses_child", "output": "child"}}),
+        serde_json::json!({"tool_after": {"sessionID": "ses_other", "output": "other"}}),
+        serde_json::json!({"tool_after": {"sessionID": "ses_main", "output": serde_json::Value::Null}}),
+        serde_json::json!({"tool_after": {"sessionID": "ses_main", "output": "parent"}}),
+    ]
+    .into_iter()
+    .map(|value| value.to_string())
+    .collect::<Vec<_>>()
+    .join("\n");
+
+    let run = run_opencode_plugin("tool-after", &events, true, &[]);
+    assert_eq!(
+        run.tool_outputs,
+        [
+            serde_json::json!(
+                "ok\n\n--- crew #1 | lead ---\ntake the parser\n--- end crew #1 | lead ---"
+            ),
+            serde_json::json!("  indented line"),
+            serde_json::json!("plain"),
+            serde_json::json!(format!("head\n\n{long}")),
+            serde_json::json!("parallel\n\nwhile blocked"),
+            serde_json::json!("child"),
+            serde_json::json!("other"),
+            serde_json::Value::Null,
+            serde_json::json!("parent\n\nmust stay for parent"),
+        ]
+    );
+    assert_eq!(
+        run.reports,
+        [
+            "[report][--clear]",
+            "[report][--agent][opencode][--session-id][ses_main]",
+            "[report][--agent][opencode][--state][working]",
+            "[report][--agent][opencode][--state][working][--read-messages][at-work]",
+            "[report][--agent][opencode][--state][working][--read-messages][at-work]",
+            "[report][--agent][opencode][--state][working][--read-messages][at-work]",
+            "[report][--agent][opencode][--state][working][--read-messages][at-work]",
+            "[report][--agent][opencode][--state][blocked]",
+            "[report][--agent][opencode][--read-messages][at-work]",
+            "[report][--agent][opencode][--state][working]",
+            "[report][--agent][opencode][--state][working][--read-messages][at-work]",
+        ]
+    );
+}
+
+#[test]
+fn opencodes_plugin_resolves_resumed_session_and_disables_reads_on_old_binary() {
+    let resumed_events = [
+        r#"{"sessionInfo":{"id":"ses_child","parentID":"ses_resumed"}}"#,
+        r#"{"sessionInfo":{"id":"ses_resumed"}}"#,
+        r#"{"next_messages":"for resumed parent"}"#,
+        r#"{"tool_after":{"sessionID":"ses_child","output":"child"}}"#,
+        r#"{"tool_after":{"sessionID":"ses_resumed","output":"parent"}}"#,
+    ]
+    .join("\n");
+    let resumed = run_opencode_plugin("tool-after-resumed", &resumed_events, true, &[]);
+    assert_eq!(
+        resumed.tool_outputs,
+        [serde_json::json!("child"), serde_json::json!("parent\n\nfor resumed parent")]
+    );
+    assert_eq!(resumed.reports, ["[report][--agent][opencode][--read-messages][at-work]"]);
+
+    let old_events = [
+        r#"{"type":"session.created","properties":{"sessionID":"ses_main","info":{"id":"ses_main"}}}"#,
+        r#"{"type":"session.status","properties":{"sessionID":"ses_main","status":{"type":"busy"}}}"#,
+        r#"{"tool_after":{"sessionID":"ses_main","output":"first"}}"#,
+        r#"{"tool_after":{"sessionID":"ses_main","output":"second"}}"#,
+        r#"{"type":"session.idle","properties":{"sessionID":"ses_main"}}"#,
+    ]
+    .join("\n");
+    let old = run_opencode_plugin(
+        "tool-after-old-binary",
+        &old_events,
+        true,
+        &[("FAKE_READ_MODE", "unsupported")],
+    );
+    assert_eq!(old.tool_outputs, [serde_json::json!("first"), serde_json::json!("second")]);
+    assert_eq!(
+        old.reports,
+        [
+            "[report][--clear]",
+            "[report][--agent][opencode][--session-id][ses_main]",
+            "[report][--agent][opencode][--state][working]",
+            "[report][--agent][opencode][--state][working][--read-messages][at-work]",
+            "[report][--agent][opencode][--state][idle]",
+        ]
+    );
+}
+
+/// Whatever `report` printed to stdout before timing out must still be handed to the model in
+/// `output.output`: a message shown twice is better than one counted read and dropped.
+#[test]
+fn opencodes_plugin_delivers_stdout_printed_before_exec_timeout() {
+    let scratch = Scratch::new("opencode-timeout-stdout");
+    let plugin = scratch.0.join("muster.mjs");
+    std::fs::copy(OPENCODE_PLUGIN, &plugin).unwrap();
+    let fake_daemon = scratch.0.join("fake-daemon");
+    muster_harness::write_script(
+        &fake_daemon,
+        "if [ \"$1\" = delegate ] && [ \"$2\" = mint ]; then printf 'mdt_timeout_1\\n'; exit 0; fi\n\
+         for arg in \"$@\"; do\n\
+           if [ \"$arg\" = --read-messages ]; then\n\
+             printf -- '--- crew #1 | lead ---\\nprinted before hang\\n--- end crew #1 | lead ---\\n'\n\
+             exec sleep 30\n\
+           fi\n\
+         done\n\
+         exit 0\n",
+    );
+    let driver = scratch.0.join("driver.mjs");
+    std::fs::write(
+        &driver,
+        r#"
+import { writeFileSync } from "node:fs";
+const { Muster } = await import(process.argv[2]);
+const outPath = process.argv[3];
+const client = {
+  config: { providers: async () => ({ data: { providers: [] } }) },
+  session: { get: async () => ({}) },
+};
+const plugin = await Muster({ client });
+await plugin.event({
+  event: { type: "session.created", properties: { sessionID: "ses_main", info: { id: "ses_main" } } },
+});
+await plugin.event({
+  event: { type: "session.status", properties: { sessionID: "ses_main", status: { type: "busy" } } },
+});
+const output = { title: "", metadata: {}, output: "tool body" };
+await plugin["tool.execute.after"](
+  { tool: "bash", sessionID: "ses_main", callID: "call_1", args: {} },
+  output,
+);
+writeFileSync(outPath, output.output);
+"#,
+    )
+    .unwrap();
+    let out_file = scratch.0.join("out.txt");
+    let ran = Command::new("node")
+        .arg(&driver)
+        .arg(&plugin)
+        .arg(&out_file)
+        .env("MUSTER_DAEMON", &fake_daemon)
+        .env_remove("MUSTER_PANE_TOKEN")
+        .output()
+        .unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    let text = std::fs::read_to_string(&out_file).unwrap();
+    assert!(text.starts_with("tool body\n\n"), "{text}");
+    assert!(text.contains("printed before hang"), "{text}");
+}
+
+const OPENCODE_REAL_DAEMON_DRIVER: &str = r#"
+import { writeFileSync } from "node:fs";
+const { Muster } = await import(process.argv[2]);
+const outPath = process.argv[3];
+const client = {
+  config: { providers: async () => ({ data: { providers: [] } }) },
+  session: { get: async () => ({}) },
+};
+const plugin = await Muster({ client });
+await plugin.event({
+  event: { type: "session.created", properties: { sessionID: "ses_main", info: { id: "ses_main" } } },
+});
+await plugin.event({
+  event: { type: "session.status", properties: { sessionID: "ses_main", status: { type: "busy" } } },
+});
+await plugin.event({
+  event: {
+    type: "session.created",
+    properties: { sessionID: "ses_child", info: { id: "ses_child", parentID: "ses_main" } },
+  },
+});
+const childOut = { title: "", metadata: {}, output: "child tool" };
+await plugin["tool.execute.after"](
+  { tool: "bash", sessionID: "ses_child", callID: "c1", args: {} },
+  childOut,
+);
+const firstOut = { title: "", metadata: {}, output: "first tool" };
+await plugin["tool.execute.after"](
+  { tool: "bash", sessionID: "ses_main", callID: "c2", args: {} },
+  firstOut,
+);
+const secondOut = { title: "", metadata: {}, output: "second tool" };
+await plugin["tool.execute.after"](
+  { tool: "bash", sessionID: "ses_main", callID: "c3", args: {} },
+  secondOut,
+);
+writeFileSync(outPath, JSON.stringify({ child: childOut.output, first: firstOut.output, second: secondOut.output }));
+"#;
+
+fn run_opencode_real_daemon(daemon: &crate::support::Daemon) -> serde_json::Value {
+    let scratch = Scratch::new("opencode-real-daemon");
+    let plugin = scratch.0.join("muster.mjs");
+    std::fs::copy(OPENCODE_PLUGIN, &plugin).unwrap();
+    let driver = scratch.0.join("driver.mjs");
+    std::fs::write(&driver, OPENCODE_REAL_DAEMON_DRIVER).unwrap();
+    let out_file = scratch.0.join("result.json");
+    let ran = Command::new("node")
+        .arg(&driver)
+        .arg(&plugin)
+        .arg(&out_file)
+        .env("MUSTER_DAEMON", env!("CARGO_BIN_EXE_muster-daemon"))
+        .env("MUSTER_DAEMON_SOCKET", daemon.socket_path())
+        .env("MUSTER_PANE", "p1")
+        .env_remove("MUSTER_PANE_TOKEN")
+        .output()
+        .unwrap();
+    assert!(ran.status.success(), "{}", String::from_utf8_lossy(&ran.stderr));
+    serde_json::from_str(&std::fs::read_to_string(&out_file).unwrap()).unwrap()
+}
+
+/// Runs OpenCode's real `muster.js` plugin (and real `execDaemon` subprocesses) against a real
+/// `muster-daemon` with a minted delegated token: `--now` messages land in `tool.execute.after`
+/// and are counted read, `--when-idle` stays unread, and sub-agent tool calls leave `--now`
+/// messages for the top-level session.
+#[test]
+fn opencodes_plugin_delivers_now_messages_from_a_real_daemon_and_keeps_when_idle_unread() {
+    use proto::msg_request::{self, Request as Asked};
+    use proto::request::Service;
+
+    let daemon = crate::support::Daemon::start_detecting_as("opencode", &[]);
+    let mut control = daemon.connect();
+    crate::support::make(
+        &mut control,
+        crate::support::create("p1", crate::support::in_new_tab("t1")),
+    );
+    daemon.run_agent("p1");
+    daemon.set_agent_state("p1", proto::AgentState::Working);
+
+    let mut ask = |caller: msg_request::Caller, request: Asked| {
+        let asked = control
+            .ask(Service::Msg(proto::MsgRequest { caller: Some(caller), request: Some(request) }));
+        assert_eq!(asked.answer.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
+        asked.answer
+    };
+    let worker = msg_request::Caller { pane: Some("p1".to_string()), ..Default::default() };
+    let lead = msg_request::Caller { as_name: Some("lead".to_string()), ..Default::default() };
+    for group in ["urgent", "later"] {
+        for caller in [worker.clone(), lead.clone()] {
+            ask(
+                caller,
+                Asked::Join(msg_request::Join { name: None, group: Some(group.to_string()) }),
+            );
+        }
+    }
+    for (group, body, delivery) in [
+        ("urgent", "urgent for tool call", proto::Delivery::Now),
+        ("later", "save until idle", proto::Delivery::WhenIdle),
+    ] {
+        ask(
+            lead.clone(),
+            Asked::Post(msg_request::Post {
+                group: Some(group.to_string()),
+                body: body.to_string(),
+                delivery: delivery.into(),
+                ..Default::default()
+            }),
+        );
+    }
+
+    let results = run_opencode_real_daemon(&daemon);
+    assert_eq!(results["child"], "child tool");
+    let first = results["first"].as_str().unwrap();
+    assert!(first.starts_with("first tool\n\n"), "{first}");
+    assert!(first.contains("urgent for tool call"), "{first}");
+    assert!(!first.contains("save until idle"), "{first}");
+    assert_eq!(results["second"], "second tool");
+
+    let who =
+        ask(worker.clone(), Asked::Who(msg_request::Who { group: Some("later".to_string()) }));
+    let Some(proto::answer::Detail::Msg(proto::MsgAnswer {
+        answer: Some(proto::msg_answer::Answer::Members(members)),
+        ..
+    })) = who.detail
+    else {
+        panic!("expected members, got {who:?}");
+    };
+    let me = members.members.iter().find(|m| m.name == "p1").expect("p1 in later");
+    assert_eq!(me.receives_at_work, Some(true), "expected hooked pane: {me:?}");
+    assert_eq!(me.unread.len(), 1, "when-idle stays unread: {me:?}");
+
+    let remaining = ask(
+        worker,
+        Asked::Read(msg_request::Read { group: Some("later".to_string()), ..Default::default() }),
+    );
+    let Some(proto::answer::Detail::Msg(proto::MsgAnswer {
+        answer: Some(proto::msg_answer::Answer::Entries(entries)),
+        ..
+    })) = remaining.detail
+    else {
+        panic!("expected entries, got {remaining:?}");
+    };
+    let bodies: Vec<&str> = entries
+        .groups
+        .iter()
+        .flat_map(|g| &g.entries)
+        .filter_map(|e| match &e.what {
+            Some(proto::msg_answer::entry::What::Post(p)) => Some(p.body.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(bodies, ["save until idle"]);
 }
 
 /// A tool call's report counts the messages it read as read only once it has printed them for

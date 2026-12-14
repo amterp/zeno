@@ -7,6 +7,19 @@ if [ "${1-}" = report ]; then
         mv "$AGY_TEST_WORK/hold-report" "$AGY_TEST_WORK/held-report"
         exec sleep 10
     fi
+    if [ -f "$AGY_TEST_WORK/print-then-hold" ]; then
+        cat "$AGY_TEST_WORK/print-then-hold"
+        mv "$AGY_TEST_WORK/print-then-hold" "$AGY_TEST_WORK/printed-then-held"
+        exec sleep 15
+    fi
+    if [ -f "$AGY_TEST_WORK/reject-read-messages" ]; then
+        for arg in "$@"; do
+            if [ "$arg" = "--read-messages" ]; then
+                printf 'muster-daemon report: --read-messages is not an option\n' >&2
+                exit 2
+            fi
+        done
+    fi
     exec "$AGY_TEST_DAEMON" "$@"
 fi
 
