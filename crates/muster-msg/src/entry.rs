@@ -64,6 +64,9 @@ pub enum What {
         /// program's post, or a replica's entry.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         about_pane: Option<Box<str>>,
+        /// What kind of author wrote it, when its name alone does not say.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        author_kind: Option<AuthorKind>,
     },
     Created {
         by: String,
@@ -87,6 +90,16 @@ pub enum What {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         policy: Option<Box<Policy>>,
     },
+}
+
+/// A kind of author that a name does not tell from an agent's. The human and Muster are told by
+/// their reserved names, and need none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuthorKind {
+    /// A canvas's page, posting through `window.muster`. Its author is the canvas's pane, which
+    /// is a member of no group and reads nothing.
+    Canvas,
 }
 
 /// Delivery chosen by the group's home when it kept the post.
@@ -257,6 +270,7 @@ mod tests {
                 via_pane: None,
                 raised: None,
                 about_pane: None,
+                author_kind: None,
             },
         };
         let line = serde_json::to_string(&reply).expect("an entry writes");
@@ -298,6 +312,7 @@ mod tests {
                 via_pane: None,
                 raised: None,
                 about_pane: None,
+                author_kind: None,
             },
         };
         let line = serde_json::to_string(&reply).expect("an entry writes");
@@ -331,6 +346,23 @@ mod tests {
         let What::Message { via, operation, .. } = &read.what else { panic!("{read:?}") };
         assert_eq!(via.as_deref(), Some("lookout"));
         assert_eq!(operation.as_deref(), Some(&OperationId { id: "x".to_string(), asked: 9 }));
+        assert_eq!(serde_json::to_string(&read).expect("an entry writes"), line);
+    }
+
+    /// A line written before posts recorded a kind of author reads as an agent's, and a
+    /// canvas's post reads back as it was written.
+    #[test]
+    fn a_message_reads_with_or_without_its_kind_of_author() {
+        let before = r#"{"seq":3,"at_ms":7,"kind":"message","author":"a","body":"hi"}"#;
+        let read: Entry = serde_json::from_str(before).expect("a message from before reads");
+        let What::Message { author_kind, .. } = read.what else { panic!("{read:?}") };
+        assert_eq!(author_kind, None);
+        assert_eq!(serde_json::to_string(&read).expect("an entry writes"), before);
+
+        let line = r#"{"seq":4,"at_ms":8,"kind":"message","author":"p7","to":["p1"],"body":"ok","author_kind":"canvas"}"#;
+        let read: Entry = serde_json::from_str(line).expect("a canvas's post reads");
+        let What::Message { author_kind, .. } = &read.what else { panic!("{read:?}") };
+        assert_eq!(*author_kind, Some(AuthorKind::Canvas));
         assert_eq!(serde_json::to_string(&read).expect("an entry writes"), line);
     }
 }

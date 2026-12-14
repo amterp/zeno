@@ -49,6 +49,8 @@ pub struct Message {
     pub via_pane: Option<String>,
     /// The pane this banner leads to, when the post was raised about one.
     pub about_pane: Option<String>,
+    /// What kind of author wrote it, when its name does not say.
+    pub author_kind: Option<posting::AuthorKind>,
 }
 
 impl Message {
@@ -66,6 +68,7 @@ impl Message {
             via: message.via.clone(),
             via_pane: message.via_pane.as_deref().map(str::to_string),
             about_pane: message.about_pane.clone(),
+            author_kind: message.author_kind,
         }
     }
 }
@@ -179,7 +182,8 @@ impl Banner {
             .via
             .clone()
             .or_else(|| message.via_pane.as_deref().map(|pane| self.named(pane)));
-        posting::with_via(self.named(&message.author), via.as_deref())
+        let author = posting::with_kind(self.named(&message.author), message.author_kind);
+        posting::with_via(author, via.as_deref())
     }
 }
 
@@ -620,5 +624,28 @@ mod tests {
             "Plain notice".to_string(),
         );
         assert_eq!(Message::of(2, 2000, &without_about).about_pane, None);
+    }
+
+    /// A canvas's post is never shown as the bare callsign an agent's would be.
+    #[test]
+    fn a_banner_says_its_author_is_a_canvas() {
+        let mut posted = conversation::Message::new(
+            "p7".to_string(),
+            vec!["@human".to_string()],
+            "The form was sent".to_string(),
+        );
+        posted.author_kind = Some(posting::AuthorKind::Canvas);
+        let shown = Message::of(1, 1000, &posted);
+        let banner = Banner {
+            group: GroupKey { daemon: DaemonId::new("local"), group: "g".to_string() },
+            shown: Shown::Message(shown.clone()),
+            held: false,
+            picked: None,
+            sent: None,
+            waiting: None,
+            replyable: false,
+            called: BTreeMap::from([("p7".to_string(), "sage".to_string())]),
+        };
+        assert_eq!(banner.author(&shown), "sage (canvas)");
     }
 }

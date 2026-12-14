@@ -12,8 +12,8 @@ use proto::peer_call::{self, Call as Called};
 use proto::peer_reply::{self, Reply as Replied};
 
 use super::{
-    activity_of, answering_from, answering_of, delivery_from, delivery_of, entry_of, member_of,
-    operation_from, operation_of, policy_from, policy_of, reach_of,
+    activity_of, answering_from, answering_of, author_kind_from, delivery_from, delivery_of,
+    entry_of, member_of, operation_from, operation_of, policy_from, policy_of, reach_of,
 };
 
 pub(super) fn call_to(call: &Call) -> Called {
@@ -188,6 +188,7 @@ fn entry_from(entry: msg_answer::Entry, legacy_now: bool) -> Option<Entry> {
     use msg_answer::entry::What as Said;
     let what = match entry.what? {
         Said::Post(message) => What::Message {
+            author_kind: author_kind_from(message.author_kind()),
             author: message.author,
             to: message.to,
             body: message.body,
@@ -384,7 +385,9 @@ pub(super) fn refusal_to(refusal: &Refusal) -> peer_reply::Refused {
         ..peer_reply::Refused::default()
     };
     match refusal.clone() {
-        Refusal::BadName { name } | Refusal::NoSuchParticipant { name } => refused.name = name,
+        Refusal::BadName { name }
+        | Refusal::NoSuchParticipant { name }
+        | Refusal::AddressedCanvas { name } => refused.name = name,
         Refusal::NameInUse { name, wake_socket } => {
             refused.name = name;
             refused.existing = wake_socket.unwrap_or_default();
@@ -548,6 +551,7 @@ fn refusal_from(refused: peer_reply::Refused) -> Refusal {
         }
         "addressee_not_in_group" => Refusal::AddresseeNotInGroup { name, group },
         "addressed_self" => Refusal::AddressedSelf,
+        "addressed_canvas" => Refusal::AddressedCanvas { name },
         "no_group" => Refusal::NoGroup,
         "which_group" => Refusal::WhichGroup { candidates },
         "unchecked" => Refusal::Unchecked { group, machines: candidates },
@@ -672,6 +676,7 @@ mod tests {
             },
             Refusal::AddresseeNotInGroup { name: "a".into(), group: "g".into() },
             Refusal::AddressedSelf,
+            Refusal::AddressedCanvas { name: "sage".into() },
             Refusal::NoGroup,
             Refusal::WhichGroup { candidates: vec!["g".into(), "h".into()] },
             Refusal::Unread { group: "g".into(), count: 2 },
@@ -808,6 +813,7 @@ mod tests {
                         via_pane: None,
                         raised: None,
                         about_pane: Some("p29te12q4t".into()),
+                        author_kind: Some(muster_msg::AuthorKind::Canvas),
                     },
                 },
                 Entry {
@@ -831,6 +837,7 @@ mod tests {
                         via_pane: Some("p29te12q4t".into()),
                         raised: None,
                         about_pane: None,
+                        author_kind: None,
                     },
                 },
                 Entry {

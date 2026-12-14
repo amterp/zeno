@@ -87,6 +87,8 @@ pub(crate) struct Panes {
     given: HashMap<String, String>,
     /// The names each open pane was given before its present one, by the pane.
     former: HashMap<String, Vec<String>>,
+    /// The open panes that are canvases.
+    canvases: HashSet<String>,
     /// What each open pane with a title shows in its title bar, by its name.
     titles: HashMap<String, String>,
     /// Whether a window is attending, which wakes the human.
@@ -165,7 +167,9 @@ impl Panes {
             let parent = record.parent.clone().filter(|_| !record.parent_closed);
             let former = record.former_names.clone();
             let closing = Session::closes_once_idle(pane);
-            (record.pane.clone(), seen, young, given, callsign, title, parent, former, closing)
+            let canvas = pane.body.canvas().is_some();
+            let names = (given, callsign, title, former);
+            (record.pane.clone(), seen, young, names, parent, closing, canvas)
         });
         let mut panes = Panes {
             attended: session.attended(),
@@ -175,7 +179,11 @@ impl Panes {
         };
         drop(session);
         panes.attended_at = shared.peers.attended();
-        for (pane, seen, young, given, callsign, title, parent, former, closing) in read {
+        for (pane, seen, young, names, parent, closing, canvas) in read {
+            let (given, callsign, title, former) = names;
+            if canvas {
+                panes.canvases.insert(pane.clone());
+            }
             if closing {
                 panes.closing.insert(pane.clone());
             }
@@ -294,6 +302,10 @@ impl Presence for Panes {
 
     fn has_pane(&self, pane: &str) -> bool {
         self.open.contains_key(pane)
+    }
+
+    fn canvas(&self, pane: &str) -> bool {
+        self.canvases.contains(pane)
     }
 
     fn name_of(&self, pane: &str) -> Option<String> {

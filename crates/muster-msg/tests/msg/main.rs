@@ -2,6 +2,7 @@
 
 mod acknowledging;
 mod across;
+mod canvas;
 mod carried;
 mod conformance;
 mod delivery;

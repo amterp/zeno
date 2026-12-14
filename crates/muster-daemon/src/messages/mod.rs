@@ -181,8 +181,8 @@ use muster_daemon_proto as proto;
 use muster_daemon_proto::messaging::{self, GROUP, JOIN, LOG, READ, WHO};
 use muster_detect::Manifests;
 use muster_msg::{
-    Action, Activity, AnsweredWait, Answering, Away, Caller, Change, Changed, Delivery, Draft,
-    Entry, Found, GroupDefaults, LARGEST_BODY, LONGEST_ANSWER, LONGEST_GROUP, Liveness,
+    Action, Activity, AnsweredWait, Answering, AuthorKind, Away, Caller, Change, Changed, Delivery,
+    Draft, Entry, Found, GroupDefaults, LARGEST_BODY, LONGEST_ANSWER, LONGEST_GROUP, Liveness,
     MOST_ANSWERS, Messaging, Operation, Page, Paged, Participant, Policy, Presence, Reach, Refusal,
     Repeat, Ringable, Route, Settled, Tell, Via, Wake, WakeSocket, What,
 };
@@ -3249,6 +3249,9 @@ pub(super) fn words(refusal: &Refusal) -> String {
             join(group)
         ),
         Refusal::AddressedSelf => "a post cannot be addressed to its own author".to_string(),
+        Refusal::AddressedCanvas { name } => {
+            format!("pane {name} is a canvas; update it with muster canvas write")
+        }
         Refusal::NoGroup => format!(
             "you are in no group, so a post with no --to has nowhere to go; name who it is for \
              with --to, or join a group with `{}`",
@@ -3415,6 +3418,20 @@ fn caller_of(caller: proto::msg_request::Caller) -> Caller {
     }
 }
 
+fn author_kind_of(kind: AuthorKind) -> msg_answer::AuthorKind {
+    match kind {
+        AuthorKind::Canvas => msg_answer::AuthorKind::Canvas,
+    }
+}
+
+/// A kind this build does not know is no kind: the author is then shown by its name alone.
+pub(super) fn author_kind_from(kind: msg_answer::AuthorKind) -> Option<AuthorKind> {
+    match kind {
+        msg_answer::AuthorKind::Canvas => Some(AuthorKind::Canvas),
+        msg_answer::AuthorKind::Unspecified => None,
+    }
+}
+
 pub(super) fn entry_of(entry: &Entry) -> msg_answer::Entry {
     use msg_answer::entry::What as Said;
     let what = match &entry.what {
@@ -3432,6 +3449,7 @@ pub(super) fn entry_of(entry: &Entry) -> msg_answer::Entry {
             via_pane,
             raised,
             about_pane,
+            author_kind,
             ..
         } => Said::Post(msg_answer::Message {
             author: author.clone(),
@@ -3450,6 +3468,7 @@ pub(super) fn entry_of(entry: &Entry) -> msg_answer::Entry {
                 .as_deref()
                 .or_else(|| raised.as_ref().and_then(|raised| raised.pane.as_deref()))
                 .map(str::to_string),
+            author_kind: author_kind.map(|kind| author_kind_of(kind).into()),
         }),
         What::Created { by, .. } => Said::Made(by.clone()),
         What::Joined { who } => Said::Joined(who.clone()),
@@ -4046,6 +4065,7 @@ mod tests {
                 via_pane: None,
                 raised: raised.map(Box::new),
                 about_pane: about_pane.map(Into::into),
+                author_kind: None,
             },
         };
         let with_raised = entry_of(&make(

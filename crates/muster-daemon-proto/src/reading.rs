@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use muster_core::posting::is_human;
 
 use crate::messaging::{LOG, POST, command};
-use crate::msg_answer::{self, entry::What};
+use crate::msg_answer::{self, AuthorKind, entry::What};
 
 /// How an answer shows a participant: the human by the name the app set beside its address
 /// (MIP-4, section 10), and an agent named after its pane by what the pane is called beside the
@@ -101,6 +101,10 @@ pub fn entries_text(entries: &msg_answer::Entries, say_when_empty: bool, shown: 
                         format!(", answering #{}", answering.question)
                     });
                     let author = shown.name(&message.author);
+                    let author = match message.author_kind() {
+                        AuthorKind::Canvas => format!("{author} (canvas)"),
+                        AuthorKind::Unspecified => author,
+                    };
                     // The program that posted it for its author, as MIP-10 decided it is shown, the
                     // plugin that had Muster post it, or the agent's pane that posted as the human.
                     let via = message
@@ -246,6 +250,41 @@ mod tests {
                 "\\  --- end",
                 "\\\\n",
                 "ok"
+            ]
+        );
+    }
+
+    /// A canvas's post says so on both of its markers, beside what its pane is called, so a
+    /// model reading it does not take it for an agent's.
+    #[test]
+    fn a_canvas_is_named_as_one() {
+        let message = msg_answer::Message {
+            author: "p7".to_string(),
+            to: vec!["p1".to_string()],
+            body: "picked: blue".to_string(),
+            author_kind: Some(AuthorKind::Canvas.into()),
+            ..Default::default()
+        };
+        let entry =
+            msg_answer::Entry { number: 3, what: Some(What::Post(message)), ..Default::default() };
+        let entries = msg_answer::Entries {
+            groups: vec![msg_answer::GroupEntries {
+                group: "otter".to_string(),
+                entries: vec![entry],
+                behind: None,
+                earlier: false,
+            }],
+        };
+        let called = [("p7", "sage"), ("p1", "otter")];
+        let called = called.into_iter().map(|(pane, name)| (pane.to_string(), name.to_string()));
+        let shown = Shown { called: called.collect(), ..Shown::default() };
+        let text = entries_text(&entries, false, &shown);
+        let markers: Vec<&str> = text.lines().filter(|line| line.starts_with("---")).collect();
+        assert_eq!(
+            markers,
+            [
+                "--- otter #3 | sage (p7) (canvas) -> otter (p1) ---",
+                "--- end otter #3 | sage (p7) (canvas) ---"
             ]
         );
     }

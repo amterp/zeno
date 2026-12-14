@@ -2057,6 +2057,15 @@ message MsgAnswer {
     optional string via_pane = 20;
     // Since 1.20. The pane a banner raised from this post leads to (from Raised.pane).
     optional string about_pane = 50;
+    // Since 1.23. What kind of author wrote it, when the author's name does not say: a canvas's
+    // page posts as its pane, shown "sage (canvas)". Absent for an agent, the human and Muster.
+    optional AuthorKind author_kind = 51;
+  }
+
+  // Since 1.23.
+  enum AuthorKind {
+    AUTHOR_KIND_UNSPECIFIED = 0;
+    AUTHOR_KIND_CANVAS = 1;
   }
 
   message Members {

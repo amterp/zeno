@@ -430,6 +430,7 @@ mod tests {
                 via_pane: None,
                 raised: None,
                 about_pane: None,
+                author_kind: None,
             },
         }
     }

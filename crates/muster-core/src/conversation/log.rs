@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use crate::conversation::Delivery;
 use crate::markdown::{self, Block};
-use crate::posting::{self, Logged};
+use crate::posting::{self, AuthorKind, Logged};
 
 /// One entry in a group's log.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -62,6 +62,8 @@ pub struct Message {
     pub via_pane: Option<Box<str>>,
     /// The pane a banner raised from this post leads to (`docs/contracts.md`, section 4).
     pub about_pane: Option<String>,
+    /// What kind of author wrote it, shown beside the author when its name does not say.
+    pub author_kind: Option<AuthorKind>,
 }
 
 impl Message {
@@ -80,7 +82,15 @@ impl Message {
             via: None,
             via_pane: None,
             about_pane: None,
+            author_kind: None,
         }
+    }
+
+    /// What its author is called, by the name `shown` gives a participant: with its kind when
+    /// the name does not say it, and what the post came through.
+    pub fn author_shown(&self, shown: impl Fn(&str) -> String) -> String {
+        let author = posting::with_kind(shown(&self.author), self.author_kind);
+        posting::with_via(author, self.via_shown(shown).as_deref())
     }
 
     /// What it came through, by the name `shown` gives a participant: the program, or the pane

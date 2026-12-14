@@ -1916,6 +1916,7 @@ fn entries_from_a_home_with_names_no_participant_could_have_are_refused() {
             via_pane: None,
             raised: None,
             about_pane: None,
+            author_kind: None,
         },
     };
     let caught = |group: &str, author: &str| Caught {

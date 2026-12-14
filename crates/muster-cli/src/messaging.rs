@@ -1382,6 +1382,9 @@ fn entry_json(entry: &msg_answer::Entry) -> serde_json::Value {
     match &entry.what {
         Some(What::Post(message)) => {
             value["author"] = message.author.clone().into();
+            if message.author_kind() == msg_answer::AuthorKind::Canvas {
+                value["author_kind"] = "canvas".into();
+            }
             value["to"] = message.to.clone().into();
             value["body"] = message.body.clone().into();
             if let Some(delivery) = delivery_word(message.delivery()) {

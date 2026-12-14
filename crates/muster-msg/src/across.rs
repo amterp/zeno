@@ -117,6 +117,7 @@ impl Peer {
                 via_pane,
                 raised,
                 about_pane,
+                author_kind,
             } => What::Message {
                 author: self.inward(&author),
                 to: to.iter().map(|name| self.inward(name)).collect(),
@@ -133,6 +134,7 @@ impl Peer {
                 raised,
                 // Pane IDs are globally unique bare IDs, not @machine participant names.
                 about_pane,
+                author_kind,
             },
             What::Created { by, initial_policy } => What::Created {
                 by: self.inward(&by),
@@ -1743,13 +1745,17 @@ impl<S: Store> Messaging<S> {
             return Ok(None);
         }
         if let Some(holder) = self.by_pane(name) {
+            self.reads_messages(&holder, presence)?;
             return Ok(presence.has_pane(name).then_some(holder));
         }
         if presence.has_pane(name) {
+            self.reads_messages(name, presence)?;
             return Ok(Some(name.to_string()));
         }
         if let Some(reached) = self.pane_called(name, &[], None, presence)? {
-            return Ok(Some(self.by_pane(&reached).unwrap_or(reached)));
+            let reached = self.by_pane(&reached).unwrap_or(reached);
+            self.reads_messages(&reached, presence)?;
+            return Ok(Some(reached));
         }
         if self.participants.contains_key(name) {
             return Ok(Some(name.to_string()));

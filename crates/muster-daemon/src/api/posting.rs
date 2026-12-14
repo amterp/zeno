@@ -414,6 +414,7 @@ fn refusal_of(code: &str) -> Result<api::Refusal, api::Outcome> {
         | "recommended_not_offered"
         | "bad_name"
         | "addressed_self"
+        | "addressed_canvas"
         | "past_newest" => api::Refusal::Invalid,
         _ => api::Refusal::Unspecified,
     })

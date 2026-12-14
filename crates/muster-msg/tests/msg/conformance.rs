@@ -168,7 +168,9 @@ fn rung(via: &Via) -> String {
 
 fn refused(refusal: &Refusal) -> String {
     let detail = match refusal {
-        Refusal::BadName { name } | Refusal::NoSuchParticipant { name } => name.clone(),
+        Refusal::BadName { name }
+        | Refusal::NoSuchParticipant { name }
+        | Refusal::AddressedCanvas { name } => name.clone(),
         Refusal::WhichParticipant { name, candidates }
         | Refusal::Shadowed { name, candidates }
         | Refusal::Renamed { name, panes: candidates }

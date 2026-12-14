@@ -88,6 +88,22 @@ pub fn with_via(shown: String, via: Option<&str>) -> String {
     }
 }
 
+/// A kind of author that its name does not tell from an agent.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AuthorKind {
+    /// A canvas's page, posting as the canvas's pane.
+    Canvas,
+}
+
+/// What a window calls an author whose name does not say what it is: `shown`, with its kind
+/// beside it, "sage (canvas)".
+pub fn with_kind(shown: String, kind: Option<AuthorKind>) -> String {
+    match kind {
+        Some(AuthorKind::Canvas) => format!("{shown} (canvas)"),
+        None => shown,
+    }
+}
+
 /// Whether `name` is the human, on this machine or, as `@human@laptop`, on another.
 pub fn is_human(name: &str) -> bool {
     is_named(name, HUMAN)

@@ -233,10 +233,7 @@ fn message_row(made: &Made, entry: &Entry, message: &Message) -> Row {
     Row::Message(Box::new(MessageRow {
         seq: entry.seq,
         at_ms: entry.at_ms,
-        author: posting::with_via(
-            group.shown(&message.author),
-            message.via_shown(|name| group.shown(name)).as_deref(),
-        ),
+        author: message.author_shown(|name| group.shown(name)),
         author_name: message.author.clone(),
         author_pane,
         to: message.to.iter().map(|to| group.shown(to)).collect(),

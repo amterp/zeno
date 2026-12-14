@@ -818,3 +818,52 @@ fn a_stop_queued_at_handoff_keeps_a_canvas_the_predecessor_never_saved() {
     crate::persistence::until_restored(&mut control, 1);
     assert_eq!(read(&mut control, "paper").document.unwrap().body, b"keep this");
 }
+
+fn msg(
+    caller: &proto::msg_request::Caller,
+    asked: proto::msg_request::Request,
+) -> proto::request::Service {
+    proto::request::Service::Msg(proto::MsgRequest {
+        caller: Some(caller.clone()),
+        request: Some(asked),
+    })
+}
+
+fn refusal(asked: &Asked) -> &str {
+    match &asked.answer.detail {
+        Some(Detail::Msg(answer)) => &answer.refusal,
+        other => panic!("a msg request answered with {other:?}: {}", asked.answer.reason),
+    }
+}
+
+/// Nobody is in a canvas to read a message, so one posted to it, or a group it is added to,
+/// would wait on it for good. Each is refused in words that say what a canvas takes instead,
+/// from the person and from an agent, by the canvas's id and by its callsign.
+#[test]
+fn a_post_addressed_to_a_canvas_is_refused() {
+    use proto::msg_request::{Caller, GroupMembers, Join, Post, Request as Asked};
+    let daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    daemon.run_agent("p1");
+    open(&mut control, "paper", "notes");
+    let callsign = record(&snapshot(&mut control), "paper").callsign.clone().unwrap();
+    let agent = Caller { pane: Some("p1".into()), ..Caller::default() };
+    let joining = Asked::Join(Join { name: Some("otter".into()), group: Some("crew".into()) });
+    expect(&mut control, msg(&agent, joining), Outcome::Done);
+    let words = format!("pane {callsign} is a canvas; update it with muster canvas write");
+
+    for to in ["paper", callsign.as_str()] {
+        for caller in [&Caller::default(), &agent] {
+            let post = Post { to: vec![to.into()], body: "hello".into(), ..Default::default() };
+            let refused = expect(&mut control, msg(caller, Asked::Post(post)), Outcome::Refused);
+            assert_eq!(refusal(&refused), "addressed_canvas");
+            assert_eq!(refused.answer.reason, words);
+        }
+        let adding =
+            GroupMembers { group: "crew".into(), add: vec![to.into()], remove: Vec::new() };
+        let adding = msg(&agent, Asked::GroupMembers(adding));
+        let refused = expect(&mut control, adding, Outcome::Refused);
+        assert_eq!(refused.answer.reason, words);
+    }
+}

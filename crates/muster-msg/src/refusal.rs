@@ -105,6 +105,11 @@ pub enum Refusal {
         group: String,
     },
     AddressedSelf,
+    /// The pane a post is for, or that is being added to a group, is a canvas, which reads
+    /// nothing. `name` is what the pane is called.
+    AddressedCanvas {
+        name: String,
+    },
     /// An unaddressed post from a caller in no group.
     NoGroup,
     /// Several groups would fit; the caller has to say which.
@@ -234,6 +239,7 @@ impl Refusal {
             Refusal::NotAMember { .. } => "not_a_member",
             Refusal::AddresseeNotInGroup { .. } => "addressee_not_in_group",
             Refusal::AddressedSelf => "addressed_self",
+            Refusal::AddressedCanvas { .. } => "addressed_canvas",
             Refusal::NoGroup => "no_group",
             Refusal::WhichGroup { .. } => "which_group",
             Refusal::Unread { .. } => "unread",

@@ -8,9 +8,9 @@ use crate::names::{
 };
 use crate::operations::{Operations, Repeat};
 use crate::{
-    Action, Answering, Change, Delivery, Entry, GroupDefaults, GroupRecord, HUMAN, LARGEST_BODY,
-    LONGEST_ANSWER, Log, MOST_ANSWERS, MUSTER, OperationId, Policy, PostedDelivery, Raised,
-    Refusal, Saved, Store, What, default_name, pair_group,
+    Action, Answering, AuthorKind, Change, Delivery, Entry, GroupDefaults, GroupRecord, HUMAN,
+    LARGEST_BODY, LONGEST_ANSWER, Log, MOST_ANSWERS, MUSTER, OperationId, Policy, PostedDelivery,
+    Raised, Refusal, Saved, Store, What, default_name, pair_group,
 };
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -224,6 +224,12 @@ pub trait Presence {
     /// once (MIP-4, section 14). Its wakes wait until an agent there can take them.
     fn has_pane(&self, pane: &str) -> bool {
         self.agent_in(pane)
+    }
+
+    /// Whether the open pane `pane` is a canvas: a document drawn where a terminal would be, with
+    /// nobody in it to read a message. Its page may post, and nothing may be posted to it.
+    fn canvas(&self, _pane: &str) -> bool {
+        false
     }
 
     /// The callsign of the open pane `pane` (`otter`), which is what messaging shows it by.
@@ -1405,6 +1411,7 @@ impl<S: Store> Messaging<S> {
             via_pane: content.via_pane.map(Into::into),
             raised: None,
             about_pane: content.about_pane.map(Into::into),
+            author_kind: None,
         };
         let seq = self.append(group, message, now_ms)?;
         if let Some(operation) = content.operation {
@@ -1582,6 +1589,7 @@ impl<S: Store> Messaging<S> {
             via_pane: None,
             raised: post.raised.clone().map(Box::new),
             about_pane: about_pane.map(Into::into),
+            author_kind: None,
         };
         let seq = self.append(group, message, now_ms)?;
         if let Some(operation) = &post.operation {
@@ -1662,6 +1670,84 @@ impl<S: Store> Messaging<S> {
                 None => service.make_conversation(&[&to], now_ms)?,
             };
             service.post_as_muster(&group, vec![to], post, presence, now_ms)
+        })
+    }
+
+    /// Posts what a canvas's page has to say, as the canvas's pane, with [`AuthorKind::Canvas`]
+    /// so that no reader takes it for an agent's or the person's. The pane that opened the
+    /// canvas bounds where the post may go: with no group named, the group the opener alone is
+    /// in, made when there is none, addressed to the opener; with one, a group kept here that
+    /// the opener is in, where it rings whom the group's policy rings and is held to the group's
+    /// delivery.
+    ///
+    /// The canvas joins nothing. Nobody is in it to read, so as a member it would hold up every
+    /// group it was in, and a group with it in would invite replies it never sees. A group that
+    /// is unknown, and one the opener is not in, are refused alike, so a page learns of no group
+    /// but its opener's.
+    pub fn post_from_canvas(
+        &mut self,
+        post: &CanvasPost<'_>,
+        presence: &dyn Presence,
+        now_ms: u64,
+    ) -> Result<Posted, Refusal> {
+        check_body(post.body)?;
+        let opener = self.party(post.opener, None, presence);
+        let named = match post.group {
+            Some(group) => {
+                let held = self.groups.get(group).filter(|held| held.members.contains(&opener));
+                if held.is_none() {
+                    return Err(Refusal::NotAMember {
+                        name: opener,
+                        group: group.to_string(),
+                        permitted: None,
+                    });
+                }
+                self.here(group)?;
+                Some(group.to_string())
+            }
+            None => None,
+        };
+        let author = self.party(post.canvas, post.callsign, presence);
+        let own = self
+            .memberships(&opener)
+            .into_iter()
+            .find(|group| self.groups[group].members.len() == 1 && self.here(group).is_ok());
+        self.in_one_append(|service| {
+            let (group, to, delivery) = if let Some(group) = named {
+                let policy = &service.groups[&group].policy;
+                let mode = policy.delivery_for(&group, &author, &[], post.delivery)?;
+                (group, Vec::new(), PostedDelivery::assigned(mode, policy.delivery))
+            } else {
+                let group = match own {
+                    Some(group) => group,
+                    None => service.make_conversation(&[&opener], now_ms)?,
+                };
+                // The canvas's own line to its opener is held to no policy, as Muster's is.
+                let policy = service.groups[&group].policy.delivery;
+                let mode = post.delivery.unwrap_or(Delivery::Now);
+                (group, vec![opener], PostedDelivery::assigned(mode, policy))
+            };
+            let message = What::Message {
+                author: author.clone(),
+                to: to.clone(),
+                body: post.body.to_string(),
+                delivery,
+                no_reply: false,
+                answers: Vec::new(),
+                recommended: None,
+                answering: None,
+                via: None,
+                operation: None,
+                via_plugin: None,
+                via_pane: None,
+                raised: None,
+                about_pane: None,
+                author_kind: Some(AuthorKind::Canvas),
+            };
+            let seq = service.append(&group, message, now_ms)?;
+            let urgent = delivery.is_immediate();
+            let rings = Rings::Whom(to);
+            Ok(service.posted(&author, &group, seq, rings, urgent, None, presence, now_ms))
         })
     }
 
@@ -2871,10 +2957,26 @@ impl<S: Store> Messaging<S> {
         presence: &dyn Presence,
     ) -> Result<String, Refusal> {
         let addressee = self.resolve_addressee(name, author, found, group, prefer, presence)?;
+        self.reads_messages(&addressee.name, presence)?;
         if addressee.unmade {
             self.make_addressed(&addressee.name, presence);
         }
         Ok(addressee.name)
+    }
+
+    /// Refuses `name` as somebody to post to or add to a group when its pane is a canvas.
+    pub(crate) fn reads_messages(
+        &self,
+        name: &str,
+        presence: &dyn Presence,
+    ) -> Result<(), Refusal> {
+        let pane = self.participants.get(name).and_then(|known| known.pane.as_deref());
+        let pane = pane.unwrap_or(name);
+        if presence.canvas(pane) {
+            let name = presence.name_of(pane).unwrap_or_else(|| pane.to_string());
+            return Err(Refusal::AddressedCanvas { name });
+        }
+        Ok(())
     }
 
     /// [`Self::addressed_as`], changing nothing: the participant it would make is said to be
@@ -5038,6 +5140,22 @@ pub struct MusterPost {
     /// The plugin that raised it as a banner, and what it hears back with the answer.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub raised: Option<Raised>,
+}
+
+/// What a canvas's page posts ([`Messaging::post_from_canvas`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CanvasPost<'a> {
+    /// The canvas's pane, and what it is called.
+    pub canvas: &'a str,
+    pub callsign: Option<&'a str>,
+    /// The pane that opened the canvas, open on this machine.
+    pub opener: &'a str,
+    /// A group the opener is in, or none for the group the opener alone is in.
+    pub group: Option<&'a str>,
+    pub body: &'a str,
+    /// When it reaches whom it rings. None is at once in the canvas's own conversation with its
+    /// opener, and the group's delivery in a group it names.
+    pub delivery: Option<Delivery>,
 }
 
 /// Whether `entry` answers a question Muster asked and names nobody. The person's answer to a

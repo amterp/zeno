@@ -5,7 +5,7 @@
 use muster_core::conversation::{
     Answering, Change, Delivery, Entry, Liveness, Message, Policy, What,
 };
-use muster_core::posting::{Reach, Reached};
+use muster_core::posting::{AuthorKind, Reach, Reached};
 use muster_daemon_proto::{MsgAnswer, msg_answer, msg_request};
 
 /// What a log answered for one group.
@@ -48,6 +48,10 @@ pub fn entry(entry: &msg_answer::Entry) -> Option<Entry> {
             via: message.via.clone(),
             via_pane: message.via_pane.as_deref().map(Into::into),
             about_pane: message.about_pane.clone(),
+            author_kind: match message.author_kind() {
+                msg_answer::AuthorKind::Canvas => Some(AuthorKind::Canvas),
+                msg_answer::AuthorKind::Unspecified => None,
+            },
             answering: message.answering.as_ref().map(|answering| Answering {
                 question: answering.question,
                 answer: answering.answer.clone(),
@@ -155,5 +159,28 @@ mod tests {
         let reply = entry(&message(Vec::new(), Some(answering))).unwrap();
         let What::Message(reply) = reply.what else { panic!("not a message") };
         assert_eq!(reply.answering, Some(Answering { question: 3, answer: "Yes".to_string() }));
+    }
+
+    /// A canvas's post is drawn as a canvas's, and a kind a newer daemon adds is drawn by the
+    /// author's name alone.
+    #[test]
+    fn a_post_keeps_its_kind_of_author() {
+        let shown = |kind: Option<i32>| {
+            let logged = msg_answer::Entry {
+                number: 4,
+                what: Some(msg_answer::entry::What::Post(msg_answer::Message {
+                    author: "p7".to_string(),
+                    body: "Sent".to_string(),
+                    author_kind: kind,
+                    ..Default::default()
+                })),
+                ..Default::default()
+            };
+            let What::Message(message) = entry(&logged).unwrap().what else { panic!("a message") };
+            message.author_shown(|_| "sage".to_string())
+        };
+        assert_eq!(shown(Some(msg_answer::AuthorKind::Canvas.into())), "sage (canvas)");
+        assert_eq!(shown(None), "sage");
+        assert_eq!(shown(Some(99)), "sage");
     }
 }

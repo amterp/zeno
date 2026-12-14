@@ -21,7 +21,7 @@ pub use across::{
     Answered, Applied, Away, CAUGHT_BYTES, Call, Caught, Folded, Found, HumanHome, Peer, Reply,
     Route, Settle, Settled, Tell, heard,
 };
-pub use entry::{Answering, Change, Entry, OperationId, PostedDelivery, Raised, What};
+pub use entry::{Answering, AuthorKind, Change, Entry, OperationId, PostedDelivery, Raised, What};
 pub use names::{
     HUMAN, LONGEST_GROUP, MUSTER, asked_of, check_group, check_participant, default_name, is_human,
     is_machine, is_muster, pair_group, split_machine,
@@ -30,10 +30,10 @@ pub use operations::{OPERATION_RETENTION_MS, Repeat};
 pub use policy::{Delivery, GroupDefaults, Policy, PolicyFields};
 pub use refusal::{Action, Refusal};
 pub use service::{
-    Acked, Activity, AnsweredWait, BannerAnswer, Caller, Changed, Closer, Deleted, Draft, Forgot,
-    GroupSummary, Holding, HumanWhoState, Joined, Left, Liveness, Member, Messaging, MusterPost,
-    Notice, Operation, Page, Paged, PaneClosed, Participant, Posted, Presence, Reach, Read,
-    Removed, Ringable, Sole, Unread, Via, Waited, Waiting, Wake, WakeSocket, renamed_on,
+    Acked, Activity, AnsweredWait, BannerAnswer, Caller, CanvasPost, Changed, Closer, Deleted,
+    Draft, Forgot, GroupSummary, Holding, HumanWhoState, Joined, Left, Liveness, Member, Messaging,
+    MusterPost, Notice, Operation, Page, Paged, PaneClosed, Participant, Posted, Presence, Reach,
+    Read, Removed, Ringable, Sole, Unread, Via, Waited, Waiting, Wake, WakeSocket, renamed_on,
 };
 pub use store::{GroupRecord, Log, Memory, Operated, Saved, Sent, Store};
 
