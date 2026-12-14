@@ -220,6 +220,7 @@ fn a_new_pane_is_asked_for_once_and_its_ending_names_the_pane_it_made() {
             helper_of: Some("id-otter".into()),
             hidden: false,
             quiet: Some(false),
+            placement: None,
             guards: Guards {
                 expect: Expect { session: Some(Want::Is("s1".into())), ..Expect::default() },
                 ..Guards::default()
@@ -676,4 +677,180 @@ end)
     assert_eq!(seen["tiled_is_nil"], true);
     assert_eq!(seen["focused_pane"], "id-win-front");
     assert_eq!(seen["focused_scope"], "window");
+}
+
+#[test]
+fn float_verbs_and_placed_pane_new_submit_typed_intents() {
+    use muster_lua::host::NewPlacement;
+    use muster_lua::workspace::{Change, Rect};
+
+    let mut bench = Bench::running(
+        r"
+muster.on('pane.opened', function(ev)
+  muster.pane.move(ev.pane, {
+    floating = true,
+    scope = 'window',
+    window = 'window-1',
+    rect = { x = 0.1, y = 0.2, w = 0.6, h = 0.5 },
+    minimized = true,
+  })
+  muster.pane.move(ev.pane, { floating = false, tab = 't2', split = 'right' })
+  muster.pane.set_rect(ev.pane, { x = 0.25, y = 0.25, w = 0.5, h = 0.5 })
+  muster.pane.new{
+    operation = 'scratch',
+    name = 'scratch',
+    quiet = true,
+    floating = true,
+    scope = 'window',
+    window = 'window-1',
+    rect = { x = 0.15, y = 0.15, w = 0.7, h = 0.6 },
+    minimized = false,
+  }
+  muster.pane.new{
+    operation = 'tiled',
+    tab = 't2',
+    split = 'down',
+  }
+end)
+",
+    );
+    bench.pane("otter");
+    assert_eq!(errors(&bench), Vec::<String>::new());
+    let intents = asked(&bench);
+    assert_eq!(intents.len(), 5, "{intents:?}");
+    assert_eq!(
+        intents[0],
+        Intent::Workspace {
+            change: Change::PaneMove {
+                pane: "id-otter".into(),
+                tab: None,
+                window: Some("window-1".into()),
+                split: None,
+                floating: Some(true),
+                scope: Some("window".into()),
+                rect: Some(Rect {
+                    x_fraction: 0.1,
+                    y_fraction: 0.2,
+                    width_fraction: 0.6,
+                    height_fraction: 0.5,
+                }),
+                minimized: Some(true),
+            },
+            guards: Guards::default(),
+        }
+    );
+    assert_eq!(
+        intents[1],
+        Intent::Workspace {
+            change: Change::PaneMove {
+                pane: "id-otter".into(),
+                tab: Some("t2".into()),
+                window: None,
+                split: Some("right".into()),
+                floating: Some(false),
+                scope: None,
+                rect: None,
+                minimized: None,
+            },
+            guards: Guards::default(),
+        }
+    );
+    assert_eq!(
+        intents[2],
+        Intent::Workspace {
+            change: Change::PaneSetRect {
+                pane: "id-otter".into(),
+                rect: Rect {
+                    x_fraction: 0.25,
+                    y_fraction: 0.25,
+                    width_fraction: 0.5,
+                    height_fraction: 0.5,
+                },
+            },
+            guards: Guards::default(),
+        }
+    );
+    assert_eq!(
+        intents[3],
+        Intent::New {
+            machine: None,
+            run: None,
+            directory: None,
+            env: Default::default(),
+            name: Some("scratch".into()),
+            helper_of: None,
+            hidden: false,
+            quiet: Some(true),
+            placement: Some(NewPlacement {
+                tab: None,
+                window: Some("window-1".into()),
+                split: None,
+                floating: Some(true),
+                scope: Some("window".into()),
+                rect: Some(Rect {
+                    x_fraction: 0.15,
+                    y_fraction: 0.15,
+                    width_fraction: 0.7,
+                    height_fraction: 0.6,
+                }),
+                minimized: Some(false),
+            }),
+            guards: Guards::default(),
+        }
+    );
+    assert_eq!(
+        intents[4],
+        Intent::New {
+            machine: None,
+            run: None,
+            directory: None,
+            env: Default::default(),
+            name: None,
+            helper_of: None,
+            hidden: false,
+            quiet: None,
+            placement: Some(NewPlacement {
+                tab: Some("t2".into()),
+                window: None,
+                split: Some("down".into()),
+                floating: None,
+                scope: None,
+                rect: None,
+                minimized: None,
+            }),
+            guards: Guards::default(),
+        }
+    );
+}
+
+#[test]
+fn malformed_float_options_raise_without_submitting_an_intent() {
+    let mut bench = Bench::running(
+        "local function raised(f, ...) local ok, problem = pcall(f, ...) return tostring(problem) end
+         muster.action('wrong', { title = 'Wrong' }, function()
+           return table.concat({
+             raised(muster.pane.set_rect, 'otter', 'not-a-table'),
+             raised(muster.pane.set_rect, 'otter', { x = 0.1, y = 0.2, w = 0.5 }),
+             raised(muster.pane.set_rect, 'otter', { x = 0.1, y = 0.2, w = 0.5, h = 'tall' }),
+             raised(muster.pane.set_rect, 'otter', { x = 0.1, y = 0.2, w = 0.5, h = 0.5, z = 1 }),
+             raised(muster.pane.move, 'otter', { floating = 'yes' }),
+             raised(muster.pane.move, 'otter', { rect = { x = 0.1, y = 0.1 } }),
+             raised(muster.pane.new, { operation = 'bad', minimized = 'no' }),
+             raised(muster.pane.new, { operation = 'bad', scope = 42 }),
+           }, '\\n')
+         end)",
+    );
+    bench.pane("otter");
+    let outcome = bench.runtime.run_action("subject.wrong", &Call::from(Caller::Cli));
+    let said: Vec<&str> = outcome.stdout.lines().collect();
+    assert_eq!(said.len(), 8, "{outcome:?}");
+    assert!(said[0].contains("invalid rect"), "{said:?}");
+    assert!(said[1].contains("`h`"), "{said:?}");
+    assert!(said[2].contains("expected f64"), "{said:?}");
+    assert!(said[3].contains("`z`"), "{said:?}");
+    assert!(said[4].contains("`floating`"), "{said:?}");
+    assert!(said[5].contains("`w`"), "{said:?}");
+    assert!(said[6].contains("`minimized`"), "{said:?}");
+    assert!(said[7].contains("`scope`"), "{said:?}");
+    assert!(asked(&bench).is_empty());
 }

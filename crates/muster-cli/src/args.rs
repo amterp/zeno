@@ -60,6 +60,15 @@ pub enum Asking {
     /// every invocation would otherwise carry room for the largest message Muster has.
     Send(Box<Request>),
     ReorderTab(Box<muster_api::workspace_request::TabReorder>),
+    WorkspaceVerb {
+        name: &'static str,
+        verb: Box<muster_api::workspace_request::change::Request>,
+        window: String,
+    },
+    WorkspaceNewPane {
+        request: Box<muster_api::NewPane>,
+        focus: bool,
+    },
     /// A send, or a new pane's first prompt, whose text is not on the command line, so this CLI
     /// reads it before dialing.
     ///
@@ -1270,6 +1279,7 @@ impl Doing {
         match self {
             Doing::Float { pane, bare_pane, .. }
             | Doing::Tile { pane, bare_pane }
+            | Doing::SetRect { pane, bare_pane, .. }
             | Doing::Restart { pane, bare_pane, .. }
             | Doing::Clear { pane, bare_pane, .. }
             | Doing::Unread { pane, bare_pane }
@@ -1413,9 +1423,27 @@ enum Doing {
         /// newlines
         #[arg(long, value_name = "PATH", requires = "run")]
         prompt_file: Option<String>,
+
+        /// Where a floating pane floats: `tab` (default) or `window`
+        #[arg(long, value_name = "SCOPE", requires = "floating")]
+        scope: Option<String>,
+
+        /// Initial floating rectangle as fractions of the tab or window (X Y W H)
+        #[arg(
+            long,
+            num_args = 4,
+            allow_hyphen_values = true,
+            value_names = ["X_FRACTION", "Y_FRACTION", "WIDTH_FRACTION", "HEIGHT_FRACTION"],
+            requires = "floating"
+        )]
+        rect: Option<Vec<f32>>,
+
+        /// Create the floating pane minimized
+        #[arg(long, requires = "floating", conflicts_with = "focus")]
+        minimized: bool,
     },
 
-    /// Float a pane over its tab, or change a floating pane's state, stacking, or bounds
+    /// Float a pane over its tab or window, or change a floating pane's state, stacking, or bounds
     #[command(group = ArgGroup::new("float_action").args(["minimize", "restore", "raise", "lower", "bounds"]))]
     Float {
         /// The pane to float or change, or the one this is running in
@@ -1442,13 +1470,23 @@ enum Doing {
         #[arg(long)]
         lower: bool,
 
-        /// Move or resize a float using fractions of the tab (X Y W H), measured from its top left
+        /// Move or resize a float using fractions of the tab or window (X Y W H), measured from
+        /// its top left
         #[arg(
             long,
             num_args = 4,
+            allow_hyphen_values = true,
             value_names = ["X_FRACTION", "Y_FRACTION", "WIDTH_FRACTION", "HEIGHT_FRACTION"]
         )]
         bounds: Option<Vec<f32>>,
+
+        /// Where to float the pane: `tab` or `window`
+        #[arg(
+            long,
+            value_name = "SCOPE",
+            conflicts_with_all = ["minimize", "restore", "raise", "lower"]
+        )]
+        scope: Option<String>,
     },
     /// Return a floating pane to the split tree
     Tile {
@@ -1459,6 +1497,32 @@ enum Doing {
         /// The pane, as --pane names it
         #[arg(value_name = "REF", value_parser = reference, conflicts_with = "pane")]
         bare_pane: Option<String>,
+    },
+    /// Move and resize a floating pane in fractional coordinates of its tab or window
+    SetRect {
+        /// The pane to move or resize, or the one this is running in
+        #[arg(long, value_name = "REF", value_parser = reference)]
+        pane: Option<String>,
+
+        /// The pane, as --pane names it
+        #[arg(value_name = "REF", value_parser = reference, conflicts_with = "pane")]
+        bare_pane: Option<String>,
+
+        /// Left edge as a fraction of the tab or window (0..1)
+        #[arg(long, allow_hyphen_values = true)]
+        x: f32,
+
+        /// Top edge as a fraction of the tab or window (0..1)
+        #[arg(long, allow_hyphen_values = true)]
+        y: f32,
+
+        /// Width as a fraction of the tab or window (0..1)
+        #[arg(long, allow_hyphen_values = true)]
+        width: f32,
+
+        /// Height as a fraction of the tab or window (0..1)
+        #[arg(long, allow_hyphen_values = true)]
+        height: f32,
     },
     /// Call a pane something. An empty name takes the name away again
     ///
@@ -2000,7 +2064,13 @@ enum Doing {
     // be a second place that rule lives. Named `move` rather than `arrange` because moving is
     // what somebody wants; the exchange is what they get when both panes are in one tab, and
     // the help and `muster docs agents` say so.
-    #[command(group = ArgGroup::new("somewhere").required(true))]
+    #[command(
+        group = ArgGroup::new("move_dest").args(["onto", "tab", "new_tab"]),
+        group = ArgGroup::new("somewhere")
+            .required(true)
+            .multiple(true)
+            .args(["onto", "tab", "new_tab", "floating", "tiled", "rect", "minimized", "restore"])
+    )]
     Move {
         /// The pane to move, or the one this is running in
         #[arg(long, value_name = "REF", value_parser = reference)]
@@ -2012,45 +2082,77 @@ enum Doing {
 
         /// Where to put it: beside this pane with a side, or else in the same tab the two swap
         /// and in another it lands after this one
-        #[arg(long, group = "somewhere", value_name = "REF", value_parser = reference)]
+        #[arg(long, value_name = "REF", value_parser = reference)]
         onto: Option<String>,
 
         /// Put it in this tab, which may be one holding panes on another machine
         //
         // The one destination that names no pane, so nothing says where in the tab it goes: it
         // lands as a column at the right of the tab's tree, whatever machines that tree spans.
-        #[arg(long, group = "somewhere", value_name = "REF", value_parser = reference)]
+        #[arg(long, value_name = "REF", value_parser = reference)]
         tab: Option<String>,
 
         /// Give it a tab of its own instead, made by the move
-        #[arg(long, group = "somewhere")]
+        #[arg(long)]
         new_tab: bool,
 
         /// What to call that tab, with --new-tab
-        //
-        // Refused against `--onto` rather than made to require `--new-tab`, which reads the
-        // same way and is not: a bool flag is present in clap's sense whether or not it was
-        // typed, so a requirement on one is a requirement nothing can fail. The group above
-        // is required, so refusing the other destination leaves exactly this one.
         #[arg(long, conflicts_with = "onto", value_name = "NAME")]
         name: Option<String>,
 
         /// Put it left of the --onto pane, sharing that pane's space, in whichever tab it is in
-        //
-        // Refused against the other two destinations rather than made to require `--onto`, for
-        // the reason `--name` is: `requires` does not fire while another member of the required
-        // group above is present, and refusing those two leaves exactly `--onto`.
-        #[arg(long, group = "beside", conflicts_with_all = ["tab", "new_tab"])]
+        #[arg(long, group = "beside", conflicts_with_all = ["tab", "new_tab", "floating"])]
         left: bool,
         /// Put it right of the --onto pane
-        #[arg(long, group = "beside", conflicts_with_all = ["tab", "new_tab"])]
+        #[arg(long, group = "beside", conflicts_with_all = ["tab", "new_tab", "floating"])]
         right: bool,
         /// Put it above the --onto pane
-        #[arg(long, group = "beside", conflicts_with_all = ["tab", "new_tab"])]
+        #[arg(long, group = "beside", conflicts_with_all = ["tab", "new_tab", "floating"])]
         up: bool,
         /// Put it below the --onto pane
-        #[arg(long, group = "beside", conflicts_with_all = ["tab", "new_tab"])]
+        #[arg(long, group = "beside", conflicts_with_all = ["tab", "new_tab", "floating"])]
         down: bool,
+
+        /// Float the pane over a tab or window
+        #[arg(long, conflicts_with_all = ["onto", "new_tab", "tiled"])]
+        floating: bool,
+
+        /// Return a floating pane to tiles
+        #[arg(long, conflicts_with_all = ["floating", "scope", "rect", "minimized", "restore"])]
+        tiled: bool,
+
+        /// Where to float the pane: `tab` or `window`
+        #[arg(
+            long,
+            value_name = "SCOPE",
+            requires = "floating",
+            conflicts_with_all = ["onto", "new_tab", "tiled"]
+        )]
+        scope: Option<String>,
+
+        /// Floating rectangle as fractions of the tab or window (X Y W H)
+        #[arg(
+            long,
+            num_args = 4,
+            allow_hyphen_values = true,
+            value_names = ["X_FRACTION", "Y_FRACTION", "WIDTH_FRACTION", "HEIGHT_FRACTION"],
+            conflicts_with_all = ["onto", "new_tab", "left", "right", "up", "down", "tiled"]
+        )]
+        rect: Option<Vec<f32>>,
+
+        /// Minimize a floating pane
+        #[arg(
+            long,
+            conflicts_with_all = ["onto", "new_tab", "left", "right", "up", "down", "tiled", "restore"]
+        )]
+        minimized: bool,
+
+        /// Restore a minimized floating pane
+        #[arg(
+            long,
+            conflicts_with_all = ["onto", "new_tab", "left", "right", "up", "down", "tiled", "minimized"]
+        )]
+        restore: bool,
     },
 
     /// Move the divider beside a pane, or even the panes around it out
@@ -2865,6 +2967,18 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
     // make any of the others take --window.
     let instead = match asking {
         Asking::Send(request) => return Ok(Asking::Send(Box::new(request.for_window(window)))),
+        Asking::WorkspaceVerb { name, mut verb, .. } => {
+            if let muster_api::workspace_request::change::Request::PaneMove(moved) = verb.as_mut()
+                && moved.window.is_none()
+            {
+                moved.window = Some(window.to_string());
+            }
+            return Ok(Asking::WorkspaceVerb { name, verb, window: window.to_string() });
+        }
+        Asking::WorkspaceNewPane { mut request, focus } => {
+            request.window = Some(window.to_string());
+            return Ok(Asking::WorkspaceNewPane { request, focus });
+        }
         Asking::ReorderTab(mut change) => {
             change.window = Some(window.to_string());
             return Ok(Asking::ReorderTab(change));
@@ -2974,9 +3088,46 @@ fn pane(
             notify,
             prompt,
             prompt_file,
+            scope,
+            rect,
+            minimized,
         } => {
             if prompt.as_deref().is_some_and(|prompt| prompt.trim().is_empty()) {
                 return Err(usage_missing(EMPTY_PROMPT));
+            }
+            if scope.is_some() || rect.is_some() || *minimized {
+                if prompt.is_some() || prompt_file.is_some() {
+                    return Err(Failure::Refused(
+                        "--prompt is not supported with --scope, --rect, or --minimized".into(),
+                    ));
+                }
+                let bounds = rect.as_ref().map(|r| muster_api::workspace_snapshot::Bounds {
+                    x_fraction: r[0],
+                    y_fraction: r[1],
+                    width_fraction: r[2],
+                    height_fraction: r[3],
+                });
+                return Ok(Asking::WorkspaceNewPane {
+                    request: Box::new(muster_api::NewPane {
+                        operation: String::new(),
+                        machine: placement.daemon.clone().unwrap_or_default(),
+                        run: run.clone().unwrap_or_default(),
+                        directory: directory(cwd.as_ref(), placement.daemon.as_ref(), here)?,
+                        name: name.clone().unwrap_or_default(),
+                        helper_of: String::new(),
+                        hidden: false,
+                        quiet: (*quiet).then_some(true),
+                        env: HashMap::new(),
+                        tab: None,
+                        window: None,
+                        split: None,
+                        floating: Some(true),
+                        scope: scope.clone(),
+                        rect: bounds,
+                        minimized: (*minimized).then_some(true),
+                    }),
+                    focus: *focus,
+                });
             }
             let side = placement.side().unwrap_or("right");
             let parent = parent(*helper, helper_of.as_ref(), environment)?;
@@ -3024,7 +3175,31 @@ fn pane(
                 None => Asking::Send(request),
             }
         }
-        Doing::Float { pane, minimize, restore, raise, lower, bounds, .. } => {
+        Doing::Float { pane, minimize, restore, raise, lower, bounds, scope, .. } => {
+            if let Some(scope) = scope {
+                let rect = bounds.as_ref().map(|b| muster_api::workspace_snapshot::Bounds {
+                    x_fraction: b[0],
+                    y_fraction: b[1],
+                    width_fraction: b[2],
+                    height_fraction: b[3],
+                });
+                return Ok(Asking::WorkspaceVerb {
+                    name: "pane.move",
+                    verb: Box::new(muster_api::workspace_request::change::Request::PaneMove(
+                        muster_api::workspace_request::PaneMove {
+                            pane: pane_ref(pane.as_ref(), environment),
+                            tab: None,
+                            window: None,
+                            split: None,
+                            floating: Some(true),
+                            scope: Some(scope.clone()),
+                            rect,
+                            minimized: None,
+                        },
+                    )),
+                    window: String::new(),
+                });
+            }
             use muster_proto::set_floating_pane::Change;
             let change = if *minimize {
                 Change::Minimized(true)
@@ -3058,6 +3233,21 @@ fn pane(
                 ..Default::default()
             }))
         }
+        Doing::SetRect { pane, x, y, width, height, .. } => Asking::WorkspaceVerb {
+            name: "pane.set_rect",
+            verb: Box::new(muster_api::workspace_request::change::Request::PaneSetRect(
+                muster_api::workspace_request::PaneSetRect {
+                    pane: pane_ref(pane.as_ref(), environment),
+                    rect: Some(muster_api::workspace_snapshot::Bounds {
+                        x_fraction: *x,
+                        y_fraction: *y,
+                        width_fraction: *width,
+                        height_fraction: *height,
+                    }),
+                },
+            )),
+            window: String::new(),
+        },
         Doing::Hide { helpers_of: Some(parent), .. } => {
             send(request::Payload::HideHelpers(HideHelpers {
                 pane_id: parent.clone(),
@@ -3314,8 +3504,63 @@ fn pane(
             pane_id: pane.clone().unwrap_or_default(),
             ..RemoveFromTab::default()
         })),
-        // clap holds the three destinations in one required group, so exactly one is set here.
-        Doing::Move { pane, onto, tab, new_tab, name, left, right, up, down, .. } => {
+        Doing::Move {
+            pane,
+            onto,
+            tab,
+            new_tab,
+            name,
+            left,
+            right,
+            up,
+            down,
+            floating,
+            tiled,
+            scope,
+            rect,
+            minimized,
+            restore,
+            ..
+        } => {
+            if *floating || *tiled || scope.is_some() || rect.is_some() || *minimized || *restore {
+                let floating_opt = if *floating {
+                    Some(true)
+                } else if *tiled {
+                    Some(false)
+                } else {
+                    None
+                };
+                let minimized_opt = if *minimized {
+                    Some(true)
+                } else if *restore {
+                    Some(false)
+                } else {
+                    None
+                };
+                let bounds = rect.as_ref().map(|r| muster_api::workspace_snapshot::Bounds {
+                    x_fraction: r[0],
+                    y_fraction: r[1],
+                    width_fraction: r[2],
+                    height_fraction: r[3],
+                });
+                let split = chosen_side([*left, *right, *up, *down]).map(str::to_string);
+                return Ok(Asking::WorkspaceVerb {
+                    name: "pane.move",
+                    verb: Box::new(muster_api::workspace_request::change::Request::PaneMove(
+                        muster_api::workspace_request::PaneMove {
+                            pane: pane_ref(pane.as_ref(), environment),
+                            tab: tab.clone(),
+                            window: None,
+                            split,
+                            floating: floating_opt,
+                            scope: scope.clone(),
+                            rect: bounds,
+                            minimized: minimized_opt,
+                        },
+                    )),
+                    window: String::new(),
+                });
+            }
             send(request::Payload::ArrangePane(ArrangePane {
                 pane_id: pane_ref(pane.as_ref(), environment),
                 onto_pane_id: onto.clone().unwrap_or_default(),

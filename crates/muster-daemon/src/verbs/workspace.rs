@@ -1,7 +1,9 @@
+mod float;
 mod layout;
 mod window;
 pub(crate) mod wire;
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, OnceLock, Weak, mpsc};
 use std::time::{Duration, Instant};
@@ -9,7 +11,7 @@ use std::time::{Duration, Instant};
 use muster_core::composition::{DaemonId, Endpoint, SavedTab, WindowName};
 use muster_core::mirror::backend::{PaneId, TabId};
 use muster_daemon_proto::{self as proto, TabPartReply, TabPartRequest, tab_part_request::Request};
-use muster_lua::host::Guards;
+use muster_lua::host::{Guards, Intent, NewPlacement};
 use muster_lua::workspace::Change;
 use muster_verbs::{Detail, Ending, Reason, UseId};
 
@@ -31,11 +33,28 @@ pub(super) struct Worker {
     jobs: OnceLock<Option<mpsc::SyncSender<Job>>>,
 }
 
+struct NewPaneWork {
+    machine: Option<String>,
+    run: Option<String>,
+    directory: Option<String>,
+    env: BTreeMap<String, String>,
+    name: Option<String>,
+    helper_of: Option<String>,
+    hidden: bool,
+    quiet: Option<bool>,
+    placement: NewPlacement,
+}
+
+enum Work {
+    Change(Change),
+    New(Box<NewPaneWork>),
+}
+
 struct Job {
     shared: Weak<Shared>,
     use_id: UseId,
     from: Option<String>,
-    change: Change,
+    work: Work,
     guards: Guards,
     deadline: Instant,
 }
@@ -84,7 +103,13 @@ impl Job {
             return Err(Ending::gave_up(Reason::Restarted));
         }
         verbs.begin(&self.use_id)?;
-        perform(shared, &self.change, &self.guards, self.deadline)
+        match &self.work {
+            Work::Change(change) => perform(shared, change, &self.guards, self.deadline),
+            Work::New(work) => {
+                let state = shared.workspace.now().map_err(|why| refused(Reason::Cannot, why))?;
+                float::new_pane(shared, &state, self.from.as_deref(), work)
+            }
+        }
     }
 }
 
@@ -101,7 +126,54 @@ pub(super) fn carry(
         shared: Arc::downgrade(shared),
         use_id: use_id.clone(),
         from: by.from.clone(),
-        change: change.clone(),
+        work: Work::Change(change.clone()),
+        guards: guards.clone(),
+        deadline: crate::clock::machine_now() + Duration::from_millis(left_ms),
+    };
+    verbs
+        .workspace
+        .queue(job, Arc::downgrade(verbs))
+        .map_or_else(Carried::Ended, |()| Carried::Working)
+}
+
+pub(super) fn carry_new(
+    verbs: &Arc<Verbs>,
+    shared: &Arc<Shared>,
+    use_id: &UseId,
+    by: &By,
+    intent: &Intent,
+    left_ms: u64,
+) -> Carried {
+    let Intent::New {
+        machine,
+        run,
+        directory,
+        env,
+        name,
+        helper_of,
+        hidden,
+        quiet,
+        placement: Some(placement),
+        guards,
+    } = intent
+    else {
+        return Carried::Ended(Ending::refused(Reason::Invalid));
+    };
+    let job = Job {
+        shared: Arc::downgrade(shared),
+        use_id: use_id.clone(),
+        from: by.from.clone(),
+        work: Work::New(Box::new(NewPaneWork {
+            machine: machine.clone(),
+            run: run.clone(),
+            directory: directory.clone(),
+            env: env.clone(),
+            name: name.clone(),
+            helper_of: helper_of.clone(),
+            hidden: *hidden,
+            quiet: *quiet,
+            placement: placement.clone(),
+        })),
         guards: guards.clone(),
         deadline: crate::clock::machine_now() + Duration::from_millis(left_ms),
     };
@@ -152,21 +224,8 @@ fn perform(
             } else {
                 before
             };
-            if pane.part.hidden {
-                return Err(refused(Reason::NoPane, format!("pane {id} is in a hidden tab")));
-            }
-            let tab = TabId::new(&pane.part.tab);
-            update(shared, |session, state| {
-                let still_in_tab = if pane.owner.link.is_none() {
-                    session.pane_tab_record(id).is_some_and(|record| record.tab == pane.part.tab)
-                } else {
-                    shared.api.linked.pane(id).is_some_and(|(record, _)| !record.hidden)
-                };
-                if !still_in_tab {
-                    return Err(Refused::NoSuchPane(PaneId::new(id)));
-                }
-                state.focus_tab(&tab, Some((&pane.owner.id, &PaneId::new(id))), now_ms())
-            })
+            let state = shared.workspace.now().map_err(|why| refused(Reason::Cannot, why))?;
+            float::focus_pane(shared, &state, id, pane)
         }
         Change::TabReorder { tab, window, before: anchor, after, index } => {
             update(shared, |_, state| {
@@ -221,7 +280,7 @@ fn validate(change: &Change) -> Result<(), Ending> {
                 return Err(refused(Reason::Invalid, "the working directory must be absolute"));
             }
         }
-        Change::PaneMove { pane, tab, window, split } => {
+        Change::PaneMove { pane, tab, window, split, floating, scope, rect, minimized } => {
             named("pane", pane)?;
             optional("tab", tab.as_ref())?;
             optional("window", window.as_ref())?;
@@ -230,12 +289,20 @@ fn validate(change: &Change) -> Result<(), Ending> {
             {
                 return Err(refused(Reason::Invalid, format!("no split side is called {split}")));
             }
-            if tab.is_none() && window.is_none() && split.is_none() {
-                return Err(refused(
-                    Reason::Invalid,
-                    "pane.move needs a tab, a window, or a split side",
-                ));
-            }
+            float::validate_pane_move(
+                pane,
+                tab.as_ref(),
+                window.as_ref(),
+                split.as_ref(),
+                *floating,
+                scope.as_ref(),
+                *rect,
+                *minimized,
+            )?;
+        }
+        Change::PaneSetRect { pane, rect } => {
+            named("pane", pane)?;
+            float::validate_bounds(pane, *rect)?;
         }
         Change::PaneFocus { pane } => named("pane", pane)?,
         Change::TabReorder { tab, window, before, after, .. } => {
@@ -437,21 +504,30 @@ impl Owner {
 struct PaneTarget {
     owner: Owner,
     part: proto::Tab,
+    quick_terminal: bool,
+    window_float_rev: u64,
 }
 
 fn pane_target(shared: &Shared, state: &WorkspaceState, pane: &str) -> Result<PaneTarget, Ending> {
-    let local = shared.lock().pane_tab_record(pane);
-    let (owner, part) = if let Some(tab) = local {
-        (Owner::local(state), tab)
+    let local = {
+        let session = shared.lock();
+        session.pane_tab_record(pane).map(|tab| {
+            let quick = session.is_quick_terminal(pane);
+            let rev = session.pane_window_float_rev(pane);
+            (tab, quick, rev)
+        })
+    };
+    let (owner, part, quick_terminal, window_float_rev) = if let Some((tab, quick, rev)) = local {
+        (Owner::local(state), tab, quick, rev)
     } else if let Some(peer) = shared.api.linked.holding(pane) {
         let owner = Owner::remote(shared, DaemonId::new(peer.peer.name))?;
         let reply = owner.ask(shared, Request::Pane(pane.to_string()), None)?;
         let part = reply.tab.ok_or_else(|| refused(Reason::NoPane, format!("no pane {pane}")))?;
-        (owner, part)
+        (owner, part, reply.quick_terminal, reply.window_float_rev)
     } else {
         return Err(refused(Reason::NoPane, format!("no live pane {pane}")));
     };
-    Ok(PaneTarget { owner, part })
+    Ok(PaneTarget { owner, part, quick_terminal, window_float_rev })
 }
 
 pub(crate) fn part_for(shared: &Shared, link: &Arc<Link>, ask: TabPartRequest) -> TabPartReply {

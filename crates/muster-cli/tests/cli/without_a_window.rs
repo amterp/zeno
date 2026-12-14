@@ -2102,3 +2102,94 @@ fn window_new_focus_and_close_work_with_the_app_absent() {
         ]));
     }
 }
+
+#[test]
+fn floating_pane_verbs_work_with_the_app_absent() {
+    let here = Here::new(Daemon::start_built());
+    let mut control = here.daemon.connect();
+    expect(
+        &mut control,
+        session(session_request::Request::SetMachineLinks(proto::SetMachineLinks::default())),
+        proto::Outcome::Done,
+    );
+    assert_eq!(ok(&here.muster(&["window", "new"])).trim(), "window-1");
+
+    let workspace = |control: &mut muster_harness::Control| -> proto::WorkspaceSnapshot {
+        let asked = expect(
+            control,
+            session(session_request::Request::Workspace(proto::WorkspaceRequest {
+                base_rev: None,
+                ask: Some(proto::workspace_request::Ask::Get(proto::workspace_request::Get {})),
+            })),
+            proto::Outcome::Done,
+        );
+        let Some(proto::answer::Detail::Workspace(ws)) = asked.answer.detail else {
+            panic!("expected workspace snapshot");
+        };
+        ws
+    };
+
+    // 1. Create a window-scoped floating pane via CLI.
+    let made = ok(&here.muster(&[
+        "pane",
+        "new",
+        "--floating",
+        "--scope",
+        "window",
+        "--rect",
+        "0.125",
+        "0.125",
+        "0.5",
+        "0.5",
+        "--name",
+        "scratch",
+        "--quiet",
+    ]));
+    let scratch = made.trim().to_string();
+    let ws = workspace(&mut control);
+    assert_eq!(ws.windows[0].floating.len(), 1);
+    let pane_id = ws.windows[0].floating[0].pane_id.clone();
+    let snap = snapshot(&mut control);
+    let record = snap.panes.iter().find(|p| p.pane == pane_id).expect("new pane in snapshot");
+    assert_eq!(record.callsign.as_deref(), Some(scratch.as_str()));
+    assert_eq!(ws.windows[0].floating[0].bounds.unwrap().x_fraction, 0.125);
+
+    // 2. Resize it with `pane set-rect`.
+    ok(&here.muster(&[
+        "pane", "set-rect", &scratch, "--x", "0.25", "--y", "0.25", "--width", "0.5", "--height",
+        "0.5",
+    ]));
+    let ws = workspace(&mut control);
+    assert_eq!(ws.windows[0].floating[0].bounds.unwrap().x_fraction, 0.25);
+
+    // 3. Minimize & restore with `pane move --minimized` / `--restore`.
+    ok(&here.muster(&["pane", "move", &scratch, "--minimized"]));
+    assert!(workspace(&mut control).windows[0].floating[0].minimized);
+    ok(&here.muster(&["pane", "move", &scratch, "--restore"]));
+    assert!(!workspace(&mut control).windows[0].floating[0].minimized);
+
+    // 4. Tile it back with `pane tile`, then float over window again with `pane float --scope`,
+    //    minimize & update bounds via `pane float`, and tile via `pane move --tiled`.
+    ok(&here.muster(&["pane", "tile", &scratch]));
+    assert!(workspace(&mut control).windows[0].floating.is_empty());
+
+    ok(&here.muster(&[
+        "pane", "float", &scratch, "--scope", "window", "--bounds", "0.125", "0.125", "0.75", "0.5",
+    ]));
+    let ws = workspace(&mut control);
+    assert_eq!(ws.windows[0].floating.len(), 1);
+    assert_eq!(ws.windows[0].floating[0].bounds.unwrap().width_fraction, 0.75);
+
+    ok(&here.muster(&["pane", "float", &scratch, "--minimize"]));
+    assert!(workspace(&mut control).windows[0].floating[0].minimized);
+    ok(&here.muster(&["pane", "float", &scratch, "--restore"]));
+    assert!(!workspace(&mut control).windows[0].floating[0].minimized);
+    ok(&here.muster(&["pane", "float", &scratch, "--bounds", "0.25", "0.125", "0.5", "0.75"]));
+    assert_eq!(
+        workspace(&mut control).windows[0].floating[0].bounds.unwrap().height_fraction,
+        0.75
+    );
+
+    ok(&here.muster(&["pane", "move", &scratch, "--tiled"]));
+    assert!(workspace(&mut control).windows[0].floating.is_empty());
+}

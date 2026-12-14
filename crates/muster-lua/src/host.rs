@@ -1002,6 +1002,9 @@ pub enum Intent {
         /// None is quiet for a helper and not quiet for any other pane.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         quiet: Option<bool>,
+        /// Optional workspace placement: tab, window, split, or floating placement.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        placement: Option<NewPlacement>,
         #[serde(flatten)]
         guards: Guards,
     },
@@ -1024,6 +1027,32 @@ pub enum Intent {
         #[serde(flatten)]
         guards: Guards,
     },
+}
+
+/// Workspace placement options for `muster.pane.new`.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NewPlacement {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub tab: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub window: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub split: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub floating: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scope: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub rect: Option<crate::workspace::Rect>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub minimized: Option<bool>,
+}
+
+impl NewPlacement {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 /// A canvas document a plugin writes. A plugin writes text; an image is written by a program

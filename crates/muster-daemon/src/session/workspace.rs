@@ -346,6 +346,10 @@ impl Session {
         self.tab_of(pane).map(|index| self.tabs[index].record())
     }
 
+    pub(crate) fn pane_window_float_rev(&self, pane: &str) -> u64 {
+        self.pane_index(pane).map_or(0, |index| self.panes[index].record.window_float_rev)
+    }
+
     pub(crate) fn tab_part(&mut self, asked: proto::TabPartRequest) -> proto::TabPartReply {
         use proto::{tab_part_request::Request, tab_request::Request as Tab};
 
@@ -357,20 +361,33 @@ impl Session {
             return tab_part_reply(Reply::refused("the daemon is still restoring its panes"));
         }
         let read = match &request {
-            Request::Tab(tab) => Some((tab, "tab", self.tab_record(tab))),
-            Request::Pane(pane) => Some((pane, "pane", self.pane_tab_record(pane))),
+            Request::Tab(tab) => Some((tab, "tab", self.tab_record(tab), None)),
+            Request::Pane(pane) => {
+                let info = self.pane_index(pane).map(|index| {
+                    let record = &self.panes[index].record;
+                    (record.quick_terminal, record.window_float.clone(), record.window_float_rev)
+                });
+                Some((pane, "pane", self.pane_tab_record(pane), info))
+            }
             _ => None,
         };
-        if let Some((id, kind, tab)) = read {
+        if let Some((id, kind, tab, info)) = read {
             if let Err(why) = valid_name(kind, id) {
                 return tab_part_reply(Reply::refused(why));
             }
             return match tab {
-                Some(tab) => proto::TabPartReply {
-                    outcome: proto::Outcome::Done.into(),
-                    tab: Some(tab),
-                    ..Default::default()
-                },
+                Some(tab) => {
+                    let (quick_terminal, window_float, window_float_rev) =
+                        info.unwrap_or((false, None, 0));
+                    proto::TabPartReply {
+                        outcome: proto::Outcome::Done.into(),
+                        tab: Some(tab),
+                        quick_terminal,
+                        window_float,
+                        window_float_rev,
+                        ..Default::default()
+                    }
+                }
                 None => tab_part_reply(Reply::not_there(format!("no {kind} {id} on this daemon"))),
             };
         }
@@ -392,6 +409,8 @@ impl Session {
             },
             Request::Move(moved) => self.move_pane(moved),
             Request::Zoom(zoom) => self.zoom(&zoom),
+            Request::WindowFloat(ask) => self.window_float(ask),
+            Request::SetFloating(set) => self.set_floating(&set),
             _ => Reply::unsupported(),
         };
         self.state_changed();
@@ -404,7 +423,15 @@ pub(crate) fn tab_part_reply(reply: Reply) -> proto::TabPartReply {
         Some(Detail::Created(created)) => Some(created.clone()),
         _ => None,
     };
-    proto::TabPartReply { outcome: reply.outcome.into(), reason: reply.reason, created, tab: None }
+    proto::TabPartReply {
+        outcome: reply.outcome.into(),
+        reason: reply.reason,
+        created,
+        tab: None,
+        quick_terminal: false,
+        window_float: None,
+        window_float_rev: 0,
+    }
 }
 
 fn answer(shared: &Arc<Shared>, base_rev: Option<u64>, ask: Ask) -> (Reply, bool) {

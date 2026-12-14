@@ -214,6 +214,9 @@ local pane_verbs = setmetatable_({
   focused = function() return pane_from(raw.focused_pane()) end,
   focus = function(reference, opts) return on_pane("pane.focus", reference, opts) end,
   move = function(reference, opts) return on_pane("pane.move", reference, opts) end,
+  set_rect = function(reference, rect, opts)
+    return on_pane("pane.set_rect", reference, opts, function(given) given.rect = rect end)
+  end,
   rename = function(reference, name, opts)
     return on_pane("rename", reference, opts, function(given) given.name = name end)
   end,

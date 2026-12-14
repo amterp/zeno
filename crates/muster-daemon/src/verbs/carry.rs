@@ -65,7 +65,9 @@ pub(super) fn acting_daemon(shared: &Shared, intent: &Intent) -> Result<String, 
     let guarded = !guards.expect.is_empty() || !guards.unless.is_empty();
     let stale = matches!(&guards.expect.holding, Some(Want::Is(holding)) if holding.stale);
     match intent {
-        Intent::Workspace { .. } if shared.lock().workspace().is_none() => {
+        Intent::Workspace { .. } | Intent::New { placement: Some(_), .. }
+            if shared.lock().workspace().is_none() =>
+        {
             let home = messages::human_home_elsewhere(shared)
                 .ok_or("this daemon keeps no workspace and has no workstation link")?;
             if !far::reaches(shared, &home) {
@@ -73,6 +75,7 @@ pub(super) fn acting_daemon(shared: &Shared, intent: &Intent) -> Result<String, 
             }
             Ok(home)
         }
+        Intent::New { placement: Some(_), .. } => here(),
         // A machine is named as a pane's `source.daemon` names it, or by its name here.
         Intent::New { machine: Some(machine), .. }
             if !machine.is_empty() && *machine != shared.api.source().daemon =>
@@ -128,6 +131,9 @@ pub(super) fn carry(
     }
     if let Intent::Workspace { change, .. } = intent {
         return super::workspace::carry(verbs, shared, use_id, by, change, guards, left_ms);
+    }
+    if matches!(intent, Intent::New { placement: Some(_), .. }) {
+        return super::workspace::carry_new(verbs, shared, use_id, by, intent, left_ms);
     }
     let typed =
         matches!(intent, Intent::Compact { .. } | Intent::Clear { .. } | Intent::Type { .. });

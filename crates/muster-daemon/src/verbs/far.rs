@@ -581,7 +581,11 @@ pub(crate) fn received(shared: &Arc<Shared>, link: &Link, frame: Frame) {
             };
             let left_ms = tried.left_ms;
             if let Some(intent) = intent_in(tried) {
-                if matches!(intent, Intent::Workspace { .. }) && !shared.peers.has(link) {
+                if matches!(
+                    intent,
+                    Intent::Workspace { .. } | Intent::New { placement: Some(_), .. }
+                ) && !shared.peers.has(link)
+                {
                     return;
                 }
                 let arrived = Arrived { arrival, by, intent, left_ms };
@@ -786,7 +790,19 @@ fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb
             pane: pane.clone(),
             env: env.clone().into_iter().collect(),
         }),
-        Intent::New { run, directory, env, name, helper_of, hidden, quiet, .. } => {
+        Intent::New {
+            machine,
+            run,
+            directory,
+            env,
+            name,
+            helper_of,
+            hidden,
+            quiet,
+            placement,
+            ..
+        } => {
+            let p = placement.as_ref();
             verb_try::Verb::New(verb_try::New {
                 run: run.clone(),
                 directory: directory.clone(),
@@ -795,6 +811,14 @@ fn verb_of(peer: &Peer, is_pane: &dyn Fn(&str) -> bool, intent: &Intent) -> verb
                 helper_of: helper_of.clone(),
                 hidden: *hidden,
                 quiet: *quiet,
+                tab: p.and_then(|p| p.tab.clone()),
+                window: p.and_then(|p| p.window.clone()),
+                split: p.and_then(|p| p.split.clone()),
+                floating: p.and_then(|p| p.floating),
+                scope: p.and_then(|p| p.scope.clone()),
+                rect: p.and_then(|p| p.rect).map(super::workspace::wire::rect_to_wire),
+                minimized: p.and_then(|p| p.minimized),
+                machine: p.and_then(|_| machine.clone()),
             })
         }
         Intent::CanvasOpen { name, document, beside, .. } => {
@@ -882,18 +906,32 @@ fn intent_in(tried: proto::VerbTry) -> Option<Intent> {
         verb_try::Verb::Restart(restart) => {
             Intent::Restart { pane: restart.pane, env: restart.env.into_iter().collect(), guards }
         }
-        // The daemon that hears the try is the machine it was asked of.
-        verb_try::Verb::New(new) => Intent::New {
-            machine: None,
-            run: new.run,
-            directory: new.directory,
-            env: new.env.into_iter().collect(),
-            name: new.name,
-            helper_of: new.helper_of,
-            hidden: new.hidden,
-            quiet: new.quiet,
-            guards,
-        },
+        // The daemon that hears an unplaced try is the machine it was asked of; a placed try
+        // crosses to the workstation and carries its target machine with it.
+        verb_try::Verb::New(new) => {
+            let placement = muster_lua::host::NewPlacement {
+                tab: new.tab,
+                window: new.window,
+                split: new.split,
+                floating: new.floating,
+                scope: new.scope,
+                rect: new.rect.map(super::workspace::wire::rect_from_wire),
+                minimized: new.minimized,
+            };
+            let placed = !placement.is_empty();
+            Intent::New {
+                machine: placed.then_some(new.machine).flatten(),
+                run: new.run,
+                directory: new.directory,
+                env: new.env.into_iter().collect(),
+                name: new.name,
+                helper_of: new.helper_of,
+                hidden: new.hidden,
+                quiet: new.quiet,
+                placement: placed.then_some(placement),
+                guards,
+            }
+        }
         verb_try::Verb::CanvasOpen(open) => {
             let side = match open.side.as_deref() {
                 Some(word) => Some(Side::parse(word)?),
@@ -1220,6 +1258,7 @@ mod tests {
             helper_of: Some("p1".into()),
             hidden: true,
             quiet: Some(false),
+            placement: None,
             guards: Guards::default(),
         };
         assert_eq!(crossed(&new(Some("devenv"))), Some(new(None)));

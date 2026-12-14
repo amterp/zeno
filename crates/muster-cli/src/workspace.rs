@@ -84,8 +84,69 @@ pub(crate) fn verb(request: &Request, headless: bool) -> Option<(&'static str, V
                     tab: Some(moved.tab_id.clone()),
                     window,
                     split: None,
+                    floating: None,
+                    scope: None,
+                    rect: None,
+                    minimized: None,
                 }),
             )
+        }
+        Payload::SetFloatingPane(set) if headless && !set.pane_id.is_empty() => {
+            use muster_proto::set_floating_pane::Change;
+            match set.change.as_ref()? {
+                Change::Float(_) => (
+                    "pane.move",
+                    Verb::PaneMove(wire::PaneMove {
+                        pane: set.pane_id.clone(),
+                        tab: None,
+                        window,
+                        split: None,
+                        floating: Some(true),
+                        scope: None,
+                        rect: None,
+                        minimized: None,
+                    }),
+                ),
+                Change::Tile(_) => (
+                    "pane.move",
+                    Verb::PaneMove(wire::PaneMove {
+                        pane: set.pane_id.clone(),
+                        tab: None,
+                        window: None,
+                        split: None,
+                        floating: Some(false),
+                        scope: None,
+                        rect: None,
+                        minimized: None,
+                    }),
+                ),
+                Change::Minimized(minimized) => (
+                    "pane.move",
+                    Verb::PaneMove(wire::PaneMove {
+                        pane: set.pane_id.clone(),
+                        tab: None,
+                        window: None,
+                        split: None,
+                        floating: None,
+                        scope: None,
+                        rect: None,
+                        minimized: Some(*minimized),
+                    }),
+                ),
+                Change::Bounds(bounds) => (
+                    "pane.set_rect",
+                    Verb::PaneSetRect(wire::PaneSetRect {
+                        pane: set.pane_id.clone(),
+                        rect: Some(api::workspace_snapshot::Bounds {
+                            x_fraction: bounds.x_fraction,
+                            y_fraction: bounds.y_fraction,
+                            width_fraction: bounds.width_fraction,
+                            height_fraction: bounds.height_fraction,
+                        }),
+                    }),
+                ),
+                Change::StackPosition(_) => return None,
+            }
         }
         _ => return None,
     })
@@ -147,6 +208,72 @@ pub(crate) fn ask(
     })())
 }
 
+pub(crate) fn new_pane(
+    environment: &BTreeMap<String, String>,
+    mut request: api::NewPane,
+    focus: bool,
+) -> Result<Response, Trouble> {
+    let (mut stream, welcome) =
+        daemon::socket_or_refusal(environment).and_then(|socket| events::connect(&socket))?;
+    let options = welcome
+        .machine
+        .and_then(|machine| machine.features)
+        .map(|features| features.options)
+        .unwrap_or_default();
+    let needed = [
+        (request.tab.is_some(), "pane.new.tab"),
+        (request.window.is_some(), "pane.new.window"),
+        (request.split.is_some(), "pane.new.split"),
+        (request.floating.is_some(), "pane.new.floating"),
+        (request.scope.is_some(), "pane.new.scope"),
+        (request.rect.is_some(), "pane.new.rect"),
+        (request.minimized.is_some(), "pane.new.minimized"),
+    ];
+    if needed.iter().any(|(used, name)| *used && !options.iter().any(|opt| opt == name)) {
+        return Err(Trouble::Refused(
+            "this daemon does not support workspace placement on pane.new".into(),
+        ));
+    }
+    if request.operation.is_empty() {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos());
+        request.operation = format!("cli-{}-{now}", std::process::id());
+    }
+    let asked = api::request::Request::Pane(api::PaneRequest {
+        request: Some(api::pane_request::Request::New(request)),
+    });
+    let reply = exchange(&mut stream, "workspace-new-pane", asked, true)?;
+    match reply.outcome() {
+        api::Outcome::Done | api::Outcome::AlreadySo => {
+            let Some(api::answer::Detail::Made(made)) = reply.detail else {
+                return Err(Trouble::Unanswered("the daemon did not name the new pane".into()));
+            };
+            if focus {
+                let focus_req = api::request::Request::Workspace(api::WorkspaceRequest {
+                    request: Some(wire::Request::Change(wire::Change {
+                        guards: None,
+                        request: Some(Verb::PaneFocus(wire::PaneFocus { pane: made.pane.clone() })),
+                    })),
+                });
+                let focused = exchange(&mut stream, "workspace-focus-new", focus_req, true)?;
+                if !matches!(focused.outcome(), api::Outcome::Done | api::Outcome::AlreadySo) {
+                    return Err(Trouble::Refused(focused.reason));
+                }
+            }
+            Ok(Response {
+                payload: Some(response::Payload::Made(muster_proto::Made {
+                    pane_id: made.pane,
+                    callsign: made.callsign,
+                    note: String::new(),
+                })),
+            })
+        }
+        api::Outcome::Unknown => Err(Trouble::Unanswered(reply.reason)),
+        _ => Err(Trouble::Refused(reply.reason)),
+    }
+}
+
 fn named_window(name: String) -> Response {
     Response {
         payload: Some(response::Payload::Window(muster_proto::Window {
@@ -179,6 +306,7 @@ fn resolve(stream: &mut UnixStream, verb: &mut Verb, window: &str) -> Result<(),
         Verb::TabNew(create) => create.pane.as_mut(),
         Verb::PaneFocus(focus) => Some(&mut focus.pane),
         Verb::PaneMove(moved) => Some(&mut moved.pane),
+        Verb::PaneSetRect(set) => Some(&mut set.pane),
         _ => None,
     };
     if let Some(reference) = reference {

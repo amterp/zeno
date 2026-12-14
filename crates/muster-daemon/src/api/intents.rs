@@ -384,6 +384,12 @@ fn ended(correlation: String, (calling, _): &(Calling, String), wait: Duration) 
         api::Refusal::Unspecified
     };
     let detail = match ending.detail.as_ref() {
+        Some(muster_verbs::Detail::Made { pane, callsign }) => {
+            Some(api::answer::Detail::Made(api::MadePane {
+                pane: pane.clone(),
+                callsign: callsign.clone(),
+            }))
+        }
         Some(muster_verbs::Detail::MadeWindow { window }) => {
             Some(api::answer::Detail::MadeWindow(api::MadeWindow { window: window.clone() }))
         }
@@ -592,6 +598,52 @@ pub(super) fn said(ending: &Ending) -> String {
         (Outcome::Refused, None) => reason.to_string(),
         _ => format!("{} {reason}", ending.outcome.as_str()).trim_end().to_string(),
     }
+}
+
+pub(super) fn new_pane(
+    shared: &Shared,
+    caller: &Caller,
+    correlation: String,
+    asked: &api::NewPane,
+) {
+    let operation = asked.operation.clone();
+    if let Err(reason) = named(caller, &operation, "nothing was made") {
+        shared.api.answer(caller.connection, refused(correlation, api::Refusal::Invalid, reason));
+        return;
+    }
+    let said = |text: &str| (!text.is_empty()).then(|| text.to_string());
+    let rect = asked.rect.map(|bounds| muster_lua::workspace::Rect {
+        x_fraction: f64::from(bounds.x_fraction),
+        y_fraction: f64::from(bounds.y_fraction),
+        width_fraction: f64::from(bounds.width_fraction),
+        height_fraction: f64::from(bounds.height_fraction),
+    });
+    let placement = muster_lua::host::NewPlacement {
+        tab: asked.tab.clone(),
+        window: asked.window.clone(),
+        split: asked.split.clone(),
+        floating: asked.floating,
+        scope: asked.scope.clone(),
+        rect,
+        minimized: asked.minimized,
+    };
+    let intent = Ok(Intent::New {
+        machine: said(&asked.machine),
+        run: said(&asked.run),
+        directory: said(&asked.directory),
+        env: asked.env.clone().into_iter().collect(),
+        name: said(&asked.name),
+        helper_of: said(&asked.helper_of),
+        hidden: asked.hidden,
+        quiet: asked.quiet,
+        placement: Some(placement),
+        guards: Guards::default(),
+    });
+    let answer = match called(shared, caller, Some(operation), intent) {
+        Err(answer) => answer(correlation),
+        Ok(calling) => ended(correlation, &calling, ANSWERING),
+    };
+    shared.api.answer(caller.connection, answer);
 }
 
 pub(super) fn workspace(

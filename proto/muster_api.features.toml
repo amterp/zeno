@@ -73,6 +73,41 @@ field = "muster.api.NewPane.env"
 minor = 11
 entry = "pane.new.env"
 
+[[options]]
+field = "muster.api.NewPane.tab"
+minor = 11
+entry = "pane.new.tab"
+
+[[options]]
+field = "muster.api.NewPane.window"
+minor = 11
+entry = "pane.new.window"
+
+[[options]]
+field = "muster.api.NewPane.split"
+minor = 11
+entry = "pane.new.split"
+
+[[options]]
+field = "muster.api.NewPane.floating"
+minor = 11
+entry = "pane.new.floating"
+
+[[options]]
+field = "muster.api.NewPane.scope"
+minor = 11
+entry = "pane.new.scope"
+
+[[options]]
+field = "muster.api.NewPane.rect"
+minor = 11
+entry = "pane.new.rect"
+
+[[options]]
+field = "muster.api.NewPane.minimized"
+minor = 11
+entry = "pane.new.minimized"
+
 [[fields]]
 field = "muster.api.Snapshot.workspace"
 minor = 11

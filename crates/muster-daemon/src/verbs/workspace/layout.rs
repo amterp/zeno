@@ -32,15 +32,20 @@ pub(super) fn perform(
         Change::TabClose { tab } => close(shared, state, tab),
         Change::TabZoom { tab, panes } => zoom(shared, state, tab, panes),
         Change::TabUnzoom { tab } => zoom(shared, state, tab, &[]),
-        Change::PaneMove { pane: id, tab, window, split } => {
-            let destination = (tab.as_deref(), window.as_deref(), split.as_deref());
-            move_pane(shared, state, id, pane.expect("move names a pane"), destination)
+        Change::PaneMove { .. } => super::float::move_pane_with_float(
+            shared,
+            state,
+            change,
+            pane.expect("move names a pane"),
+        ),
+        Change::PaneSetRect { pane: id, rect } => {
+            super::float::set_rect(shared, state, id, pane.expect("set_rect names a pane"), *rect)
         }
         _ => unreachable!("focus and reorder use the workspace state"),
     }
 }
 
-fn window_id(state: &WorkspaceState, named: Option<&str>) -> Result<WindowName, Ending> {
+pub(super) fn window_id(state: &WorkspaceState, named: Option<&str>) -> Result<WindowName, Ending> {
     named
         .map(WindowName::new)
         .or_else(|| state.parts().focused_window.clone())
@@ -139,13 +144,17 @@ pub(super) fn create_tab(
     Ok((saved, pane, callsign))
 }
 
-struct Copy {
-    owner: Owner,
-    tab: proto::Tab,
-    part: Part,
+pub(super) struct Copy {
+    pub(super) owner: Owner,
+    pub(super) tab: proto::Tab,
+    pub(super) part: Part,
 }
 
-fn tab_parts(shared: &Shared, state: &WorkspaceState, tab: &str) -> Result<Vec<Copy>, Ending> {
+pub(super) fn tab_parts(
+    shared: &Shared,
+    state: &WorkspaceState,
+    tab: &str,
+) -> Result<Vec<Copy>, Ending> {
     let held = state
         .tab(&TabId::new(tab))
         .ok_or_else(|| refused(Reason::NoTab, format!("no window holds tab {tab}")))?;
@@ -244,7 +253,7 @@ fn closing_parts(shared: &Shared, state: &WorkspaceState, tab: &str) -> Result<V
     Ok(all)
 }
 
-fn write_parts(
+pub(super) fn write_parts(
     shared: &Shared,
     copies: &[Copy],
     write: impl Fn(&Copy) -> Option<tab_request::Request>,
@@ -331,13 +340,13 @@ fn close(shared: &Shared, state: &WorkspaceState, tab: &str) -> Result<Ending, E
     Ok(Ending::done())
 }
 
-fn parts(copies: &[Copy]) -> (Vec<Part>, BTreeMap<DaemonId, bool>) {
+pub(super) fn parts(copies: &[Copy]) -> (Vec<Part>, BTreeMap<DaemonId, bool>) {
     let parts = copies.iter().map(|copy| copy.part.clone()).collect();
     let settled = copies.iter().map(|copy| (copy.owner.id.clone(), true)).collect();
     (parts, settled)
 }
 
-fn repair_departure(
+pub(super) fn repair_departure(
     shared: &Shared,
     mut copies: Vec<Copy>,
     tab: &TabId,
@@ -420,7 +429,7 @@ fn zoom(
     })
 }
 
-fn tree(tab: &str, write: &Write) -> tab_request::Request {
+pub(super) fn tree(tab: &str, write: &Write) -> tab_request::Request {
     tab_request::Request::SetTree(tab_request::SetTree {
         tab: tab.to_string(),
         root: write.layout.root.as_ref().map(convert::copy_record),
@@ -437,7 +446,7 @@ fn tree(tab: &str, write: &Write) -> tab_request::Request {
     })
 }
 
-fn move_pane(
+pub(super) fn move_pane(
     shared: &Shared,
     state: &WorkspaceState,
     pane: &str,
@@ -481,7 +490,11 @@ fn move_pane(
                 None => Spot::Column,
             }
         }
-        None if target.as_str() == source.part.tab => return Ok(Ending::done().again()),
+        None if target.as_str() == source.part.tab
+            && !super::float::is_tab_float(&source.part, pane.as_str()) =>
+        {
+            return Ok(Ending::done().again());
+        }
         None => Spot::Column,
     };
     let change = spanning::Change::Place {
@@ -537,7 +550,7 @@ fn move_pane(
     Ok(Ending::done())
 }
 
-fn move_destination(
+pub(super) fn move_destination(
     state: &WorkspaceState,
     source_tab: &str,
     tab: Option<&str>,
@@ -561,7 +574,7 @@ fn move_destination(
     Ok(target)
 }
 
-fn move_tree(target: &TabId, copies: &[Copy], write: &Write) -> placement::InTree {
+pub(super) fn move_tree(target: &TabId, copies: &[Copy], write: &Write) -> placement::InTree {
     let label = copies
         .iter()
         .filter_map(|copy| copy.tab.label.as_ref())
@@ -586,7 +599,7 @@ fn move_tree(target: &TabId, copies: &[Copy], write: &Write) -> placement::InTre
     }
 }
 
-fn pane_after_move(part: &proto::Tab, pane: &PaneId) -> Option<PaneId> {
+pub(super) fn pane_after_move(part: &proto::Tab, pane: &PaneId) -> Option<PaneId> {
     convert::tab(part.clone()).and_then(|tab| {
         tab.root.iter().flat_map(|root| root.panes()).find(|&id| id != pane).cloned().or_else(
             || {

@@ -1413,6 +1413,15 @@ fn new_pane(opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
             opts.what
         )));
     }
+    let placement = crate::host::NewPlacement {
+        tab: opts.string("tab")?,
+        window: opts.string("window")?,
+        split: opts.string("split")?,
+        floating: opts.said("floating")?,
+        scope: opts.string("scope")?,
+        rect: optional_rect(opts)?,
+        minimized: opts.said("minimized")?,
+    };
     Ok(Intent::New {
         machine: opts.string("machine")?,
         run: run.or_else(|| (!command.is_empty()).then(|| shell_line(&command))),
@@ -1422,8 +1431,18 @@ fn new_pane(opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
         helper_of: opts.string("helper_of")?,
         hidden: opts.flag("hidden")?,
         quiet: opts.said("quiet")?,
+        placement: (!placement.is_empty()).then_some(placement),
         guards: opts.guards(now_ms)?,
     })
+}
+
+fn optional_rect(opts: &mut Opts) -> mlua::Result<Option<crate::workspace::Rect>> {
+    match opts.take("rect") {
+        None | Some(Json::Null) => Ok(None),
+        Some(value) => serde_json::from_value(value)
+            .map(Some)
+            .map_err(|error| wrong(format!("{}: invalid rect ({error})", opts.what))),
+    }
 }
 
 fn canvas_open(opts: &mut Opts, now_ms: u64) -> mlua::Result<Intent> {
@@ -1643,6 +1662,15 @@ fn workspace_change(
             tab: opts.string("tab")?,
             window: opts.string("window")?,
             split: opts.string("split")?,
+            floating: opts.said("floating")?,
+            scope: opts.string("scope")?,
+            rect: optional_rect(opts)?,
+            minimized: opts.said("minimized")?,
+        },
+        "pane.set_rect" => Change::PaneSetRect {
+            pane: target()?,
+            rect: serde_json::from_value(opts.take("rect").unwrap_or(Json::Null))
+                .map_err(|error| wrong(format!("{what}: invalid rect ({error})")))?,
         },
         other => return Err(wrong(format!("`{other}` is not an intent"))),
     })

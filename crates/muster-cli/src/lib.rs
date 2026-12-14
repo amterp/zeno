@@ -388,6 +388,39 @@ fn run_command<W: Write>(
                 errors,
             );
         }
+        args::Asking::WorkspaceVerb { name, verb, window } => {
+            if named.is_some() {
+                let trouble = Trouble::Refused(format!(
+                    "{name} asks the workstation daemon. Use MUSTER_DAEMON_SOCKET to select it."
+                ));
+                return report(&trouble, json, errors);
+            }
+            let answer = workspace::ask(environment, name, *verb, &window, false)
+                .expect("this workspace verb requires an answer");
+            return finish(
+                answer.and_then(|response| answer_here(&response, json, environment)),
+                json,
+                out,
+                errors,
+            );
+        }
+        args::Asking::WorkspaceNewPane { request, focus } => {
+            if named.is_some() {
+                let trouble = Trouble::Refused(
+                    "pane.new placement asks the workstation daemon. Use MUSTER_DAEMON_SOCKET to \
+                     select it."
+                        .into(),
+                );
+                return report(&trouble, json, errors);
+            }
+            let answer = workspace::new_pane(environment, *request, focus);
+            return finish(
+                answer.and_then(|response| answer_here(&response, json, environment)),
+                json,
+                out,
+                errors,
+            );
+        }
         args::Asking::CanvasFrom { mut request, from } => {
             if let Err(trouble) = canvas::load(&mut request, &from, input) {
                 return report(&trouble, json, errors);

@@ -78,6 +78,7 @@ words! {
         CanvasWrite => "canvas_write",
         PaneFocus => "pane.focus",
         PaneMove => "pane.move",
+        PaneSetRect => "pane.set_rect",
         WindowNew => "window.new",
         WindowClose => "window.close",
         WindowFocus => "window.focus",

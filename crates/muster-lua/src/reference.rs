@@ -72,8 +72,9 @@ const FUNCTIONS: &[Item] = items![
     V05 "muster.tab.close" "(tab_id, [opts])" "Close the tab and all its panes.";
     V05 "muster.tab.zoom" "(tab_id, pane_ids, [opts])" "Show an ordered selection of the tab's tiles. The tab record's zoomed field holds those IDs.";
     V05 "muster.tab.unzoom" "(tab_id, [opts])" "Show all the tab's tiles.";
-    V05 "muster.pane.focus" "(pane, [opts])" "Focus the pane, its tab and its window.";
-    V05 "muster.pane.move" "(pane, opts)" "Move a pane within the workspace on the daemon that runs it. Target opts.tab or the active tab of opts.window. The optional split puts it on a cardinal side of the target tab's selected pane.";
+    V05 "muster.pane.focus" "(pane, [opts])" "Focus the pane, its tab and its window. Restores and raises a floating pane.";
+    V05 "muster.pane.move" "(pane, opts)" "Move or float a pane within the workspace on the daemon that runs it. Target opts.tab or the active tab of opts.window, split beside the target tab's selected pane, or set floating, scope (\"tab\" or \"window\"), rect ({x, y, w, h}) and minimized.";
+    V05 "muster.pane.set_rect" "(pane, {x, y, w, h}, [opts])" "Move and resize a floating pane in fractional coordinates of its tab or window.";
     V05 "muster.displays" "()" "Read the last displays the workstation saw. Each has id, name, frame, visible_frame, scale and primary. Rectangles use x, y, w and h in logical points from the primary display's top left. A daemon without a workspace returns empty lists and nil single records.";
     V05 "muster.pane.lifecycle" "(id)" "Read a local or linked pane by ID. Returns `open`, `closed` while it can be reopened, or `unknown`. Linked panes reflect the last known state while the link is down.";
     V05 "muster.pane.rename" "(pane, name, [opts])" "Name a pane, or take its name away with nil. `pane` is a pane, its ID or its callsign. Returns an intent, as every function under `muster.pane` does.";

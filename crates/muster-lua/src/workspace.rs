@@ -146,6 +146,18 @@ pub enum Change {
         tab: Option<String>,
         window: Option<String>,
         split: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        floating: Option<bool>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        scope: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        rect: Option<Rect>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        minimized: Option<bool>,
+    },
+    PaneSetRect {
+        pane: String,
+        rect: Rect,
     },
 }
 
@@ -166,12 +178,15 @@ impl Change {
             Self::TabUnzoom { .. } => Verb::TabUnzoom,
             Self::PaneFocus { .. } => Verb::PaneFocus,
             Self::PaneMove { .. } => Verb::PaneMove,
+            Self::PaneSetRect { .. } => Verb::PaneSetRect,
         }
     }
 
     pub fn pane(&self) -> Option<&str> {
         match self {
-            Self::PaneFocus { pane } | Self::PaneMove { pane, .. } => Some(pane),
+            Self::PaneFocus { pane }
+            | Self::PaneMove { pane, .. }
+            | Self::PaneSetRect { pane, .. } => Some(pane),
             _ => None,
         }
     }
@@ -198,7 +213,9 @@ impl Change {
             | Self::TabClose { tab }
             | Self::TabZoom { tab, .. }
             | Self::TabUnzoom { tab } => tab.clone(),
-            Self::PaneFocus { pane } | Self::PaneMove { pane, .. } => pane.clone(),
+            Self::PaneFocus { pane }
+            | Self::PaneMove { pane, .. }
+            | Self::PaneSetRect { pane, .. } => pane.clone(),
         }
     }
 }

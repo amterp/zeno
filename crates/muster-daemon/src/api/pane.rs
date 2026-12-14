@@ -34,6 +34,17 @@ const UNCERTAIN_STARTED_PANE: &str = "a request with this operation id started i
      never runs it again; a new id does";
 
 pub(super) fn new(shared: &Shared, caller: &Caller, correlation: String, asked: &api::NewPane) {
+    if has_placement(asked) {
+        if caller.reach != super::hub::Reach::Linked {
+            shared.api.answer(
+                caller.connection,
+                refused(correlation, api::Refusal::Unsupported, super::NO_SUCH_REQUEST),
+            );
+            return;
+        }
+        super::intents::new_pane(shared, caller, correlation, asked);
+        return;
+    }
     let operation = Operation {
         client: &caller.client,
         id: &asked.operation,
@@ -45,6 +56,16 @@ pub(super) fn new(shared: &Shared, caller: &Caller, correlation: String, asked: 
     // means the pane is there.
     let _session = shared.lock();
     shared.api.answer(caller.connection, answer);
+}
+
+fn has_placement(asked: &api::NewPane) -> bool {
+    asked.tab.is_some()
+        || asked.window.is_some()
+        || asked.split.is_some()
+        || asked.floating.is_some()
+        || asked.scope.is_some()
+        || asked.rect.is_some()
+        || asked.minimized.is_some()
 }
 
 /// Makes the pane `asked` for, answering that it did, or answers why it did not.

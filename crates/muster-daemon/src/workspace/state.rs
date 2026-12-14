@@ -693,6 +693,67 @@ impl WorkspaceState {
         })
     }
 
+    pub(crate) fn add_region(
+        &mut self,
+        target: &TabId,
+        owner: &DaemonId,
+        pane: &PaneId,
+    ) -> Result<bool, Refused> {
+        let destination =
+            self.holder(target).cloned().ok_or_else(|| Refused::NoSuchTab(target.clone()))?;
+        self.change(|parts| {
+            let window = Self::window_mut(parts, &destination)?;
+            let tab = window
+                .tabs
+                .iter_mut()
+                .find(|tab| &tab.id == target)
+                .ok_or_else(|| Refused::NoSuchTab(target.clone()))?;
+            if tab.regions.iter().all(|region| &region.daemon != owner) {
+                tab.regions.push(muster_core::composition::SavedRegion {
+                    daemon: owner.clone(),
+                    pane: Some(pane.clone()),
+                    weight: None,
+                    keyboard: tab.regions.is_empty(),
+                });
+            }
+            Ok(())
+        })
+    }
+
+    pub(crate) fn remove_pane_from_tab(
+        &mut self,
+        source: &TabId,
+        owner: &DaemonId,
+        pane: &PaneId,
+        source_replacement: Option<PaneId>,
+    ) -> Result<bool, Refused> {
+        let Some(origin) = self.holder(source).cloned() else { return Ok(false) };
+        self.change(|parts| {
+            let window = Self::window_mut(parts, &origin)?;
+            let Some(tab) = window.tabs.iter_mut().find(|tab| &tab.id == source) else {
+                return Ok(());
+            };
+            if let Some(replacement) = source_replacement {
+                if let Some(region) = tab.regions.iter_mut().find(|region| &region.daemon == owner)
+                    && region.pane.as_ref() == Some(pane)
+                {
+                    region.pane = Some(replacement);
+                }
+            } else {
+                tab.regions.retain(|region| &region.daemon != owner);
+                if !tab.regions.iter().any(|region| region.keyboard)
+                    && let Some(first) = tab.regions.first_mut()
+                {
+                    first.keyboard = true;
+                }
+                if tab.regions.is_empty() {
+                    window.release(source);
+                }
+            }
+            Ok(())
+        })
+    }
+
     pub(crate) fn record_move(
         &mut self,
         source: &TabId,

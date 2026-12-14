@@ -242,7 +242,7 @@ impl Session {
             .then(|| Reply::refused("a pane floating over a window holds no other pane beside it"))
     }
 
-    pub(super) fn is_quick_terminal(&self, pane: &str) -> bool {
+    pub(crate) fn is_quick_terminal(&self, pane: &str) -> bool {
         self.pane_index(pane).is_some_and(|index| self.panes[index].record.quick_terminal)
     }
 

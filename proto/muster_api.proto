@@ -478,6 +478,7 @@ message WorkspaceRequest {
       WindowTarget window_close = 21;
       WindowTarget window_focus = 22;
       WindowSetFrame window_set_frame = 23;
+      PaneSetRect pane_set_rect = 24;
     }
   }
 
@@ -528,6 +529,15 @@ message WorkspaceRequest {
     optional string tab = 2;
     optional string window = 3;
     optional string split = 4;
+    optional bool floating = 5;
+    optional string scope = 6;
+    WorkspaceSnapshot.Bounds rect = 7;
+    optional bool minimized = 8;
+  }
+
+  message PaneSetRect {
+    string pane = 1;
+    WorkspaceSnapshot.Bounds rect = 2;
   }
 
   message WindowNew {
@@ -918,6 +928,14 @@ message NewPane {
   // Since 0.11. Variables set for the pane's shell and what it runs. One Muster sets on every
   // pane, such as MUSTER_PANE, is left as Muster sets it.
   map<string, string> env = 9;
+  // Since 0.11. Optional workspace placement for the new pane.
+  optional string tab = 10;
+  optional string window = 11;
+  optional string split = 12;
+  optional bool floating = 13;
+  optional string scope = 14;
+  WorkspaceSnapshot.Bounds rect = 15;
+  optional bool minimized = 16;
 }
 
 // Makes a canvas in a visible tab of its own or beside a pane on this daemon.

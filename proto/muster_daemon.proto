@@ -4202,6 +4202,7 @@ enum StackPosition {
   STACK_POSITION_BACK = 2;
 }
 
+// Since 1.20.
 message FloatingBounds {
   // Fractions of the tab content area, with a top-left origin.
   float x_fraction = 1;
@@ -5320,6 +5321,7 @@ message WorkspaceVerb {
     WindowTarget window_close = 21;
     WindowTarget window_focus = 22;
     WindowSetFrame window_set_frame = 23;
+    PaneSetRect pane_set_rect = 24;
   }
 
   message TabNew {
@@ -5369,6 +5371,15 @@ message WorkspaceVerb {
     optional string tab = 2;
     optional string window = 3;
     optional string split = 4;
+    optional bool floating = 5;
+    optional string scope = 6;
+    FloatingBounds rect = 7;
+    optional bool minimized = 8;
+  }
+
+  message PaneSetRect {
+    string pane = 1;
+    FloatingBounds rect = 2;
   }
 
   message WindowNew {
@@ -5507,6 +5518,22 @@ message VerbTry {
     bool hidden = 6;
     // Unset is quiet for a helper, and not quiet for any other pane.
     optional bool quiet = 7;
+    // Since 1.23. Workspace placement when creating a pane on a workstation or linked daemon.
+    optional string tab = 8;
+    // Since 1.23.
+    optional string window = 9;
+    // Since 1.23.
+    optional string split = 10;
+    // Since 1.23.
+    optional bool floating = 11;
+    // Since 1.23.
+    optional string scope = 12;
+    // Since 1.23.
+    FloatingBounds rect = 13;
+    // Since 1.23.
+    optional bool minimized = 14;
+    // Since 1.23. Target machine when forwarded to the workstation for placement.
+    optional string machine = 15;
   }
   // A canvas document as a verb carries one: text, in the verbs' own words.
   message Document {
@@ -5865,6 +5892,8 @@ message TabPartRequest {
     PaneRequest.Move move = 4;
     PaneRequest.Create create = 5;
     PaneRequest.Zoom zoom = 6;
+    WindowFloatRequest window_float = 7;
+    PaneRequest.SetFloating set_floating = 8;
   }
   Tab expected = 10;
   optional string create_from_pane = 11;
@@ -5875,6 +5904,9 @@ message TabPartReply {
   string reason = 2;
   Tab tab = 3;
   Created created = 4;
+  bool quick_terminal = 5;
+  WindowFloat window_float = 6;
+  uint64 window_float_rev = 7;
 }
 
 message PeerCall {

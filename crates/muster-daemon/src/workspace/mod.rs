@@ -20,7 +20,7 @@ use muster_core::fields;
 use muster_daemon_proto as proto;
 
 pub(crate) use muster_core::composition::Endpoint;
-pub(crate) use state::{Refused, WorkspaceState};
+pub(crate) use state::{FloatChange, FloatingBounds, Refused, WindowFloatingEntry, WorkspaceState};
 use store::Loaded;
 pub(crate) use wire::snapshot;
 
@@ -297,7 +297,7 @@ impl Workspace {
             .bounds
             .map(wire::read_bounds)
             .ok_or_else(|| NotChanged::Malformed("the float has no bounds".to_string()))?;
-        let entry = state::WindowFloatingEntry {
+        let entry = WindowFloatingEntry {
             pane_id: muster_core::mirror::backend::PaneId::new(put.pane_id),
             daemon: muster_core::composition::DaemonId::new(put.daemon),
             bounds,
@@ -317,16 +317,12 @@ impl Workspace {
         use proto::workspace_request::set_float::Change;
         let malformed = |why: &str| NotChanged::Malformed(why.to_string());
         let change = match set.change {
-            Some(Change::Bounds(bounds)) => state::FloatChange::Bounds(wire::read_bounds(bounds)),
-            Some(Change::Minimized(minimized)) => state::FloatChange::Minimized(minimized),
+            Some(Change::Bounds(bounds)) => FloatChange::Bounds(wire::read_bounds(bounds)),
+            Some(Change::Minimized(minimized)) => FloatChange::Minimized(minimized),
             Some(Change::StackPosition(position)) => {
                 match proto::StackPosition::try_from(position) {
-                    Ok(proto::StackPosition::Front) => {
-                        state::FloatChange::Stack(StackPosition::Front)
-                    }
-                    Ok(proto::StackPosition::Back) => {
-                        state::FloatChange::Stack(StackPosition::Back)
-                    }
+                    Ok(proto::StackPosition::Front) => FloatChange::Stack(StackPosition::Front),
+                    Ok(proto::StackPosition::Back) => FloatChange::Stack(StackPosition::Back),
                     _ => return Err(malformed("choose the front or back of the stack")),
                 }
             }

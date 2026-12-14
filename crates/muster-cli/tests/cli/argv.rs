@@ -668,6 +668,8 @@ fn answers_here(asking: &Asking) -> Option<Value> {
             Some(path) => format!("checking {} as a window would read it", path.display()),
             None => "checking this install's config file as a window would read it".to_string(),
         })),
+        Asking::WorkspaceVerb { name, .. } => Some(json!(format!("workspace verb {name}"))),
+        Asking::WorkspaceNewPane { .. } => Some(json!("workspace new pane")),
     }
 }
 
@@ -765,4 +767,122 @@ fn pane_float_and_tile_accept_bare_ref_and_folded_flags() {
     let conflict: Vec<String> =
         ["pane", "float", "otter", "--minimize", "--raise"].map(str::to_string).to_vec();
     assert!(matches!(args::parse(&conflict, &BTreeMap::new(), None), Err(args::Failure::Usage(_))));
+}
+
+#[test]
+fn pane_float_move_set_rect_and_new_parse_window_float_flags() {
+    use muster_api::workspace_request::change::Request as Verb;
+    use muster_api::workspace_snapshot::Bounds;
+
+    let parse = |argv: &[&str]| {
+        let argv: Vec<String> = argv.iter().map(|word| (*word).to_string()).collect();
+        args::parse(&argv, &BTreeMap::new(), None).unwrap()
+    };
+
+    let made = parse(&[
+        "--window",
+        "window-2",
+        "pane",
+        "new",
+        "--floating",
+        "--scope",
+        "window",
+        "--rect",
+        "0.1",
+        "0.2",
+        "0.6",
+        "0.5",
+        "--minimized",
+        "--quiet",
+    ]);
+    let Asking::WorkspaceNewPane { request, focus } = made.asking else {
+        panic!("expected WorkspaceNewPane");
+    };
+    assert!(!focus);
+    assert_eq!(request.window.as_deref(), Some("window-2"));
+    assert_eq!(request.floating, Some(true));
+    assert_eq!(request.scope.as_deref(), Some("window"));
+    assert_eq!(request.minimized, Some(true));
+    assert_eq!(request.quiet, Some(true));
+    assert_eq!(
+        request.rect,
+        Some(Bounds {
+            x_fraction: 0.1,
+            y_fraction: 0.2,
+            width_fraction: 0.6,
+            height_fraction: 0.5
+        })
+    );
+
+    let moved = parse(&[
+        "--window",
+        "window-2",
+        "pane",
+        "move",
+        "otter",
+        "--floating",
+        "--scope",
+        "window",
+        "--rect",
+        "0.2",
+        "0.25",
+        "0.5",
+        "0.5",
+    ]);
+    let Asking::WorkspaceVerb { name: "pane.move", verb, window } = moved.asking else {
+        panic!("expected WorkspaceVerb pane.move");
+    };
+    assert_eq!(window, "window-2");
+    let Verb::PaneMove(mv) = *verb else { panic!("expected PaneMove") };
+    assert_eq!(mv.pane, "otter");
+    assert_eq!(mv.window.as_deref(), Some("window-2"));
+    assert_eq!(mv.floating, Some(true));
+    assert_eq!(mv.scope.as_deref(), Some("window"));
+    assert_eq!(
+        mv.rect,
+        Some(Bounds {
+            x_fraction: 0.2,
+            y_fraction: 0.25,
+            width_fraction: 0.5,
+            height_fraction: 0.5
+        })
+    );
+
+    let tiled = parse(&["pane", "move", "otter", "--tiled", "--tab", "t1"]);
+    let Asking::WorkspaceVerb { name: "pane.move", verb, .. } = tiled.asking else {
+        panic!("expected WorkspaceVerb pane.move");
+    };
+    let Verb::PaneMove(mv) = *verb else { panic!("expected PaneMove") };
+    assert_eq!(mv.floating, Some(false));
+    assert_eq!(mv.tab.as_deref(), Some("t1"));
+
+    let resized = parse(&[
+        "pane", "set-rect", "otter", "--x", "0.1", "--y", "0.2", "--width", "0.5", "--height",
+        "0.4",
+    ]);
+    let Asking::WorkspaceVerb { name: "pane.set_rect", verb, .. } = resized.asking else {
+        panic!("expected WorkspaceVerb pane.set_rect");
+    };
+    let Verb::PaneSetRect(sr) = *verb else { panic!("expected PaneSetRect") };
+    assert_eq!(sr.pane, "otter");
+    assert_eq!(
+        sr.rect,
+        Some(Bounds {
+            x_fraction: 0.1,
+            y_fraction: 0.2,
+            width_fraction: 0.5,
+            height_fraction: 0.4
+        })
+    );
+
+    let floated = parse(&[
+        "pane", "float", "otter", "--scope", "window", "--bounds", "0.1", "0.1", "0.5", "0.5",
+    ]);
+    let Asking::WorkspaceVerb { name: "pane.move", verb, .. } = floated.asking else {
+        panic!("expected WorkspaceVerb pane.move from pane float --scope");
+    };
+    let Verb::PaneMove(mv) = *verb else { panic!("expected PaneMove") };
+    assert_eq!(mv.floating, Some(true));
+    assert_eq!(mv.scope.as_deref(), Some("window"));
+    assert!(mv.rect.is_some());
 }

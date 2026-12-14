@@ -1086,6 +1086,7 @@ fn a_forwarded_workspace_move_keeps_the_pane_on_its_daemon() {
             tab: Some("local-tab".into()),
             window: None,
             split: None,
+            ..Default::default()
         }),
     );
     assert_eq!(moved.outcome(), api::Outcome::Done, "{:?}", moved.answer);
@@ -1289,4 +1290,726 @@ fn window_verbs_refuse_an_older_workstation_link() {
     assert_eq!(refused.outcome(), api::Outcome::Refused);
     assert!(refused.answer.reason.contains("peer_too_old"), "{:?}", refused.answer);
     assert_eq!(get(&mut control), before);
+}
+
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "walks float moves, set_rect, focus, and tiling across two daemons"
+)]
+fn pane_move_floats_minimizes_switches_windows_demotes_and_tiles_across_daemons() {
+    use api::workspace_request::{self as request, change::Request as Verb};
+    use api::workspace_snapshot::Bounds;
+
+    let local = workstation();
+    let remote = daemon();
+    let (mut control, mut far) = (local.connect(), remote.connect());
+    make(&mut control, create("local-a", in_new_tab("t1")));
+    make(&mut control, create("local-b", beside("local-a", proto::Side::Right)));
+    make(&mut control, create("win2-a", in_new_tab("t-win2")));
+    make(&mut far, create("far-a", in_new_tab("t2")));
+    make(&mut far, create("far-b", beside("far-a", proto::Side::Right)));
+
+    let mut events = local.api();
+    events.subscribe(&[api::Topic::Panes]);
+    let mut near_log = following(&local);
+    let _link = crate::linked::link(&local, &remote, &mut near_log, 1);
+    events.event_matching("far panes linked", |event| {
+        matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "far-b"))
+    });
+
+    let mut w1 = window("window-1", &["t1", "t2"]);
+    w1.tabs[0].regions[0].pane = Some("local-a".into());
+    w1.tabs[1].regions[0].daemon = "far".into();
+    w1.tabs[1].regions[0].pane = Some("far-a".into());
+    let mut w2 = window("window-2", &["t-win2"]);
+    w2.tabs[0].regions[0].pane = Some("win2-a".into());
+    for win in [w1, w2] {
+        expect(
+            &mut control,
+            asking(Ask::PutWindow(workspace_request::PutWindow { window: Some(win) })),
+            proto::Outcome::Done,
+        );
+    }
+    expect(
+        &mut control,
+        asking(Ask::FocusWindow(workspace_request::FocusWindow { window_id: "window-1".into() })),
+        proto::Outcome::Done,
+    );
+
+    let mut client = local.api();
+    let mut far_client = remote.api();
+
+    // 1. Float local-b over window-1 with rect and minimized = true.
+    let wf_rect =
+        Bounds { x_fraction: 0.125, y_fraction: 0.125, width_fraction: 0.5, height_fraction: 0.5 };
+    let floated = workspace_verb(
+        &mut client,
+        "float-local-win",
+        Verb::PaneMove(request::PaneMove {
+            pane: "local-b".into(),
+            floating: Some(true),
+            scope: Some("window".into()),
+            rect: Some(wf_rect),
+            minimized: Some(true),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(floated.outcome(), api::Outcome::Done, "{:?}", floated.answer);
+    let snap = get(&mut control);
+    let win1 = snap.windows.iter().find(|w| w.window_id == "window-1").unwrap();
+    assert_eq!(win1.floating.len(), 1);
+    assert_eq!(win1.floating[0].pane_id, "local-b");
+    assert!(win1.floating[0].minimized);
+    assert_eq!(win1.floating[0].bounds.unwrap().x_fraction, 0.125);
+    assert!(win1.focused_float.is_none());
+
+    // 2. pane.focus on minimized window float unminimizes, raises, sets focused_float, and updates
+    //    muster.pane.focused().
+    let focused = workspace_verb(
+        &mut client,
+        "focus-local-win-float",
+        Verb::PaneFocus(request::PaneFocus { pane: "local-b".into() }),
+    );
+    assert_eq!(focused.outcome(), api::Outcome::Done, "{:?}", focused.answer);
+    let snap = get(&mut control);
+    let win1 = snap.windows.iter().find(|w| w.window_id == "window-1").unwrap();
+    assert!(!win1.floating[0].minimized);
+    assert_eq!(win1.focused_float.as_deref(), Some("local-b"));
+    assert_eq!(eval(&mut control, "return muster.pane.focused().pane"), "local-b");
+
+    // 3. pane.set_rect updates window float bounds; refuses on a tiled pane.
+    let resized = workspace_verb(
+        &mut client,
+        "resize-local-win-float",
+        Verb::PaneSetRect(request::PaneSetRect {
+            pane: "local-b".into(),
+            rect: Some(Bounds {
+                x_fraction: 0.25,
+                y_fraction: 0.25,
+                width_fraction: 0.5,
+                height_fraction: 0.5,
+            }),
+        }),
+    );
+    assert_eq!(resized.outcome(), api::Outcome::Done, "{:?}", resized.answer);
+    let snap = get(&mut control);
+    let win1 = snap.windows.iter().find(|w| w.window_id == "window-1").unwrap();
+    assert_eq!(win1.floating[0].bounds.unwrap().x_fraction, 0.25);
+
+    let tiled_rect = workspace_verb(
+        &mut client,
+        "resize-tiled",
+        Verb::PaneSetRect(request::PaneSetRect { pane: "local-a".into(), rect: Some(wf_rect) }),
+    );
+    assert_eq!(tiled_rect.outcome(), api::Outcome::Refused, "{:?}", tiled_rect.answer);
+    assert!(tiled_rect.answer.reason.contains("not floating"), "{:?}", tiled_rect.answer);
+
+    // 4. Minimize & restore window float via pane.move without re-specifying floating/scope.
+    let min = workspace_verb(
+        &mut client,
+        "min-local-win",
+        Verb::PaneMove(request::PaneMove {
+            pane: "local-b".into(),
+            minimized: Some(true),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(min.outcome(), api::Outcome::Done, "{:?}", min.answer);
+    assert!(get(&mut control).windows[0].floating[0].minimized);
+    assert!(get(&mut control).windows[0].focused_float.is_none());
+
+    let restore = workspace_verb(
+        &mut client,
+        "restore-local-win",
+        Verb::PaneMove(request::PaneMove {
+            pane: "local-b".into(),
+            minimized: Some(false),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(restore.outcome(), api::Outcome::Done, "{:?}", restore.answer);
+    assert!(!get(&mut control).windows[0].floating[0].minimized);
+
+    // 5. Float remote pane far-b over window-1 via remote client (forwarded to workstation), then
+    //    move it to window-2, then demote to tab float on t2, then tile back.
+    let far_float = workspace_verb(
+        &mut far_client,
+        "float-far-win",
+        Verb::PaneMove(request::PaneMove {
+            pane: "far-b".into(),
+            floating: Some(true),
+            scope: Some("window".into()),
+            rect: Some(wf_rect),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(far_float.outcome(), api::Outcome::Done, "{:?}", far_float.answer);
+    let snap = get(&mut control);
+    let win1 = snap.windows.iter().find(|w| w.window_id == "window-1").unwrap();
+    assert!(win1.floating.iter().any(|f| f.pane_id == "far-b" && f.daemon == "far"));
+    let far_snap = snapshot(&mut far);
+    let far_b = far_snap.panes.iter().find(|p| p.pane == "far-b").unwrap();
+    assert_eq!(far_b.window_float.as_ref().map(|wf| wf.window_id.as_str()), Some("window-1"));
+
+    // Move far-b from window-1 to window-2.
+    let to_win2 = workspace_verb(
+        &mut client,
+        "move-far-win2",
+        Verb::PaneMove(request::PaneMove {
+            pane: "far-b".into(),
+            floating: Some(true),
+            scope: Some("window".into()),
+            window: Some("window-2".into()),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(to_win2.outcome(), api::Outcome::Done, "{:?}", to_win2.answer);
+    let snap = get(&mut control);
+    assert!(!snap.windows[0].floating.iter().any(|f| f.pane_id == "far-b"));
+    assert!(snap.windows[1].floating.iter().any(|f| f.pane_id == "far-b"));
+    let far_snap = snapshot(&mut far);
+    let far_b = far_snap.panes.iter().find(|p| p.pane == "far-b").unwrap();
+    assert_eq!(far_b.window_float.as_ref().map(|wf| wf.window_id.as_str()), Some("window-2"));
+
+    // Demote far-b from window float to minimized tab float over t2.
+    let demoted = workspace_verb(
+        &mut client,
+        "demote-far-tab",
+        Verb::PaneMove(request::PaneMove {
+            pane: "far-b".into(),
+            floating: Some(true),
+            scope: Some("tab".into()),
+            tab: Some("t2".into()),
+            rect: Some(wf_rect),
+            minimized: Some(true),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(demoted.outcome(), api::Outcome::Done, "{:?}", demoted.answer);
+    let snap = get(&mut control);
+    assert!(snap.windows[1].floating.is_empty());
+    let far_snap = snapshot(&mut far);
+    let t2 = far_snap.tabs.iter().find(|t| t.tab == "t2").unwrap();
+    let t2_floats = &t2.floating.as_ref().unwrap().panes;
+    assert_eq!(t2_floats.len(), 1);
+    assert!(t2_floats[0].minimized);
+
+    // pane.set_rect on tab float updates its bounds.
+    let resized_tab = workspace_verb(
+        &mut client,
+        "resize-far-tab",
+        Verb::PaneSetRect(request::PaneSetRect {
+            pane: "far-b".into(),
+            rect: Some(Bounds {
+                x_fraction: 0.25,
+                y_fraction: 0.125,
+                width_fraction: 0.5,
+                height_fraction: 0.75,
+            }),
+        }),
+    );
+    assert_eq!(resized_tab.outcome(), api::Outcome::Done, "{:?}", resized_tab.answer);
+    let far_snap = snapshot(&mut far);
+    let t2 = far_snap.tabs.iter().find(|t| t.tab == "t2").unwrap();
+    assert_eq!(t2.floating.as_ref().unwrap().panes[0].bounds.unwrap().x_fraction, 0.25);
+
+    // pane.focus on minimized tab float unminimizes, switches active tab to t2, and clears
+    // focused_float on window-1.
+    let focused_tab = workspace_verb(
+        &mut client,
+        "focus-far-tab-float",
+        Verb::PaneFocus(request::PaneFocus { pane: "far-b".into() }),
+    );
+    assert_eq!(focused_tab.outcome(), api::Outcome::Done, "{:?}", focused_tab.answer);
+    let far_snap = snapshot(&mut far);
+    let t2 = far_snap.tabs.iter().find(|t| t.tab == "t2").unwrap();
+    assert!(!t2.floating.as_ref().unwrap().panes[0].minimized);
+    let snap = get(&mut control);
+    assert_eq!(snap.windows[0].active_tab.as_deref(), Some("t2"));
+    assert!(snap.windows[0].focused_float.is_none());
+
+    // Tile both floats back: local-b (window float, no explicit tab -> lands in active tab) and
+    // far-b (tab float -> returns to split tree in t2).
+    let tiled_far = workspace_verb(
+        &mut client,
+        "tile-far",
+        Verb::PaneMove(request::PaneMove {
+            pane: "far-b".into(),
+            floating: Some(false),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(tiled_far.outcome(), api::Outcome::Done, "{:?}", tiled_far.answer);
+    let far_snap = snapshot(&mut far);
+    let t2 = far_snap.tabs.iter().find(|t| t.tab == "t2").unwrap();
+    assert!(t2.floating.as_ref().is_none_or(|f| f.panes.is_empty()));
+
+    let tiled_local = workspace_verb(
+        &mut client,
+        "tile-local",
+        Verb::PaneMove(request::PaneMove {
+            pane: "local-b".into(),
+            floating: Some(false),
+            tab: Some("t1".into()),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(tiled_local.outcome(), api::Outcome::Done, "{:?}", tiled_local.answer);
+    let snap = get(&mut control);
+    assert!(snap.windows[0].floating.is_empty());
+    let local_snap = snapshot(&mut control);
+    let local_b = local_snap.panes.iter().find(|p| p.pane == "local-b").unwrap();
+    assert!(local_b.window_float.is_none());
+    assert_eq!(tiled_tab_of(&local_snap, "local-b"), Some("t1"));
+}
+
+fn node_contains_pane(node: &proto::Node, pane: &str) -> bool {
+    match &node.node {
+        Some(proto::node::Node::Pane(id)) => id == pane,
+        Some(proto::node::Node::Split(split)) => {
+            split.first.as_deref().is_some_and(|n| node_contains_pane(n, pane))
+                || split.second.as_deref().is_some_and(|n| node_contains_pane(n, pane))
+        }
+        _ => false,
+    }
+}
+
+fn tiled_tab_of<'a>(snap: &'a proto::Snapshot, pane: &str) -> Option<&'a str> {
+    snap.tabs.iter().find_map(|tab| {
+        tab.root
+            .as_ref()
+            .is_some_and(|root| node_contains_pane(root, pane))
+            .then_some(tab.tab.as_str())
+    })
+}
+
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "tests API and Lua placed pane.new across local and remote daemons"
+)]
+fn placed_pane_new_creates_window_and_tab_floats_and_tiled_panes_locally_and_remotely() {
+    use api::workspace_snapshot::Bounds;
+
+    let local = workstation();
+    let remote = daemon();
+    let (mut control, mut far) = (local.connect(), remote.connect());
+    make(&mut control, create("local-a", in_new_tab("t1")));
+    make(&mut far, create("far-a", in_new_tab("t2")));
+
+    let mut events = local.api();
+    events.subscribe(&[api::Topic::Panes]);
+    let mut near_log = following(&local);
+    let _link = crate::linked::link(&local, &remote, &mut near_log, 1);
+    events.event_matching("far pane linked", |event| {
+        matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "far-a"))
+    });
+
+    let mut w1 = window("window-1", &["t1", "t2"]);
+    w1.tabs[0].regions[0].pane = Some("local-a".into());
+    w1.tabs[1].regions[0].daemon = "far".into();
+    w1.tabs[1].regions[0].pane = Some("far-a".into());
+    expect(
+        &mut control,
+        asking(Ask::PutWindow(workspace_request::PutWindow { window: Some(w1) })),
+        proto::Outcome::Done,
+    );
+    expect(
+        &mut control,
+        asking(Ask::FocusWindow(workspace_request::FocusWindow { window_id: "window-1".into() })),
+        proto::Outcome::Done,
+    );
+
+    let mut client = local.api();
+    let mut far_client = remote.api();
+
+    // 1. Public API NewPane creating a local window float + idempotent replay.
+    let rect = Bounds {
+        x_fraction: 0.125,
+        y_fraction: 0.125,
+        width_fraction: 0.75,
+        height_fraction: 0.625,
+    };
+    let req = api::NewPane {
+        operation: "new-local-wf".into(),
+        name: "scratch".into(),
+        quiet: Some(true),
+        floating: Some(true),
+        scope: Some("window".into()),
+        rect: Some(rect),
+        ..Default::default()
+    };
+    let made = client.ask(new_pane(req.clone()));
+    assert_eq!(made.outcome(), api::Outcome::Done, "{:?}", made.answer);
+    let Some(api::answer::Detail::Made(made_pane)) = made.answer.detail.clone() else {
+        panic!("expected Made detail, got {:?}", made.answer);
+    };
+    let replay = client.ask(new_pane(req));
+    assert_eq!(replay.outcome(), api::Outcome::AlreadySo, "{:?}", replay.answer);
+    assert_eq!(replay.answer.detail, made.answer.detail);
+
+    let snap = get(&mut control);
+    let wf = snap.windows[0]
+        .floating
+        .iter()
+        .find(|f| f.pane_id == made_pane.pane)
+        .expect("new local window float in workspace");
+    assert_eq!(wf.daemon, "local");
+    assert!(!wf.minimized);
+    assert_eq!(wf.bounds.unwrap().width_fraction, 0.75);
+    let local_snap = snapshot(&mut control);
+    let record = local_snap.panes.iter().find(|p| p.pane == made_pane.pane).unwrap();
+    assert!(record.quiet);
+    assert_eq!(record.name.as_deref(), Some("scratch"));
+    assert_eq!(record.window_float.as_ref().map(|wf| wf.window_id.as_str()), Some("window-1"));
+
+    // 2. Public API NewPane called on remote daemon (forwarded to workstation) creates a window
+    //    float on `far`.
+    let far_made = far_client.ask(new_pane(api::NewPane {
+        operation: "new-far-wf".into(),
+        floating: Some(true),
+        scope: Some("window".into()),
+        rect: Some(rect),
+        minimized: Some(true),
+        ..Default::default()
+    }));
+    assert_eq!(far_made.outcome(), api::Outcome::Done, "{:?}", far_made.answer);
+    let Some(api::answer::Detail::Made(far_pane)) = far_made.answer.detail else {
+        panic!("expected Made detail, got {:?}", far_made.answer);
+    };
+    let snap = get(&mut control);
+    let far_wf = snap.windows[0]
+        .floating
+        .iter()
+        .find(|f| f.pane_id == far_pane.pane)
+        .expect("remote window float in workspace");
+    assert_eq!(far_wf.daemon, "far");
+    assert!(far_wf.minimized);
+    assert!(snapshot(&mut far).panes.iter().any(|p| p.pane == far_pane.pane));
+
+    // 3. Public API NewPane creating a minimized tab float in t1.
+    let tf_made = client.ask(new_pane(api::NewPane {
+        operation: "new-tab-float".into(),
+        tab: Some("t1".into()),
+        floating: Some(true),
+        scope: Some("tab".into()),
+        rect: Some(rect),
+        minimized: Some(true),
+        ..Default::default()
+    }));
+    assert_eq!(tf_made.outcome(), api::Outcome::Done, "{:?}", tf_made.answer);
+    let Some(api::answer::Detail::Made(tf_pane)) = tf_made.answer.detail else {
+        panic!("expected Made detail, got {:?}", tf_made.answer);
+    };
+    let local_snap = snapshot(&mut control);
+    let t1 = local_snap.tabs.iter().find(|t| t.tab == "t1").unwrap();
+    let tf_entry = t1
+        .floating
+        .as_ref()
+        .unwrap()
+        .panes
+        .iter()
+        .find(|e| matches!(&e.member, Some(proto::floating_pane::Member::Pane(id)) if id == &tf_pane.pane))
+        .expect("new tab float in t1");
+    assert!(tf_entry.minimized);
+
+    // 4. Public API NewPane creating a tiled pane inside t1 with split = "right".
+    let tiled_made = client.ask(new_pane(api::NewPane {
+        operation: "new-tiled".into(),
+        tab: Some("t1".into()),
+        split: Some("right".into()),
+        ..Default::default()
+    }));
+    assert_eq!(tiled_made.outcome(), api::Outcome::Done, "{:?}", tiled_made.answer);
+    let Some(api::answer::Detail::Made(tiled_pane)) = tiled_made.answer.detail else {
+        panic!("expected Made detail, got {:?}", tiled_made.answer);
+    };
+    let local_snap = snapshot(&mut control);
+    let tiled_record = local_snap.panes.iter().find(|p| p.pane == tiled_pane.pane).unwrap();
+    assert!(tiled_record.window_float.is_none());
+    assert_eq!(tiled_tab_of(&local_snap, &tiled_pane.pane), Some("t1"));
+
+    // 5. Lua muster.pane.new with floating = true, scope = "window", await = true from remote.
+    let lua_made = eval(
+        &mut far,
+        r"
+local r = muster.pane.new{
+  operation = 'lua-remote-wf',
+  floating = true,
+  scope = 'window',
+  rect = { x = 0.25, y = 0.25, w = 0.5, h = 0.5 },
+  quiet = true,
+  await = true,
+}
+return { outcome = r.outcome, pane = r.pane }
+",
+    );
+    assert_eq!(lua_made["outcome"], "done", "{lua_made}");
+    let lua_pane_id = lua_made["pane"].as_str().unwrap();
+    let snap = get(&mut control);
+    assert!(
+        snap.windows[0].floating.iter().any(|f| f.pane_id == lua_pane_id && f.daemon == "far"),
+        "expected lua-created remote window float {lua_pane_id} in {:?}",
+        snap.windows[0].floating
+    );
+}
+
+#[test]
+fn float_verbs_refuse_quick_terminal_invalid_combinations_and_bad_bounds() {
+    use api::workspace_request::{self as request, change::Request as Verb};
+    use api::workspace_snapshot::Bounds;
+
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    put(&mut control, "window-1", &["t1"]);
+    let qt = expect(
+        &mut control,
+        session(S::EnsureQuickTerminal(proto::session_request::EnsureQuickTerminal::default())),
+        proto::Outcome::Done,
+    );
+    let Some(proto::answer::Detail::QuickTerminal(qt_pane)) = qt.answer.detail else {
+        panic!("expected quick terminal pane, got {:?}", qt.answer);
+    };
+
+    let mut client = daemon.api();
+    let valid_rect =
+        Bounds { x_fraction: 0.1, y_fraction: 0.1, width_fraction: 0.5, height_fraction: 0.5 };
+
+    // Quick terminal refused on pane.move and pane.set_rect.
+    let qt_move = workspace_verb(
+        &mut client,
+        "qt-move",
+        Verb::PaneMove(request::PaneMove {
+            pane: qt_pane.pane.clone(),
+            floating: Some(true),
+            scope: Some("window".into()),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(qt_move.outcome(), api::Outcome::Refused, "{:?}", qt_move.answer);
+    assert!(qt_move.answer.reason.contains("quick terminal"), "{:?}", qt_move.answer);
+
+    let qt_rect = workspace_verb(
+        &mut client,
+        "qt-rect",
+        Verb::PaneSetRect(request::PaneSetRect { pane: qt_pane.pane, rect: Some(valid_rect) }),
+    );
+    assert_eq!(qt_rect.outcome(), api::Outcome::Refused, "{:?}", qt_rect.answer);
+    assert!(qt_rect.answer.reason.contains("quick terminal"), "{:?}", qt_rect.answer);
+
+    // Invalid option combinations on pane.move.
+    let bad_moves: &[(&str, request::PaneMove)] = &[
+        (
+            "scope-without-floating",
+            request::PaneMove {
+                pane: "p1".into(),
+                scope: Some("window".into()),
+                ..Default::default()
+            },
+        ),
+        (
+            "floating-with-split",
+            request::PaneMove {
+                pane: "p1".into(),
+                floating: Some(true),
+                split: Some("right".into()),
+                ..Default::default()
+            },
+        ),
+        (
+            "tile-with-rect",
+            request::PaneMove {
+                pane: "p1".into(),
+                floating: Some(false),
+                rect: Some(valid_rect),
+                ..Default::default()
+            },
+        ),
+        (
+            "window-scope-with-tab",
+            request::PaneMove {
+                pane: "p1".into(),
+                floating: Some(true),
+                scope: Some("window".into()),
+                tab: Some("t1".into()),
+                ..Default::default()
+            },
+        ),
+        (
+            "bogus-scope",
+            request::PaneMove {
+                pane: "p1".into(),
+                floating: Some(true),
+                scope: Some("bogus".into()),
+                ..Default::default()
+            },
+        ),
+    ];
+    for (op, mv) in bad_moves {
+        let answer = workspace_verb(&mut client, op, Verb::PaneMove(mv.clone()));
+        assert_eq!(answer.outcome(), api::Outcome::Refused, "{op}: {:?}", answer.answer);
+    }
+
+    // Invalid option combinations on placed pane.new.
+    for (op, req) in [
+        (
+            "new-float-with-split",
+            api::NewPane {
+                operation: "new-float-with-split".into(),
+                floating: Some(true),
+                split: Some("left".into()),
+                ..Default::default()
+            },
+        ),
+        (
+            "new-bogus-scope",
+            api::NewPane {
+                operation: "new-bogus-scope".into(),
+                floating: Some(true),
+                scope: Some("bogus".into()),
+                ..Default::default()
+            },
+        ),
+    ] {
+        let answer = client.ask(new_pane(req));
+        assert_eq!(answer.outcome(), api::Outcome::Refused, "{op}: {:?}", answer.answer);
+    }
+
+    // Invalid bounds produce the exact workstation Refused sentences.
+    let nan_rect = workspace_verb(
+        &mut client,
+        "nan-rect",
+        Verb::PaneSetRect(request::PaneSetRect {
+            pane: "p1".into(),
+            rect: Some(Bounds {
+                x_fraction: f32::NAN,
+                y_fraction: 0.1,
+                width_fraction: 0.5,
+                height_fraction: 0.5,
+            }),
+        }),
+    );
+    assert_eq!(nan_rect.outcome(), api::Outcome::Refused, "{:?}", nan_rect.answer);
+    assert!(
+        nan_rect.answer.reason.contains("the bounds of floating pane p1 are not numbers"),
+        "{:?}",
+        nan_rect.answer
+    );
+
+    let oob_rect = workspace_verb(
+        &mut client,
+        "oob-rect",
+        Verb::PaneSetRect(request::PaneSetRect {
+            pane: "p1".into(),
+            rect: Some(Bounds {
+                x_fraction: 0.8,
+                y_fraction: 0.1,
+                width_fraction: 0.5,
+                height_fraction: 0.5,
+            }),
+        }),
+    );
+    assert_eq!(oob_rect.outcome(), api::Outcome::Refused, "{:?}", oob_rect.answer);
+    assert!(
+        oob_rect
+            .answer
+            .reason
+            .contains("the bounds of floating pane p1 must fit inside the window"),
+        "{:?}",
+        oob_rect.answer
+    );
+}
+
+#[test]
+fn window_float_move_retries_cleanly_after_a_dropped_link_under_one_operation() {
+    use api::workspace_request::{self as request, change::Request as Verb};
+    use api::workspace_snapshot::Bounds;
+
+    let local = workstation();
+    let remote = daemon();
+    let (mut control, mut far) = (local.connect(), remote.connect());
+    make(&mut control, create("local-a", in_new_tab("t1")));
+    make(&mut far, create("far-a", in_new_tab("t2")));
+
+    let mut events = local.api();
+    events.subscribe(&[api::Topic::Panes]);
+    let (mut near_log, mut far_log) = (following(&local), following(&remote));
+    let link = crate::linked::link(&local, &remote, &mut near_log, 1);
+    events.event_matching("far pane linked", |event| {
+        matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "far-a"))
+    });
+
+    let mut w1 = window("window-1", &["t1", "t2"]);
+    w1.tabs[0].regions[0].pane = Some("local-a".into());
+    w1.tabs[1].regions[0].daemon = "far".into();
+    w1.tabs[1].regions[0].pane = Some("far-a".into());
+    expect(
+        &mut control,
+        asking(Ask::PutWindow(workspace_request::PutWindow { window: Some(w1) })),
+        proto::Outcome::Done,
+    );
+    expect(
+        &mut control,
+        asking(Ask::FocusWindow(workspace_request::FocusWindow { window_id: "window-1".into() })),
+        proto::Outcome::Done,
+    );
+
+    // Stage Step 1 (PutFloat on workstation) without Step 2 (WindowFloat on far), simulating a
+    // link drop between Step 1 and Step 2, then cut the link.
+    let rect =
+        Bounds { x_fraction: 0.25, y_fraction: 0.25, width_fraction: 0.5, height_fraction: 0.5 };
+    expect(
+        &mut control,
+        asking(Ask::PutFloat(workspace_request::PutFloat {
+            window_id: "window-1".into(),
+            daemon: "far".into(),
+            pane_id: "far-a".into(),
+            bounds: Some(proto::FloatingBounds {
+                x_fraction: rect.x_fraction,
+                y_fraction: rect.y_fraction,
+                width_fraction: rect.width_fraction,
+                height_fraction: rect.height_fraction,
+            }),
+            minimized: false,
+            above_rev: 0,
+        })),
+        proto::Outcome::Done,
+    );
+    let rev_before = get(&mut control).windows[0].floating[0].rev;
+    crate::linked::cut(link, &mut near_log, &mut far_log, 1);
+
+    let mut client = local.api();
+    let mv = Verb::PaneMove(request::PaneMove {
+        pane: "far-a".into(),
+        floating: Some(true),
+        scope: Some("window".into()),
+        rect: Some(rect),
+        ..Default::default()
+    });
+    let dropped = workspace_verb(&mut client, "wf-retry", mv.clone());
+    assert_ne!(dropped.outcome(), api::Outcome::Done, "{:?}", dropped.answer);
+    let after_drop = get(&mut control);
+    assert_eq!(after_drop.windows[0].floating.len(), 1);
+    assert_eq!(after_drop.windows[0].floating[0].rev, rev_before);
+
+    // Reconnect the link and retry under the exact same operation: finishes cleanly without
+    // doubling the entry or bumping rev, and a third call returns AlreadySo.
+    let _link = crate::linked::link(&local, &remote, &mut near_log, 2);
+    let retried = workspace_verb(&mut client, "wf-retry", mv.clone());
+    assert_eq!(retried.outcome(), api::Outcome::Done, "{:?}", retried.answer);
+    let after_retry = get(&mut control);
+    assert_eq!(after_retry.windows[0].floating.len(), 1);
+    assert_eq!(after_retry.windows[0].floating[0].rev, rev_before);
+    let far_snap = snapshot(&mut far);
+    let far_a = far_snap.panes.iter().find(|p| p.pane == "far-a").unwrap();
+    assert_eq!(far_a.window_float.as_ref().map(|wf| wf.rev), Some(rev_before));
+    assert_eq!(far_a.window_float.as_ref().map(|wf| wf.window_id.as_str()), Some("window-1"));
+
+    let again = workspace_verb(&mut client, "wf-retry", mv);
+    assert_eq!(again.outcome(), api::Outcome::AlreadySo, "{:?}", again.answer);
 }
