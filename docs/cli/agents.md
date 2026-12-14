@@ -512,9 +512,9 @@ in `muster window`, the API or the run log.
 The daemon first throws away what waits for the agent to read, in its own queue and in the
 terminal, since a stuck agent leaves kilobytes of it and its shell would run whatever is left as
 a command. It refuses anything typed into the pane until it is done. Then it asks the agent's
-processes to end, kills them if they have not after five seconds, waits for the pane's shell to
-draw its prompt, and types the resume there. It answers once the resume is typed, a few seconds
-later, saying what it typed:
+processes to end, kills them if they have not after fifteen seconds, waits for the pane's shell to
+draw its prompt, and types the resume there. It answers once the resume is typed, usually a few
+seconds later, saying what it typed:
 
     p1w3r0ab2n  ended claude and typed: 'claude' '--model' 'opus' '--resume' 'b1c2d3'
 

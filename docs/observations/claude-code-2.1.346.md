@@ -40,6 +40,21 @@ with `Claude wants to exit plan mode` over a `Yes` and a `No`, and the footer
 `Would you like to proceed?`, as at 2.1.288. Both were drawn in the same version, so the question says
 whether there is a plan and not which Claude Code drew it.
 
+## 6. SIGTERM ends a session in about a second, and can take ten
+
+Each session ran one short turn on Haiku and was sent SIGTERM at its process group up to three seconds
+after the turn ended, on a 10-core Mac.
+
+| Sessions | Trials | Time until the group was empty |
+| --- | --- | --- |
+| One at a time | 14 | 0.5 to 1.4 s |
+| Five at once, at background priority | 20 | 1.7 to 10.0 s, three of them over 5 s |
+
+Claude Code's own process was what was still running each time, not a child it left. In a trial
+that took 7.5 s, its debug log has one gap of 4.7 s, just before it saves `~/.claude.json`, which every
+session shares. The same log, while that session started, has a save refused with `Lock file is already
+being held`, so waiting for the lock is the likely cause and was not proved.
+
 ## What this decides for Muster
 
 Claude's manifest looks for the bottom rule at column 0. A rule in the status line used to count as
@@ -55,3 +70,6 @@ approval dialog draws its rules indented by two columns (the "claude 2.1.288" pl
 
 The dialog with no plan is read blocked by the rule for any dialog that ends in
 `enter to confirm · esc to cancel`, so it needs no rule of its own.
+
+A restart waits 15 seconds for the agent to end before killing it. It waited 5, which killed sessions
+that were still saving.

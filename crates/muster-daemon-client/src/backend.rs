@@ -34,7 +34,7 @@ use crate::convert;
 use crate::follow::Connection;
 
 /// How long a restart has: the daemon answers once the agent has ended and its resume is typed,
-/// which takes up to 12 seconds for an agent that has to be killed and a shell slow to start.
+/// which takes up to 22 seconds for an agent that has to be killed and a shell slow to start.
 const RESTART_PATIENCE: Duration = Duration::from_secs(30);
 
 /// One daemon, as the core's backend.

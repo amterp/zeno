@@ -25,9 +25,10 @@ use proto::answer::Detail;
 use crate::session::Reply;
 use crate::writer::Input;
 
-/// How long a program asked to end has before it is killed. Claude Code and Codex end within a
-/// second of SIGTERM; this leaves room for one saving its session on a loaded machine.
-const GRACE: Duration = Duration::from_secs(5);
+/// How long a program asked to end has before it is killed. Claude Code ends about a second after
+/// SIGTERM, and took up to ten when several sessions ended together on slow cores
+/// (docs/observations/claude-code-2.1.346.md, section 6).
+const GRACE: Duration = Duration::from_secs(15);
 
 /// A debug build's [`GRACE`] in milliseconds, when set, so a test need not wait for it.
 const GRACE_SAID: &str = "MUSTER_DAEMON_RESTART_GRACE_MS";
