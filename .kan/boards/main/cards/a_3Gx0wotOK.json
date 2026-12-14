@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "muster-canvas-read",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797214448831,
+  "creator": "Alexander Terp",
+  "description": "A plugin's muster.canvas.read of a canvas owned by another daemon answers nil, \"unreachable\": there is no PeerCall.read_canvas. open and write are carried. Follows from M1.1 (a_3GnaTRl4l), whose plan had it; finishes work the owner asked for.",
+  "id": "a_3Gx0wotOK",
+  "position": "b6K",
+  "provenance": "agent-approved",
+  "title": "muster.canvas.read cannot read a canvas on another machine",
+  "type": "bug",
+  "updated_at_millis": 1797214448831,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797214448831}
+  ]
+}

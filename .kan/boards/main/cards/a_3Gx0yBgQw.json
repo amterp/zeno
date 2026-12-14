@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "plugin-test-library",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797214449678,
+  "creator": "Alexander Terp",
+  "description": "A plugin's own tests cannot fake pane, callsign or revision on an ended intent, so a handler that awaits muster.pane.new or a canvas write cannot be tested offline. Follows from M1.1 (a_3GnaTRl4l).",
+  "id": "a_3Gx0yBgQw",
+  "position": "b6M",
+  "provenance": "agent-approved",
+  "title": "Plugin test library: t.finish cannot give an ending a detail",
+  "type": "bug",
+  "updated_at_millis": 1797214449678,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797214449678}
+  ]
+}
