@@ -51,19 +51,28 @@ not answer.
 | Command | |
 |---|---|
 | `muster plugin list` | Each plugin's version, source (a package plugin's names its package and commit) and health: `running`, `degraded` (a handler was stopped), `stopped` (for memory), `failed`, `not loaded`, `disabled` or `shadowed`. |
-| `muster plugin status [name]` | The same, with counts of listeners, timers, actions and commands, memory, store size, the operations it remembers, and each stopped handler with its last error. With no name it starts with who pushed the plugins each daemon runs, such as `Muster 0.31.0 on studio`, and `--json` gives that as `pushes`. |
+| `muster plugin status [name] [--sort cpu\|errors\|memory]` | Plugin health, registrations, store size, remembered operations, and diagnostics for the current load. With no name it starts with who pushed the plugins each daemon runs, such as `Muster 0.31.0 on studio`, and `--json` gives that as `pushes`. |
 | `muster plugin disable <name>` | Turns a plugin off until its daemon restarts. Its store is saved and kept. |
 | `muster plugin disable --all-user` | Turns off every plugin that is not built in, and every one loaded later, for a broken `init.lua`. Built-in plugins keep running, a built-in one a turned-off copy replaced among them; `muster plugin enable <name>` brings that copy back over it. |
 | `muster plugin enable <name>` | Turns a disabled plugin back on and loads it, and reloads a plugin that is degraded or stopped, which clears what its breaker turned off. |
 | `muster plugin forget <name>` | Deletes the store of each plugin of that name the daemon no longer has, such as a package's copy that was removed, and keeps the store of each copy it has, running or not. Refused when it has a copy and nothing else of that name left a store. |
 | `muster plugin logs [name]` | What the plugin logged, or every plugin with no name, from each daemon's own log. See below. |
 
+Status shows CPU, memory, handler errors and breaker trips, exec activity, and intent calls and
+refusals. It includes the last ten errors with their available Lua tracebacks. The daemon keeps
+these measurements in memory for the current plugin load. Reloading changed code, restarting or
+handing the daemon over starts fresh.
+
+Use `muster plugin status --sort cpu` to see the busiest plugin first on each daemon. Sort keys
+are `cpu` for total CPU time, `errors` for total handler errors, and `memory` for peak Lua memory.
+Each sorts largest first and applies to text and JSON.
+
 ## What plugins logged
 
 `muster plugin logs` prints what plugins wrote to each daemon's log: `muster.log` records, `print`
 output, the intents they asked for, their handlers' errors and timeouts, loads, and a refusal for
-going over the rate limit. Each daemon reads its own log file and the one it rotated before it,
-about 8 MiB, so a devenv's plugins are read the same way as this machine's.
+going over the rate limit. It includes slow handler steps and exec starts, endings and timeouts.
+Each daemon reads its own log file and the one it rotated before it, about 8 MiB in all.
 
     muster plugin logs user
     muster plugin logs standup --level warn
@@ -208,6 +217,9 @@ file and line of each:
         standup.snooze at init.lua:25
       commands: 0
     ok
+
+The checker warns with the file and line when a direct exec call in an inline listener omits
+`on_exit`. The warning leaves the exit status unchanged and appears in `warnings` with `--json`.
 
 It exits 0 when the plugin loads and 1 when it does not, with an `error:` line for each problem:
 a syntax error in any file, an error `init.lua` raised, a `plugin.toml` key that is wrong.

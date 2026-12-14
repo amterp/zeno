@@ -655,6 +655,29 @@ The timeout kills the process group. Disabling, unloading or reloading a plugin,
 daemon to a successor, sends TERM to its active groups, then KILL after two seconds. The daemon
 fails a waiting caller with `cancelled` or `handoff`. A handoff uses exit 75.
 
+#### Inspecting plugin activity
+
+`muster plugin status` reports handler steps, errors, breaker trips, CPU time, peak memory, exec
+activity and intent calls for each daemon's current plugin load. Each coroutine resume counts as a
+step. CPU time measures time spent running on the plugin thread. Muster samples Lua memory while
+the state runs, so short-lived allocations between samples may be missed.
+
+A step is slow when it spends more than 25 ms of CPU time. To change the threshold, declare
+`slow_handler_ms` in the plugin manifest's `[settings]` as
+`{ type = "int", optional = true, scope = "root" }`, then set it in `[plugins.<name>]` in
+`config.toml`. Editing only that setting updates the threshold on reload and keeps the counters.
+
+The daemon counts admitted execs, tracks active jobs and measures the longest completed job from
+admission. Nonzero exits, signals, launch failures and timeouts count as failures. When the runtime
+cancels a job, it removes the job from the active count and keeps it in the admission total.
+The daemon counts verb calls answered from memory as calls and counts fresh call-level refusals.
+Read `intent.ended` for the outcome of a try after admission.
+
+The daemon keeps the last ten handler errors in memory and returns them in status, oldest first.
+Each error has a timestamp in Unix milliseconds, a handler name, a message and any available Lua
+traceback. The daemon limits messages to 1 KiB and tracebacks to 4 KiB. Reloading changed plugin
+code or restarting the daemon resets the counters and history. A handoff starts them over too.
+
 #### Streaming a program's output
 
 `muster.spawn(argv, opts?)` starts a process and returns a handle immediately. It uses the same
@@ -1346,6 +1369,10 @@ Replaced by [`contracts.md`](contracts.md), sections 3.6 and 6.2.
 real state against a `Host` that refuses every intent, and reports what it registered: listeners,
 timers, actions, commands, with any error. It needs no daemon. `./dev` runs it over `plugins/`.
 
+It also warns when a direct `muster.exec` call inside an inline `muster.on` listener visibly
+omits `on_exit`. It reports the call's file and line. The runtime checks calls through helpers
+and options supplied at runtime when the listener runs.
+
 ### 15.2 `muster plugin test`
 
 `muster plugin test <dir>` runs each `tests/*.lua` file in a fresh `Runtime` with a `FakeClock`, an
@@ -1651,6 +1678,10 @@ other warnings do.
 | `plugin.timer.dropped` | warn | `key`, `attempts`, `error` |
 | `plugin.action` | info | `action`, `caller`, `pane`, `exit`, `took_ms` |
 | `plugin.command` | info | `command`, `pane`, `exit`, `took_ms` |
+| `plugin.slow_handler` | warn | `handler`, `at`, `cpu_us`, `slow_handler_ms` |
+| `plugin.exec.started` | info | `exec_id` |
+| `plugin.exec.ended` | info | `exec_id`, `duration_ms`, `ok`, `exit_code`, `signal`, `reason` when available |
+| `plugin.exec.timeout` | warn | `exec_id`, `duration_ms` |
 | `plugin.spawn.started` | info | `spawn_id` |
 | `plugin.spawn.stopped` | info | `spawn_id`, `reason` |
 | `plugin.spawn.exited` | info | `spawn_id`, `exit_code`, `signal`, `reason`, `error` when available |
@@ -1659,6 +1690,10 @@ other warnings do.
 | `plugin.store.corrupt`, `.write_failed` | warn | `path`, `error` |
 | `plugin.push.accepted`, `.refused` | info, warn | `pushed_by`, `plugins`, `bytes`, `reason` |
 | `plugin.print`, `plugin.<id>.<event>` | info or as called | What the plugin wrote. |
+
+An exec that times out produces both a timeout record and an ending with the same `exec_id`.
+Exec records describe the job's timing and result without recording its arguments, environment,
+input or output.
 
 A command's arguments and an action's `args` are not logged: a prompt given to a plugin's command
 is the kind of text the run log promises not to hold. `plugin.handler.*` is logged for the first failure

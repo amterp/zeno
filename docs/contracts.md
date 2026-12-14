@@ -1458,6 +1458,13 @@ daemon limits the time, bytes and number of processes it accepts. Reload, disabl
 handoff terminate active process groups and end their waiting calls. Exec results apply only to
 the plugin load that submitted them.
 
+The daemon reports each plugin's handler and CPU counts, sampled Lua memory peak, exec counts and
+duration, and intent calls and refusals through `muster plugin status`. A slow step exceeds
+`slow_handler_ms`, which defaults to 25 ms of thread CPU time. The daemon keeps the ten latest
+handler errors and their available tracebacks in the current load's memory. A code reload, restart
+or handoff starts the measurements over. The run log records slow handlers and exec starts,
+endings and timeouts. Arguments, process output and status tracebacks stay out of those records.
+
 `muster.spawn(argv, opts?)` starts a program using the daemon's login-shell environment. Its
 reader filters lines before Lua, coalesces matching output, and counts lines dropped to bound
 memory. A batch reports its stream and whether any delivered line was truncated. The reader
