@@ -23,10 +23,25 @@ UNSTARVED = (
     "stress.starved_cores = lambda: 1\n"
     "stress.in_background = lambda command: command\n"
 )
+# Told to stop once its suite is running a test, and before it has been handed the suite.
+STOPPED_WHILE_STARTING = """
+import os, signal, subprocess, time
+from pathlib import Path
+
+class Popen(subprocess.Popen):
+    def __init__(self, command, *arguments, **options):
+        super().__init__(command, *arguments, **options)
+        if any(str(word).endswith("run-tests.py") for word in command):
+            while not list(Path(".").glob("*.hanging")):
+                time.sleep(0.05)
+            os.kill(os.getpid(), signal.SIGTERM)
+
+subprocess.Popen = Popen
+"""
 
 
 @contextmanager
-def started(plan, *arguments):
+def started(plan, *arguments, before=""):
     """tools/stress.py under way in a directory of its own, which is gone afterwards."""
     with tempfile.TemporaryDirectory(prefix="muster-stress-") as directory:
         root = Path(directory)
@@ -35,7 +50,7 @@ def started(plan, *arguments):
         for name in ("cargo", *plan):
             (root / name).symlink_to(FIXTURE)
         process = subprocess.Popen(
-            [sys.executable, "-c", UNSTARVED + "stress.main()", *arguments],
+            [sys.executable, "-c", before + UNSTARVED + "stress.main()", *arguments],
             cwd=root,
             env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "PYTHONPATH": str(TOOLS),
                  "PYTHONDONTWRITEBYTECODE": "1", "FIXTURE_HANG_SECONDS": "120"},
@@ -85,22 +100,32 @@ def wait_until(what, ready):
         time.sleep(0.05)
 
 
+def is_free(lock):
+    """Whether no test holds the lock that one which hangs takes."""
+    with lock.open("a") as held:
+        try:
+            fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return False
+        return True
+
+
 def a_run_told_to_stop_leaves_no_test_running():
     with started({"suite": {"a": ["hang"]}}) as (process, root):
         lock = root / "group.lock"
-
-        def is_free():
-            with lock.open("a") as held:
-                try:
-                    fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
-                except BlockingIOError:
-                    return False
-                return True
-
-        wait_until("the test to hang", lambda: lock.exists() and not is_free())
+        wait_until("the test to hang", lambda: lock.exists() and not is_free(lock))
         process.terminate()
         process.wait(timeout=60)
-        wait_until("a test outlived the run that started it", is_free)
+        wait_until("a test outlived the run that started it", lambda: is_free(lock))
+
+
+def a_run_told_to_stop_while_a_round_starts_leaves_no_test_running():
+    with started({"suite": {"a": ["hang"]}}, before=STOPPED_WHILE_STARTING) as (process, root):
+        process.wait(timeout=60)
+        assert process.returncode == 128 + signal.SIGTERM, process.returncode
+        lock = root / "group.lock"
+        assert lock.exists(), "the test never ran"
+        wait_until("a test outlived the run that started it", lambda: is_free(lock))
 
 
 def a_run_killed_outright_leaves_no_burner():
@@ -130,6 +155,7 @@ CHECKS = [
     a_round_that_could_not_run_fails,
     a_round_with_no_failure_says_so,
     a_run_told_to_stop_leaves_no_test_running,
+    a_run_told_to_stop_while_a_round_starts_leaves_no_test_running,
     a_run_killed_outright_leaves_no_burner,
 ]
 

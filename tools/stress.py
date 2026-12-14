@@ -21,6 +21,7 @@ import subprocess
 import sys
 import time
 import uuid
+from contextlib import contextmanager
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -72,6 +73,39 @@ class Burners:
             process.wait()
 
 
+class Stopping:
+    """Leaves when told to stop, by an exception, so that what was started is ended on the way out."""
+
+    def __init__(self):
+        self.held = False
+        self.told = None
+
+    def listen(self):
+        for stopping in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+            signal.signal(stopping, self.stop)
+
+    def stop(self, signum, _frame):
+        if self.held:
+            self.told = signum
+        else:
+            sys.exit(128 + signum)
+
+    @contextmanager
+    def after(self):
+        """Keeps a stop waiting until the block is done. Blocking the signals instead would have
+        whatever the block starts inherit that, and never hear its own."""
+        self.held = True
+        try:
+            yield
+        finally:
+            self.held = False
+        if self.told is not None:
+            sys.exit(128 + self.told)
+
+
+STOPPING = Stopping()
+
+
 def run_round(number, rounds, run_id, jobs, arguments):
     """Runs the suite once, and returns the tests that failed and the waits that came close."""
     failed_tests, slow_waits, printed = (
@@ -84,15 +118,18 @@ def run_round(number, rounds, run_id, jobs, arguments):
     ]
     began = time.monotonic()
     with open(printed, "w") as output:
-        # Python would otherwise close the jobserver, which the suite's cargo needs.
-        suite = subprocess.Popen(in_background(command), stdout=output, stderr=subprocess.STDOUT,
-                                 close_fds=False)
+        suite = None
         try:
+            with STOPPING.after():
+                # Python would otherwise close the jobserver, which the suite's cargo needs.
+                suite = subprocess.Popen(in_background(command), stdout=output, stderr=subprocess.STDOUT,
+                                         close_fds=False)
             status = suite.wait()
         except BaseException:
             # Not subprocess.run, which would kill the suite before it could end its tests.
-            suite.terminate()
-            suite.wait()
+            if suite is not None:
+                suite.terminate()
+                suite.wait()
             raise
     failed = gate_report.records(failed_tests)
     if status != 0 and not failed:
@@ -123,9 +160,7 @@ def main():
     parsed = parser.parse_args()
     if parsed.rounds < 1:
         parser.error("--rounds takes a number from 1 up")
-    # So that everything it started ends with it, which takes an exception.
-    for stopping in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(stopping, lambda signum, _frame: sys.exit(128 + signum))
+    STOPPING.listen()
 
     GATE.mkdir(parents=True, exist_ok=True)
     cores = starved_cores()
