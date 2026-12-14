@@ -47,6 +47,7 @@ mod plugin_actions;
 mod presence;
 mod presentation;
 mod publish_order;
+mod quick_terminal;
 mod quitting;
 mod reading;
 mod remembered_names;

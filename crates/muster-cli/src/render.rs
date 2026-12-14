@@ -936,6 +936,17 @@ fn window_text(window: &Window, now_ms: i64, others: Others, drawn: bool, local:
         }
     }
 
+    if let Some(quick) = &window.quick_terminal {
+        if !lines.is_empty() {
+            lines.push(String::new());
+        }
+        let visibility = if quick.visible { "shown" } else { "hidden" };
+        lines.push(format!(
+            "Quick Terminal  {} ({}) on {}  {visibility}",
+            quick.callsign, quick.pane_id, quick.daemon_id,
+        ));
+    }
+
     // The machines, whether or not they are holding anything. A machine holding nothing is the
     // one worth seeing here: nothing above mentions it, and it is still attached and still
     // somewhere a pane can be made (`muster pane new --daemon <id>`).
@@ -2271,8 +2282,6 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
         }
     }
 
-    let daemons = machines_json(window, local);
-
     // A pane says which tab holds it by name rather than by place, so one read is enough to act
     // on it: `.panes[] | select(.pane == $MUSTER_PANE) | .tab` is how a pane finds its own tab,
     // and there is nothing in a pane's environment that says. The place is still in `tabs[]` for
@@ -2298,11 +2307,11 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
     let hidden: Vec<Value> =
         hidden_tabs(window).map(|tab| unplaced_tab_json(tab, &states, true)).collect();
 
-    json!({
+    let answer = json!({
         "name": window.name,
         "other_windows": other_windows,
         "hidden": hidden,
-        "daemons": daemons,
+        "daemons": machines_json(window, local),
         "keyboard": keyboard,
         // Which tab the window is on, named once rather than found by scanning
         // `tabs[].on_screen`, which says the same thing.
@@ -2331,7 +2340,23 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
         })).collect::<Vec<_>>(),
         "tabs": tabs_out,
         "panes": panes,
-    })
+    });
+    with_quick_terminal(answer, window.quick_terminal.as_deref())
+}
+
+fn with_quick_terminal(
+    mut answer: Value,
+    quick: Option<&muster_proto::QuickTerminalStatus>,
+) -> Value {
+    if let Some(quick) = quick {
+        answer["quick_terminal"] = json!({
+            "daemon": quick.daemon_id,
+            "pane": quick.pane_id,
+            "callsign": quick.callsign,
+            "visible": quick.visible,
+        });
+    }
+    answer
 }
 
 /// A tab's `layout` and `zoomed`: for the tab on screen always, and under `--layout` for every tab.
@@ -2638,6 +2663,28 @@ mod tests {
         assert_eq!(row.get("kind"), Some(&Value::Null));
         assert!(row.get("terminal").is_none());
         assert_eq!(pane_state(Some(&pane), None), "unknown");
+    }
+
+    #[test]
+    fn quick_terminal_has_its_own_window_entry() {
+        use muster_proto::Window;
+        use serde_json::json;
+
+        let quick = muster_proto::QuickTerminalStatus {
+            daemon_id: "local".to_string(),
+            pane_id: "p1".to_string(),
+            callsign: "otter".to_string(),
+            visible: false,
+        };
+        let window = Window { quick_terminal: Some(Box::new(quick)), ..Window::default() };
+        let json = window_json(&window, Others::None, &Local::default());
+        assert_eq!(
+            json["quick_terminal"],
+            json!({ "daemon": "local", "pane": "p1", "callsign": "otter", "visible": false }),
+        );
+        assert_eq!(json["tabs"], json!([]));
+        let text = window_text(&window, 0, Others::None, false, &Local::default());
+        assert_eq!(text, "Quick Terminal  otter (p1) on local  hidden");
     }
 
     #[test]

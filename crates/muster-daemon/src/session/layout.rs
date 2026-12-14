@@ -228,6 +228,14 @@ fn split_child(child: Option<&proto::Node>) -> Result<&proto::Node, String> {
 }
 
 impl Session {
+    fn quick_terminal_tab(&self, index: usize) -> bool {
+        matches!(&self.tabs[index].layout.root, Some(Node::Pane(pane)) if self.is_quick_terminal(pane))
+    }
+
+    pub(super) fn is_quick_terminal(&self, pane: &str) -> bool {
+        self.pane_index(pane).is_some_and(|index| self.panes[index].record.quick_terminal)
+    }
+
     /// Checks a placement against what is here. `moving` is the pane being placed, which a
     /// placement may not name as its own neighbour, and `parent` the pane it is a helper of.
     pub(super) fn target(
@@ -244,6 +252,9 @@ impl Session {
                 let index = self.tab_of(&beside.pane).ok_or_else(|| {
                     Reply::not_there(format!("no pane {} on this daemon", beside.pane))
                 })?;
+                if self.quick_terminal_tab(index) {
+                    return Err(Reply::refused("the quick terminal cannot hold another pane"));
+                }
                 if beside.pane == moving {
                     return Err(Reply::refused("a pane cannot be placed beside itself"));
                 }
@@ -359,6 +370,9 @@ impl Session {
             )));
         }
         if let Some(index) = self.tab_index(tab) {
+            if self.quick_terminal_tab(index) {
+                return Err(Reply::refused("the quick terminal cannot hold another pane"));
+            }
             let held = &self.tabs[index];
             if !complete && !held.layout.floating.is_empty() {
                 return Err(Reply::refused(
@@ -694,6 +708,9 @@ impl Session {
         let Some(index) = self.tab_of(&set.pane) else {
             return Reply::not_there(format!("no pane {} on this daemon", set.pane));
         };
+        if self.quick_terminal_tab(index) {
+            return Reply::refused("the quick terminal has its own panel");
+        }
         if set.tab.as_ref().is_some_and(|tab| *tab != self.tabs[index].name) {
             return Reply::refused("the pane has moved to another tab");
         }
@@ -785,6 +802,9 @@ impl Session {
         let Some(source) = self.tab_of(&moved.pane) else {
             return Reply::not_there(format!("no pane {} on this daemon", moved.pane));
         };
+        if self.quick_terminal_tab(source) {
+            return Reply::refused("the quick terminal stays in its own hidden tab");
+        }
         if matches!(
             moved.placement.as_ref().and_then(|placement| placement.r#where.as_ref()),
             Some(proto::placement::Where::Helpers(_))
@@ -915,6 +935,9 @@ impl Session {
         let Some(index) = self.tab_index(&set.tab) else {
             return Reply::not_there(format!("no tab {} on this daemon", set.tab));
         };
+        if !set.hidden && self.quick_terminal_tab(index) {
+            return Reply::refused("show the quick terminal with core.toggle_quick_terminal");
+        }
         if self.tabs[index].hidden && !set.hidden {
             if let Some(reply) = self.show_where_hidden_from(index) {
                 return reply;

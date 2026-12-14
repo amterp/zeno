@@ -253,6 +253,7 @@ pub enum Action {
     CanvasBack,
     CanvasForward,
     ToggleSidebar,
+    ToggleQuickTerminal,
     ReloadConfig,
     /// Opens a new SSH connection to the machine the keyboard's pane is on, or to the only SSH
     /// machine there is.
@@ -266,7 +267,7 @@ impl Action {
     /// Deliberately not alphabetical: a menu is read top to bottom, and the order here is what
     /// somebody scanning it expects - making something, then arranging it, then moving around
     /// it. A shell that sorted these would produce a menu nobody can find anything in.
-    pub const ALL: [Action; 89] = [
+    pub const ALL: [Action; 90] = [
         Action::NewWindow,
         Action::ReopenWindow,
         Action::CloseWindow,
@@ -351,6 +352,7 @@ impl Action {
         Action::CanvasBack,
         Action::CanvasForward,
         Action::ToggleSidebar,
+        Action::ToggleQuickTerminal,
         Action::ReloadConfig,
         Action::ReconnectSsh,
         Action::ShowShortcuts,
@@ -474,6 +476,7 @@ impl Action {
             Action::CanvasBack => "canvas_back",
             Action::CanvasForward => "canvas_forward",
             Action::ToggleSidebar => "toggle_sidebar",
+            Action::ToggleQuickTerminal => "toggle_quick_terminal",
             Action::ReloadConfig => "reload_config",
             Action::ReconnectSsh => "reconnect_ssh",
             Action::NewWindow => "new_window",
@@ -576,6 +579,7 @@ impl Action {
             Action::CanvasBack => "Canvas Back",
             Action::CanvasForward => "Canvas Forward",
             Action::ToggleSidebar => "Toggle Sidebar",
+            Action::ToggleQuickTerminal => "Toggle Quick Terminal",
             Action::ReloadConfig => "Reload Configuration",
             Action::ReconnectSsh => "Reconnect SSH",
             Action::ShowShortcuts => "Show Shortcuts",
@@ -682,6 +686,7 @@ impl Action {
                 | Action::UnzoomTab
                 | Action::EqualizePanes
                 | Action::ToggleSidebar
+                | Action::ToggleQuickTerminal
                 | Action::ReloadConfig
                 | Action::ReconnectSsh
                 | Action::CanvasFocusUrl
@@ -777,6 +782,7 @@ impl Action {
             | Action::RemovePaneFromZoom
             | Action::UnzoomTab
             | Action::ResetTerminal
+            | Action::ToggleQuickTerminal
             | Action::CanvasReload
             | Action::CanvasBack
             | Action::CanvasForward => None,

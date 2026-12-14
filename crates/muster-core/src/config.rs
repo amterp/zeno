@@ -39,10 +39,12 @@ use crate::telemetry::TelemetrySettings;
 
 mod file;
 mod links;
+mod quick_terminal;
 mod resume;
 mod schedules;
 mod theme;
 pub use file::{PackageConfig, Read, ReadError, Surroundings, read, read_packages, resolve_theme};
+pub use quick_terminal::QuickTerminal;
 pub use resume::{ResumeAction, ResumeFlag, ResumeRule, parse_resume_rules};
 pub use schedules::ConfigSchedule;
 pub use theme::{
@@ -63,6 +65,7 @@ pub struct Config {
     /// Which chord asks for which of Muster's own actions, with the file's answers over the
     /// defaults. A file that names none leaves every default in place.
     pub bindings: Bindings,
+    pub quick_terminal: QuickTerminal,
     /// What the file says about keystrokes on their way to a pane, which is a different
     /// question from which chord Muster keeps for itself.
     pub input: PaneInputSettings,
@@ -109,6 +112,12 @@ pub struct Config {
     /// The blocks that were refused on their own while the rest of the file applied, each in its
     /// defaults' place. Empty for a file that applies whole.
     pub refused_sections: Vec<RefusedSection>,
+}
+
+impl Config {
+    pub fn check_quick_terminal_hotkey(&self) -> Result<(), String> {
+        quick_terminal::check_hotkey(self)
+    }
 }
 
 /// A block of the file refused on its own, which is left at its defaults.
@@ -677,13 +686,14 @@ impl std::fmt::Display for Rgb {
 const DAEMON_KEYS: [&str; 5] = ["id", "socket", "host", "ssh_options", "color"];
 
 /// The keys the file itself may carry.
-const ROOT_KEYS: [&str; 37] = [
+const ROOT_KEYS: [&str; 38] = [
     "theme",
     "chrome",
     "daemon",
     "schedule",
     "links",
     "keymap",
+    "quick_terminal",
     "text",
     "option_as_alt",
     "resize_step",
@@ -788,6 +798,7 @@ pub fn parse_with_theme(
     load_theme: impl FnOnce(&str) -> Result<ThemeFile, String>,
 ) -> Result<Config, String> {
     let config = config_from_table(&parse_table(text)?, load_theme, crate::packages::read)?;
+    config.check_quick_terminal_hotkey()?;
     schedules::check_targets(&config)?;
     Ok(config)
 }
@@ -855,11 +866,13 @@ fn config_from_table(
             give_up_taken_defaults(&mut bindings, &BTreeSet::new(), &BTreeMap::new(), &text);
         (bindings, given_up)
     });
+    let quick_terminal = quick_terminal::read(root)?;
     Ok(Config {
         daemons,
         schedules: schedules::read(root)?,
         links: links::read(root)?,
         bindings,
+        quick_terminal,
         given_up,
         refused_sections,
         input: PaneInputSettings { option_as_alt: read_option_as_alt(root)?, text },

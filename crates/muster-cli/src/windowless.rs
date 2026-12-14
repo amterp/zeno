@@ -1918,8 +1918,10 @@ fn window_of(snapshot: &daemon_proto::Snapshot, socket: &Path) -> muster_proto::
     let machine = this_machine();
     let records: BTreeMap<&str, &daemon_proto::Pane> =
         snapshot.panes.iter().map(|pane| (pane.pane.as_str(), pane)).collect();
+    let quick = snapshot.panes.iter().find(|pane| pane.quick_terminal);
+    let backing_tab = quick.and_then(|pane| tab_holding(snapshot, &pane.pane));
     let (hidden, shown): (Vec<&daemon_proto::Tab>, Vec<&daemon_proto::Tab>) =
-        snapshot.tabs.iter().partition(|tab| tab.hidden);
+        snapshot.tabs.iter().filter(|tab| backing_tab != Some(*tab)).partition(|tab| tab.hidden);
     let roster_tab = |tab| roster_tab(tab, &machine, &records);
     let mut tabs: Vec<_> = shown.into_iter().map(roster_tab).collect();
     let mut hidden: Vec<_> = hidden.into_iter().map(roster_tab).collect();
@@ -1947,6 +1949,14 @@ fn window_of(snapshot: &daemon_proto::Snapshot, socket: &Path) -> muster_proto::
         .filter(|cwd| !cwd.is_empty())
         .collect();
     muster_proto::Window {
+        quick_terminal: quick.map(|pane| {
+            Box::new(muster_proto::QuickTerminalStatus {
+                daemon_id: machine.clone(),
+                pane_id: pane.pane.clone(),
+                callsign: pane.callsign.clone().unwrap_or_default(),
+                visible: false,
+            })
+        }),
         roster: Some(muster_proto::RosterChanged {
             tabs,
             hidden,

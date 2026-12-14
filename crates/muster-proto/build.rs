@@ -31,6 +31,8 @@ fn main() {
     // A window's view holds its whole split tree and tab metadata, and is only read on a
     // ReadWindow request; keeping it inline enlarges every Response returned by value.
     config.boxed("Window.view");
+    config.boxed("Window.quick_terminal");
+    config.boxed("RosterChanged.quick_terminal");
     // The same argument on the other side of the seam, and it bites harder there. Every event
     // is built by value, most of them are one pane's state change, and an agent transition is
     // supposed to cost that transition (`architecture.md`, fast is a feature). Appearance is

@@ -832,6 +832,10 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
     /// Asks, and says why not.
     fn submit(&self, intent: &BackendIntent) -> Result<Outcome, Refusal>;
 
+    fn ensure_quick_terminal(&self) -> Result<PaneId, Refusal> {
+        Err(Refusal::Declined("this backend does not hold a quick terminal".to_string()))
+    }
+
     /// Runs a plugin action on `pane`, for a person whose focused pane is `caller_pane`.
     fn run_plugin_action(
         &self,

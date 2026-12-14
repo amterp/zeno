@@ -198,6 +198,7 @@ pub(crate) struct WindowNow {
     pub grids: Vec<(DaemonId, PaneId, Grid)>,
     pub asking: Vec<crate::proto::AskingEntry>,
     pub groups: Vec<GroupMessage>,
+    pub quick_terminal: Option<crate::proto::QuickTerminalStatus>,
 }
 
 /// Another window, as this one can describe it.
@@ -318,7 +319,7 @@ pub(crate) fn window(window: WindowId, layout: bool) -> WindowNow {
     // must not be able to move the keyboard or open a region by asking, and anything that
     // needed reconciling has already published.
     // Text combines helpers across windows, so they need ranks from the same mirror snapshot.
-    let (view, roster, others, arranged_tree) = {
+    let (view, roster, others, arranged_tree, quick_terminal) = {
         let mirrors = session.mirrors();
         let view = session.view_with(window, &mirrors);
         let roster = session.roster_with(window, &view, &mirrors);
@@ -326,7 +327,9 @@ pub(crate) fn window(window: WindowId, layout: bool) -> WindowNow {
             view.tab.as_ref().filter(|_| !layout && !view.zoomed_panes.is_empty()).and_then(
                 |tab| session.arranged_with(window, tab, &mirrors, &session.attaching())?.tree,
             );
-        (view, roster, session.other_windows(window, &mirrors), arranged_tree)
+        let quick_terminal =
+            session.quick_terminal_status(|id| mirrors.get(id).map(|held| &**held));
+        (view, roster, session.other_windows(window, &mirrors), arranged_tree, quick_terminal)
     };
     let numbering = session.numbering(window, &roster);
 
@@ -416,6 +419,7 @@ pub(crate) fn window(window: WindowId, layout: bool) -> WindowNow {
         grids,
         asking,
         groups,
+        quick_terminal,
     }
 }
 

@@ -68,7 +68,8 @@ pub(crate) const CONVERSATION_VERSION: u32 = 4;
 pub(crate) const FLOATING_VERSION: u32 = 5;
 const WORK_HISTORY_VERSION: u32 = 6;
 const MULTI_PANE_ZOOM_VERSION: u32 = 7;
-pub(crate) const VERSION: u32 = MULTI_PANE_ZOOM_VERSION;
+const QUICK_TERMINAL_VERSION: u32 = 8;
+pub(crate) const VERSION: u32 = QUICK_TERMINAL_VERSION;
 
 /// How long after a change the state is written. Later changes do not push it back, so a pane
 /// retitling itself every second cannot put the write off forever.
@@ -125,7 +126,9 @@ pub(crate) struct State {
 
 impl State {
     pub(crate) fn version_for_contents(&self) -> u32 {
-        if self.tabs.iter().any(|tab| !tab.zoomed_panes.is_empty()) {
+        if self.panes.iter().any(|pane| pane.quick_terminal) {
+            QUICK_TERMINAL_VERSION
+        } else if self.tabs.iter().any(|tab| !tab.zoomed_panes.is_empty()) {
             MULTI_PANE_ZOOM_VERSION
         } else if self.has_work_history() {
             WORK_HISTORY_VERSION
@@ -380,6 +383,8 @@ fn is_zero(value: &u64) -> bool {
 pub(crate) struct Pane {
     #[serde(rename = "pane")]
     pub(crate) name: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub(crate) quick_terminal: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) label: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -641,6 +646,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Loaded {
 /// Holds a state to what this daemon could have written, so that restoring it cannot build a
 /// tab this daemon's requests could not.
 fn validate(state: &State) -> Result<(), String> {
+    validate_quick_terminal(state)?;
     if state.version < WORK_HISTORY_VERSION && state.has_work_history() {
         return Err(format!("work history requires state format {WORK_HISTORY_VERSION}"));
     }
@@ -721,6 +727,33 @@ fn validate(state: &State) -> Result<(), String> {
     }
     if state.settings.palette.as_ref().is_some_and(|palette| palette.entries.len() > 256) {
         return Err("the palette has more than 256 entries".to_string());
+    }
+    Ok(())
+}
+
+fn validate_quick_terminal(state: &State) -> Result<(), String> {
+    if state.closed_panes.iter().any(|closed| closed.pane.quick_terminal) {
+        return Err("a closed quick terminal cannot be reopened".to_string());
+    }
+    let mut marked = state.panes.iter().filter(|pane| pane.quick_terminal);
+    let Some(pane) = marked.next() else { return Ok(()) };
+    if state.version < QUICK_TERMINAL_VERSION {
+        return Err(format!("a quick terminal requires state format {QUICK_TERMINAL_VERSION}"));
+    }
+    if marked.next().is_some() {
+        return Err("more than one pane is marked as the quick terminal".to_string());
+    }
+    if pane.canvas.is_some()
+        || pane.conversation.is_some()
+        || pane.parent.is_some()
+        || !state.tabs.iter().any(|tab| {
+            tab.hidden
+                && tab.helpers_of.is_none()
+                && tab.layout.floating.is_empty()
+                && matches!(&tab.layout.root, Some(Node::Pane(id)) if id == &pane.name)
+        })
+    {
+        return Err("the quick terminal must be alone in a hidden terminal tab".to_string());
     }
     Ok(())
 }
@@ -1509,6 +1542,7 @@ mod tests {
     fn pane(name: &str) -> Pane {
         Pane {
             name: name.to_string(),
+            quick_terminal: false,
             label: None,
             color: None,
             label_from_session: false,
@@ -1737,7 +1771,7 @@ mod tests {
 
     /// Every fixture, and the settings it holds at something other than their defaults. Each
     /// setting is held by exactly one, the first written after it was added.
-    const FIXTURES: [(&str, &[&str]); 21] = [
+    const FIXTURES: [(&str, &[&str]); 22] = [
         ("state-v1.json", &["shell", "scrollback_bytes", "palette", "clipboard_write", "cursor"]),
         ("state-v1-scroll-multiplier.json", &["scroll_multiplier"]),
         ("state-v1-name-sessions.json", &["name_sessions"]),
@@ -1771,6 +1805,7 @@ mod tests {
         ("state-v6-persist-scrollback.json", &["persist_scrollback"]),
         ("state-v6-telemetry.json", &["telemetry"]),
         ("state-v7-multi-pane-zoom.json", &[]),
+        ("state-v8-quick-terminal.json", &[]),
     ];
 
     #[test]
@@ -1800,6 +1835,29 @@ mod tests {
         assert!(encoded.get("zoomed_panes").is_none());
     }
 
+    #[test]
+    fn the_quick_terminal_uses_version_eight_only_while_it_exists() {
+        let loaded = load(&fixture("state-v8-quick-terminal.json"));
+        let Loaded::State(mut state) = loaded else {
+            panic!("version 8 fixture does not load: {loaded:?}");
+        };
+        assert!(state.panes[0].quick_terminal);
+        assert_eq!(state.version_for_contents(), 8);
+
+        state.version = 7;
+        assert!(validate(&state).is_err());
+        state.version = 8;
+        state.tabs[0].hidden = false;
+        assert!(validate(&state).is_err());
+        state.tabs[0].hidden = true;
+        assert!(validate(&state).is_ok());
+
+        state.panes[0].quick_terminal = false;
+        assert_eq!(state.version_for_contents(), 1);
+        let encoded = serde_json::to_value(&state.panes[0]).unwrap();
+        assert!(encoded.get("quick_terminal").is_none());
+    }
+
     fn fixture(name: &str) -> PathBuf {
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
     }
@@ -1812,29 +1870,11 @@ mod tests {
         reason = "a setting added later compiles here, and takes its default as the file does"
     )]
     fn fixture_v1() -> State {
-        let grid = Grid { cols: 80, rows: 24, width_px: 800, height_px: 480 };
         let pane = |name: &str, label: Option<&str>| Pane {
-            name: name.to_string(),
             label: label.map(str::to_string),
-            color: None,
-            label_from_session: false,
             callsign: None,
-            cwd: PathBuf::from("/tmp"),
-            grid: Some(grid),
-            canvas: None,
-            conversation: None,
-            resume: None,
-            program_resume: None,
-            crash_resume: None,
-            quiet: false,
-            parent: None,
-            parent_closed: false,
-            quiet_before_orphaned: None,
-            plugin_settings: BTreeMap::new(),
-            kept_after_parent_closed: false,
-            hidden_from: None,
             context_generation: 0,
-            episodes: crate::episodes::Saved::default(),
+            ..pane(name)
         };
         let split = |axis, ratio, first: &str, second: &str| Node::Split {
             axis,

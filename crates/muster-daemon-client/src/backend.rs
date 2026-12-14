@@ -491,6 +491,23 @@ fn beside_at(pane: &PaneId, side: Side, ratio: Option<f32>) -> placement::Where 
 }
 
 impl BackendChannel for DaemonBackend {
+    fn ensure_quick_terminal(&self) -> Result<PaneId, Refusal> {
+        self.speaks_since(proto::version::QUICK_TERMINAL, "hold a quick terminal")?;
+        let request =
+            session_request::Request::EnsureQuickTerminal(session_request::EnsureQuickTerminal {
+                env: self.environment.clone().into_iter().collect(),
+            });
+        let answer =
+            self.ask(Service::Session(proto::SessionRequest { request: Some(request) }))?;
+        match answer.detail {
+            Some(answer::Detail::QuickTerminal(pane)) => Ok(PaneId::new(pane.pane)),
+            _ => Err(Refusal::Unanswered {
+                detail: "the daemon did not say which pane is the quick terminal".to_string(),
+                made: None,
+            }),
+        }
+    }
+
     #[expect(clippy::too_many_lines, reason = "one arm per intent, each a request")]
     fn submit(&self, intent: &BackendIntent) -> Result<Outcome, Refusal> {
         let done = Ok(Outcome::default());

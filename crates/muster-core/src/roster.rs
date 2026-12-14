@@ -38,6 +38,7 @@ use crate::spanning;
 /// Everything the attached daemons hold, in the order to show it.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct Roster {
+    pub quick_terminal: Option<RosterPane>,
     /// The window's tabs, in the order it walks them.
     pub tabs: Vec<RosterTab>,
 
@@ -670,7 +671,7 @@ impl Roster {
 
         number_tabs(&mut tabs);
 
-        Roster { tabs, machines, hidden }
+        Roster { tabs, machines, hidden, quick_terminal: None }
     }
 
     /// Every tab in the window, in the order the window steps through them.
@@ -834,6 +835,10 @@ fn hidden_tabs<'a>(
     for daemon in composition.daemons() {
         let Some(held) = mirror(&daemon.id) else { continue };
         for part in held.tabs().filter(|tab| tab.hidden) {
+            let panes = ordered_panes(held, &part.id);
+            if panes.iter().any(|pane| pane.quick_terminal) {
+                continue;
+            }
             let at = if let Some(at) = hidden.iter().position(|tab| tab.id == part.id) {
                 at
             } else {
@@ -855,34 +860,8 @@ fn hidden_tabs<'a>(
             };
             let tab = &mut hidden[at];
             tab.daemons.push(daemon.id.clone());
-            for pane in ordered_panes(held, &part.id) {
-                let label = pane_label(pane);
-                tab.panes.push(RosterPane {
-                    kind: roster_kind(pane),
-                    floating: None,
-                    key: PaneKey::new(&daemon.id, &pane.id),
-                    place: 0,
-                    place_in_tab: tab.panes.len() + 1,
-                    subtitle: pane_subtitle(pane, &label),
-                    label,
-                    given_name: given_name(pane.name.as_deref()),
-                    color: pane.color.clone(),
-                    name: pane_name(pane).map(str::to_string),
-                    callsign: pane_callsign(pane).map(str::to_string),
-                    beside_callsign: pane_beside_callsign(pane),
-                    directory: pane.cwd.clone(),
-                    on_screen: false,
-                    compactable: pane.compactable,
-                    clearable: pane.clearable,
-                    agent: detected_harness(pane),
-                    resumes_as: resumes_as(pane),
-                    quiet: pane.quiet,
-                    parent: pane.parent.clone(),
-                    under: None,
-                    helper_order: 0,
-                    helpers_open: false,
-                    zoom_selected: false,
-                });
+            for pane in panes {
+                tab.panes.push(unplaced_pane(&daemon.id, pane, tab.panes.len() + 1, false));
             }
         }
     }
@@ -890,6 +869,49 @@ fn hidden_tabs<'a>(
         tab.color = tab_color(tab.daemons.iter().filter_map(|daemon| mirror(daemon)?.tab(&tab.id)));
     }
     hidden
+}
+
+impl RosterPane {
+    pub fn quick_terminal(daemon: &DaemonId, pane: &Pane, visible: bool) -> RosterPane {
+        let mut row = unplaced_pane(daemon, pane, 0, visible);
+        row.label = "Quick Terminal".to_string();
+        row
+    }
+}
+
+fn unplaced_pane(
+    daemon: &DaemonId,
+    pane: &Pane,
+    place_in_tab: usize,
+    on_screen: bool,
+) -> RosterPane {
+    let label = pane_label(pane);
+    RosterPane {
+        kind: roster_kind(pane),
+        floating: None,
+        key: PaneKey::new(daemon, &pane.id),
+        place: 0,
+        place_in_tab,
+        subtitle: pane_subtitle(pane, &label),
+        label,
+        given_name: given_name(pane.name.as_deref()),
+        color: pane.color.clone(),
+        name: pane_name(pane).map(str::to_string),
+        callsign: pane_callsign(pane).map(str::to_string),
+        beside_callsign: pane_beside_callsign(pane),
+        directory: pane.cwd.clone(),
+        on_screen,
+        compactable: pane.compactable,
+        clearable: pane.clearable,
+        agent: detected_harness(pane),
+        resumes_as: resumes_as(pane),
+        quiet: pane.quiet,
+        parent: pane.parent.clone(),
+        under: None,
+        helper_order: 0,
+        helpers_open: false,
+        zoom_selected: false,
+    }
 }
 
 fn tab_color<'a>(parts: impl Iterator<Item = &'a crate::mirror::backend::Tab>) -> Option<String> {

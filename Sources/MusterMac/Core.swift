@@ -3026,6 +3026,8 @@ public enum Core {
     case .zoomPane: return "zoom_pane"
     case .zoomSelection: return "zoom_selection"
     case .toggleSidebar: return "toggle_sidebar"
+    case .setQuickTerminal: return "set_quick_terminal"
+    case .reportQuickTerminalHotkey: return "report_quick_terminal_hotkey"
     case .focusTabRelative: return "focus_tab_relative"
     case .focusRosterRelative: return "focus_roster_relative"
     case .focusPaneAt: return "focus_pane_at"
@@ -3162,6 +3164,8 @@ public enum Core {
     switch event.payload {
     case .configRead(let read):
       configRead?(read.watchedConfigPaths)
+    case .quickTerminalChanged, .quickTerminalSettings:
+      break
     case .paneTypeable(let typeable):
       info("pane.typeable", ["daemon": typeable.daemonID, "pane": typeable.paneID])
     case .paneStateChanged(let changed):

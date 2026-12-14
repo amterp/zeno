@@ -536,6 +536,7 @@ fn nested(ids: &[PaneId]) -> LayoutNode {
 fn agent_pane(id: &PaneId, tab: &TabId) -> Pane {
     Pane {
         id: id.clone(),
+        quick_terminal: false,
         kind: muster_core::mirror::backend::PaneKind::Terminal,
         tab: tab.clone(),
         agent_state: AgentState::Idle,

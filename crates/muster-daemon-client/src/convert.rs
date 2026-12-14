@@ -326,6 +326,7 @@ pub fn pane(record: proto::Pane) -> Pane {
             pid: unread.pid,
         }),
         quiet: record.quiet,
+        quick_terminal: record.quick_terminal,
         session: record.session,
         resume: record
             .resume

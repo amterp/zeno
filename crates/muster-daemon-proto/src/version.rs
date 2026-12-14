@@ -283,6 +283,9 @@ pub const CANVAS_SCRIPT_ERRORS: u32 = 23;
 /// name the machine that is too old.
 pub const URL_CANVASES: u32 = 23;
 
+/// A workstation daemon can find or start its dedicated hidden terminal.
+pub const QUICK_TERMINAL: u32 = 23;
+
 /// The refusal for asking `daemon` to do `what` when it greeted with `speaks`, which is older
 /// than `since`, the first minor that does it; nothing when it is not. A greeting that named no
 /// protocol is read as the oldest there is. `done` says what was therefore not done.

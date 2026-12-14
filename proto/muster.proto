@@ -157,6 +157,8 @@ message Request {
     ReportLinkRules report_link_rules = 251;
     ReportCanvasScriptErrors report_canvas_script_errors = 240;
     TerminalLinkClick terminal_link_click = 270;
+    SetQuickTerminal set_quick_terminal = 260;
+    ReportQuickTerminalHotkey report_quick_terminal_hotkey = 261;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -1419,6 +1421,15 @@ message ReloadConfig {}
 // is "the other one", and neither knows which it currently is. The core holds the answer, so
 // asking it to flip its own is one round trip fewer than asking it what it has first.
 message ToggleSidebar {}
+
+message SetQuickTerminal {
+  optional bool visible = 1;
+  optional uint64 presentation = 2;
+}
+
+message ReportQuickTerminalHotkey {
+  string problem = 1;
+}
 
 // Changes which tiles a tab is zoomed on.
 message ZoomPane {
@@ -3102,6 +3113,14 @@ message Window {
   repeated MessageGroup groups = 12;
   // The active tab's whole tree when zoom covers part of it and layouts was not requested.
   ViewTree arranged_tree = 13;
+  QuickTerminalStatus quick_terminal = 14;
+}
+
+message QuickTerminalStatus {
+  string daemon_id = 1;
+  string pane_id = 2;
+  string callsign = 3;
+  bool visible = 4;
 }
 
 // One tab's arrangement, as it is drawn when the tab is on screen.
@@ -4021,6 +4040,8 @@ message Event {
     CanvasStepRequested canvas_step_requested = 109;
     CanvasForwarded canvas_forwarded = 110;
     WindowFrameChanged window_frame_changed = 130;
+    QuickTerminalChanged quick_terminal_changed = 170;
+    QuickTerminalSettings quick_terminal_settings = 171;
   }
 
   // The window this event is for, by its name, or empty for one about the whole app: what the
@@ -4041,6 +4062,19 @@ message PluginActionsChanged {}
 message WindowFrameChanged {
   WindowRect frame = 1;
   bool full_screen = 2;
+}
+
+message QuickTerminalChanged {
+  uint64 presentation = 1;
+  bool visible = 2;
+  ViewMachine machine = 3;
+  ViewPane pane = 4;
+}
+
+message QuickTerminalSettings {
+  Binding global_hotkey = 1;
+  double height_fraction = 2;
+  bool hide_on_focus_loss = 3;
 }
 
 // Files and directories that can change the next config read. Sent after a startup or reload
@@ -4374,6 +4408,7 @@ message PresentationChanged {
 // machine would be a list that no longer describes the window beside it: which machine holds a
 // pane is on the pane, and a machine holding no panes at all is in `machines` below.
 message RosterChanged {
+  RosterPane quick_terminal = 6;
   // The window's tabs, in the order it walks them.
   repeated RosterTab tabs = 3;
 

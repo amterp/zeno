@@ -18,7 +18,7 @@ use muster_core::input::{Key, KeyAction, KeyEvent, Modifiers};
 use muster_core::markdown::Block;
 use muster_core::mirror::backend::{AgentFacts, SplitAxis};
 use muster_core::posting::Sent;
-use muster_core::roster::{Numbering, Roster, RosterTab, machine_color};
+use muster_core::roster::{Numbering, Roster, RosterPane, RosterTab, machine_color};
 
 use crate::proto;
 use crate::session::{DaemonHealth, PaneAgent};
@@ -306,6 +306,10 @@ pub(crate) fn roster(
             .collect(),
         tabs: roster.tabs.iter().map(|tab| roster_tab(tab, Some(numbering))).collect(),
         hidden: roster.hidden.iter().map(|tab| roster_tab(tab, None)).collect(),
+        quick_terminal: roster
+            .quick_terminal
+            .as_ref()
+            .map(|pane| Box::new(roster_pane(pane, 0, 0))),
     }
 }
 
@@ -342,36 +346,40 @@ fn roster_tab(tab: &RosterTab, numbering: Option<&Numbering>) -> proto::RosterTa
                     let chord = numbering.chord_on_pane(tab, pane);
                     (pressed(chord.tab), pressed(chord.pane))
                 });
-                proto::RosterPane {
-                    kind: roster_kind(&pane.kind),
-                    floating: pane.floating.map(float_placement),
-                    daemon_id: pane.key.daemon.to_string(),
-                    pane_id: pane.key.pane.to_string(),
-                    place: u32::try_from(pane.place).unwrap_or_default(),
-                    tab_press,
-                    pane_press,
-                    label: pane.label.clone(),
-                    on_screen: pane.on_screen,
-                    subtitle: pane.subtitle.clone().unwrap_or_default(),
-                    given_name: pane.given_name.clone().unwrap_or_default(),
-                    color: pane.color.clone().unwrap_or_default(),
-                    name: pane.name.clone().unwrap_or_default(),
-                    callsign: pane.callsign.clone().unwrap_or_default(),
-                    beside_callsign: pane.beside_callsign.clone(),
-                    directory: pane.directory.clone(),
-                    compactable: pane.compactable,
-                    clearable: pane.clearable,
-                    agent: pane.agent.clone().unwrap_or_default(),
-                    resumes_as: pane.resumes_as.clone().unwrap_or_default(),
-                    quiet: pane.quiet,
-                    parent: pane.parent.as_ref().map(ToString::to_string).unwrap_or_default(),
-                    under: pane.under.as_ref().map(ToString::to_string).unwrap_or_default(),
-                    helper_order: u32::try_from(pane.helper_order).unwrap_or_default(),
-                    helpers_open: pane.helpers_open,
-                    zoom_selected: pane.zoom_selected,
-                }
+                roster_pane(pane, tab_press, pane_press)
             })
             .collect(),
+    }
+}
+
+fn roster_pane(pane: &RosterPane, tab_press: u32, pane_press: u32) -> proto::RosterPane {
+    proto::RosterPane {
+        kind: roster_kind(&pane.kind),
+        floating: pane.floating.map(float_placement),
+        daemon_id: pane.key.daemon.to_string(),
+        pane_id: pane.key.pane.to_string(),
+        place: u32::try_from(pane.place).unwrap_or_default(),
+        tab_press,
+        pane_press,
+        label: pane.label.clone(),
+        on_screen: pane.on_screen,
+        subtitle: pane.subtitle.clone().unwrap_or_default(),
+        given_name: pane.given_name.clone().unwrap_or_default(),
+        color: pane.color.clone().unwrap_or_default(),
+        name: pane.name.clone().unwrap_or_default(),
+        callsign: pane.callsign.clone().unwrap_or_default(),
+        beside_callsign: pane.beside_callsign.clone(),
+        directory: pane.directory.clone(),
+        compactable: pane.compactable,
+        clearable: pane.clearable,
+        agent: pane.agent.clone().unwrap_or_default(),
+        resumes_as: pane.resumes_as.clone().unwrap_or_default(),
+        quiet: pane.quiet,
+        parent: pane.parent.as_ref().map(ToString::to_string).unwrap_or_default(),
+        under: pane.under.as_ref().map(ToString::to_string).unwrap_or_default(),
+        helper_order: u32::try_from(pane.helper_order).unwrap_or_default(),
+        helpers_open: pane.helpers_open,
+        zoom_selected: pane.zoom_selected,
     }
 }
 
@@ -417,7 +425,7 @@ fn pressed(place: Option<usize>) -> u32 {
     place.and_then(|place| u32::try_from(place).ok()).unwrap_or_default()
 }
 
-fn pane(pane: &ViewPane) -> proto::ViewPane {
+pub(crate) fn pane(pane: &ViewPane) -> proto::ViewPane {
     proto::ViewPane {
         canvas: pane.canvas.as_ref().map(canvas_info),
         conversation: pane.conversation.as_ref().map(conversation_target),

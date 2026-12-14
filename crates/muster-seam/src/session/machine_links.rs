@@ -558,7 +558,7 @@ fn remove_on(stream: &mut UnixStream, id: String) -> Result<(), String> {
     }
 }
 
-fn coordinator() -> Result<PathBuf, String> {
+pub(super) fn coordinator() -> Result<PathBuf, String> {
     let current = poison::lock(&CURRENT, "machine link configuration");
     current
         .plan

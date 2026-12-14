@@ -60,6 +60,7 @@ mod program_resume;
 mod program_status;
 mod prompts;
 mod pushed_plugins;
+mod quick_terminal;
 mod relay;
 mod reopen;
 mod restart;

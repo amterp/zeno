@@ -554,6 +554,7 @@ fn walked(roster: &Roster, start: &str, direction: TabStep) -> Vec<String> {
 /// third; the helpers in a tab of their own the list does not caption, and one pane hidden.
 fn list_roster() -> Roster {
     Roster {
+        quick_terminal: None,
         tabs: vec![
             list_tab("t1", 1, vec![list_pane("a", None, 0), list_pane("b", None, 0)]),
             list_tab("t2", 2, vec![list_pane("c", None, 0), list_pane("d", None, 0)]),

@@ -175,6 +175,7 @@ impl Pane {
 /// What a request asks, as `pane.read` or `session.subscribe`: the name a log gives it on both
 /// sides of the socket, so a line in the app and a line in the daemon about one request read
 /// alike. Nothing of what the request carries, which can be what somebody typed.
+#[expect(clippy::too_many_lines, reason = "one log name per request")]
 pub fn service_name(service: &request::Service) -> &'static str {
     use request::Service;
     match service {
@@ -199,6 +200,9 @@ pub fn service_name(service: &request::Service) -> &'static str {
             Some(session_request::Request::SetResumeAgents(_)) => "session.set_resume_agents",
             Some(session_request::Request::ReportPresence(_)) => "session.report_presence",
             Some(session_request::Request::Shown(_)) => "session.shown",
+            Some(session_request::Request::EnsureQuickTerminal(_)) => {
+                "session.ensure_quick_terminal"
+            }
             Some(session_request::Request::SetReopenClosed(_)) => "session.set_reopen_closed",
             Some(session_request::Request::SetPersistScrollback(_)) => {
                 "session.set_persist_scrollback"

@@ -325,8 +325,12 @@ fn after_the_window_holds_it(response: &[u8]) {
         return;
     };
     let pane = PaneId::new(&made.pane_id);
+    wait_until_held(&pane);
+}
+
+pub(crate) fn wait_until_held(pane: &PaneId) -> bool {
     let asked = Instant::now();
-    while session::daemon_holding(&pane).is_none() {
+    while session::daemon_holding(pane).is_none() {
         if asked.elapsed() >= TURNS_UP_WITHIN {
             log::warn(
                 "pane.made.unheard",
@@ -340,10 +344,11 @@ fn after_the_window_holds_it(response: &[u8]) {
                                 closed as soon as it was made",
                 },
             );
-            return;
+            return false;
         }
         std::thread::sleep(HEARD_OF_POLL);
     }
+    true
 }
 
 /// How long a pane a request made is given to reach this window before it is answered anyway.

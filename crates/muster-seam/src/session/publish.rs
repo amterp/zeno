@@ -265,6 +265,14 @@ impl Session {
         {
             pane.helpers_open = held.helpers_open.contains(&pane.key);
         }
+        if self.quick_terminal.settings.show_in_agent_list
+            && let Some((daemon, pane)) =
+                self.quick_terminal_record(|id| mirrors.get(id).map(|held| &**held))
+        {
+            let visible = self.quick_terminal.showing().is_some();
+            roster.quick_terminal =
+                Some(muster_core::roster::RosterPane::quick_terminal(&daemon, pane, visible));
+        }
         roster
     }
 
@@ -766,10 +774,11 @@ pub(super) fn publish(cause: &str) {
     // the two are settled together rather than left to drift. `noticed` is the panes that were
     // waiting to be noticed and have now been - re-announced below, after the shell has been
     // handed the arrangement they appear in.
-    let (published, noticed, focus, conversation_placements, zoom_writes) = {
+    let (published, noticed, focus, conversation_placements, zoom_writes, quick_terminal) = {
         let mut guard = poison::lock(&SESSION, "session");
         let session = &mut *guard;
         settle_windows(session);
+        let quick_terminal = session.quick_terminal_changed();
         // Only the windows that have opened: one not yet open has no shell window to draw in,
         // and a view sent there would be lost while `sent` recorded it as delivered.
         let (mut built, conversation_placements) = {
@@ -824,8 +833,9 @@ pub(super) fn publish(cause: &str) {
         // own: what it says is that a pane renders and swallows what is typed into it, and a pane
         // no region is drawing renders nothing - so a socket bound for one is owed no bridge until
         // a window shows it. A window behind another is still drawing its panes.
-        let shown: BTreeSet<PaneKey> =
+        let mut shown: BTreeSet<PaneKey> =
             built.iter().flat_map(|(_, view, ..)| view.showing().iter().cloned()).collect();
+        shown.extend(session.quick_terminal.showing().cloned());
         watchdog::showing(shown);
         // Here because this is the moment composition is settled, and because everything that
         // changes it ends up here - so nothing has to remember to save.
@@ -850,10 +860,13 @@ pub(super) fn publish(cause: &str) {
                 }
             })
             .collect();
-        (published, noticed, focus, conversation_placements, zoom_writes)
+        (published, noticed, focus, conversation_placements, zoom_writes, quick_terminal)
     };
 
     emit_views(published, cause);
+    if let Some(changed) = quick_terminal {
+        ffi::emit(&Event::new(event::Payload::QuickTerminalChanged(changed)));
+    }
     // A follow thread can publish immediately after sync. The shell needs the new leaves first.
     let conversations =
         conversation::sync(&mut poison::lock(&SESSION, "session"), conversation_placements);

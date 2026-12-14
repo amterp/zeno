@@ -188,6 +188,7 @@ impl<'a> Loader<'a> {
                 link.file = Some(source.to_path_buf());
             }
         }
+        config.check_quick_terminal_hotkey()?;
         schedules::check_targets(&config)?;
         if let Some(built_in) = self.around.built_in_plugins.filter(|plugins| plugins.is_dir()) {
             let installed =

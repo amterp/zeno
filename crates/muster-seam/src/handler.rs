@@ -165,6 +165,10 @@ fn handle(mut request: Request, origin: Origin) -> Response {
     let Some(payload) = request.payload else {
         return nothing_was_asked();
     };
+    if origin == Origin::Socket && matches!(payload, request::Payload::ReportQuickTerminalHotkey(_))
+    {
+        return Response::failure("only the shell reports quick terminal hotkey registration");
+    }
     if origin == Origin::Socket && matches!(payload, request::Payload::CanvasPage(_)) {
         return Response::failure("canvas pages are for the shell. Use `muster canvas read`");
     }
@@ -292,6 +296,9 @@ fn is_ok(response: &Response) -> bool {
 
 /// Whether a request is about the app rather than any one window, so it names none.
 fn about_the_whole_app(payload: &request::Payload) -> bool {
+    if let request::Payload::RunAction(action) = payload {
+        return action.action == "core.toggle_quick_terminal";
+    }
     matches!(
         payload,
         request::Payload::Startup(_)
@@ -305,6 +312,8 @@ fn about_the_whole_app(payload: &request::Payload) -> bool {
             | request::Payload::ReportFontFamily(_)
             | request::Payload::AttentionShown(_)
             | request::Payload::ReloadConfig(_)
+            | request::Payload::SetQuickTerminal(_)
+            | request::Payload::ReportQuickTerminalHotkey(_)
             | request::Payload::ReadDaemons(_)
             | request::Payload::Quitting(_)
             | request::Payload::BridgeExited(_)
@@ -511,6 +520,14 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         }
         request::Payload::ToggleSidebar(_) => {
             session::toggle_sidebar(window);
+            Response::ok()
+        }
+        request::Payload::SetQuickTerminal(asked) => match session::quick_terminal::set(&asked) {
+            Ok(()) => Response::ok(),
+            Err(why) => Response::failure(why),
+        },
+        request::Payload::ReportQuickTerminalHotkey(report) => {
+            session::quick_terminal::hotkey_problem(&report.problem);
             Response::ok()
         }
         request::Payload::AdjustFontSize(adjust) => adjust_font_size(window, &adjust.change),
@@ -3027,7 +3044,7 @@ pub(crate) fn run_for_program(
         let reason = format!("{action} is not one of Muster's own actions; nothing was run");
         return asked.answer(Ending::Refused, reason, String::new());
     }
-    if !session::has_open_window() {
+    if !session::has_open_window() && action != "core.toggle_quick_terminal" {
         let reason = format!("this Muster has no window open to run {action} in; nothing was run");
         return asked.answer(Ending::NoWindow, reason, String::new());
     }
@@ -3261,6 +3278,9 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
             ..proto::EqualizePanes::default()
         }),
         Action::ToggleSidebar => request::Payload::ToggleSidebar(proto::ToggleSidebar {}),
+        Action::ToggleQuickTerminal => {
+            request::Payload::SetQuickTerminal(proto::SetQuickTerminal::default())
+        }
         Action::ReloadConfig => request::Payload::ReloadConfig(proto::ReloadConfig {}),
         Action::CanvasFocusUrl
         | Action::CanvasReload
@@ -3486,6 +3506,7 @@ fn read_window(window: WindowId, layout: bool) -> Response {
             grids,
             asking: now.asking,
             groups: now.groups,
+            quick_terminal: now.quick_terminal.map(Box::new),
         })),
     }
 }
@@ -4766,6 +4787,7 @@ fn apply_config(path: &str) {
     session::ssh_latency::set(config.ssh_latency);
     session::set_open_urls(config.open_urls);
     session::set_canvas_policy(config.canvas_policy);
+    session::quick_terminal::configure(config.quick_terminal);
     // Before following, so each daemon is told these the moment it is reached. Set after, a
     // pane opened in that moment would run last launch's shell.
     session::set_daemon_settings(daemon_settings(&config, path), config.links.clone());
@@ -4931,6 +4953,10 @@ fn read_config(path: &str, reading: Reading) -> Option<config::Config> {
             } else {
                 keep_refused_sections(&mut config, path, reading);
                 reading.failed(usage::ErrorCode::Invalid);
+                if let Err(conflict) = config.check_quick_terminal_hotkey() {
+                    session::problems::raise_problem(CONFIG_PROBLEM, Severity::Error, &conflict);
+                    return None;
+                }
             }
             for given_up in &config.given_up {
                 let taken_by = match given_up.taken_by {
@@ -5107,6 +5133,7 @@ fn reload_config() -> Response {
     if session::set_canvas_policy(config.canvas_policy) {
         session::refetch_policy_canvases();
     }
+    session::quick_terminal::configure(config.quick_terminal);
     // Recorded even though it is not acted on, so the next reload compares against this file
     // rather than reporting the same unapplied change forever.
     session::startup::set_configured_daemons(&config.daemons);

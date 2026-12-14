@@ -319,6 +319,7 @@ pub(super) fn saved_pane(pane: &Pane, keep_post_history: bool) -> persist::Pane 
     }
     persist::Pane {
         name: pane.record.pane.clone(),
+        quick_terminal: pane.record.quick_terminal,
         label: pane.record.name.clone(),
         color: pane.record.color.clone(),
         label_from_session: pane.record.name_from_session,
@@ -826,6 +827,7 @@ impl Session {
         let shown_resume = resume.as_ref().or(crash_resume.as_ref());
         let record = proto::Pane {
             pane: name.clone(),
+            quick_terminal: saved.quick_terminal,
             name: saved.label,
             color: saved.color,
             name_from_session: saved.label_from_session,

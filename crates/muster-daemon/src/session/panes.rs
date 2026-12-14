@@ -6,6 +6,7 @@ use std::sync::{Arc, RwLockWriteGuard};
 use muster_core::color::parse_color;
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
+use muster_core::names::{Mint, Minter};
 use muster_core::telemetry::event::PaneEvent;
 use muster_daemon_proto::{self as proto, compaction as thresholds};
 use muster_verbs::{Expect, GuardWord};
@@ -60,6 +61,7 @@ pub(crate) struct Starting {
     pub(super) callsign: String,
     pub(super) command: Option<String>,
     pub(super) quiet: bool,
+    pub(super) quick_terminal: bool,
     pub(super) parent: Option<String>,
     pub(super) target: Target,
     pub(super) grid: Grid,
@@ -290,6 +292,42 @@ impl Session {
         }
     }
 
+    pub(super) fn ensure_quick_terminal(
+        &mut self,
+        ensure: session_request::EnsureQuickTerminal,
+    ) -> Handled {
+        if let Some(why) = self.unavailable() {
+            return Handled::Reply(Reply::refused(why));
+        }
+        if self.restoring {
+            return Handled::Reply(Reply::refused("the daemon is still restoring its panes"));
+        }
+        if let Some(held) = self.panes.iter().find(|pane| pane.record.quick_terminal) {
+            return Handled::Reply(quick_terminal_answer(held.record.pane.clone()));
+        }
+        if self.starting_quick_terminal {
+            return Handled::Reply(Reply::refused("the quick terminal is already starting"));
+        }
+        let mut mint = Minter::new(Mint::Drawn);
+        let create = pane_request::Create {
+            pane: mint.pane().to_string(),
+            placement: Some(proto::Placement {
+                r#where: Some(proto::making::new_tab(mint.tab().to_string(), true)),
+            }),
+            quiet: true,
+            env: ensure.env,
+            ..pane_request::Create::default()
+        };
+        match self.prepare(create) {
+            Ok(mut starting) => {
+                self.starting_quick_terminal = true;
+                starting.quick_terminal = true;
+                Handled::Start(Box::new(starting))
+            }
+            Err(reply) => Handled::Reply(reply),
+        }
+    }
+
     /// The size for a pane made beside nothing: its parent's, or else that of the terminal pane
     /// resized most recently, which is the nearest thing to the size of a window. A pane nobody
     /// shows is never resized, and one left at 80x24 has its agent redraw in full far more often
@@ -325,6 +363,9 @@ impl Session {
             valid_name("parent", parent).map_err(Reply::refused)?;
             if *parent == create.pane {
                 return Err(Reply::refused("a pane cannot be its own helper"));
+            }
+            if self.is_quick_terminal(parent) {
+                return Err(Reply::refused("the quick terminal cannot have helpers"));
             }
         }
         let target = self.target(create.placement, &create.pane, parent.as_deref())?;
@@ -364,6 +405,7 @@ impl Session {
             callsign,
             command: create.command,
             quiet: create.quiet,
+            quick_terminal: false,
             parent,
             target,
             grid,
@@ -684,6 +726,9 @@ impl Session {
     /// Finishes a create once its process has started, or failed to. The names it reserved are
     /// released either way, and a pane whose place went away while it started is ended again.
     pub(crate) fn started(&mut self, mut starting: Starting, started: Started) -> Reply {
+        if starting.quick_terminal {
+            self.starting_quick_terminal = false;
+        }
         self.release_pane(&starting.pane, &starting.target);
         let reopening = starting.reopening.take();
         // A reopen that does not come to a pane leaves the pane to be reopened again.
@@ -716,6 +761,7 @@ impl Session {
             directory: starting.cwd.display().to_string(),
             command: starting.command,
             quiet: starting.quiet,
+            quick_terminal: starting.quick_terminal,
             parent: starting.parent,
             // It starts with no agent in it, which this daemon sees, and which detection's first
             // look reports as the process's word. Said now, so the pane's announcement already
@@ -734,6 +780,9 @@ impl Session {
             self.record_pane(&starting.pane, PaneEvent::Created);
             if let Some(prompt) = starting.prompt {
                 self.hold_first_prompt(&starting.pane, prompt);
+            }
+            if starting.quick_terminal {
+                return quick_terminal_answer(starting.pane);
             }
             return Reply { detail: Some(Box::new(Detail::Created(created))), ..Reply::done() };
         };
@@ -1287,5 +1336,12 @@ impl Session {
                     || self.callsigns_elsewhere.iter().any(|held| held == word)
             },
         )
+    }
+}
+
+fn quick_terminal_answer(pane: String) -> Reply {
+    Reply {
+        detail: Some(Box::new(Detail::QuickTerminal(proto::QuickTerminalPane { pane }))),
+        ..Reply::done()
     }
 }

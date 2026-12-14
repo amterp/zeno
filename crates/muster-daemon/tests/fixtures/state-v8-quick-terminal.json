@@ -1,0 +1,29 @@
+{
+  "version": 8,
+  "daemon": "0.33.1",
+  "settings": {},
+  "tabs": [
+    {
+      "tab": "t1",
+      "label": {},
+      "root": {
+        "pane": "p1"
+      },
+      "hidden": true
+    }
+  ],
+  "panes": [
+    {
+      "pane": "p1",
+      "quick_terminal": true,
+      "word": "otter",
+      "cwd": "/tmp",
+      "grid": {
+        "cols": 80,
+        "rows": 24,
+        "width_px": 800,
+        "height_px": 480
+      }
+    }
+  ]
+}

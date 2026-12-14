@@ -296,6 +296,7 @@ impl Shared {
                     reports,
                     host: effects::host_name(),
                     reserved: HashSet::new(),
+                    starting_quick_terminal: false,
                     naming: HashMap::new(),
                     released: VecDeque::new(),
                     callsigns_elsewhere: Vec::new(),
@@ -560,6 +561,7 @@ pub(crate) struct Session {
     /// Pane and tab names a create has claimed while its process starts, so a second create
     /// cannot claim them too.
     reserved: HashSet<String>,
+    starting_quick_terminal: bool,
     /// Pane names a create or a restore has claimed while its process starts, and the pane each
     /// is for, so that no other pane can be called the same meanwhile.
     naming: HashMap<String, String>,
@@ -811,6 +813,7 @@ impl Session {
         self.seq
     }
 
+    #[expect(clippy::too_many_lines, reason = "one arm per request under the session lock")]
     pub(crate) fn handle(&mut self, service: Service, asker: &Outbox) -> Handled {
         use session_request::Request as S;
         use tab_request::Request as T;
@@ -839,6 +842,7 @@ impl Session {
                     Err(why) => Reply::refused(why),
                 },
                 S::Shown(shown) => self.shown(shown),
+                S::EnsureQuickTerminal(ensure) => return self.ensure_quick_terminal(ensure),
                 S::SetShell(set) => self.set_shell(set),
                 S::SetScrollback(set) => self.set_scrollback(set),
                 S::SetPalette(set) => self.set_palette(set),

@@ -48,6 +48,7 @@ use crate::{command, ffi, watchdog};
 pub(crate) mod attaching;
 mod attention;
 pub(crate) mod banners;
+pub(crate) mod quick_terminal;
 
 pub(crate) use attention::{
     DaemonHealth, PaneAgent, agents, answer_as_human, answered_as_human, ask_as_human,
@@ -311,6 +312,7 @@ pub(crate) struct Session {
     backends: BTreeMap<DaemonId, Backend>,
     link_rules: Vec<muster_core::link_rules::ConfigLinkRule>,
     link_rules_candidate: Option<crate::proto::TerminalLinkRules>,
+    quick_terminal: quick_terminal::QuickTerminal,
     tab_color_generation: u64,
     pending_tab_metadata: spanning_tabs::PendingTabMetadata,
 
@@ -776,7 +778,9 @@ impl Session {
         let attached = self.panes.entry(daemon.clone()).or_default();
         attached.retain(|pane, _| {
             let held = mirror.pane(pane);
-            if held.is_some_and(|held| mirror.tab(&held.tab).is_some_and(|tab| tab.hidden)) {
+            if held.is_some_and(|held| {
+                !held.quick_terminal && mirror.tab(&held.tab).is_some_and(|tab| tab.hidden)
+            }) {
                 watchdog::hidden(&PaneKey::new(daemon, pane));
             }
             let held = held.is_some();

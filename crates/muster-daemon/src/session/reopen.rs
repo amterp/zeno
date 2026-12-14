@@ -198,6 +198,7 @@ impl Session {
             callsign,
             command: resume.as_ref().map(|resume| resume.command.join(" ")),
             quiet: saved.quiet,
+            quick_terminal: false,
             parent: saved.parent.clone(),
             target,
             grid: saved.grid.expect("the state file checked this terminal's grid"),
@@ -504,6 +505,9 @@ impl Session {
         }
         let (Some(index), Some(tab)) = (self.pane_index(pane), self.tab_of(pane)) else { return };
         let (held, tab) = (&self.panes[index], &self.tabs[tab]);
+        if held.record.quick_terminal {
+            return;
+        }
         let closed_at_ms = clock::now_ms();
         let mut saved = saved_pane(held, true);
         saved.program_resume =

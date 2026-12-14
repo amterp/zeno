@@ -1,0 +1,28 @@
+id = "quick-terminal-slot"
+question = "Where does the quick terminal live, and how does a user enable its global shortcut?"
+tags = ["daemon", "panes", "config", "shell"]
+paths = ["crates/muster-daemon/src/session/panes.rs", "crates/muster-daemon/src/persist.rs", "crates/muster-core/src/config/quick_terminal.rs", "crates/muster-seam/src/session/quick_terminal.rs", "docs/configuration.md"]
+
+[[revisions]]
+id = "ssaerfwe"
+date = 2026-12-14
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The workstation daemon keeps one terminal pane alone in its own hidden tab. Its pane record carries
+a durable `quick_terminal` marker. The macOS app presents that pane in a panel outside the workspace
+and starts with the panel hidden. Closing the shell frees the slot. A later show creates a fresh pane.
+The `[quick_terminal]` table in `config.toml` reloads live. It sets `global_hotkey`, which is unset
+by default, `height_fraction`, `hide_on_focus_loss`, and `show_in_agent_list`, which defaults to
+false. The global chord invokes the same `core.toggle_quick_terminal` action as the omni bar and CLI.
+'''
+why = '''
+A hidden tab already preserves a terminal across app quits, daemon handoff, and cold restart.
+A separate marker keeps this pane out of workspace placement and distinguishes it from ordinary
+hidden panes without reserving a name a person could reuse. The dedicated settings table keeps a
+regular foreground keymap entry from taking a system-wide key. The app owns presentation because
+the panel has no workspace tab, frame, or focus to restore.
+'''
+review = "Review the marker and configuration names chosen for the approved quick terminal."

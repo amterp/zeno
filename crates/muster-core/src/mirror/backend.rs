@@ -71,6 +71,7 @@ id_type!(
 #[expect(clippy::struct_excessive_bools, reason = "the daemon's record, one fact each")]
 pub struct Pane {
     pub id: PaneId,
+    pub quick_terminal: bool,
     pub kind: PaneKind<crate::canvas::CanvasMetadata>,
     /// The tab whose tree holds this pane. The daemon's record does not carry it, so the
     /// mirror sets it from the tab trees it holds, and whatever a backend passes is replaced.

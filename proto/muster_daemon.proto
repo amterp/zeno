@@ -262,6 +262,7 @@ message SessionRequest {
     ReportCanvasScriptErrors report_canvas_script_errors = 175;
     // Since 1.23. What this workstation's windows hold. Refused by a daemon that keeps none.
     WorkspaceRequest workspace = 135;
+    EnsureQuickTerminal ensure_quick_terminal = 195;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -270,6 +271,10 @@ message SessionRequest {
 
   // Answered with Plugins.
   message ListPlugins {}
+
+  message EnsureQuickTerminal {
+    map<string, string> env = 1;
+  }
 
   // Answered with PluginReport, or NOT_THERE when the daemon has no plugin of that name.
   message PluginStatus {
@@ -2359,7 +2364,12 @@ message Answer {
     // Since 1.23. The workspace after a WorkspaceRequest, or as it stands when one was refused
     // for its base_rev.
     WorkspaceSnapshot workspace = 85;
+    QuickTerminalPane quick_terminal = 120;
   }
+}
+
+message QuickTerminalPane {
+  string pane = 1;
 }
 
 // Returned by `PaneRequest.Delegate`. Never logged by the daemon.
@@ -3714,6 +3724,7 @@ message Pane {
   // other than 0 or 130 (interrupted) and Muster's own restart did not end it. Cleared when an
   // agent starts in the pane or somebody types into it.
   PaneCrash crash = 58;
+  bool quick_terminal = 59;
 }
 
 // Since 1.22. An agent that ended abnormally, as its shell reported it.
