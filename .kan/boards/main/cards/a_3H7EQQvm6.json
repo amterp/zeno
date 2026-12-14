@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "small-gaps-in-canvas",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797238799688,
+  "creator": "Alexander Terp",
+  "description": "From building a_3GeyK6y4H, each a defect: (1) a \u003cscript src\u003e that fails to load is not collected; (2) under offline, a script that fails inside the document.write() that reopens the document can be missed.",
+  "id": "a_3H7EQQvm6",
+  "position": "b6S",
+  "provenance": "agent-approved",
+  "title": "Small gaps in canvas script errors",
+  "type": "bug",
+  "updated_at_millis": 1797238799688,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797238799688}
+  ]
+}

@@ -69,6 +69,12 @@
       "body": "2026-12-14: ContextMenuTests/aTabsMenu was a race in the test, fixed on main: it waited for the two tab creation requests and then asserted the close request, which is sent after them. Also seen once each today and passing alone: muster-daemon handoff::an_old_daemons_post_commit_warnings_reach_the_log_after_a_successful_handoff; muster-daemon-client remote::tests::a_remote_daemon_that_finds_the_lock_held_by_an_exiting_daemon_retries. seam agent_states::focusing_the_window_clears_a_finished_shell_command_without_typing is now at six sightings in one day and is the next to fix.",
       "author": "Alexander Terp",
       "created_at_millis": 1797235812311
+    },
+    {
+      "id": "c_3H7EQqGUU",
+      "body": "2026-12-14: also seen once and passing alone: muster-daemon canvas::a_post_addressed_to_a_canvas_is_refused.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797238799845
     }
   ],
   "created_at_millis": 1797194204754,
@@ -79,7 +85,7 @@
   "provenance": "agent-approved",
   "title": "🎲 Four daemon tests failed once under four workers' load and passed alone",
   "type": "bug",
-  "updated_at_millis": 1797235812311,
+  "updated_at_millis": 1797238799845,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797194204754}
   ]

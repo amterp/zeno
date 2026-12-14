@@ -6,7 +6,7 @@
     "shell",
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3GeyKizGN",
@@ -19,23 +19,30 @@
       "body": "Approved in 2026-12-13 triage.",
       "author": "Alexander Terp",
       "created_at_millis": 1797189664356
+    },
+    {
+      "id": "c_3H7EK4nof",
+      "body": "2026-12-14: landed on main (two commits, tip ea003a88b): an HTML canvas page's script errors are collected in the web view, shown in a dismissible banner above the page, kept in memory by the daemon that owns the canvas, and printed by muster canvas read --json as script_errors: null when no window has drawn that revision or scripts are off, [] when the page loaded clean, else a list of kind (parse, exception, rejection), message, line, column and source, cut at 20. open and write print nothing new: check with read --json after a write. Reviewed by Claude opus, four P2s: two fixed, one wrong as stated that led to a real fix, one declined. Changed-files check green on main; the Linux tier passed on the branch. Measured in WebKit: a built-in throwing at a script's top level arrives as Script error. with line 0; a script the page adds itself that does not parse is reported as an exception. Three existing canvas user scripts threw when WebKit re-ran them on document.open() and are now safe to run twice. Not in the public API or Lua. The fix commit was not reviewed again.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797238795640
     }
   ],
   "created_at_millis": 1797171448903,
   "creator": "Alexander Terp",
   "description": "When an interactive HTML document written via `muster canvas write` had an inline `\u003cscript\u003e` SyntaxError, `muster canvas write` exited 0 with no warning and the canvas rendered an empty shell with no error shown to the user or readable by the agent.\n\nCapture inline script parse/runtime errors (e.g. `window.onerror` / `unhandledrejection` in the canvas web view), show a compact error banner in the canvas pane, and expose script errors to the CLI (on `open`/`write` or via `muster canvas read --json`). From tooling feedback a_3FXYMzee9.",
   "id": "a_3GeyK6y4H",
-  "position": "Zl",
+  "position": "ZE",
   "provenance": "approved",
   "related": [
     "a_3B9icfZxm"
   ],
   "title": "Surface HTML canvas inline script parse and runtime errors in the pane and CLI",
   "type": "enhancement",
-  "updated_at_millis": 1797232246715,
+  "updated_at_millis": 1797238796132,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797171448903},
     {"field":"column","value":"backlog-hi","at":1797189664174},
-    {"field":"column","value":"in-progress","at":1797232246715}
+    {"field":"column","value":"in-progress","at":1797232246715},
+    {"field":"column","value":"review","at":1797238796132}
   ]
 }
