@@ -1463,14 +1463,16 @@ reader filters lines before Lua, coalesces matching output, and counts lines dro
 memory. A batch reports its stream and whether any delivered line was truncated. The reader
 finishes output before calling `on_exit`. `[plugins].max_spawns` sets the per-plugin admission
 limit, separate from exec's slots. A stop, unload, global runtime-limit change or handoff
-terminates the group and suppresses later callbacks. An ordinary settings edit preserves active
-spawns when the plugin code stays the same.
+terminates the group and suppresses later callbacks. If a handoff fails, the old daemon calls
+the stopped spawns' exit handlers with `reason = "handoff"` when it resumes. An ordinary settings
+edit preserves active spawns and PID watches when the plugin code stays the same.
 
 `muster.proc.watch_pid(pid, opts)` records the OS process start time as Unix nanoseconds and
 watches for exit. The daemon checks an optional `expected_start_time_ns` and reports `gone` or
 `pid_reused` immediately to the callback. The handle can stop the watch without affecting the
 process. The daemon uses native exit notifications on macOS and Linux, with a start-time check
-on each fallback probe when Linux lacks pidfds.
+on each fallback probe when Linux lacks pidfds. After a refused handoff, the old daemon resumes
+the PID watches it held and delivers any exits that arrived while it was quiesced.
 
 `muster.fs.read`, `muster.fs.write` and `muster.fs.stat` operate on that daemon's files and expand
 a leading `~/`. A read or write is capped at 4 MiB. Write replaces a regular file atomically by

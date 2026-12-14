@@ -69,11 +69,12 @@ pub struct SpawnBatch {
     pub truncated: bool,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SpawnExit {
     pub exit_code: Option<i32>,
     pub signal: Option<i32>,
     pub reason: Option<&'static str>,
+    pub error: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

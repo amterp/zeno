@@ -923,9 +923,8 @@ them: a plugin that needs more than the default is worth hearing about. A change
 every plugin again, with its store.
 
 `[plugins].max_spawns` limits active `muster.spawn` children per plugin on each daemon. The
-default is 32. Zero refuses all new spawns. Changing this limit starts teardown of active
-spawns. Each keeps its slot until the daemon reaps its child. A save that changes only a
-plugin's own settings keeps its children running.
+default is 32. Zero refuses all new spawns. Changing this limit reloads plugins and stops their
+old spawns. An ordinary settings edit keeps a plugin's children running.
 
 The built-in `stalls` plugin reads these durations at the root, under `[plugins.stalls]`. The
 group's home uses them for every member, including members on linked daemons.

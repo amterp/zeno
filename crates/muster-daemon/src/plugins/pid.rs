@@ -17,6 +17,7 @@ use crate::clock;
 mod os;
 
 const PROC_CHECK_INTERVAL: Duration = Duration::from_millis(500);
+const MAX_PID_WATCHES: usize = 256;
 
 pub(super) struct PidWatches {
     state: Arc<Mutex<State>>,
@@ -72,6 +73,9 @@ impl PidWatches {
         let before = WatchingPid::observed(request, os::start_time_ns(request.pid)?);
         if before.immediate_exit.is_some() {
             return Ok(self.immediate(id, before));
+        }
+        if poison::lock(&self.state, "plugin.pid_watch").watches.len() >= MAX_PID_WATCHES {
+            return Err(IoFailure::new("watch_limit"));
         }
         let start_time_ns = before.info.start_time_ns.expect("a live PID has a start time");
         let descriptor = match os::register(request.pid) {

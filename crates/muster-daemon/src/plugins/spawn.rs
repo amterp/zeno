@@ -81,9 +81,19 @@ impl Spawns {
         environment: Arc<Environment>,
     ) -> Result<(), IoFailure> {
         let mut state = poison::lock(&self.state, "plugin.spawn");
-        if state.jobs.values().filter(|job| &job.plugin == plugin).count()
-            >= state.max_spawns as usize
-        {
+        let (active, stopping) = state.jobs.values().filter(|job| &job.plugin == plugin).fold(
+            (0, 0),
+            |(active, stopping), job| {
+                if job.cancelled.load(Ordering::Acquire) {
+                    (active, stopping + 1)
+                } else {
+                    (active + 1, stopping)
+                }
+            },
+        );
+        let limit = state.max_spawns as usize;
+        let stopping_limit = limit.max(DEFAULT_MAX_SPAWNS as usize);
+        if active >= limit || active + stopping >= limit + stopping_limit {
             return Err(IoFailure::new("spawn_limit"));
         }
 
@@ -120,9 +130,8 @@ impl Spawns {
         }
     }
 
-    pub(super) fn set_limit(&self, max_spawns: u32) -> bool {
-        let mut state = poison::lock(&self.state, "plugin.spawn");
-        std::mem::replace(&mut state.max_spawns, max_spawns) != max_spawns
+    pub(super) fn set_limit(&self, max_spawns: u32) {
+        poison::lock(&self.state, "plugin.spawn").max_spawns = max_spawns;
     }
 
     pub(super) fn take(&self, id: ProcessId) -> Vec<ProcessEvent> {
@@ -267,8 +276,11 @@ impl Reader {
         let now = clock::machine_now().saturating_duration_since(self.started);
         let batches = pending.output.take_ready(now, true);
         pending.batches.extend(batches);
-        pending.exit =
-            Some(exit.unwrap_or(SpawnExit { reason: Some("error"), ..SpawnExit::default() }));
+        pending.exit = Some(exit.unwrap_or_else(|error| SpawnExit {
+            reason: Some("error"),
+            error: Some(error.to_string()),
+            ..SpawnExit::default()
+        }));
         self.notify(&mut pending);
     }
 
@@ -281,5 +293,5 @@ impl Reader {
 }
 
 fn result(status: ExitStatus, reason: Option<&'static str>) -> SpawnExit {
-    SpawnExit { exit_code: status.code(), signal: status.signal(), reason }
+    SpawnExit { exit_code: status.code(), signal: status.signal(), reason, error: None }
 }

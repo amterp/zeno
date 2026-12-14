@@ -106,7 +106,10 @@ impl Pushed {
     /// Each is held to the range the config file's reader allows, since another client could
     /// send anything.
     pub(crate) fn limits(&self) -> Limits {
-        let mut limits = Limits::default();
+        let mut limits = Limits {
+            max_spawns: self.max_spawns.unwrap_or(DEFAULT_MAX_SPAWNS),
+            ..Limits::default()
+        };
         let lua = self.lua.unwrap_or_default();
         if let Some(mib) = lua.memory_mib {
             let bytes = mib.clamp(1, 1024).saturating_mul(1024 * 1024);
@@ -116,10 +119,6 @@ impl Pushed {
             limits.handler_instructions = instructions.clamp(1_000_000, 1_000_000_000);
         }
         limits
-    }
-
-    pub(crate) fn max_spawns(&self) -> u32 {
-        self.max_spawns.unwrap_or(DEFAULT_MAX_SPAWNS)
     }
 
     pub(crate) fn to_json(&self) -> Json {

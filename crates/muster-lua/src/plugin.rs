@@ -46,6 +46,7 @@ pub(crate) const TURNED_OFF: &str = "the plugin was turned off while this handle
 /// The budgets every plugin runs under (section 7.2).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Limits {
+    pub max_spawns: u32,
     pub memory_bytes: usize,
     pub handler_instructions: u64,
     pub init_instructions: u64,
@@ -66,6 +67,7 @@ pub struct Limits {
 impl Default for Limits {
     fn default() -> Limits {
         Limits {
+            max_spawns: crate::host::DEFAULT_MAX_SPAWNS,
             memory_bytes: 16 * 1024 * 1024,
             handler_instructions: 10_000_000,
             init_instructions: 50_000_000,
@@ -434,6 +436,7 @@ pub(crate) struct State {
     pub(crate) process_pane: Option<String>,
     pub(crate) process_breakers: HashMap<(ProcessCallbackKind, String), Breaker>,
     pub(crate) spawns: HashMap<ProcessId, SpawnHandlers>,
+    pub(crate) handed_off_spawns: Vec<ProcessCallback>,
     pub(crate) spawn_total: u64,
     pub(crate) spawn_lines_delivered: u64,
     pub(crate) spawn_lines_dropped: u64,
@@ -495,6 +498,7 @@ impl Shared {
             process_pane: None,
             process_breakers: HashMap::new(),
             spawns: HashMap::new(),
+            handed_off_spawns: Vec::new(),
             spawn_total: 0,
             spawn_lines_delivered: 0,
             spawn_lines_dropped: 0,
@@ -563,13 +567,18 @@ impl Shared {
 
     pub(crate) fn cancel_spawns(&self, reason: &'static str) {
         let spawns = std::mem::take(&mut self.state().spawns);
-        for id in spawns.into_keys() {
+        for (id, spawn) in spawns {
             self.env.host().stop_spawn(id, reason);
             self.log_spawn(
                 "plugin.spawn.stopped",
                 id,
                 BTreeMap::from([("reason".into(), reason.into())]),
             );
+            if reason == "handoff"
+                && let Some(callback) = spawn.exit
+            {
+                self.state().handed_off_spawns.push(callback);
+            }
         }
     }
 

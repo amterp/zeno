@@ -295,8 +295,9 @@ impl Processes {
                 }
                 if let Some(exit) = exit {
                     self.ready.push_back(ProcessEvent::SpawnExited(*id, exit));
+                    return false;
                 }
-                exit.is_none()
+                true
             });
             self.pids_watched.retain(|id, (at, exit)| {
                 if *at > now {
@@ -374,8 +375,8 @@ mod tests {
             (ms(2), SpawnFixtureEvent::Output(OutputStream::Stdout, b"ok!".to_vec())),
             (ms(4), SpawnFixtureEvent::Output(OutputStream::Stdout, b"!\nok\n".to_vec())),
             (ms(5), SpawnFixtureEvent::Output(OutputStream::Stderr, b"ok\nok\n".to_vec())),
-            (ms(20), SpawnFixtureEvent::Output(OutputStream::Stderr, b"ok".to_vec())),
-            (ms(21), SpawnFixtureEvent::Exit(exit)),
+            (ms(20), SpawnFixtureEvent::Output(OutputStream::Stderr, b"ok\r".to_vec())),
+            (ms(21), SpawnFixtureEvent::Exit(exit.clone())),
         ]);
         let request = Spawn {
             argv: vec!["fixture".into()],
@@ -409,7 +410,7 @@ mod tests {
         );
         clock.advance(ms(7));
         assert!(matches!(host.take_process(), Some(ProcessEvent::Lines(1, batches))
-            if batches[0].lines == [b"ok".to_vec()]));
+            if batches[0].lines == [b"ok\r".to_vec()]));
         assert_eq!(host.take_process(), Some(ProcessEvent::SpawnExited(1, exit)));
         assert_eq!(host.take_process(), None);
     }

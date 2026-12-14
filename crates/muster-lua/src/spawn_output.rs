@@ -31,12 +31,7 @@ impl Line {
     }
 
     fn finish(&mut self, buffer: &mut Buffer, stream: OutputStream, now: Duration) {
-        let bytes = if self.truncated {
-            self.bytes.as_slice()
-        } else {
-            self.bytes.strip_suffix(b"\r").unwrap_or(&self.bytes)
-        };
-        buffer.push(bytes, self.truncated, stream, now);
+        buffer.push(&self.bytes, self.truncated, stream, now);
         self.bytes.clear();
         self.truncated = false;
     }
@@ -163,6 +158,9 @@ impl SpawnOutput {
         for part in bytes.split_inclusive(|&byte| byte == b'\n') {
             if let Some(bytes) = part.strip_suffix(b"\n") {
                 line.extend(bytes, self.max_line_bytes);
+                if !line.truncated && line.bytes.last() == Some(&b'\r') {
+                    line.bytes.pop();
+                }
                 line.finish(&mut self.buffer, stream, now);
             } else {
                 line.extend(part, self.max_line_bytes);

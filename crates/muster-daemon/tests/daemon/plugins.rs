@@ -3001,6 +3001,8 @@ marker = { type = "string", optional = true }
 const SPAWN_INIT: &str = r#"
 local handle, ended
 local delivered = {}
+local loads = (muster.store:get("loads") or 0) + 1
+muster.store:set("loads", loads)
 local function start(argv)
   local running, err = muster.spawn(argv, {
     streams = "both",
@@ -3026,7 +3028,7 @@ muster.action("stop", { title = "Stop" }, function()
   handle:stop()
 end)
 muster.action("status", { title = "Status" }, function()
-  return { json = { lines = delivered, ended = ended, marker = muster.config.marker } }
+  return { json = { lines = delivered, ended = ended, marker = muster.config.marker, loads = loads } }
 end)
 "#;
 
@@ -3175,9 +3177,11 @@ fn spawn_limit_change_reaps_running_children_and_sets_admission() {
     let daemon = with_spawn_plugin(&[]);
     let mut control = daemon.connect();
     push_spawn_settings(&mut control, r#"{"max_spawns":1}"#);
+    let loads = fixture_action(&mut control, "status")["loads"].as_u64().unwrap();
     let (leader, child) = start_long_spawn(&daemon, &mut control);
     assert_eq!(fixture_action(&mut control, "long")["reason"], "spawn_limit");
     push_spawn_settings(&mut control, r#"{"max_spawns":0}"#);
+    assert_eq!(fixture_action(&mut control, "status")["loads"], loads + 1);
     until_some("the old limit's process group to be terminated", || {
         (process_exiting(leader) && process_exiting(child)).then_some(())
     });
@@ -3267,4 +3271,27 @@ muster.action("pid-exits", {title = "Exits"}, function() return {json = ended} e
         (exits.as_array()?.len() >= 3).then_some(exits)
     });
     assert_eq!(exits, serde_json::json!([reused, natural, missing]));
+}
+
+#[test]
+fn spawn_can_restart_while_the_old_process_group_is_still_stopping() {
+    let daemon = with_spawn_plugin(&[]);
+    let mut control = daemon.connect();
+    push_spawn_settings(&mut control, r#"{"max_spawns":1}"#);
+    let (leader, child) = start_long_spawn(&daemon, &mut control);
+
+    expect(
+        &mut control,
+        session(S::DisablePlugin(DisablePlugin { name: "fixture".into(), all_user: false })),
+        proto::Outcome::Done,
+    );
+    expect(
+        &mut control,
+        session(S::EnablePlugin(EnablePlugin { name: "fixture".into() })),
+        proto::Outcome::Done,
+    );
+    assert_eq!(fixture_action(&mut control, "long")["started"], true);
+    until_some("the retired group's processes to exit", || {
+        (process_exiting(leader) && process_exiting(child)).then_some(())
+    });
 }

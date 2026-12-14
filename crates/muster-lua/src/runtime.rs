@@ -21,8 +21,8 @@ use crate::command::{ActionSpec, CommandSpec, PaneUse, Parsed};
 use crate::convert::{lua_to_json, map_to_lua};
 use crate::host::{
     BannerAnswer, Clock, ExecId, ExecResult, Host, Json, JsonMap, Kind, Observation, Pane,
-    PanePlacement, PluginId, PluginIdentity, PluginStore, ProcessEvent, ProcessId, Publication,
-    Settings, Subject, Wanted, World, ending_of,
+    PanePlacement, PidExit, PluginId, PluginIdentity, PluginStore, ProcessEvent, ProcessId,
+    Publication, Settings, SpawnExit, Subject, Wanted, World, ending_of,
 };
 use crate::loader::{Layer, PluginSource};
 use crate::operations::{HeldEnding, Operation, WatchRun};
@@ -580,6 +580,7 @@ pub struct Runtime {
     quiesced: bool,
     /// What arrived while quiesced.
     held: VecDeque<Vec<Observation>>,
+    held_pid_exits: Vec<(ProcessId, PidExit)>,
     /// Events plugins emitted, waiting for the handler that is running to return.
     emitted: VecDeque<(PluginId, Observation)>,
     /// The world as watches compare it within one delivery, read when first wanted.
@@ -694,6 +695,7 @@ impl Runtime {
             settings: Settings::default(),
             quiesced: false,
             held: VecDeque::new(),
+            held_pid_exits: Vec::new(),
             emitted: VecDeque::new(),
             world: OnceCell::new(),
             linked_batch: None,
@@ -1183,7 +1185,8 @@ impl Runtime {
                 loaded.stopped.is_none()
                     && (!state.watches.is_empty()
                         || state.listeners.iter().any(hears)
-                        || !state.spawns.is_empty())
+                        || !state.spawns.is_empty()
+                        || !state.pid_watches.is_empty())
             });
             match (settled, reconfigure) {
                 (Ok(settled), true) if settled.enabled_for(None) => {
@@ -2868,17 +2871,13 @@ impl Runtime {
         }
     }
 
-    pub fn stop_spawns(&self, reason: &'static str) {
-        for loaded in self.slots.iter().filter_map(|slot| slot.loaded.as_ref()) {
-            loaded.shared.cancel_spawns(reason);
-        }
-    }
-
     fn cancel_plugin_io(&mut self, index: usize, reason: &'static str) {
         let Some(loaded) = self.slots[index].loaded.as_mut() else { return };
         loaded.shared.cancel_execs();
         loaded.shared.cancel_spawns(reason);
-        loaded.shared.cancel_pid_watches();
+        if reason != "handoff" {
+            loaded.shared.cancel_pid_watches();
+        }
         loaded.parked.retain(|parked| {
             if !matches!(parked.waits, Waits::Exec(_)) {
                 return true;
@@ -3014,6 +3013,9 @@ impl Runtime {
 
     pub fn process_event(&mut self, event: ProcessEvent) {
         if self.quiesced {
+            if let ProcessEvent::PidExited(id, exit) = event {
+                self.held_pid_exits.push((id, exit));
+            }
             return;
         }
         match event {
@@ -3037,6 +3039,7 @@ impl Runtime {
                         ("exit_code", exit.exit_code.map(|code| code.to_string())),
                         ("signal", exit.signal.map(|signal| signal.to_string())),
                         ("reason", exit.reason.map(str::to_string)),
+                        ("error", exit.error.clone()),
                     ]
                     .into_iter()
                     .filter_map(|(key, value)| Some((key.to_string(), value?)))
@@ -3126,6 +3129,17 @@ impl Runtime {
 
     pub fn resume(&mut self) {
         self.quiesced = false;
+        for index in 0..self.slots.len() {
+            let Some(loaded) = &self.slots[index].loaded else { continue };
+            let spawns = std::mem::take(&mut loaded.shared.state().handed_off_spawns);
+            for callback in spawns {
+                let exit = SpawnExit { reason: Some("handoff"), ..SpawnExit::default() };
+                self.call_process(index, callback, 0, |lua| plugin_process::exit_table(lua, exit));
+            }
+        }
+        for (id, exit) in std::mem::take(&mut self.held_pid_exits) {
+            self.process_event(ProcessEvent::PidExited(id, exit));
+        }
         while let Some(batch) = self.held.pop_front() {
             self.deliver_batch(batch);
         }

@@ -13,8 +13,8 @@ use muster_core::fields;
 use muster_daemon_proto as proto;
 use muster_lua::command::RunsOn;
 use muster_lua::host::{
-    DEFAULT_MAX_SPAWNS, ExecId, ExecResult, Kind, Machine, Observation, PidExit, PluginId,
-    PluginIdentity, ProcessEvent, ProcessId, Settings, Subject,
+    ExecId, ExecResult, Kind, Machine, Observation, PidExit, PluginId, PluginIdentity,
+    ProcessEvent, ProcessId, Settings, Subject,
 };
 use muster_lua::loader::{Layer, Manifest, PluginSource};
 use muster_lua::runtime::{Health, LoadOutcome, PluginStatus, Stopped};
@@ -504,10 +504,8 @@ impl Worker {
         }
         let settings = self.settings();
         let limits = self.pushed.as_ref().map(|push| push.settings.limits()).unwrap_or_default();
-        let max_spawns =
-            self.pushed.as_ref().map_or(DEFAULT_MAX_SPAWNS, |push| push.settings.max_spawns());
-        if self.spawns.as_ref().is_some_and(|spawns| spawns.set_limit(max_spawns)) {
-            self.runtime.stop_spawns("runtime_limits_changed");
+        if let Some(spawns) = &self.spawns {
+            spawns.set_limit(limits.max_spawns);
         }
         self.runtime.set_limits(limits);
         self.runtime.adopt(&heirs);
@@ -888,7 +886,7 @@ impl Worker {
                 }
             }
             ToWorker::SpawnReady(id) => self.spawn_ready(id),
-            ToWorker::PidExited(id, exit) => self.processes([ProcessEvent::PidExited(id, exit)]),
+            ToWorker::PidExited(id, exit) => self.pid_exited(id, exit),
             ToWorker::Completed(done) => match self.phase {
                 Phase::Serving => self.runtime.deliver(done),
                 Phase::Quiesced => self.held.push(done),
@@ -935,18 +933,21 @@ impl Worker {
     }
 
     fn spawn_ready(&mut self, id: ProcessId) {
-        if let Some(spawns) = &self.spawns {
-            self.processes(spawns.take(id));
-        }
-    }
-
-    fn processes(&mut self, events: impl IntoIterator<Item = ProcessEvent>) {
+        let Some(spawns) = &self.spawns else { return };
+        let events = spawns.take(id);
         if self.phase == Phase::Serving {
             self.reconfigure();
             for event in events {
                 self.runtime.process_event(event);
             }
         }
+    }
+
+    fn pid_exited(&mut self, id: ProcessId, exit: PidExit) {
+        if self.phase == Phase::Serving {
+            self.reconfigure();
+        }
+        self.runtime.process_event(ProcessEvent::PidExited(id, exit));
     }
 
     /// Answers a request, and releases the plugins its asker stopped. `loads` says whether it

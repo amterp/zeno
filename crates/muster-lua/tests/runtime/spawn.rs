@@ -163,3 +163,31 @@ fn spawn_counts_delivered_and_dropped_lines_and_logs_without_output() {
     assert_eq!(bench.status("subject").spawn_active, 0);
     assert_eq!(bench.logged("plugin.spawn.stopped")[0]["reason"], "stopped");
 }
+
+#[test]
+fn spawn_callback_hears_a_failed_handoff_and_pid_exits_wait_for_resume() {
+    use muster_lua::runtime::{Call, Caller};
+
+    let main = format!(
+        "{CALLS}\nmuster.action('pid-watch', {{title = 'Watch'}}, function()\n       assert(muster.proc.watch_pid(123, {{on_exit = function() print('pid exited') end}}))\nend)"
+    );
+    let mut bench = crate::bench::Bench::running(&main);
+    let delay = Duration::from_millis(5);
+    bench.host.expect_spawn(Vec::new());
+    bench.host.fixture_pid(123, 42, Some(delay));
+    let call = Call::from(Caller::Api);
+    bench.runtime.start_action("subject.start", &call);
+    bench.runtime.start_action("subject.pid-watch", &call);
+    bench.runtime.quiesce();
+    bench.clock.advance(delay);
+    let event = bench.host.take_process().expect("a PID exit during handoff");
+    bench.runtime.process_event(event);
+    assert!(bench.printed().is_empty());
+
+    bench.runtime.resume();
+    assert_eq!(bench.printed(), ["pid exited"]);
+    let Ran::Done(result) = bench.runtime.start_action("subject.view", &call) else {
+        panic!("the view action did not finish");
+    };
+    assert_eq!(result.json.unwrap(), serde_json::json!([{"reason": "handoff"}]));
+}

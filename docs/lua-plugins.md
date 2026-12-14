@@ -686,7 +686,10 @@ uses separate readers and leaves the exec worker pool available.
 `handle:stop()` suppresses future callbacks and sends TERM to the process group. The daemon
 sends KILL after two seconds and reaps the child. Reloading plugin code, disabling or unloading a
 plugin, changing global limits, and handing off or stopping the daemon also stop its spawns.
-An ordinary settings edit keeps a plugin's active spawns alive.
+Changing the global spawn cap reloads plugins so their initialization can start new children.
+An ordinary settings edit keeps a plugin's process callbacks alive. Use a `config.changed`
+listener to update values captured at load, such as a timer's interval. If a handoff fails and
+the old daemon resumes, it calls the stopped spawns' exit handlers with `reason = "handoff"`.
 
 `muster plugin status` shows active and total spawns and counts of delivered and dropped lines.
 Totals belong to the current plugin load. The daemon logs spawn start, stop and exit by job ID.
@@ -703,6 +706,9 @@ callback runs after the registering handler with `already_gone = true` and `reas
 The info table omits `start_time_ns` in that case. A different start time returns the current
 identity and delivers `reason = "pid_reused"` with `already_gone = true`. A registration failure
 returns `nil, { reason, error? }`. `handle:stop()` cancels the watch without signaling any process.
+The daemon holds up to 256 active PID watches and returns `reason = "watch_limit"` at that limit.
+On Linux, a wall-clock step can change the timestamp returned after a daemon restart. Passing
+the old timestamp can report `pid_reused` for a process that is still running.
 
 #### Reading and writing files
 
@@ -1647,7 +1653,7 @@ other warnings do.
 | `plugin.command` | info | `command`, `pane`, `exit`, `took_ms` |
 | `plugin.spawn.started` | info | `spawn_id` |
 | `plugin.spawn.stopped` | info | `spawn_id`, `reason` |
-| `plugin.spawn.exited` | info | `spawn_id`, `exit_code`, `signal`, `reason` when available |
+| `plugin.spawn.exited` | info | `spawn_id`, `exit_code`, `signal`, `reason`, `error` when available |
 | `plugin.rate_limited` | warn | `what`, `limit` |
 | `plugin.observations.dropped` | warn | `dropped`, `queued` |
 | `plugin.store.corrupt`, `.write_failed` | warn | `path`, `error` |
