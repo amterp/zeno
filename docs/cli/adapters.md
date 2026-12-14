@@ -554,6 +554,12 @@ report computes the percent from them, so every harness's `context_used` measure
 One that knows only a percent sends `--context-used`, and it must be a percent of the whole
 window, not of a smaller window the harness compacts at by itself.
 
+A harness that runs no end-of-turn hook after a compaction the person asked for can still end that
+work. Report `--compacting` as it starts, then `--context-compacted --fact compacting=false` with
+`--context-change-id` as it ends, and the agent reads idle unless a prompt or a state was reported in
+between. Leave out `--fact compacting=false` for a compaction in the middle of a turn, which would
+read idle while the agent works.
+
 `--pane` names another pane than `$MUSTER_PANE`, and `--token` passes a delegated token
 (below). A hook that cannot find its pane's daemon should do nothing: Sprocket's checks
 `$MUSTER_DAEMON` and exits 0 outside a pane.
