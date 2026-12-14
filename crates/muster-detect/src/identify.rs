@@ -99,8 +99,14 @@ pub fn probe(
     if let Some((agent, pid)) =
         job.processes.iter().filter(|process| process.pid != job.group).find_map(|process| {
             let agent = hint(process.pid)?;
-            let agent_process =
-                forked_from(&job, process, |parent| hint(parent.pid).as_ref() == Some(&agent));
+            // Everything an agent starts inherits its hint, so a process not named for the agent
+            // gives way to a hinted parent. A hint put on a launcher therefore makes the launcher
+            // the agent, unless what it started is named for the agent.
+            let agent_process = topmost(&job, process, |child, parent| {
+                hint(parent.pid).as_ref() == Some(&agent)
+                    && (runs_the_same(child, parent)
+                        || identify_process(child, manifests).as_ref() != Some(&agent))
+            });
             Some((agent, agent_process.pid))
         })
     {
@@ -229,22 +235,26 @@ fn process_of<'job>(job: &'job Job, agent: &Agent, manifests: &Manifests) -> Opt
         .into_iter()
         .chain(&job.processes)
         .find(|process| identify_process(process, manifests).as_ref() == Some(agent))?;
-    Some(forked_from(job, found, |_| true))
+    Some(topmost(job, found, runs_the_same))
 }
 
-/// The process `found` was forked from, if it has run no program of its own since, and otherwise
-/// itself. Until it runs one, a process has its parent's name and arguments, so an agent that has
-/// just forked to run a tool is in its job twice, and macOS lists the newer first.
+/// Whether `child` has run no program of its own since `parent` forked it. Until it runs one, a
+/// process has its parent's name and arguments, so an agent that has just forked to run a tool is
+/// in its job twice, and macOS lists the newer first.
+fn runs_the_same(child: &Process, parent: &Process) -> bool {
+    (&parent.name, &parent.argv0, &parent.argv) == (&child.name, &child.argv0, &child.argv)
+}
+
+/// The furthest process up from `found` that `steps_up(child, parent)` allows, one parent at a
+/// time, and `found` itself when it allows none.
 ///
 /// Told by the parent rather than by the lowest pid, because Codex runs as node and then its own
 /// binary, both named as it, and it is the second that is the agent. Never the job's leader, which
 /// is the pane's shell if that is in the job at all, and which was looked at first.
-///
-/// `is_agent` refuses a parent that the caller knows not to be the agent.
-fn forked_from<'job>(
+fn topmost<'job>(
     job: &'job Job,
     found: &'job Process,
-    is_agent: impl Fn(&Process) -> bool,
+    steps_up: impl Fn(&Process, &Process) -> bool,
 ) -> &'job Process {
     let mut process = found;
     // Each was read at a moment of its own, so a pid reused between two can make a loop.
@@ -252,9 +262,7 @@ fn forked_from<'job>(
         let Some(parent) = job.processes.iter().find(|parent| {
             Some(parent.pid) == process.parent
                 && parent.pid != job.group
-                && (&parent.name, &parent.argv0, &parent.argv)
-                    == (&process.name, &process.argv0, &process.argv)
-                && is_agent(parent)
+                && steps_up(process, parent)
         }) else {
             break;
         };
@@ -594,6 +602,30 @@ mod tests {
         assert_eq!(found.pid, Some(11), "the agent, not the process it forked");
         let found = probe(1, Some(10), &twice(vec![12]), &manifests);
         assert_eq!(found.pid, Some(12), "the agent, not a launcher that ran itself again as it");
+
+        let with_tool = Wrapped {
+            members: vec![
+                forked(12, process(13, "rg", &["rg", "needle"])),
+                forked(11, process(12, "bash", &["bash", "-c", "rg needle"])),
+                forked(10, process(11, "my-claude", &["my-claude"])),
+                wrapper.clone(),
+            ],
+            hinted: vec![11, 12, 13],
+        };
+        let found = probe(1, Some(10), &with_tool, &manifests);
+        assert_eq!(found.pid, Some(11), "the agent, not a tool that inherited its hint");
+
+        let named_under_hinted = Wrapped {
+            members: vec![
+                forked(12, process(13, "rg", &["rg", "needle"])),
+                forked(11, process(12, "claude", &["/opt/claude/bin/claude"])),
+                forked(10, process(11, "node", &["node", "/opt/bin/start-agent"])),
+                wrapper.clone(),
+            ],
+            hinted: vec![11, 12, 13],
+        };
+        let found = probe(1, Some(10), &named_under_hinted, &manifests);
+        assert_eq!(found.pid, Some(12), "the process named for the agent, not its launcher");
     }
 
     fn forked(parent: u32, process: Process) -> Process {
