@@ -63,6 +63,12 @@
       "body": "2026-12-14: five more seen once each under load and passing alone, in worker and main runs: muster-daemon machine_links::login_refusals_reach_the_api_and_wait_for_a_new_configuration (saw Connecting before AuthenticationFailed); muster-daemon verbs::a_persons_request_is_answered_while_a_journal_is_written; muster-daemon pushed_plugins::a_push_stops_the_plugin_at_work_that_it_replaces; muster-seam app_lock::tests::one_claim_per_install_per_home; muster-seam conversation::a_conversation_carries_its_draft_and_pending_post_to_the_other_window (a post left Pending for 60 s).",
       "author": "Alexander Terp",
       "created_at_millis": 1797232836756
+    },
+    {
+      "id": "c_3H5yiFvn2",
+      "body": "2026-12-14: ContextMenuTests/aTabsMenu was a race in the test, fixed on main: it waited for the two tab creation requests and then asserted the close request, which is sent after them. Also seen once each today and passing alone: muster-daemon handoff::an_old_daemons_post_commit_warnings_reach_the_log_after_a_successful_handoff; muster-daemon-client remote::tests::a_remote_daemon_that_finds_the_lock_held_by_an_exiting_daemon_retries. seam agent_states::focusing_the_window_clears_a_finished_shell_command_without_typing is now at six sightings in one day and is the next to fix.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797235812311
     }
   ],
   "created_at_millis": 1797194204754,
@@ -73,7 +79,7 @@
   "provenance": "agent-approved",
   "title": "🎲 Four daemon tests failed once under four workers' load and passed alone",
   "type": "bug",
-  "updated_at_millis": 1797232836756,
+  "updated_at_millis": 1797235812311,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797194204754}
   ]
