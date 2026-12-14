@@ -1437,6 +1437,20 @@
       },
       "name": "claude 2.1.346: at work with background shells listed in its status line",
       "why": "The same list mid-turn."
+    },
+    {
+      "expect": {
+        "state": "blocked"
+      },
+      "given": {
+        "agent": "claude",
+        "progress": "4;0;",
+        "screen": "❯ Write no plan and no file. Call the ExitPlanMode tool right away.\n\n────────────────────────────────────────────────────────────────────────────────────────────────────\n Exit plan mode?                                                 ctrl+x r to report unwanted prompt\n\n Claude wants to exit plan mode\n\n ❯ 1. Yes, and switch to default (ask each time) for this session\n   2. No\n\n enter to confirm · esc to cancel\n",
+        "title": "✳ Exit plan mode",
+        "typed": "❯ Write no plan and no file. Call the ExitPlanMode tool right away.\n\n────────────────────────────────────────────────────────────────────────────────────────────────────\n Exit plan mode?                                                 ctrl+x r to report unwanted prompt\n\n Claude wants to exit plan mode\n\n ❯ 1. Yes, and switch to default (ask each time) for this session\n   2. No\n\n enter to confirm · esc to cancel"
+      },
+      "name": "claude 2.1.346: plan mode's dialog with no plan written",
+      "why": "Claude Code asking whether to leave plan mode, having written no plan, in a pane 100 columns wide. With a plan written it asks \"Would you like to proceed?\" instead. Its header, which names the account's plan, is cut."
     }
   ]
 }

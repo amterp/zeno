@@ -16,7 +16,8 @@ Claude Code's phases, in order: `start` (the folder trust prompt, idle at its pr
 (menus opened from the prompt), `permission` (working on a request, blocked on a Bash
 permission prompt, idle after refusing it), `queue` (at work with its prompt box empty, holding a
 draft, and with a message queued), `plan` (plan mode's approval dialog, at work right after
-approving it, idle after declining another), `bash` (the moment a turn starts, and idle after a
+approving it, idle after declining another), `empty-plan` (the dialog it shows instead when no
+plan was written), `bash` (the moment a turn starts, and idle after a
 turn that ran a Bash command longer than the pane). `--only` runs the named phases after `start`,
 and `--size` a narrower pane, where a dialog's question wraps.
 
@@ -276,17 +277,21 @@ def claude_queue(capture: Capture) -> None:
 
 
 PLAN = (
-    "Plan to create a file named {name} holding the word hi. The plan is one line. Do not explore "
-    "anything: call the ExitPlanMode tool with that plan right away."
+    "Plan to create a file named {name} holding the word hi. Do not explore anything: write that "
+    "one line to the plan file, and then call the ExitPlanMode tool."
 )
 
 
-def claude_plan(capture: Capture) -> None:
-    # Shift+Tab cycles the permission mode: from the default, twice is plan mode.
-    for _ in range(2):
+def claude_into_plan_mode(capture: Capture) -> None:
+    # Shift+Tab cycles the permission modes, from whichever one the session is in.
+    for _ in range(5):
         capture.send("\x1b[Z")
-        capture.pump(1)
-    capture.pump(3, b"plan mode on")
+        if capture.pump(2, b"plan mode on"):
+            return
+
+
+def claude_plan(capture: Capture) -> None:
+    claude_into_plan_mode(capture)
     size = f"{capture.columns} columns"
     for name, answer in [("approved.txt", "\r"), ("declined.txt", "\x1b")]:
         capture.send(PLAN.format(name=name))
@@ -311,15 +316,25 @@ def claude_plan(capture: Capture) -> None:
             capture.pump(90, b"\xe2\x9c\xb3 ")
             capture.pump(2)
             # Approving left plan mode; back into it for the second plan.
-            for _ in range(3):
-                capture.send("\x1b[Z")
-                capture.pump(1)
-                if b"plan mode on" in capture.raw[-2000:]:
-                    break
+            claude_into_plan_mode(capture)
         else:
             capture.send(answer)
             capture.pump(4)
             capture.mark("idle after declining the plan", "idle", "The plan dialog left with Esc; Claude Code back at its prompt, still planning.")
+
+
+def claude_empty_plan(capture: Capture) -> None:
+    claude_into_plan_mode(capture)
+    capture.send("Write no plan and no file. Call the ExitPlanMode tool right away.")
+    capture.pump(1)
+    capture.send("\r")
+    if capture.pump(60, b"needs your approval"):
+        capture.pump(2)
+        capture.mark(
+            "plan mode's dialog with no plan written",
+            "blocked",
+            f"Claude Code asking whether to leave plan mode, having written no plan, in a pane {capture.columns} columns wide.",
+        )
 
 
 # Longer than any pane it is recorded in, so the row Claude Code draws for the finished call is
@@ -357,6 +372,7 @@ CLAUDE = Harness(
         "permission": claude_permission,
         "queue": claude_queue,
         "plan": claude_plan,
+        "empty-plan": claude_empty_plan,
         "bash": claude_bash,
     },
 )

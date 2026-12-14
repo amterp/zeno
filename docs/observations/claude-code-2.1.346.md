@@ -32,6 +32,14 @@ the footer to `! for shell mode`. The borders stayed in place with the shell box
 a command typed into it. Manual, accept-edits and plan modes kept the chat caret, as did the slash
 menu. The shell screens in the prompt corpus were captured without submitting a command.
 
+## 5. Plan mode asks a different question when no plan was written
+
+Asked to call ExitPlanMode having written no plan, Haiku 5.5 got a dialog headed `Exit plan mode?`
+with `Claude wants to exit plan mode` over a `Yes` and a `No`, and the footer
+`enter to confirm · esc to cancel`. With a plan written, the dialog still asks
+`Would you like to proceed?`, as at 2.1.288. Both were drawn in the same version, so the question says
+whether there is a plan and not which Claude Code drew it.
+
 ## What this decides for Muster
 
 Claude's manifest looks for the bottom rule at column 0. A rule in the status line used to count as
@@ -44,3 +52,6 @@ requires the chat caret at the left edge. A caret indented in a wrapped shell co
 
 Text below the last rule at any indentation is still where a dialog is looked for, because plan mode's
 approval dialog draws its rules indented by two columns (the "claude 2.1.288" plan cases).
+
+The dialog with no plan is read blocked by the rule for any dialog that ends in
+`enter to confirm · esc to cancel`, so it needs no rule of its own.

@@ -209,6 +209,10 @@ fn claude_code_reads_working_then_idle_through_its_hooks_and_through_its_screen(
     }
 }
 
+/// The ends of what plan mode's dialog asks: the first over a plan, and the second when the model
+/// asks to leave plan mode having written none, which is the model's doing.
+const PLAN_DIALOGS: [&str; 2] = ["proceed?", "Exit plan mode?"];
+
 /// A session at plan mode's dialog asking whether to go ahead with its plan is waiting on a
 /// person. The panes are narrow, so the dialog's question wraps, which is where it was read idle.
 #[test]
@@ -222,9 +226,10 @@ fn claude_code_at_its_plan_approval_dialog_reads_blocked_through_both_paths() {
         until_ready(&mut control, &mut input, name);
     }
     std::thread::sleep(Duration::from_secs(4));
-    let text = "Plan to create a file named hello.txt holding the word hi. The plan is one line. \
-                Do not explore anything: call the ExitPlanMode tool with that plan right away."
-        .to_string();
+    let text =
+        "Plan to create a file named hello.txt holding the word hi. Do not explore anything: \
+                write that one line to the plan file, and then call the ExitPlanMode tool."
+            .to_string();
     for name in PANES {
         input.send(
             name,
@@ -240,7 +245,8 @@ fn claude_code_at_its_plan_approval_dialog_reads_blocked_through_both_paths() {
     for name in PANES {
         loop {
             let screen = read_text(&mut looking, name, 0, 0).text;
-            if screen.contains("proceed?") {
+            if let Some(dialog) = PLAN_DIALOGS.iter().find(|dialog| screen.contains(**dialog)) {
+                eprintln!("claude-code: {name}: the plan dialog asks {dialog:?}");
                 break;
             }
             assert!(Instant::now() < deadline, "{name}: no plan dialog came: {screen}");
