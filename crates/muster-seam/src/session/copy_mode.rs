@@ -5,7 +5,7 @@
 //! loses its bridge, its machine disconnects, or its window closes.
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use muster_core::composition::{DaemonId, PaneKey};
 use muster_core::copy_mode::{CellInfo, CopyEffect, CopyMode, CopyStep, GridInfo};
@@ -23,96 +23,133 @@ struct Entry {
     mode: CopyMode,
 }
 
-static COPY_MODES: Mutex<BTreeMap<PaneKey, Entry>> = Mutex::new(BTreeMap::new());
+/// Which panes are in copy mode.
+struct Modes(Mutex<BTreeMap<PaneKey, Entry>>);
 
-fn with_active(
-    key: &PaneKey,
-    window: WindowId,
-    grid: GridInfo,
-    run: impl FnOnce(&mut CopyMode) -> CopyStep,
-) -> CopyStep {
-    let mut modes = poison::lock(&COPY_MODES, "copy modes");
-    let outcome = match modes.get_mut(key) {
-        Some(entry) if entry.window == window => run(&mut entry.mode),
-        _ => {
-            modes.remove(key);
-            CopyStep::Done(inactive_effect(grid))
-        }
-    };
-    if matches!(&outcome, CopyStep::Done(eff) if !eff.active) {
-        modes.remove(key);
+static COPY_MODES: Modes = Modes::new();
+
+impl Modes {
+    const fn new() -> Self {
+        Self(Mutex::new(BTreeMap::new()))
     }
-    outcome
+
+    fn lock(&self) -> MutexGuard<'_, BTreeMap<PaneKey, Entry>> {
+        poison::lock(&self.0, "copy modes")
+    }
+
+    fn with_active(
+        &self,
+        key: &PaneKey,
+        window: WindowId,
+        grid: GridInfo,
+        run: impl FnOnce(&mut CopyMode) -> CopyStep,
+    ) -> CopyStep {
+        let mut modes = self.lock();
+        let outcome = match modes.get_mut(key) {
+            Some(entry) if entry.window == window => run(&mut entry.mode),
+            _ => {
+                modes.remove(key);
+                CopyStep::Done(inactive_effect(grid))
+            }
+        };
+        if matches!(&outcome, CopyStep::Done(eff) if !eff.active) {
+            modes.remove(key);
+        }
+        outcome
+    }
+
+    fn step(
+        &self,
+        window: WindowId,
+        req: &proto::CopyModeStep,
+    ) -> Result<proto::CopyModeResult, String> {
+        if req.pane_id.is_empty() {
+            return Err("copy mode step requires a pane_id".to_string());
+        }
+        let daemon = DaemonId::new(if req.daemon_id.is_empty() { LOCAL } else { &req.daemon_id });
+        let key = PaneKey::new(&daemon, &PaneId::new(&req.pane_id));
+        let grid = req.grid.as_ref().map(grid_from_proto).unwrap_or_default();
+
+        let (kind_name, cell_count, step_result) = match req.kind.as_ref() {
+            Some(copy_mode_step::Kind::Enter(_)) => {
+                let (mode, effect) = CopyMode::enter(grid);
+                self.lock().insert(key, Entry { window, mode });
+                ("enter", 0usize, CopyStep::Done(effect))
+            }
+            Some(copy_mode_step::Kind::Exit(_)) => {
+                self.lock().remove(&key);
+                ("exit", 0, CopyStep::Done(inactive_effect(grid)))
+            }
+            Some(copy_mode_step::Kind::SyncClampToViewport(clamp)) => (
+                "sync",
+                0,
+                self.with_active(&key, window, grid, |m| CopyStep::Done(m.sync(grid, *clamp))),
+            ),
+            Some(copy_mode_step::Kind::Key(key_proto)) => {
+                let event = convert::key(key_proto)?;
+                ("key", 0, self.with_active(&key, window, grid, |m| m.handle_key(&event, grid)))
+            }
+            Some(copy_mode_step::Kind::Row(row)) => {
+                let cells = cells_from_proto(row);
+                let outcome = self.with_active(&key, window, grid, |m| {
+                    m.supply_row(row.screen_row, &cells, grid)
+                });
+                ("row", cells.len(), outcome)
+            }
+            None => return Err("copy mode step was empty".to_string()),
+        };
+
+        // Never log screen contents, codepoints, or key text: only step kind and counts.
+        let active = !matches!(&step_result, CopyStep::Done(eff) if !eff.active);
+        log::debug(
+            "copy_mode.step",
+            fields! {
+                "kind" => kind_name,
+                "cols" => grid.cols.to_string(),
+                "rows" => grid.total_rows.to_string(),
+                "cells" => cell_count.to_string(),
+                "active" => active.to_string(),
+            },
+        );
+        Ok(result_to_proto(step_result))
+    }
+
+    fn clear_pane(&self, key: &PaneKey) {
+        self.lock().remove(key);
+    }
+
+    fn clear_window(&self, window: WindowId) {
+        self.lock().retain(|_, entry| entry.window != window);
+    }
+
+    fn reset(&self) {
+        self.lock().clear();
+    }
 }
 
 pub(crate) fn step(
     window: WindowId,
     req: &proto::CopyModeStep,
 ) -> Result<proto::CopyModeResult, String> {
-    if req.pane_id.is_empty() {
-        return Err("copy mode step requires a pane_id".to_string());
-    }
-    let daemon = DaemonId::new(if req.daemon_id.is_empty() { LOCAL } else { &req.daemon_id });
-    let key = PaneKey::new(&daemon, &PaneId::new(&req.pane_id));
-    let grid = req.grid.as_ref().map(grid_from_proto).unwrap_or_default();
-
-    let (kind_name, cell_count, step_result) = match req.kind.as_ref() {
-        Some(copy_mode_step::Kind::Enter(_)) => {
-            let (mode, effect) = CopyMode::enter(grid);
-            poison::lock(&COPY_MODES, "copy modes").insert(key, Entry { window, mode });
-            ("enter", 0usize, CopyStep::Done(effect))
-        }
-        Some(copy_mode_step::Kind::Exit(_)) => {
-            poison::lock(&COPY_MODES, "copy modes").remove(&key);
-            ("exit", 0, CopyStep::Done(inactive_effect(grid)))
-        }
-        Some(copy_mode_step::Kind::SyncClampToViewport(clamp)) => {
-            ("sync", 0, with_active(&key, window, grid, |m| CopyStep::Done(m.sync(grid, *clamp))))
-        }
-        Some(copy_mode_step::Kind::Key(key_proto)) => {
-            let event = convert::key(key_proto)?;
-            ("key", 0, with_active(&key, window, grid, |m| m.handle_key(&event, grid)))
-        }
-        Some(copy_mode_step::Kind::Row(row)) => {
-            let cells = cells_from_proto(row);
-            let outcome =
-                with_active(&key, window, grid, |m| m.supply_row(row.screen_row, &cells, grid));
-            ("row", cells.len(), outcome)
-        }
-        None => return Err("copy mode step was empty".to_string()),
-    };
-
-    // Never log screen contents, codepoints, or key text: only step kind and counts.
-    let active = !matches!(&step_result, CopyStep::Done(eff) if !eff.active);
-    log::debug(
-        "copy_mode.step",
-        fields! {
-            "kind" => kind_name,
-            "cols" => grid.cols.to_string(),
-            "rows" => grid.total_rows.to_string(),
-            "cells" => cell_count.to_string(),
-            "active" => active.to_string(),
-        },
-    );
-    Ok(result_to_proto(step_result))
+    COPY_MODES.step(window, req)
 }
 
 pub(crate) fn clear_pane(key: &PaneKey) {
-    poison::lock(&COPY_MODES, "copy modes").remove(key);
+    COPY_MODES.clear_pane(key);
 }
 
 pub(crate) fn clear_window(window: WindowId) {
-    poison::lock(&COPY_MODES, "copy modes").retain(|_, entry| entry.window != window);
+    COPY_MODES.clear_window(window);
 }
 
 pub(crate) fn reset() {
-    poison::lock(&COPY_MODES, "copy modes").clear();
+    COPY_MODES.reset();
 }
 
 /// Drops copy-mode state for panes that closed, moved to another window, became non-terminal,
 /// or belong to an unreachable daemon or closed window.
 pub(crate) fn prune(session: &Session) {
-    let mut modes = poison::lock(&COPY_MODES, "copy modes");
+    let mut modes = COPY_MODES.lock();
     if modes.is_empty() {
         return;
     }
@@ -137,11 +174,6 @@ pub(crate) fn prune(session: &Session) {
         // A pane floating over a window is kept in a tab that no window holds.
         floats_over.or_else(|| session.window_holding(&pane.tab)) == Some(entry.window)
     });
-}
-
-#[cfg(test)]
-pub(crate) fn is_active(key: &PaneKey) -> bool {
-    poison::lock(&COPY_MODES, "copy modes").contains_key(key)
 }
 
 fn grid_from_proto(grid: &proto::CopyGridInfo) -> GridInfo {
@@ -219,8 +251,6 @@ mod tests {
 
     struct CapturingSink(Arc<StdMutex<Vec<String>>>);
 
-    static TEST_LOCK: StdMutex<()> = StdMutex::new(());
-
     impl LogSink for CapturingSink {
         fn write(&self, record: &LogRecord) {
             self.0.lock().expect("lock log lines").push(sink::line(record));
@@ -242,72 +272,74 @@ mod tests {
 
     #[test]
     fn screen_row_contents_never_reach_the_run_log() {
-        let _lock = TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let modes = Modes::new();
         let lines: Arc<StdMutex<Vec<String>>> = Arc::new(StdMutex::new(Vec::new()));
         install(Box::new(CapturingSink(Arc::clone(&lines))), "test", LogLevel::Debug);
 
         let window = WindowId::default();
         let pane_id = "p-log-secret-test".to_string();
-        let key = PaneKey::new(&DaemonId::new(LOCAL), &PaneId::new(&pane_id));
-        clear_pane(&key);
 
         let grid = sample_grid();
-        step(
-            window,
-            &proto::CopyModeStep {
-                daemon_id: LOCAL.to_string(),
-                pane_id: pane_id.clone(),
-                grid: Some(grid),
-                kind: Some(copy_mode_step::Kind::Enter(true)),
-            },
-        )
-        .expect("enter copy mode");
+        modes
+            .step(
+                window,
+                &proto::CopyModeStep {
+                    daemon_id: LOCAL.to_string(),
+                    pane_id: pane_id.clone(),
+                    grid: Some(grid),
+                    kind: Some(copy_mode_step::Kind::Enter(true)),
+                },
+            )
+            .expect("enter copy mode");
 
-        let res = step(
-            window,
-            &proto::CopyModeStep {
-                daemon_id: LOCAL.to_string(),
-                pane_id: pane_id.clone(),
-                grid: Some(grid),
-                kind: Some(copy_mode_step::Kind::Key(proto::KeyEvent {
-                    action: "press".to_string(),
-                    key: "KeyW".to_string(),
-                    text: "w".to_string(),
-                    ..Default::default()
-                })),
-            },
-        )
-        .expect("word forward");
+        let res = modes
+            .step(
+                window,
+                &proto::CopyModeStep {
+                    daemon_id: LOCAL.to_string(),
+                    pane_id: pane_id.clone(),
+                    grid: Some(grid),
+                    kind: Some(copy_mode_step::Kind::Key(proto::KeyEvent {
+                        action: "press".to_string(),
+                        key: "KeyW".to_string(),
+                        text: "w".to_string(),
+                        ..Default::default()
+                    })),
+                },
+            )
+            .expect("word forward");
         assert!(matches!(res.outcome, Some(copy_mode_result::Outcome::NeedRow(0))));
 
         let secret = "SECRET_MARKER_9941 topsecret_token";
         let codepoints: Vec<u32> = secret.chars().map(|c| c as u32).collect();
         let flags = vec![CELL_HAS_TEXT; codepoints.len()];
-        step(
-            window,
-            &proto::CopyModeStep {
-                daemon_id: LOCAL.to_string(),
-                pane_id: pane_id.clone(),
-                grid: Some(grid),
-                kind: Some(copy_mode_step::Kind::Row(proto::CopyModeRow {
-                    screen_row: 0,
-                    codepoints,
-                    flags,
-                })),
-            },
-        )
-        .expect("supply secret row");
+        modes
+            .step(
+                window,
+                &proto::CopyModeStep {
+                    daemon_id: LOCAL.to_string(),
+                    pane_id: pane_id.clone(),
+                    grid: Some(grid),
+                    kind: Some(copy_mode_step::Kind::Row(proto::CopyModeRow {
+                        screen_row: 0,
+                        codepoints,
+                        flags,
+                    })),
+                },
+            )
+            .expect("supply secret row");
 
-        step(
-            window,
-            &proto::CopyModeStep {
-                daemon_id: LOCAL.to_string(),
-                pane_id: pane_id.clone(),
-                grid: Some(grid),
-                kind: Some(copy_mode_step::Kind::Exit(true)),
-            },
-        )
-        .expect("exit copy mode");
+        modes
+            .step(
+                window,
+                &proto::CopyModeStep {
+                    daemon_id: LOCAL.to_string(),
+                    pane_id: pane_id.clone(),
+                    grid: Some(grid),
+                    kind: Some(copy_mode_step::Kind::Exit(true)),
+                },
+            )
+            .expect("exit copy mode");
 
         let logged = lines.lock().expect("lock log lines");
         assert!(
@@ -322,59 +354,61 @@ mod tests {
 
     #[test]
     fn teardown_and_window_close_drop_core_state() {
-        let _lock = TEST_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let modes = Modes::new();
         let window = WindowId::default();
         let pane_id = "p-teardown-test".to_string();
         let key = PaneKey::new(&DaemonId::new(LOCAL), &PaneId::new(&pane_id));
-        clear_pane(&key);
 
         let grid = sample_grid();
-        step(
-            window,
-            &proto::CopyModeStep {
-                daemon_id: LOCAL.to_string(),
-                pane_id: pane_id.clone(),
-                grid: Some(grid),
-                kind: Some(copy_mode_step::Kind::Enter(true)),
-            },
-        )
-        .expect("enter");
-        assert!(is_active(&key));
+        modes
+            .step(
+                window,
+                &proto::CopyModeStep {
+                    daemon_id: LOCAL.to_string(),
+                    pane_id: pane_id.clone(),
+                    grid: Some(grid),
+                    kind: Some(copy_mode_step::Kind::Enter(true)),
+                },
+            )
+            .expect("enter");
+        assert!(modes.lock().contains_key(&key));
 
         // Surface teardown / bridge exit drops the entry.
-        clear_pane(&key);
-        assert!(!is_active(&key));
+        modes.clear_pane(&key);
+        assert!(!modes.lock().contains_key(&key));
 
         // A subsequent sync sees inactive cleanly rather than reviving stale state.
-        let res = step(
-            window,
-            &proto::CopyModeStep {
-                daemon_id: LOCAL.to_string(),
-                pane_id: pane_id.clone(),
-                grid: Some(grid),
-                kind: Some(copy_mode_step::Kind::SyncClampToViewport(false)),
-            },
-        )
-        .expect("sync after teardown");
+        let res = modes
+            .step(
+                window,
+                &proto::CopyModeStep {
+                    daemon_id: LOCAL.to_string(),
+                    pane_id: pane_id.clone(),
+                    grid: Some(grid),
+                    kind: Some(copy_mode_step::Kind::SyncClampToViewport(false)),
+                },
+            )
+            .expect("sync after teardown");
         match res.outcome {
             Some(copy_mode_result::Outcome::Effect(eff)) => assert!(!eff.active),
             other => panic!("expected inactive effect, got {other:?}"),
         }
 
         // Window close clears its copy-mode entries too.
-        step(
-            window,
-            &proto::CopyModeStep {
-                daemon_id: LOCAL.to_string(),
-                pane_id,
-                grid: Some(grid),
-                kind: Some(copy_mode_step::Kind::Enter(true)),
-            },
-        )
-        .expect("re-enter");
-        assert!(is_active(&key));
-        clear_window(window);
-        assert!(!is_active(&key));
+        modes
+            .step(
+                window,
+                &proto::CopyModeStep {
+                    daemon_id: LOCAL.to_string(),
+                    pane_id,
+                    grid: Some(grid),
+                    kind: Some(copy_mode_step::Kind::Enter(true)),
+                },
+            )
+            .expect("re-enter");
+        assert!(modes.lock().contains_key(&key));
+        modes.clear_window(window);
+        assert!(!modes.lock().contains_key(&key));
     }
 
     #[test]
