@@ -208,6 +208,9 @@ pub(crate) fn view(view: &View) -> proto::ViewChanged {
             .as_ref()
             .map(|zoomed| zoomed.pane.to_string())
             .unwrap_or_default(),
+        zoomed_pane_ids: view.zoomed_panes.iter().map(ToString::to_string).collect(),
+        zoomed_count: u32::try_from(view.zoomed_panes.len()).unwrap_or(u32::MAX),
+        tab_tile_count: u32::try_from(view.tab_tile_count).unwrap_or(u32::MAX),
         keyboard_pane_id: view
             .keyboard
             .as_ref()
@@ -329,6 +332,8 @@ fn roster_tab(tab: &RosterTab, numbering: Option<&Numbering>) -> proto::RosterTa
         given_name: tab.given_name.clone().unwrap_or_default(),
         color: tab.color.clone().unwrap_or_default(),
         nested_helpers: numbering.is_some() && tab.place == 0,
+        zoomed_pane_ids: tab.zoomed_pane_ids.iter().map(ToString::to_string).collect(),
+        tab_tile_count: u32::try_from(tab.tab_tile_count).unwrap_or(u32::MAX),
         panes: tab
             .panes
             .iter()
@@ -363,6 +368,7 @@ fn roster_tab(tab: &RosterTab, numbering: Option<&Numbering>) -> proto::RosterTa
                     under: pane.under.as_ref().map(ToString::to_string).unwrap_or_default(),
                     helper_order: u32::try_from(pane.helper_order).unwrap_or_default(),
                     helpers_open: pane.helpers_open,
+                    zoom_selected: pane.zoom_selected,
                 }
             })
             .collect(),
@@ -419,6 +425,7 @@ fn pane(pane: &ViewPane) -> proto::ViewPane {
         link_socket_path: pane.link_socket_path.clone().unwrap_or_default(),
         font_size_offset: pane.font_size_offset,
         bridge_restarts: pane.bridge_restarts,
+        zoom_selected: pane.zoom_selected,
     }
 }
 

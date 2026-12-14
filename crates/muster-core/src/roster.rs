@@ -120,6 +120,8 @@ pub struct RosterTab {
     pub color: Option<String>,
     pub id: TabId,
     pub folded: bool,
+    pub zoomed_pane_ids: Vec<PaneId>,
+    pub tab_tile_count: usize,
 
     /// The machines holding panes in it, in the order their regions sit on screen.
     ///
@@ -270,6 +272,7 @@ pub struct RosterPane {
     /// Whether the window's agent list lists this pane's helpers under its row, a line apiece,
     /// rather than only as pills on it. The window's to decide, like a tab's fold.
     pub helpers_open: bool,
+    pub zoom_selected: bool,
 }
 
 fn roster_kind(pane: &Pane) -> PaneKind<crate::canvas::CanvasInfo> {
@@ -610,6 +613,7 @@ impl Roster {
                             under: None,
                             helper_order: 0,
                             helpers_open: false,
+                            zoom_selected: composition.zoom_selection.contains(&pane.id),
                             key,
                         }
                     })
@@ -620,9 +624,16 @@ impl Roster {
                 let parts = || tab.daemons().filter_map(|daemon| mirror(daemon)?.tab(&tab.id));
                 let own = parts().max_by_key(|part| part.generation);
                 let name = own.and_then(tab_name);
+                let zoomed_pane_ids = parts()
+                    .max_by_key(|part| part.layout_generation)
+                    .map(|part| part.copy_zoomed.clone())
+                    .unwrap_or_default();
+                let tab_tile_count = panes.iter().filter(|pane| pane.floating.is_none()).count();
                 RosterTab {
                     id: tab.id.clone(),
                     folded: false,
+                    zoomed_pane_ids,
+                    tab_tile_count,
                     daemons: tab.daemons().cloned().collect(),
                     place: 0,
                     label: name.unwrap_or_default().to_string(),
@@ -830,6 +841,8 @@ fn hidden_tabs<'a>(
                 hidden.push(RosterTab {
                     id: part.id.clone(),
                     folded: false,
+                    zoomed_pane_ids: part.copy_zoomed.clone(),
+                    tab_tile_count: part.root.as_ref().map_or(0, |tree| tree.panes().len()),
                     daemons: Vec::new(),
                     place: 0,
                     label: name.unwrap_or_default().to_string(),
@@ -868,6 +881,7 @@ fn hidden_tabs<'a>(
                     under: None,
                     helper_order: 0,
                     helpers_open: false,
+                    zoom_selected: false,
                 });
             }
         }

@@ -491,7 +491,7 @@ pub struct AgentFacts {
     pub waiting: Option<String>,
 }
 
-/// A tab: its tree over this machine's panes, what it is called, and which pane is zoomed.
+/// A tab's tree over this machine's panes, label and zoomed tiles.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tab {
     pub id: TabId,
@@ -502,7 +502,7 @@ pub struct Tab {
     pub generation: u64,
     pub color: crate::color::TabColor,
     pub root: Option<LayoutNode>,
-    pub zoomed: Option<PaneId>,
+    pub zoomed: Vec<PaneId>,
     /// No window shows it: its panes are hidden, listed apart and brought back from there. The
     /// daemon's fact, set when the tab is made.
     pub hidden: bool,
@@ -510,9 +510,8 @@ pub struct Tab {
     /// this tree with only this machine's panes left in it, which is what a region draws; this
     /// is what a window merges across the machines a tab spans (`crate::spanning`).
     pub copy: CopyLayout,
-    /// The pane `copy` has zoomed, which can be on another machine. `zoomed` is the same pane
-    /// only when it is this machine's, since a region fills itself with nothing else.
-    pub copy_zoomed: Option<PaneId>,
+    /// The ordered zoom set for the whole copy, including tiles on other machines.
+    pub copy_zoomed: Vec<PaneId>,
     /// How many times a window has written `copy`, which is how the newest of a tab's copies on
     /// its machines is told apart.
     pub layout_generation: u64,
@@ -682,6 +681,71 @@ pub enum LayoutNode {
 }
 
 impl LayoutNode {
+    pub fn turns_to(&self, pane: &PaneId) -> Option<Vec<crate::resize::Turn>> {
+        use crate::intent::Branch;
+        match self {
+            Self::Pane(leaf) => (leaf == pane).then(Vec::new),
+            Self::Split { axis, first, second, .. } => {
+                let (branch, mut turns) = first
+                    .turns_to(pane)
+                    .map(|turns| (Branch::First, turns))
+                    .or_else(|| second.turns_to(pane).map(|turns| (Branch::Second, turns)))?;
+                turns.insert(0, crate::resize::Turn { branch, axis: *axis });
+                Some(turns)
+            }
+        }
+    }
+
+    pub fn split_ratio(&self, path: &[crate::intent::Branch]) -> Option<f32> {
+        use crate::intent::Branch;
+        let Self::Split { first, second, ratio, .. } = self else { return None };
+        match path.split_first() {
+            Some((Branch::First, rest)) => first.split_ratio(rest),
+            Some((Branch::Second, rest)) => second.split_ratio(rest),
+            None => Some(*ratio),
+        }
+    }
+
+    pub fn drawn(&self, draws: &impl Fn(&PaneId) -> bool) -> Option<Self> {
+        match self {
+            Self::Pane(pane) => draws(pane).then(|| self.clone()),
+            Self::Split { axis, ratio, first, second } => {
+                match (first.drawn(draws), second.drawn(draws)) {
+                    (Some(first), Some(second)) => Some(Self::Split {
+                        axis: *axis,
+                        ratio: *ratio,
+                        first: Box::new(first),
+                        second: Box::new(second),
+                    }),
+                    (only, None) | (None, only) => only,
+                }
+            }
+        }
+    }
+
+    pub fn whole_path(
+        &self,
+        path: &[crate::intent::Branch],
+        draws: &impl Fn(&PaneId) -> bool,
+    ) -> Option<Vec<crate::intent::Branch>> {
+        use crate::intent::Branch;
+        let Self::Split { first, second, .. } = self else { return None };
+        let drawing = |node: &Self| node.panes().into_iter().any(draws);
+        let (branch, child, rest) = match (drawing(first), drawing(second)) {
+            (true, true) => match path.split_first() {
+                None => return Some(Vec::new()),
+                Some((Branch::First, rest)) => (Branch::First, first, rest),
+                Some((Branch::Second, rest)) => (Branch::Second, second, rest),
+            },
+            (true, false) => (Branch::First, first, path),
+            (false, true) => (Branch::Second, second, path),
+            (false, false) => return None,
+        };
+        let mut whole = child.whole_path(rest, draws)?;
+        whole.insert(0, branch);
+        Some(whole)
+    }
+
     /// Every pane in the tree, in reading order.
     ///
     /// Allocates, and is meant to: this is called when structure changes, never per byte

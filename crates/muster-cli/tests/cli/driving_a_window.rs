@@ -21,6 +21,40 @@ use serde_json::{Value, json};
 use unicode_width::UnicodeWidthStr;
 
 #[test]
+fn zoom_flags_resolve_panes_and_report_the_active_set() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let environment = canvas_window(&daemon, &daemon.muster_config());
+    let first = &environment[1].1;
+    let split = |side: &str| {
+        let made = run(&["pane", "new", "--pane", first, side, "--json"], &environment);
+        assert_eq!(made.code, 0, "{}", made.errors);
+        json_from(&made)["pane"].as_str().unwrap().to_string()
+    };
+    let second = split("--down");
+    let third = split("--right");
+    let zoom = |args: &[&str]| {
+        let called = run(args, &environment);
+        assert_eq!(called.code, 0, "{}", called.errors);
+        let window = json_from(&run(&["window", "--json"], &environment));
+        window["tabs"][0].clone()
+    };
+    let named = run(&["pane", "rename", "--pane", &second, "add"], &environment);
+    assert_eq!(named.code, 0, "{}", named.errors);
+    let tab = zoom(&["zoom", "add", &third]);
+    assert_eq!(tab["zoomed_pane_ids"], json!([second, third]));
+    assert_eq!(tab["zoomed_count"], 2);
+    assert_eq!(tab["tab_tile_count"], 3);
+
+    let tab = zoom(&["zoom", "--remove", &second]);
+    assert_eq!(tab["zoomed"], third);
+    let tab = zoom(&["zoom", "--add", first]);
+    assert_eq!(tab["zoomed_pane_ids"], json!([third, first]));
+    assert_eq!(zoom(&["zoom", "--off"])["zoomed_count"], 0);
+    assert_eq!(zoom(&["zoom", "add"])["zoomed"], second);
+}
+
+#[test]
 fn a_canvas_round_trips_text_and_image_bytes_through_the_cli() {
     let _turn = muster::testing::fresh_session();
     let daemon = Daemon::start_built();
@@ -1146,6 +1180,7 @@ fn only_making_a_pane_prints_a_pane(pane: &str, tab: &str, environment: &[(&str,
     for argv in [
         vec!["pane", "rename", "--pane", pane, "🤖 renamed"],
         vec!["zoom", pane],
+        vec!["zoom", "--off"],
         vec!["focus", pane],
         vec!["focus", "--next"],
         vec!["tab", "focus", tab],

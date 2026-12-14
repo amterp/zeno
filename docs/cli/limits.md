@@ -548,6 +548,9 @@ exception: each machine records the zoom on its own part, so moving the keyboard
 machine's pane while one is zoomed - from the agent list, or with `muster pane focus` - brings
 that part back beside the zoomed one, which then fills only its own part.
 
+Zooming two or more panes together requires protocol 1.23 on every reachable daemon that can
+write the layout. If a spanning tab includes an older daemon, Muster names it in the refusal.
+
 ## A zoom with nothing to zoom still succeeds
 
 `muster zoom` in a tab holding one pane exits 0 and changes nothing you can see. A single pane

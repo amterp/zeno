@@ -294,11 +294,16 @@ goes to a terminal only - a pipe, a file, or `NO_COLOR` gets none. A refusal goe
 either way, under `--json` as `{"error": "..."}`, so stdout holds the answer or nothing.
 
 A few verbs have no page of their own, because `--help` says all there is: `muster pane rename`
-names a pane, `muster zoom` fills the tab with one pane and puts the others back, `muster tab
-close` closes a tab, `muster reload` reads the config again, `muster config check` says whether
+names a pane, `muster tab close` closes a tab, `muster reload` reads the config again, and
+`muster config check` says whether
 every setting in it would apply, with no window (exit 1 when one would not), `muster sidebar` shows
 or hides the agent list, `muster font larger`, `smaller` and `reset` size the text of the pane the
 keyboard is on, and `muster completions <shell>` prints a completion script. `muster docs` lists these pages.
+
+`muster zoom [REF]` toggles zoom on one pane. `muster zoom REF1 REF2 ...` zooms those panes
+together and focuses `REF1` if the keyboard was outside the selection. The panes must be tiled
+in the same tab. Use `muster zoom --add REF...` or `muster zoom --remove REF...` to change the
+active tab's zoom, and `muster zoom --off` to show the whole tab again.
 
 ## Exit codes
 

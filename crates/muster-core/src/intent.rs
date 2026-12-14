@@ -116,6 +116,7 @@ pub struct InTree {
     /// part of the tab yet.
     pub based_on: u64,
     pub based_on_local_float_revision: u64,
+    pub zoomed_panes: Vec<PaneId>,
     /// Whether the tab is hidden, which a part this makes has to say too: every part of a tab
     /// says the same.
     pub hidden: bool,
@@ -159,6 +160,7 @@ pub enum PanePlacement {
         pane: PaneId,
         side: Side,
         ratio: Option<f32>,
+        join_zoom: bool,
     },
     /// The window reserves this new name before asking the daemon.
     NewTab {
@@ -250,6 +252,10 @@ pub enum BackendIntent {
     /// its mirror and asks the daemon for the other.
     ZoomPane {
         pane: PaneId,
+    },
+    SetZoom {
+        pane: PaneId,
+        panes: Vec<PaneId>,
     },
 
     /// Exchanges two panes' places in their tab's tree.
@@ -412,7 +418,7 @@ pub enum BackendIntent {
     SetTabTree {
         tab: TabId,
         layout: crate::mirror::backend::CopyLayout,
-        zoomed: Option<PaneId>,
+        zoomed: Vec<PaneId>,
         /// The tab's layout generation afterwards.
         generation: u64,
         /// The generation of the copy the tree was worked out from.
@@ -489,7 +495,7 @@ impl BackendIntent {
             // to a program is a normal thing to type, and a token is a normal thing to set.
             BackendIntent::CreatePane { placement, new } => {
                 let at = match placement {
-                    PanePlacement::Beside { pane, side, ratio } => {
+                    PanePlacement::Beside { pane, side, ratio, .. } => {
                         format!("pane: {pane}, side: {side:?}, ratio: {ratio:?}")
                     }
                     PanePlacement::NewTab { tab, hidden }

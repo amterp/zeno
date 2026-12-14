@@ -183,7 +183,7 @@ fn layouts(mirror: &Mirror) -> Value {
     let mut map = Map::new();
     for tab in mirror.tabs() {
         let mut described = tab.root.as_ref().expect("a tiled fixture").to_string();
-        if let Some(zoomed) = &tab.zoomed {
+        if let Some(zoomed) = tab.zoomed.first() {
             described = format!("{described} zoomed={zoomed}");
         }
         map.insert(tab.id.to_string(), json!(described));

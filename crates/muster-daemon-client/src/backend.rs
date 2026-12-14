@@ -255,8 +255,13 @@ impl DaemonBackend {
         body: &NewPaneBody,
     ) -> Result<(PaneId, placement::Where, Option<TabId>), Refusal> {
         Ok(match at {
-            PanePlacement::Beside { pane, side, ratio } => {
-                (self.mint_pane(), beside_at(&pane, side, ratio), None)
+            PanePlacement::Beside { pane, side, ratio, join_zoom } => {
+                let mut placement = beside_at(&pane, side, ratio);
+                if join_zoom && let placement::Where::Beside(beside) = &mut placement {
+                    self.speaks_since(proto::version::MULTI_PANE_ZOOM, "split into the zoom")?;
+                    beside.join_zoom = true;
+                }
+                (self.mint_pane(), placement, None)
             }
             PanePlacement::NewTab { tab, hidden } => {
                 let placement = match body {
@@ -289,6 +294,9 @@ impl DaemonBackend {
                     proto::version::SPANNING,
                     "make a pane beside another machine's",
                 )?;
+                if !at.zoomed_panes.is_empty() {
+                    self.speaks_since(proto::version::MULTI_PANE_ZOOM, "split into the zoom")?;
+                }
                 let floating = self.floating_record(&at.layout)?;
                 (pane, in_tree(&at, floating), None)
             }
@@ -433,7 +441,7 @@ impl DaemonBackend {
         mirror
             .pane(pane)
             .and_then(|held| mirror.tab(&held.tab))
-            .is_some_and(|tab| tab.zoomed.as_ref() == Some(pane))
+            .is_some_and(|tab| tab.zoomed.contains(pane))
     }
 }
 
@@ -446,6 +454,7 @@ fn new_tab(tab: &TabId, hidden: bool) -> placement::Where {
 /// [`new_tab`]'s does.
 fn in_tree(at: &InTree, floating: Option<proto::FloatingPanes>) -> placement::Where {
     placement::Where::InTree(placement::InTree {
+        zoomed_panes: at.zoomed_panes.iter().map(ToString::to_string).collect(),
         floating,
         tab: at.tab.to_string(),
         root: at.layout.root.as_ref().map(convert::copy_record),
@@ -525,6 +534,22 @@ impl BackendChannel for DaemonBackend {
                 }))?;
                 done
             }
+            BackendIntent::SetZoom { pane, panes } => {
+                if panes.len() > 1 {
+                    self.speaks_since(proto::version::MULTI_PANE_ZOOM, "zoom on multiple tiles")?;
+                }
+                let zoomed = !panes.is_empty();
+                let (pane, panes) = match panes.as_slice() {
+                    [only] => (only.to_string(), Vec::new()),
+                    many => (pane.to_string(), many.iter().map(ToString::to_string).collect()),
+                };
+                self.pane_request(pane_request::Request::Zoom(pane_request::Zoom {
+                    pane,
+                    panes,
+                    zoomed,
+                }))?;
+                done
+            }
             BackendIntent::SwapPanes { pane, with } => {
                 self.pane_request(pane_request::Request::Swap(pane_request::Swap {
                     pane: pane.to_string(),
@@ -536,11 +561,17 @@ impl BackendChannel for DaemonBackend {
                 if matches!(to, MoveDestination::NewTab { hidden: true, .. }) {
                     self.hides_and_quiets("hide a pane")?;
                 }
-                if matches!(to, MoveDestination::InTree(_)) {
+                if let MoveDestination::InTree(at) = &to {
                     self.speaks_since(
                         muster_daemon_proto::version::SPANNING,
                         "move a pane beside another machine's",
                     )?;
+                    if !at.zoomed_panes.is_empty() {
+                        self.speaks_since(
+                            proto::version::MULTI_PANE_ZOOM,
+                            "place a tile in a zoomed tab",
+                        )?;
+                    }
                 }
                 let (placement, created_tab) = self.destination(to)?;
                 self.pane_request(pane_request::Request::Move(pane_request::Move {
@@ -715,13 +746,18 @@ impl BackendChannel for DaemonBackend {
                     muster_daemon_proto::version::SPANNING,
                     "hold a tab spanning machines",
                 )?;
+                if zoomed.len() > 1 {
+                    self.speaks_since(proto::version::MULTI_PANE_ZOOM, "zoom on multiple tiles")?;
+                }
                 let floating = self.floating_record(&layout)?;
+                let mut zoomed_panes: Vec<_> = zoomed.iter().map(ToString::to_string).collect();
+                let zoomed = if zoomed_panes.len() == 1 { zoomed_panes.pop() } else { None };
                 self.tab_request(tab_request::Request::SetTree(tab_request::SetTree {
                     floating,
                     tab: tab.to_string(),
                     root: layout.root.as_ref().map(convert::copy_record),
-                    zoomed: zoomed.map(|pane| pane.to_string()),
-                    zoomed_panes: Vec::new(),
+                    zoomed,
+                    zoomed_panes,
                     generation,
                     based_on,
                     based_on_local_float_revision,

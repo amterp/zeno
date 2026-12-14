@@ -90,6 +90,7 @@ pub(super) enum Target {
         label: proto::Label,
         color: Option<proto::TabColor>,
         hidden: bool,
+        zoomed_panes: Vec<String>,
     },
     /// Where a reopened pane was, decided as it is placed ([`Session::place_reopened`]): the tab
     /// it closed out of may have changed or closed while it started. `fresh` names the tab it
@@ -314,6 +315,7 @@ impl Session {
                     None
                 };
                 Ok(Target::InTree {
+                    zoomed_panes: in_tree.zoomed_panes,
                     tab: in_tree.tab,
                     layout,
                     complete,
@@ -528,16 +530,29 @@ impl Session {
             Target::Reopened { tab, fresh } => {
                 self.place_reopened(pane, &tab, fresh);
             }
-            Target::InTree { tab: name, layout, generation, label, color, hidden, .. } => {
+            Target::InTree {
+                tab: name,
+                layout,
+                generation,
+                label,
+                color,
+                hidden,
+                zoomed_panes,
+                ..
+            } => {
                 if let Some(index) = self.tab_index(&name) {
                     let tab = &mut self.tabs[index];
                     tab.layout = layout;
                     tab.layout_generation = generation;
-                    tab.normalize_zoom();
+                    if zoomed_panes.is_empty() {
+                        tab.normalize_zoom();
+                    } else {
+                        tab.set_zoom(zoomed_panes);
+                    }
                     let record = tab.record();
                     self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));
                 } else {
-                    let tab = Tab {
+                    let mut tab = Tab {
                         name,
                         label,
                         color,
@@ -549,6 +564,7 @@ impl Session {
                         layout_generation: generation,
                         local_float_revision: 0,
                     };
+                    tab.set_zoom(zoomed_panes);
                     let record = tab.record();
                     self.tabs.push(tab);
                     self.emit(Payload::TabOpened(proto::TabOpened { tab: Some(record) }));

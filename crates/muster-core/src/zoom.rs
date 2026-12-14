@@ -2,6 +2,151 @@ use std::borrow::Borrow;
 use std::collections::HashSet;
 use std::hash::Hash;
 
+use crate::mirror::backend::{PaneId, TabId};
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ZoomSelection {
+    tab: Option<TabId>,
+    anchor: Option<PaneId>,
+    panes: Vec<PaneId>,
+    escape_held: bool,
+}
+
+impl ZoomSelection {
+    pub fn contains(&self, pane: &PaneId) -> bool {
+        self.panes.contains(pane)
+    }
+
+    pub fn tab(&self) -> Option<&TabId> {
+        self.tab.as_ref()
+    }
+
+    pub fn panes(&self) -> &[PaneId] {
+        &self.panes
+    }
+
+    pub fn clear(&mut self) -> bool {
+        let changed = !self.panes.is_empty();
+        self.panes.clear();
+        self.tab = None;
+        self.anchor = None;
+        changed
+    }
+
+    pub fn escape(&mut self, pressed: bool, repeated: bool) -> bool {
+        if !pressed {
+            return std::mem::take(&mut self.escape_held);
+        }
+        if self.clear() {
+            self.escape_held = true;
+        } else if !repeated {
+            self.escape_held = false;
+        }
+        self.escape_held
+    }
+
+    pub fn retain(&mut self, live: impl Fn(&PaneId) -> bool) {
+        self.panes.retain(&live);
+        self.anchor = self.anchor.take().filter(live);
+    }
+
+    pub fn select(&mut self, tab: &TabId, pane: &PaneId, range: bool, order: &[PaneId]) {
+        if self.tab.as_ref() != Some(tab) {
+            self.clear();
+            self.tab = Some(tab.clone());
+        }
+        if range {
+            let start =
+                self.anchor.as_ref().and_then(|anchor| order.iter().position(|p| p == anchor));
+            let end = order.iter().position(|p| p == pane);
+            if let (Some(start), Some(end)) = (start, end) {
+                self.panes = order[start.min(end)..=start.max(end)].to_vec();
+            } else {
+                self.panes = vec![pane.clone()];
+                self.anchor = Some(pane.clone());
+            }
+        } else {
+            self.anchor = Some(pane.clone());
+            if let Some(index) = self.panes.iter().position(|selected| selected == pane) {
+                self.panes.remove(index);
+            } else {
+                self.panes.push(pane.clone());
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ZoomFocus {
+    last: Option<PaneId>,
+    pending: Option<(Vec<PaneId>, Vec<PaneId>)>,
+}
+
+impl ZoomFocus {
+    pub fn zoom_filling(
+        &self,
+        recorded: &[PaneId],
+        keyboard: Option<&PaneId>,
+        tiles: &[&PaneId],
+    ) -> Vec<PaneId> {
+        let wanted = self
+            .pending
+            .as_ref()
+            .filter(|(before, _)| !recorded.is_empty() || before.is_empty())
+            .map_or(recorded, |(_, wanted)| wanted);
+        let mut shown = normalize_zoom(wanted.to_vec(), tiles.iter().copied());
+        if let Some(keyboard) = keyboard
+            && !shown.is_empty()
+            && tiles.contains(&keyboard)
+            && !shown.contains(keyboard)
+        {
+            let slot = self
+                .last
+                .as_ref()
+                .and_then(|last| shown.iter().position(|pane| pane == last))
+                .unwrap_or(0);
+            shown[slot] = keyboard.clone();
+        }
+        shown
+    }
+
+    pub fn observe(
+        &mut self,
+        recorded: &[PaneId],
+        shown: &[PaneId],
+        keyboard: Option<&PaneId>,
+    ) -> bool {
+        if let Some(keyboard) = keyboard.filter(|pane| shown.contains(pane)) {
+            self.last = Some(keyboard.clone());
+        }
+        if shown == recorded {
+            self.pending = None;
+            return false;
+        }
+        if self
+            .pending
+            .as_ref()
+            .is_some_and(|(before, wanted)| before == recorded && wanted == shown)
+        {
+            return false;
+        }
+        self.pending = Some((recorded.to_vec(), shown.to_vec()));
+        true
+    }
+
+    pub fn expect(&mut self, recorded: &[PaneId], requested: Vec<PaneId>) {
+        self.pending = Some((recorded.to_vec(), requested));
+    }
+
+    pub fn clear(&mut self) {
+        self.pending = None;
+    }
+
+    pub fn wants(&self, requested: &[PaneId]) -> bool {
+        self.pending.as_ref().is_some_and(|(_, wanted)| wanted == requested)
+    }
+}
+
 pub fn normalize_zoom<'a, T, Id>(
     mut zoomed: Vec<T>,
     tiles: impl IntoIterator<Item = &'a Id>,
@@ -38,12 +183,39 @@ mod tests {
     #[test]
     fn zoom_only_holds_distinct_tiles_and_clears_when_every_tile_is_visible() {
         let tiles = ["a", "b", "c"];
-        let zoomed = |panes: &[&str]| {
-            normalize_zoom(panes.iter().map(|pane| pane.to_string()).collect(), tiles)
-        };
+        let zoomed =
+            |panes: &[&str]| normalize_zoom(panes.iter().map(ToString::to_string).collect(), tiles);
         assert_eq!(zoomed(&["c", "missing", "a", "c"]), ["c", "a"]);
         assert!(zoomed(&["a", "c", "b", "a"]).is_empty());
         assert!(zoomed(&["missing"]).is_empty());
         assert!(zoomed(&[]).is_empty());
+    }
+
+    #[test]
+    fn a_focus_substitution_outlasts_a_write_the_daemon_never_takes() {
+        let [a, b, c] = ["a", "b", "c"].map(PaneId::new);
+        let recorded = [a.clone(), b.clone()];
+        let tiles = [&a, &b, &c];
+        let mut focus = ZoomFocus::default();
+        assert!(!focus.observe(&recorded, &recorded, Some(&b)));
+        let shown = focus.zoom_filling(&recorded, Some(&c), &tiles);
+        assert_eq!(shown, [a.clone(), c.clone()]);
+        assert!(focus.observe(&recorded, &shown, Some(&c)));
+        assert_eq!(focus.zoom_filling(&recorded, Some(&c), &tiles), shown);
+        assert!(!focus.observe(&recorded, &shown, Some(&c)));
+        assert!(!focus.observe(&shown, &shown, Some(&c)));
+    }
+
+    #[test]
+    fn a_range_uses_its_tabs_order_and_restarts_in_another_tab() {
+        let mut selection = ZoomSelection::default();
+        let [a, b, c] = ["a", "b", "c"].map(PaneId::new);
+        let order = [a.clone(), b.clone(), c.clone()];
+        let tab = TabId::new("t1");
+        selection.select(&tab, &c, false, &order);
+        selection.select(&tab, &a, true, &order);
+        assert_eq!(selection.panes(), order);
+        selection.select(&TabId::new("t2"), &b, true, &[b.clone(), c]);
+        assert_eq!(selection.panes(), &[b]);
     }
 }

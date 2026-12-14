@@ -1789,7 +1789,7 @@ mod tests {
         assert!(validate(&state).is_err());
         state.tabs[0].zoomed = None;
         for invalid in [&["p1", "p1"][..], &["p1", "missing"], &["p1"], &["p1", "p2", "p3"]] {
-            state.tabs[0].zoomed_panes = invalid.iter().map(|pane| pane.to_string()).collect();
+            state.tabs[0].zoomed_panes = invalid.iter().map(ToString::to_string).collect();
             assert!(validate(&state).is_err(), "{invalid:?} was accepted");
         }
 

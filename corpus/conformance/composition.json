@@ -1365,7 +1365,7 @@
         ],
         "showingTab": "w1:t1",
         "view": [
-          "tab=w1:t1 columns(w1:p1*, columns(w1:p2*, w1:p3@0.5)@0.5) zoomed=w1:p1"
+          "tab=w1:t1 w1:p1* zoomed=w1:p1"
         ]
       }
     },
@@ -1642,7 +1642,7 @@
         ],
         "showingTab": "w1:t1",
         "view": [
-          "tab=w1:t1 columns(w1:p1*, columns(w1:p2*, w1:p3*@0.5)@0.5) zoomed=w1:p3"
+          "tab=w1:t1 w1:p3* zoomed=w1:p3"
         ]
       }
     },
@@ -1790,7 +1790,7 @@
         ],
         "showingTab": "w1:t1",
         "view": [
-          "tab=w1:t1 columns(w1:p1@local*, columns(w1:p2@devenv, w1:p3@devenv*@0.5)@0.5) zoomed=w1:p3"
+          "tab=w1:t1 w1:p3* zoomed=w1:p3"
         ]
       }
     },
@@ -5318,7 +5318,7 @@
         ],
         "showingTab": "w1:t1",
         "view": [
-          "tab=w1:t1 columns(w1:p1*, columns(w1:p2*, w1:p3@0.5)@0.5) zoomed=w1:p1"
+          "tab=w1:t1 w1:p1* zoomed=w1:p1"
         ]
       }
     },

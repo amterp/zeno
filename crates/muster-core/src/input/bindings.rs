@@ -213,6 +213,9 @@ pub enum Action {
     /// to its field, so that its chord, Escape, reaches a pane whenever no conversation is shown.
     CloseConversation,
     Zoom,
+    AddPaneToZoom,
+    RemovePaneFromZoom,
+    UnzoomTab,
     /// Gives every pane in the tab the same area, Ghostty's `equalize_splits`. The divider-moving
     /// verb that earns a chord where a single divider does not: evening five panes by dragging is
     /// a dozen drags, and it is a thing somebody reaches for with their hands on the keys.
@@ -252,7 +255,7 @@ impl Action {
     /// Deliberately not alphabetical: a menu is read top to bottom, and the order here is what
     /// somebody scanning it expects - making something, then arranging it, then moving around
     /// it. A shell that sorted these would produce a menu nobody can find anything in.
-    pub const ALL: [Action; 81] = [
+    pub const ALL: [Action; 84] = [
         Action::NewWindow,
         Action::ReopenWindow,
         Action::CloseWindow,
@@ -315,6 +318,9 @@ impl Action {
         Action::SendMessage,
         Action::CloseConversation,
         Action::Zoom,
+        Action::AddPaneToZoom,
+        Action::RemovePaneFromZoom,
+        Action::UnzoomTab,
         Action::EqualizePanes,
         Action::ScrollToTop,
         Action::ScrollToBottom,
@@ -416,6 +422,9 @@ impl Action {
             Action::SendMessage => "send_message",
             Action::CloseConversation => "close_conversation",
             Action::Zoom => "zoom",
+            Action::AddPaneToZoom => "add_pane_to_zoom",
+            Action::RemovePaneFromZoom => "remove_pane_from_zoom",
+            Action::UnzoomTab => "unzoom_tab",
             Action::EqualizePanes => "equalize_panes",
             Action::ScrollToTop => "scroll_to_top",
             Action::ScrollToBottom => "scroll_to_bottom",
@@ -510,6 +519,9 @@ impl Action {
             Action::SendMessage => "Send Message",
             Action::CloseConversation => "Close Conversation",
             Action::Zoom => "Zoom Pane",
+            Action::AddPaneToZoom => "Add to Zoom",
+            Action::RemovePaneFromZoom => "Remove from Zoom",
+            Action::UnzoomTab => "Unzoom Tab",
             Action::EqualizePanes => "Equalize Panes",
             Action::ScrollToTop => "Scroll to Top",
             Action::ScrollToBottom => "Scroll to Bottom",
@@ -555,6 +567,9 @@ impl Action {
                 | Action::QuietPane
                 | Action::ClosePane
                 | Action::Zoom
+                | Action::AddPaneToZoom
+                | Action::RemovePaneFromZoom
+                | Action::UnzoomTab
                 | Action::ResizeLeft
                 | Action::ResizeRight
                 | Action::ResizeUp
@@ -616,6 +631,9 @@ impl Action {
                 | Action::ResizeDown
                 | Action::CloseConversation
                 | Action::Zoom
+                | Action::AddPaneToZoom
+                | Action::RemovePaneFromZoom
+                | Action::UnzoomTab
                 | Action::EqualizePanes
                 | Action::ToggleSidebar
                 | Action::ReloadConfig
@@ -704,6 +722,9 @@ impl Action {
             | Action::QuitAndCloseSessions
             | Action::UpgradeMuster
             | Action::ReconnectSsh
+            | Action::AddPaneToZoom
+            | Action::RemovePaneFromZoom
+            | Action::UnzoomTab
             | Action::ResetTerminal => None,
             // Muster's own, since Ghostty has no equivalent. ⌘⇧N is free on this platform for
             // a terminal - a command chord never reaches a pane - and naming panes is what

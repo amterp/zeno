@@ -524,6 +524,8 @@ fn list_tab(id: &str, place: usize, panes: Vec<RosterPane>) -> RosterTab {
         color: None,
         id: TabId::new(id),
         folded: false,
+        zoomed_pane_ids: Vec::new(),
+        tab_tile_count: panes.len(),
         daemons: vec![DaemonId::new("local")],
         place,
         label: String::new(),

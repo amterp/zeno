@@ -467,9 +467,7 @@ fn zoom_follows_the_keyboard() {
         || format!("the last view the core published: {:?}", latest_view()),
     );
 
-    // The whole of it. Nothing about the zoom was touched - the tab is still zoomed onto the
-    // other pane as far as the daemon knows - so a window reading the daemon's answer stays on
-    // the pane it was already showing.
+    // Moving the keyboard swaps the visible pane immediately.
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         daemon_id: String::new(),
         pane_id: FIRST.to_string(),
@@ -492,6 +490,107 @@ fn zoom_follows_the_keyboard() {
     );
 }
 
+#[test]
+fn zooming_two_tiles_shares_the_tree_for_focus_resize_and_even() {
+    use muster::proto::{EqualizePanes, FocusRelative, ResizePane, SetSplitRatio, ZoomMode};
+    use muster_harness::requests::tab_shape;
+
+    const THIRD: &str = "p3";
+    let _turn = muster::testing::fresh_session();
+    let Open { daemon } = a_window_onto(|daemon| {
+        make(&mut daemon.connect(), create(THIRD, beside(SECOND, Side::Down)));
+    });
+    attach(FIRST);
+    until(
+        "the three tiles to be drawn",
+        || settled(3).is_some(),
+        || format!("{:?}", latest_view()),
+    );
+    let tab = latest_view().unwrap().tab_id;
+    assert_ok(&answer(request::Payload::ZoomPane(ZoomPane {
+        pane_ids: [SECOND, THIRD].map(str::to_string).to_vec(),
+        mode: ZoomMode::Set.into(),
+        ..Default::default()
+    })));
+    let view = latest_view().unwrap();
+    assert_eq!(view.keyboard_pane_id, SECOND);
+    assert_eq!(view.zoomed_pane_ids, [SECOND, THIRD]);
+    assert_eq!((view.zoomed_count, view.tab_tile_count), (2, 3));
+    assert!(crate::view::find_pane(&view, FIRST).is_none());
+    for pane in [SECOND, THIRD] {
+        assert!(!crate::view::find_pane(&view, pane).unwrap().link_socket_path.is_empty());
+    }
+
+    let _ = answer(request::Payload::FocusRelative(FocusRelative { direction: "down".into() }));
+    assert_eq!(latest_view().unwrap().keyboard_pane_id, THIRD);
+    assert_ok(&answer(request::Payload::SetSplitRatio(SetSplitRatio {
+        tab_id: tab.clone(),
+        ratio: 0.25,
+        ..Default::default()
+    })));
+    let mut control = daemon.connect();
+    assert_eq!(tab_shape(&mut control, &tab), "[p1|[p2/p3 0.25] 0.50]");
+    assert_ok(&answer(request::Payload::ResizePane(ResizePane {
+        direction: "down".into(),
+        amount: 0.10,
+        ..Default::default()
+    })));
+    assert_eq!(tab_shape(&mut control, &tab), "[p1|[p2/p3 0.35] 0.50]");
+    assert_ok(&answer(request::Payload::EqualizePanes(EqualizePanes::default())));
+    assert_eq!(tab_shape(&mut control, &tab), "[p1|[p2/p3 0.50] 0.50]");
+
+    assert_ok(&answer(request::Payload::FocusPane(FocusPane {
+        daemon_id: String::new(),
+        pane_id: FIRST.to_string(),
+    })));
+    assert_eq!(latest_view().unwrap().zoomed_pane_ids, [SECOND, FIRST]);
+    until(
+        "the daemon to keep the window's focus substitution",
+        || snapshot(&mut daemon.connect()).tabs[0].zoomed_panes == [SECOND, FIRST],
+        || format!("{:?}", snapshot(&mut daemon.connect()).tabs),
+    );
+}
+
+#[test]
+fn zoom_selection_owns_escape_and_the_zoom_action() {
+    use muster::proto::{KeyDown, KeyEvent, RunAction, ZoomSelection};
+
+    const THIRD: &str = "p3";
+    let _turn = muster::testing::fresh_session();
+    let Open { daemon: _daemon } = a_window_onto(|daemon| {
+        make(&mut daemon.connect(), create(THIRD, beside(SECOND, Side::Down)));
+    });
+    attach(FIRST);
+    until(
+        "the three tiles to be drawn",
+        || settled(3).is_some(),
+        || format!("{:?}", latest_view()),
+    );
+    let selected = |pane: &str| {
+        assert_ok(&answer(request::Payload::ZoomSelection(ZoomSelection {
+            pane_id: pane.to_string(),
+            ..Default::default()
+        })));
+    };
+    selected(SECOND);
+    assert!(crate::view::find_pane(&latest_view().unwrap(), SECOND).unwrap().zoom_selected);
+    let escaped = answer(request::Payload::KeyDown(KeyDown {
+        key: Some(KeyEvent { key: "Escape".into(), action: "press".into(), ..Default::default() }),
+        ..Default::default()
+    }));
+    assert!(matches!(escaped.payload, Some(response::Payload::KeyHandled(key)) if !key.to_pane));
+    assert!(!crate::view::find_pane(&latest_view().unwrap(), SECOND).unwrap().zoom_selected);
+    selected(SECOND);
+    selected(THIRD);
+    assert_ok(&answer(request::Payload::RunAction(RunAction {
+        action: "core.zoom".into(),
+        ..Default::default()
+    })));
+    let view = latest_view().unwrap();
+    assert_eq!(view.zoomed_pane_ids, [SECOND, THIRD]);
+    assert!(!crate::view::find_pane(&view, SECOND).unwrap().zoom_selected);
+}
+
 /// A program's zoom of a pane other than the keyboard's moves the window's keyboard to that pane
 /// first, keeping the rule that a zoomed tab fills with the keyboard's pane; zooming pane B while
 /// already zoomed on pane A switches the zoom to pane B; and a refused focus changes nothing.
@@ -512,6 +611,7 @@ fn program_zoom_of_other_pane_moves_keyboard_switches_zoom_and_refuses_unknown()
     assert_ok(&answer(request::Payload::ZoomPane(ZoomPane {
         daemon_id: String::new(),
         pane_id: FIRST.to_string(),
+        ..ZoomPane::default()
     })));
     until(
         "the zoom and keyboard to land on FIRST",
@@ -526,6 +626,7 @@ fn program_zoom_of_other_pane_moves_keyboard_switches_zoom_and_refuses_unknown()
     assert_ok(&answer(request::Payload::ZoomPane(ZoomPane {
         daemon_id: String::new(),
         pane_id: SECOND.to_string(),
+        ..ZoomPane::default()
     })));
     until(
         "the zoom and keyboard to switch to SECOND",
@@ -541,6 +642,7 @@ fn program_zoom_of_other_pane_moves_keyboard_switches_zoom_and_refuses_unknown()
     let refused = answer(request::Payload::ZoomPane(ZoomPane {
         daemon_id: String::new(),
         pane_id: "p-missing".to_string(),
+        ..ZoomPane::default()
     }));
     assert!(
         matches!(refused.payload, Some(response::Payload::Failure(_))),
@@ -558,7 +660,7 @@ fn program_zoom_of_other_pane_moves_keyboard_switches_zoom_and_refuses_unknown()
         pane_id: FIRST.to_string(),
     })));
     until(
-        "focus move to show FIRST while daemon still records SECOND as zoomed",
+        "focus move to show FIRST",
         || {
             latest_view()
                 .is_some_and(|view| view.zoomed_pane_id == FIRST && view.keyboard_pane_id == FIRST)
@@ -568,6 +670,7 @@ fn program_zoom_of_other_pane_moves_keyboard_switches_zoom_and_refuses_unknown()
     assert_ok(&answer(request::Payload::ZoomPane(ZoomPane {
         daemon_id: String::new(),
         pane_id: SECOND.to_string(),
+        ..ZoomPane::default()
     })));
     until(
         "zooming SECOND to switch back to SECOND rather than unzooming",
@@ -595,8 +698,8 @@ fn program_zoom_follow_on_actions_act_on_the_shown_pane() {
     );
 
     assert_ok(&answer(request::Payload::ZoomPane(ZoomPane {
-        daemon_id: String::new(),
         pane_id: FIRST.to_string(),
+        ..ZoomPane::default()
     })));
     until(
         "the zoom and keyboard to land on FIRST",
@@ -625,8 +728,8 @@ fn program_zoom_follow_on_actions_act_on_the_shown_pane() {
         pane_id: SECOND.to_string(),
     })));
     assert_ok(&answer(request::Payload::ZoomPane(ZoomPane {
-        daemon_id: String::new(),
         pane_id: FIRST.to_string(),
+        ..ZoomPane::default()
     })));
     until(
         "FIRST to be zoomed again with keyboard on FIRST",
@@ -652,8 +755,7 @@ fn program_zoom_follow_on_actions_act_on_the_shown_pane() {
         .expect("the split created a third pane")
         .pane;
 
-    // Splitting kept the tab zoomed on FIRST and moved the keyboard to `third`; focusing FIRST
-    // brings FIRST back as the shown zoomed pane before checking attach and reconcile.
+    // A background split leaves FIRST zoomed while the new pane runs behind it.
     assert_ok(&answer(request::Payload::FocusPane(FocusPane {
         daemon_id: String::new(),
         pane_id: FIRST.to_string(),

@@ -149,6 +149,7 @@ message Request {
     RunLua run_lua = 188;
     SyncTelemetry sync_telemetry = 195;
     CanvasBridgeCall canvas_bridge_call = 190;
+    ZoomSelection zoom_selection = 200;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -1314,15 +1315,31 @@ message ReloadConfig {}
 // asking it to flip its own is one round trip fewer than asking it what it has first.
 message ToggleSidebar {}
 
-// Makes one pane fill its tab, or puts it back.
-//
-// A toggle rather than a state, because that is what one key does. What is currently zoomed
-// arrives on the view like everything else the daemon owns, so a message that asked for `on`
-// would mean reading it back first - a round trip to answer a question the daemon is about to
-// answer anyway.
+// Changes which tiles a tab is zoomed on.
 message ZoomPane {
   string daemon_id = 1;
   string pane_id = 2;
+  repeated string pane_ids = 3;
+  ZoomMode mode = 4;
+}
+
+enum ZoomMode {
+  ZOOM_MODE_TOGGLE = 0;
+  ZOOM_MODE_SET = 1;
+  ZOOM_MODE_ADD = 2;
+  ZOOM_MODE_REMOVE = 3;
+  ZOOM_MODE_CLEAR = 4;
+}
+
+message ZoomSelection {
+  string daemon_id = 1;
+  string pane_id = 2;
+  Mode mode = 3;
+  enum Mode {
+    MODE_TOGGLE = 0;
+    MODE_RANGE = 1;
+    MODE_CLEAR = 2;
+  }
 }
 
 // Takes a pane out of its tab without closing it: a pane on a machine that is not answering,
@@ -2897,6 +2914,9 @@ message TabLayout {
   // The pane the keyboard feeds while this tab is on screen.
   string keyboard_pane_id = 7;
   repeated ViewFloat floating = 8;
+  repeated string zoomed_pane_ids = 9;
+  uint32 zoomed_count = 10;
+  uint32 tab_tile_count = 11;
 }
 
 // A pane's size in cells: the size its program last saw. For a pane on screen that is what it
@@ -4258,6 +4278,8 @@ message RosterTab {
   // The core lists all panes of this shown tab under their parents. The agent list omits its
   // caption. CLI text can still print a colored tab's heading so its ID and color are visible.
   bool nested_helpers = 14;
+  repeated string zoomed_pane_ids = 15;
+  uint32 tab_tile_count = 16;
 }
 
 message RosterPane {
@@ -4390,6 +4412,7 @@ message RosterPane {
   // Whether this window's agent list lists the pane's helpers under its row rather than only as
   // pills on it (SetHelpersOpen).
   bool helpers_open = 28;
+  bool zoom_selected = 29;
   FloatPlacement floating = 26;
   oneof kind {
     CanvasInfo canvas = 22;
@@ -4419,15 +4442,13 @@ message ViewChanged {
   reserved 1, 2;
 
   // The tab's one tree over every machine it spans, merged from the copy each machine keeps
-  // (docs/mip/0008-panes-across-machines.md), and a tab on one machine's own tree: the whole
-  // tree, even while the tab is zoomed, without the panes on a machine this window does not
-  // reach. Absent with no tab on screen, and while no machine has said how the tab is arranged,
+  // (docs/mip/0008-panes-across-machines.md), restricted to the tiles drawn in this window.
+  // Absent with no tab on screen, and while no machine has said how the tab is arranged,
   // which is an ordinary moment rather than a failure: a shell told this leaves its surfaces
   // alone, where a shell told the tab is empty would tear down surfaces about to be described.
   ViewTree tree = 4;
 
-  // The pane filling the tab while it is zoomed, which is the pane the keyboard is on there.
-  // Empty when the tab is not zoomed.
+  // The pane filling a single-pane zoom. Empty for all other layouts.
   string zoomed_pane_id = 5;
 
   // The pane Muster's keyboard feeds. Empty when none does, which is what a window with no
@@ -4443,6 +4464,9 @@ message ViewChanged {
   // The group of the conversation pane with the keyboard, empty otherwise.
   string conversation_daemon_id = 20;
   string conversation_group = 21;
+  uint32 zoomed_count = 22;
+  uint32 tab_tile_count = 23;
+  repeated string zoomed_pane_ids = 24;
 }
 
 message FloatingBounds {
@@ -4593,6 +4617,7 @@ message ViewPane {
   // Present for canvases. A canvas has no bridge and uses font_size_offset as page zoom.
   CanvasInfo canvas = 6;
   ConversationTarget conversation = 7;
+  bool zoom_selected = 8;
 }
 
 message ConversationTarget {

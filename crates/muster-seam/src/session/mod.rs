@@ -17,7 +17,7 @@ use std::sync::{Arc, LazyLock, Mutex, MutexGuard};
 use muster_core::attention::{Attention, GroupKey};
 use muster_core::canvas::CanvasPolicyMode;
 use muster_core::composition::{
-    Daemon, DaemonId, Endpoint, FontSizes, PaneKey, RegionId, Saved, WindowName, zoom_filling,
+    Daemon, DaemonId, Endpoint, FontSizes, PaneKey, RegionId, Saved, WindowName,
 };
 use muster_core::config::Config;
 use muster_core::daemon_settings::DaemonSettings;
@@ -27,7 +27,7 @@ use muster_core::input::{ImageInput, InputSink, PaneInput};
 use muster_core::intent::{BackendChannel, BackendIntent, NewPane, PanePlacement, Refusal};
 use muster_core::link_latency::LinkLatency;
 use muster_core::message_groups::MessageGroup;
-use muster_core::mirror::backend::{LayoutNode, PaneId, TabId};
+use muster_core::mirror::backend::{PaneId, TabId};
 use muster_core::mirror::{Health, Mirror};
 use muster_core::names::Minter;
 use muster_core::pane_focus::PaneFocus;
@@ -100,9 +100,9 @@ use notices::{announce, tell_closed_parents_later};
 pub(crate) use notices::{partner_notice_progress, partner_refresh_progress};
 
 pub(crate) use navigation::{
-    Resolved, ZoomCheck, a_window_is_open, address, address_panes, ask_for_window,
-    cannot_open_onto, check_zoom, disarm, focus, focus_pane_at, focus_tab, going_to,
-    press_numbered_chord, raise, resolve, step, step_in_roster, step_tab, walk_focus,
+    Resolved, a_window_is_open, address, address_panes, ask_for_window, cannot_open_onto, disarm,
+    focus, focus_pane_at, focus_tab, going_to, press_numbered_chord, raise, resolve, step,
+    step_in_roster, step_tab, walk_focus,
 };
 mod partners;
 pub(crate) mod posting;
@@ -110,6 +110,7 @@ pub(crate) mod problems;
 mod publish;
 mod queries;
 mod reach;
+pub(crate) mod zoom;
 
 pub(crate) use queries::{
     WindowNow, attached_daemons, cwd_of, daemon_census, daemon_holding, daemon_holding_tab,
@@ -670,7 +671,6 @@ impl Session {
         self.settle_holding(daemon);
         self.part_ways(daemon);
         self.prune(daemon);
-        self.open_channels(daemon);
     }
 
     /// Takes the tabs on this machine that nobody holds, if they are one of this process's
@@ -770,92 +770,35 @@ impl Session {
 
     /// Opens a channel for every pane this daemon has on screen and does not already have one.
     ///
-    /// A channel per pane in every region this daemon shows, not only the one the keyboard is
-    /// on: the view names a socket for each leaf and a shell renders a surface per leaf, so a
-    /// pane the daemon added is one Muster has to be ready to be typed into before anyone
-    /// looks at it.
-    ///
-    /// On screen means the tree the view will publish, narrowed through the same
-    /// [`zoom_filling`] the view narrows with, and not every leaf the tab's tree names. A
-    /// zoomed region draws one pane, so binding a socket for each of the others leaves sockets
-    /// nothing will ever dial - and five seconds later the typeable watch reports each of them
-    /// as a pane swallowing keystrokes. They were fine; nothing was drawing them. An alarm on
-    /// a healthy window is what teaches somebody to ignore the alarm that matters, and this
-    /// one fired on every launch onto a zoomed tab.
-    ///
-    /// Nothing is closed here for a pane that stops showing. A hidden pane's surface is parked
-    /// rather than released, so its bridge is still dialed into the socket it has, and taking
-    /// that socket away would be taking the keyboard from a pane one keystroke can bring back.
-    ///
-    /// Called from `publish`, which is what makes it a rule rather than a step somebody has to
-    /// remember. Every path that changes what is on screen ends in a publish, and a view naming
-    /// a pane with no socket is a pane a shell must not build a surface for - so it renders
-    /// blank until something else republishes, which in one shipped case was nothing at all.
-    fn open_channels(&mut self, daemon: &DaemonId) {
-        // In two passes, because opening a channel needs the whole session and reading the
-        // mirror borrows one daemon out of it. Nothing can change in between: the caller
-        // holds the session across both.
-        let wanted: Vec<PaneId> = {
-            let Some(backend) = self.backends.get(daemon) else { return };
-            let mirror = poison::lock(&backend.mirror, "mirror");
-            let attached = self.panes.entry(daemon.clone()).or_default();
-
-            // Every window's, since a pane is drawn by whichever window holds its tab.
-            let mut wanted: Vec<PaneId> = Vec::new();
-            for window in self.windows.values().filter(|window| !window.is_closed()) {
-                let showing = window.composition.showing().cloned();
-                wanted.extend(
-                    window
-                        .composition
-                        .regions()
-                        .filter(|region| &region.daemon == daemon)
-                        .filter_map(|region| Some((region, mirror.tab(showing.as_ref()?)?)))
-                        .flat_map(|(region, layout)| {
-                            let mut shown = match zoom_filling(region, Some(layout)) {
-                                Some(filling) => vec![filling],
-                                None => layout
-                                    .root
-                                    .iter()
-                                    .flat_map(LayoutNode::panes)
-                                    .cloned()
-                                    .collect(),
-                            };
-                            shown.extend(
-                                layout
-                                    .copy
-                                    .floating
-                                    .iter()
-                                    .filter(|float| float.daemon.is_none() && !float.minimized)
-                                    .map(|float| float.pane.clone()),
-                            );
-                            shown
-                        })
-                        .filter(|pane| {
-                            !attached.contains_key(pane)
-                                && mirror
-                                    .pane(pane)
-                                    .is_some_and(muster_core::mirror::Pane::has_terminal)
-                        }),
-                );
+    /// Bind channels for the terminals this publish will draw. Parked panes keep their channels.
+    fn open_channels(&mut self, view: &mut muster_core::composition::View) {
+        let mut open = |daemon: &DaemonId, pane: &mut muster_core::composition::ViewPane| {
+            if pane.canvas.is_some()
+                || pane.conversation.is_some()
+                || pane.link_socket_path.is_some()
+            {
+                return;
             }
-            wanted
-        };
-
-        for pane in wanted {
-            if let Err(refusal) = self.open_channel(daemon, &pane) {
-                // Logged rather than returned: nothing called this to attach that pane, and
-                // the pane still renders. What it costs is that one pane's keyboard, so the
-                // line has to name it.
+            if let Err(refusal) = self.open_channel(daemon, &pane.id) {
                 log::error(
                     "pane.channel.unavailable",
                     fields! {
                         "daemon" => daemon.to_string(),
-                        "pane" => pane.to_string(),
-                        "detail" => refusal.clone(),
-                        "impact" => "this pane renders and ignores the keyboard; every other \
-                                     pane in the window is unaffected",
+                        "pane" => pane.id.to_string(),
+                        "detail" => refusal,
+                        "impact" => "this pane renders and ignores the keyboard",
                     },
                 );
+            }
+            pane.link_socket_path =
+                self.channel(daemon, &pane.id).map(|held| held.link_path().to_string());
+        };
+        if let Some(tree) = &mut view.tree {
+            tree.visit_panes_mut(&mut open);
+        }
+        for float in view.floating.iter_mut().filter(|float| !float.minimized) {
+            if let Some(pane) = &mut float.pane {
+                open(&float.key.daemon, pane);
             }
         }
     }

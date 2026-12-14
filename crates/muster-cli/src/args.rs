@@ -443,11 +443,20 @@ enum What {
         forward: bool,
     },
 
-    /// Fill the region with one pane, or put the others back
+    /// Zoom one or more tiled panes in their tab
     Zoom {
-        /// The pane to fill with, or the one this is running in
-        #[arg(value_name = "REF", value_parser = reference)]
-        pane: Option<String>,
+        /// Toggle one pane, or zoom a set of panes in the same tab
+        #[arg(value_name = "REF", value_parser = reference, conflicts_with_all = ["add", "remove", "off"])]
+        panes: Vec<String>,
+        /// Add panes to the active tab's zoom
+        #[arg(long, value_name = "REF", value_parser = reference, num_args = 1.., group = "zoom_mode")]
+        add: Vec<String>,
+        /// Remove panes from the active tab's zoom
+        #[arg(long, value_name = "REF", value_parser = reference, num_args = 1.., group = "zoom_mode")]
+        remove: Vec<String>,
+        /// Clear zoom in the active tab
+        #[arg(long, group = "zoom_mode")]
+        off: bool,
     },
 
     /// Apply config changes, including daemon settings and schedules
@@ -2474,10 +2483,30 @@ pub fn parse(
             ]);
             focus(pane.as_deref(), stepped, *place, environment)?
         }
-        What::Zoom { pane } => send(request::Payload::ZoomPane(ZoomPane {
-            pane_id: pane_ref(pane.as_ref(), environment),
-            ..ZoomPane::default()
-        })),
+        What::Zoom { panes, add, remove, off } => {
+            use muster_proto::ZoomMode;
+            let (mode, pane_ids) = if *off {
+                (ZoomMode::Clear, Vec::new())
+            } else if !add.is_empty() {
+                (ZoomMode::Add, add.clone())
+            } else if !remove.is_empty() {
+                (ZoomMode::Remove, remove.clone())
+            } else if panes.len() > 1 {
+                (ZoomMode::Set, panes.clone())
+            } else {
+                (ZoomMode::Toggle, Vec::new())
+            };
+            send(request::Payload::ZoomPane(ZoomPane {
+                pane_id: if mode == ZoomMode::Toggle {
+                    pane_ref(panes.first(), environment)
+                } else {
+                    String::new()
+                },
+                pane_ids,
+                mode: mode.into(),
+                ..ZoomPane::default()
+            }))
+        }
         What::Reload { all } => Asking::Reload {
             request: Box::new(Request::new(request::Payload::ReloadConfig(ReloadConfig {}))),
             all: *all,

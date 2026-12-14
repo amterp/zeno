@@ -155,6 +155,7 @@ fn a_pane_made_in_a_tree_on_a_machine_with_no_part_of_the_tab_makes_one() {
 
     let hidden = proto::Placement {
         r#where: Some(placement::Where::InTree(placement::InTree {
+            zoomed_panes: Vec::new(),
             floating: None,
             based_on_local_float_revision: 0,
             tab: "t8".to_string(),

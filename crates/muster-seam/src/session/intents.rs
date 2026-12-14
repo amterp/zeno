@@ -83,6 +83,33 @@ pub(crate) fn submit_from(
     keyboard: Keyboard,
     split: Option<&Beside>,
 ) -> Result<Outcome, Refusal> {
+    let joined = if keyboard == Keyboard::Follows
+        && let BackendIntent::CreatePane {
+            placement: PanePlacement::Beside { pane, side, ratio, .. },
+            new,
+        } = intent
+    {
+        let session = poison::lock(&SESSION, "session");
+        let join_zoom = session.backends.get(daemon).is_some_and(|backend| {
+            let mirror = poison::lock(&backend.mirror, "mirror");
+            mirror
+                .pane(pane)
+                .and_then(|record| mirror.tab(&record.tab))
+                .is_some_and(|tab| tab.zoomed.contains(pane))
+        });
+        join_zoom.then(|| BackendIntent::CreatePane {
+            placement: PanePlacement::Beside {
+                pane: pane.clone(),
+                side: *side,
+                ratio: *ratio,
+                join_zoom,
+            },
+            new: new.clone(),
+        })
+    } else {
+        None
+    };
+    let intent = joined.as_ref().unwrap_or(intent);
     let split_of = split_of(daemon, intent, split);
     if let Some(from) = &split_of {
         unconfirmed_panes::refuse_split_again(from)?;
@@ -167,7 +194,8 @@ pub(crate) fn submit_from(
             }
             BackendIntent::ClosePane { pane, .. }
             | BackendIntent::ResizePane { pane, .. }
-            | BackendIntent::ZoomPane { pane } => Some(
+            | BackendIntent::ZoomPane { pane }
+            | BackendIntent::SetZoom { pane, .. } => Some(
                 session
                     .region_holding(window, daemon, pane)
                     .ok_or_else(|| Refusal::Declined(not_showing(daemon)))?,
@@ -205,6 +233,11 @@ pub(crate) fn submit_from(
 
     if let Some(outcome) = rearranged_as_tree(window, daemon, intent) {
         publish("intent");
+        return outcome;
+    }
+    if let BackendIntent::ResizePane { pane, direction, fraction } = intent
+        && let Some(outcome) = resize_zoomed_tile(window, daemon, pane, *direction, *fraction)
+    {
         return outcome;
     }
     let outcome = submit_on(channel.as_ref(), intent);
@@ -340,6 +373,49 @@ fn made_tab(intent: &BackendIntent) -> Option<&TabId> {
     }
 }
 
+fn resize_zoomed_tile(
+    window: WindowId,
+    daemon: &DaemonId,
+    pane: &PaneId,
+    direction: Side,
+    fraction: Option<f32>,
+) -> Option<Result<Outcome, Refusal>> {
+    use muster_core::resize;
+
+    let (tab, divider) = {
+        let session = poison::lock(&SESSION, "session");
+        let view = session.view(window);
+        let mirror = poison::lock(&session.backends.get(daemon)?.mirror, "mirror");
+        let tab = &mirror.pane(pane)?.tab;
+        if view.tab.as_ref() != Some(tab) || view.zoomed_panes.is_empty() {
+            return None;
+        }
+        let root = mirror.tree(tab)?;
+        let draws = |pane: &PaneId| view.zoomed_panes.contains(pane);
+        let found = root.drawn(&draws).and_then(|drawn| {
+            let turns = drawn.turns_to(pane)?;
+            let depth = resize::divider(&turns, direction)?;
+            let path: Vec<_> = turns[..depth].iter().map(|turn| turn.branch).collect();
+            Some((root.whole_path(&path, &draws)?, drawn.split_ratio(&path)?))
+        });
+        let Some((path, ratio)) = found else {
+            return Some(Err(Refusal::Declined(format!(
+                "no visible divider on that axis holds {pane}"
+            ))));
+        };
+        (tab.clone(), resize::stepped(ratio, direction, fraction).map(|ratio| (path, ratio)))
+    };
+    Some(match divider {
+        Some((path, ratio)) => submit(
+            window,
+            daemon,
+            &BackendIntent::SetSplitRatio { tab, path, ratio },
+            Keyboard::StaysPut,
+        ),
+        None => Ok(Outcome::default()),
+    })
+}
+
 /// Puts a divider where a drag or a caller left it, named by the turns down the tab's tree as
 /// this window draws it, and found from there on whichever machines it divides.
 ///
@@ -381,7 +457,31 @@ pub(crate) fn set_split_ratio(
         )
     };
     match side_by_side {
-        None => one_machine(daemon, path),
+        None => {
+            let path = {
+                let session = poison::lock(&SESSION, "session");
+                let view = session.view(window);
+                if view.tab.as_ref() == Some(tab) && !view.zoomed_panes.is_empty() {
+                    session
+                        .backends
+                        .get(daemon)
+                        .and_then(|backend| {
+                            let mirror = poison::lock(&backend.mirror, "mirror");
+                            mirror
+                                .tree(tab)?
+                                .whole_path(&path, &|pane| view.zoomed_panes.contains(pane))
+                        })
+                        .ok_or_else(|| {
+                            Refusal::Declined(format!(
+                                "tab {tab} has no visible divider at {path:?}"
+                            ))
+                        })?
+                } else {
+                    path
+                }
+            };
+            one_machine(daemon, path)
+        }
         Some(Some(spanning::Divider::Within { daemon, path })) => one_machine(&daemon, path),
         Some(Some(spanning::Divider::Column { left })) => {
             {
@@ -434,44 +534,7 @@ pub(crate) fn equalize(
     {
         return evened.map(drop);
     }
-    let (tab, dividers) = {
-        let session = poison::lock(&SESSION, "session");
-        let backend = session.backends.get(daemon).ok_or_else(|| {
-            Refusal::Declined(format!(
-                "this window is not following the daemon {daemon}, so it holds no arrangement to \
-                 even out and nothing moved. This is a bug in the core rather than a state to \
-                 recover from - a pane was resolved to a machine the session does not have."
-            ))
-        })?;
-        let held = poison::lock(&backend.mirror, "mirror");
-        let tab = held
-            .pane(pane)
-            .ok_or_else(|| {
-                Refusal::Declined(format!(
-                    "the daemon {daemon} no longer holds the pane {pane}, so there is no tab to \
-                     even out and nothing moved. A pane that closed while the request was in \
-                     flight looks like this; `muster window` says what is still there."
-                ))
-            })?
-            .tab
-            .clone();
-        let layout = held.tree(&tab).ok_or_else(|| {
-            Refusal::Declined(format!(
-                "the daemon {daemon} no longer holds the tab {tab}, so there is no tree to even \
-                 out and nothing moved. A tab that closed while the request was in flight looks \
-                 like this; `muster window` says what is still there."
-            ))
-        })?;
-        let dividers = equalize::dividers(layout, pane, evenly).ok_or_else(|| {
-            Refusal::Declined(format!(
-                "the pane {pane} sits in no {} that could be evened out, so nothing moved. A pane \
-                 with nothing beside it is in no row and a pane with nothing above or below it is \
-                 in no column; `tabs[].layout` in `muster window --json` says which.",
-                evenly.as_str()
-            ))
-        })?;
-        (tab, dividers)
-    };
+    let (tab, dividers) = local_dividers(window, daemon, pane, evenly)?;
 
     if evenly == Evenly::Tab {
         let weights = {
@@ -528,6 +591,63 @@ pub(crate) fn equalize(
         .map_err(|refusal| stopped_evening(daemon, &tab, sent + 1, asked, &refusal))?;
     }
     Ok(())
+}
+
+fn local_dividers(
+    window: WindowId,
+    daemon: &DaemonId,
+    pane: &PaneId,
+    evenly: Evenly,
+) -> Result<(TabId, Vec<equalize::Divider>), Refusal> {
+    let session = poison::lock(&SESSION, "session");
+    let view = session.view(window);
+    let backend = session.backends.get(daemon).ok_or_else(|| {
+        Refusal::Declined(format!(
+            "this window is not following the daemon {daemon}, so it holds no arrangement to \
+             even out and nothing moved. This is a bug in the core rather than a state to \
+             recover from - a pane was resolved to a machine the session does not have."
+        ))
+    })?;
+    let held = poison::lock(&backend.mirror, "mirror");
+    let tab = held
+        .pane(pane)
+        .ok_or_else(|| {
+            Refusal::Declined(format!(
+                "the daemon {daemon} no longer holds the pane {pane}, so there is no tab to \
+                 even out and nothing moved. A pane that closed while the request was in \
+                 flight looks like this; `muster window` says what is still there."
+            ))
+        })?
+        .tab
+        .clone();
+    let layout = held.tree(&tab).ok_or_else(|| {
+        Refusal::Declined(format!(
+            "the daemon {daemon} no longer holds the tab {tab}, so there is no tree to even \
+             out and nothing moved. A tab that closed while the request was in flight looks \
+             like this; `muster window` says what is still there."
+        ))
+    })?;
+    let draws = |pane: &PaneId| view.zoomed_panes.contains(pane);
+    let zoomed = (view.tab.as_ref() == Some(&tab) && !view.zoomed_panes.is_empty())
+        .then(|| layout.drawn(&draws))
+        .flatten();
+    let mut dividers = equalize::dividers(zoomed.as_ref().unwrap_or(layout), pane, evenly)
+        .ok_or_else(|| {
+            Refusal::Declined(format!(
+                "the pane {pane} sits in no {} that could be evened out, so nothing moved. A pane \
+             with nothing beside it is in no row and a pane with nothing above or below it is \
+             in no column; `tabs[].layout` in `muster window --json` says which.",
+                evenly.as_str()
+            ))
+        })?;
+    if zoomed.is_some() {
+        for divider in &mut dividers {
+            divider.path = layout
+                .whole_path(&divider.path, &draws)
+                .expect("the visible divider comes from the whole tree");
+        }
+    }
+    Ok((tab, dividers))
 }
 
 /// Why evening out a tab stopped at one divider, which is the `nth` of `asked`.
@@ -633,9 +753,12 @@ pub(crate) fn arrange_pane(
         // the parts that answer are written, whichever machine runs the pane that moved.
         let change = match side {
             None => spanning::Change::Swap { pane: pane.clone(), with: onto.clone() },
-            Some(_) => {
-                spanning::Change::Place { pane: pane.clone(), daemon: daemon.clone(), at: spot }
-            }
+            Some(_) => spanning::Change::Place {
+                pane: pane.clone(),
+                daemon: daemon.clone(),
+                at: spot,
+                join_zoom: false,
+            },
         };
         return rearrange(window, &to, &change)
             .unwrap_or_else(|| {

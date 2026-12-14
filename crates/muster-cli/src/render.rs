@@ -928,7 +928,9 @@ fn drawn_tab_line(
     layout: &muster_proto::TabLayout,
 ) -> String {
     let mut heading = tab_line(widths, tab);
-    if !layout.zoomed_pane_id.is_empty() {
+    if layout.zoomed_pane_ids.len() > 1 && tab.zoomed_pane_ids.len() < 2 {
+        heading.push_str(&zoom_label(&layout.zoomed_pane_ids, layout.tab_tile_count));
+    } else if !layout.zoomed_pane_id.is_empty() && tab.zoomed_pane_ids.is_empty() {
         heading.push_str("  ");
         heading.push_str(&styled(&format!("zoomed on {}", layout.zoomed_pane_id), QUIET));
     }
@@ -941,6 +943,7 @@ struct Drawing<'a> {
     layouts: BTreeMap<&'a str, &'a muster_proto::TabLayout>,
     grids: BTreeMap<&'a str, &'a muster_proto::PaneGrid>,
     keyboard: Option<&'a str>,
+    active: Option<&'a muster_proto::ViewChanged>,
     say_machine: bool,
 }
 
@@ -953,6 +956,7 @@ impl<'a> Drawing<'a> {
             layouts: window.layouts.iter().map(|layout| (layout.tab_id.as_str(), layout)).collect(),
             grids: grids(window),
             keyboard,
+            active: window.view.as_deref(),
             say_machine,
         })
     }
@@ -970,24 +974,35 @@ impl<'a> Drawing<'a> {
         width: usize,
     ) -> Vec<String> {
         let mut order: Vec<&str> = Vec::new();
-        // A zoomed tab is drawn as the one pane filling it, which is what is on screen and what
-        // its daemon sizes that pane to, whatever machine the pane is on. The panes behind it
-        // keep the sizes they had before the zoom, and drawn in the tree beside a pane sized to
-        // the whole tab their boxes and their sizes would disagree, so they are named under the
-        // drawing instead.
-        let mut behind: Vec<&str> = Vec::new();
-        let zoomed = layout.zoomed_pane_id.as_str();
-        let root = match layout.tree.as_ref() {
-            Some(root) if !zoomed.is_empty() => {
-                let mut all = Vec::new();
-                tree(root, &mut all);
-                behind.extend(all.into_iter().filter(|pane| *pane != zoomed));
-                order.push(zoomed);
-                Some(diagram::Node::Pane(0))
-            }
-            Some(root) => tree(root, &mut order),
-            None => None,
+        let zoomed = if layout.zoomed_pane_ids.is_empty() && !layout.zoomed_pane_id.is_empty() {
+            std::slice::from_ref(&layout.zoomed_pane_id)
+        } else {
+            &layout.zoomed_pane_ids
         };
+        let mut behind = Vec::new();
+        let active = self
+            .active
+            .filter(|view| view.tab_id == layout.tab_id && view.zoomed_count > 0)
+            .and_then(|view| view.tree.as_ref());
+        let root = layout.tree.as_ref().and_then(|root| {
+            if zoomed.is_empty() {
+                return tree(root, &mut order, &|_| true);
+            }
+            let draws = |pane: &str| zoomed.iter().any(|zoomed| zoomed == pane);
+            let mut all = Vec::new();
+            tree(root, &mut all, &|_| true);
+            if let Some(active) = active {
+                let displayed = tree(active, &mut order, &|_| true);
+                behind.extend(all.into_iter().filter(|pane| !order.contains(pane)));
+                return displayed;
+            }
+            if all.iter().any(|pane| draws(pane)) {
+                behind.extend(all.into_iter().filter(|pane| !draws(pane)));
+                tree(root, &mut order, &draws)
+            } else {
+                tree(root, &mut order, &|_| true)
+            }
+        });
         let shares: BTreeMap<&str, &muster_proto::PanePlace> =
             layout.places.iter().map(|place| (place.pane_id.as_str(), place)).collect();
         let mut unreachable = BTreeMap::new();
@@ -1121,22 +1136,33 @@ fn unreachable_leaves<'a>(
 }
 
 /// A tab's tree as the diagram draws it, naming its panes in `order` as they are met.
-fn tree<'a>(node: &'a muster_proto::ViewTree, order: &mut Vec<&'a str>) -> Option<diagram::Node> {
-    match node.node.as_ref()? {
-        muster_proto::view_tree::Node::Pane(leaf) => {
-            order.push(leaf.pane.as_ref()?.pane_id.as_str());
-            Some(diagram::Node::Pane(order.len() - 1))
+fn tree<'a>(
+    node: &'a muster_proto::ViewTree,
+    order: &mut Vec<&'a str>,
+    draws: &impl Fn(&str) -> bool,
+) -> Option<diagram::Node> {
+    let id = match node.node.as_ref()? {
+        muster_proto::view_tree::Node::Pane(leaf) => leaf.pane.as_ref()?.pane_id.as_str(),
+        muster_proto::view_tree::Node::Unreachable(leaf) => leaf.pane_id.as_str(),
+        muster_proto::view_tree::Node::Split(split) => {
+            let first = split.first.as_deref().and_then(|child| tree(child, order, draws));
+            let second = split.second.as_deref().and_then(|child| tree(child, order, draws));
+            return match (first, second) {
+                (Some(first), Some(second)) => Some(diagram::Node::Split {
+                    columns: split.axis != "rows",
+                    ratio: split.ratio,
+                    first: Box::new(first),
+                    second: Box::new(second),
+                }),
+                (only, None) | (None, only) => only,
+            };
         }
-        muster_proto::view_tree::Node::Unreachable(leaf) => {
-            order.push(leaf.pane_id.as_str());
-            Some(diagram::Node::Pane(order.len() - 1))
-        }
-        muster_proto::view_tree::Node::Split(split) => Some(diagram::Node::Split {
-            columns: split.axis != "rows",
-            ratio: split.ratio,
-            first: Box::new(tree(split.first.as_deref()?, order)?),
-            second: Box::new(tree(split.second.as_deref()?, order)?),
-        }),
+    };
+    if draws(id) {
+        order.push(id);
+        Some(diagram::Node::Pane(order.len() - 1))
+    } else {
+        None
     }
 }
 
@@ -1512,6 +1538,9 @@ fn tab_line(widths: &Widths, tab: &muster_proto::RosterTab) -> String {
     if tab.on_screen {
         line.push_str("  ");
         line.push_str(&styled("on screen", QUIET));
+    }
+    if !tab.zoomed_pane_ids.is_empty() {
+        line.push_str(&zoom_label(&tab.zoomed_pane_ids, tab.tab_tile_count));
     }
     line
 }
@@ -2166,10 +2195,14 @@ fn window_json(window: &Window, others: Others, local: &Local) -> Value {
             "color": (!tab.color.is_empty()).then_some(&tab.color),
             "on_screen": tab.on_screen,
         });
+        if let Value::Object(fields) = &mut described {
+            add_zoom(fields, &tab.zoomed_pane_ids, tab.tab_tile_count);
+        }
         if let (Some(view), Value::Object(fields)) = (window.view.as_ref(), &mut described)
             && view.tab_id == tab.tab_id
         {
             add_tree(fields, view.tree.as_ref(), &view.zoomed_pane_id);
+            add_zoom(fields, &view.zoomed_pane_ids, view.tab_tile_count);
         }
         tabs_out.push(described);
         for pane in &tab.panes {
@@ -2284,6 +2317,16 @@ fn add_tree(
     fields.insert("zoomed".to_string(), zoomed);
 }
 
+fn add_zoom(fields: &mut serde_json::Map<String, Value>, panes: &[String], tiles: u32) {
+    fields.insert("zoomed_pane_ids".into(), json!(panes));
+    fields.insert("zoomed_count".into(), json!(panes.len()));
+    fields.insert("tab_tile_count".into(), json!(tiles));
+}
+
+fn zoom_label(panes: &[String], tiles: u32) -> String {
+    styled(&format!("  zoomed ({} of {tiles}) on {}", panes.len(), panes.join(", ")), QUIET)
+}
+
 fn rect_json(place: &muster_proto::PanePlace) -> Value {
     json!({ "x": place.x, "y": place.y, "width": place.width, "height": place.height })
 }
@@ -2327,6 +2370,7 @@ fn add_layout(window: &Window, tabs: &mut [Value], panes: &mut [Value], others: 
             continue;
         };
         add_tree(fields, layout.tree.as_ref(), &layout.zoomed_pane_id);
+        add_zoom(fields, &layout.zoomed_pane_ids, layout.tab_tile_count);
     }
     panes.iter_mut().for_each(size);
     for other in others.iter_mut() {

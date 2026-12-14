@@ -79,7 +79,7 @@ fn spanning_conformance() {
                 Some(
                     merged
                         .as_ref()
-                        .and_then(|merged| merged.zoomed.as_ref())
+                        .and_then(|merged| merged.zoomed.first())
                         .map_or(Value::Null, |zoomed| json!(zoomed.as_str())),
                 ),
             ),
@@ -121,7 +121,7 @@ fn a_float_only_part_rejoins_the_tab_and_catches_up() {
             floating: vec![on_laptop.clone()],
             ..Default::default()
         },
-        zoomed: Some(tiled),
+        zoomed: Vec::new(),
         generation: 3,
         local_float_revision: 0,
         holds: BTreeSet::from([PaneId::new("a")]),
@@ -141,7 +141,7 @@ fn a_float_only_part_rejoins_the_tab_and_catches_up() {
             floating: vec![old],
             ..Default::default()
         },
-        zoomed: None,
+        zoomed: Vec::new(),
         generation: 2,
         local_float_revision: 0,
         holds: BTreeSet::from([floating]),
@@ -264,7 +264,7 @@ fn part(given: &Value) -> Part {
     Part {
         daemon: DaemonId::new(text(given, "daemon")),
         copy: muster_core::mirror::backend::CopyLayout::tiled(read_copy(&text(given, "copy"))),
-        zoomed: given.get("zoomed").and_then(Value::as_str).map(PaneId::new),
+        zoomed: given.get("zoomed").and_then(Value::as_str).map(PaneId::new).into_iter().collect(),
         local_float_revision: 0,
         generation: given.get("generation").and_then(Value::as_u64).unwrap_or_default(),
         holds: given
@@ -285,8 +285,7 @@ fn part(given: &Value) -> Part {
 /// `devenv 2<-1 <copy>`: where it goes, the generation it leaves, the one it was worked out
 /// from, and the copy, with the zoom after it when there is one.
 fn described(write: &Write) -> String {
-    let zoomed =
-        write.zoomed.as_ref().map(|zoomed| format!(" zoomed {zoomed}")).unwrap_or_default();
+    let zoomed = write.zoomed.first().map(|zoomed| format!(" zoomed {zoomed}")).unwrap_or_default();
     format!(
         "{} {}<-{} {}{zoomed}",
         write.daemon,
@@ -328,7 +327,12 @@ fn read_change(text: &str) -> Change {
                 ["column"] => Spot::Column,
                 _ => panic!("{text} places a pane nowhere"),
             };
-            Change::Place { pane: PaneId::new(pane), daemon: DaemonId::new(daemon), at }
+            Change::Place {
+                pane: PaneId::new(pane),
+                daemon: DaemonId::new(daemon),
+                at,
+                join_zoom: false,
+            }
         }
         _ => panic!("{text} is not a change"),
     }

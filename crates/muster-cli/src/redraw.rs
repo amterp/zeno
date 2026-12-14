@@ -203,6 +203,7 @@ fn arrangement(answer: &Value) -> Value {
             "tab": tab["tab"],
             "layout": tab["layout"],
             "zoomed": tab["zoomed"],
+            "zoomed_pane_ids": tab["zoomed_pane_ids"],
         })),
         "panes": each(&answer["panes"], pane),
         "other_windows": each(&answer["other_windows"], |window| json!({

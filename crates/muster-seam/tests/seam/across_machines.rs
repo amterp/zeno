@@ -3512,16 +3512,151 @@ fn each_change_to_a_spanning_tabs_arrangement_is_written_to_both_copies_as_one_t
         5,
     );
 
+    assert_ok(&answer(request::Payload::ZoomPane(ZoomPane {
+        mode: muster::proto::ZoomMode::Clear.into(),
+        ..Default::default()
+    })));
+    both_at(
+        "clearing the zoom to expose the dividers",
+        "[[B/A 0.50]|~X@devenv 0.50]",
+        "[[~B@laptop/~A@laptop 0.50]|X 0.50]",
+        6,
+    );
+
     assert_ok(&answer(request::Payload::EqualizePanes(EqualizePanes {
         pane_id: SPAN_A.to_string(),
         ..EqualizePanes::default()
     })));
     both_at(
         "the three panes to be evened out across both machines, two shares to one",
-        "[[B/A 0.50]|~X@devenv 0.67] zoomed X",
-        "[[~B@laptop/~A@laptop 0.50]|X 0.67] zoomed X",
-        6,
+        "[[B/A 0.50]|~X@devenv 0.67]",
+        "[[~B@laptop/~A@laptop 0.50]|X 0.67]",
+        7,
     );
+}
+
+#[test]
+fn spanning_zoom_maps_the_drawn_divider_and_keeps_a_focused_split() {
+    let _turn = muster::testing::fresh_session();
+    let machines = a_tab_spanning_two_machines(
+        &["A", "B"],
+        ("[[B/A 0.50]|~X@devenv 0.67]", 1),
+        ("[[~B@laptop/~A@laptop 0.50]|X 0.67]", 1),
+    );
+    assert_ok(&answer(request::Payload::ZoomPane(ZoomPane {
+        pane_ids: [SPAN_B, SPAN_A].map(str::to_string).to_vec(),
+        mode: muster::proto::ZoomMode::Set.into(),
+        ..Default::default()
+    })));
+    assert_ok(&answer(request::Payload::SetSplitRatio(SetSplitRatio {
+        tab_id: SPANNING_TAB.to_string(),
+        ratio: 0.30,
+        ..Default::default()
+    })));
+    until(
+        "the surviving inner divider to move while the outer divider stays put",
+        || {
+            spanning_copy(&machines.laptop) == Some(("[[B/A 0.30]|~X@devenv 0.67]".into(), 3))
+                && spanning_copy(&machines.devenv)
+                    == Some(("[[~B@laptop/~A@laptop 0.30]|X 0.67]".into(), 3))
+        },
+        || format!("{:?} / {:?}", spanning_copy(&machines.laptop), spanning_copy(&machines.devenv)),
+    );
+    let new = made(answer(request::Payload::SplitPane(SplitPane {
+        pane_id: SPAN_B.to_string(),
+        new_pane_daemon_id: "devenv".to_string(),
+        side: "down".to_string(),
+        take_focus: true,
+        ..Default::default()
+    })));
+    let zoomed = |daemon: &Daemon| {
+        snapshot(daemon).tabs.into_iter().find(|tab| tab.tab == SPANNING_TAB).unwrap().zoomed_panes
+    };
+    until(
+        "the focused split to join both copies of the zoom",
+        || {
+            zoomed(&machines.laptop) == [SPAN_B, SPAN_A, new.as_str()]
+                && zoomed(&machines.devenv) == [SPAN_B, SPAN_A, new.as_str()]
+        },
+        || format!("{:?} / {:?}", zoomed(&machines.laptop), zoomed(&machines.devenv)),
+    );
+    let view = VIEW.lock().unwrap().clone().unwrap();
+    assert_eq!(view.keyboard_pane_id, new);
+    assert_eq!(view.zoomed_pane_ids, [SPAN_B, SPAN_A, new.as_str()]);
+}
+
+#[test]
+fn a_mixed_version_tab_refuses_multi_pane_zoom_before_writing_any_copy() {
+    let _turn = muster::testing::fresh_session();
+    let laptop = Daemon::start_built();
+    let devenv = Daemon::start_built();
+    let local_tree = format!("[[{SPAN_A}/{SPAN_B} 0.50]|~{SPAN_X}@devenv 0.50]");
+    let remote_tree = format!("[[~{SPAN_A}@laptop/~{SPAN_B}@laptop 0.50]|{SPAN_X} 0.50]");
+    let mut local = laptop.connect();
+    let mut remote = devenv.connect();
+    make(&mut local, create(SPAN_A, in_new_tab(SPANNING_TAB)));
+    make(
+        &mut local,
+        create(SPAN_B, muster_harness::requests::beside(SPAN_A, daemon_proto::Side::Down)),
+    );
+    make(&mut remote, create(SPAN_X, in_new_tab(SPANNING_TAB)));
+    expect(&mut local, seeded(&local_tree, 1), daemon_proto::Outcome::Done);
+    expect(&mut remote, seeded(&remote_tree, 1), daemon_proto::Outcome::Done);
+
+    let relay = devenv.saying_protocol_minor(22);
+    let config = laptop.muster_config_naming("laptop", &[("devenv", &devenv)]);
+    let text = std::fs::read_to_string(&config)
+        .unwrap()
+        .replace(devenv.socket_path().to_str().unwrap(), relay.socket_path().to_str().unwrap());
+    std::fs::write(&config, text).unwrap();
+    watch();
+    assert_ok(&answer(request::Payload::Startup(Startup {
+        config_path: config.to_string_lossy().into_owned(),
+        ..Default::default()
+    })));
+    assert_ok(&answer(request::Payload::OpenWindow(OpenWindow::default())));
+    until(
+        "the old daemon to attach",
+        || tab_holding(SPAN_X).as_deref() == Some(SPANNING_TAB),
+        || format!("{:?}", rows()),
+    );
+    let before = [spanning_copy(&laptop), spanning_copy(&devenv)];
+    let asked = ZoomPane {
+        pane_ids: [SPAN_A, SPAN_X].map(str::to_string).to_vec(),
+        mode: muster::proto::ZoomMode::Set.into(),
+        ..Default::default()
+    };
+    for _ in 0..2 {
+        let why = refusal(request::Payload::ZoomPane(asked.clone()));
+        assert!(why.contains("devenv") && why.contains("1.22"), "{why}");
+        assert_eq!([spanning_copy(&laptop), spanning_copy(&devenv)], before);
+    }
+
+    let mut seeded = seeded(&local_tree, 2);
+    let daemon_proto::request::Service::Tab(request) = &mut seeded else { unreachable!() };
+    let Some(daemon_proto::tab_request::Request::SetTree(set)) = &mut request.request else {
+        unreachable!()
+    };
+    set.based_on = 1;
+    set.zoomed_panes = [SPAN_A, SPAN_X].map(str::to_string).to_vec();
+    expect(&mut local, seeded, daemon_proto::Outcome::Done);
+    put_the_keyboard_on(SPAN_A);
+    until(
+        "the newer daemon's zoom to appear in the window",
+        || {
+            VIEW.lock()
+                .unwrap()
+                .as_ref()
+                .is_some_and(|view| view.zoomed_pane_ids == [SPAN_A, SPAN_X])
+        },
+        || format!("{:?}", VIEW.lock().unwrap()),
+    );
+    put_the_keyboard_on(SPAN_B);
+    assert_eq!(VIEW.lock().unwrap().as_ref().unwrap().zoomed_pane_ids, [SPAN_B, SPAN_X]);
+    let recorded = snapshot(&laptop).tabs.into_iter().find(|tab| tab.tab == SPANNING_TAB).unwrap();
+    assert_eq!(recorded.zoomed_panes, [SPAN_A, SPAN_X]);
+    assert_eq!(recorded.layout_generation, 2);
+    assert_eq!(spanning_copy(&devenv), before[1]);
 }
 
 // --- a machine whose daemon hands over --------------------------------------------------

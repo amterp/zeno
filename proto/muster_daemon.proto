@@ -1200,6 +1200,8 @@ message Placement {
     FloatingPanes floating = 8;
     // This part's local floating revision, or zero for a new part.
     uint64 based_on_local_float_revision = 9;
+    // Since 1.23. A multi-pane zoom that must arrive with this generation of the tree.
+    repeated string zoomed_panes = 10;
   }
 }
 

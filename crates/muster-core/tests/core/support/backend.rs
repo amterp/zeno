@@ -116,7 +116,7 @@ fn collect<T>(given: &Value, key: &str, read: impl Fn(&Value) -> T) -> Vec<T> {
 /// `copyZoomed` likewise, for a zoom on another machine's pane, and is `zoomed` otherwise.
 pub(crate) fn read_tab(given: &Value) -> Tab {
     let root = read_node(given.get("root").unwrap_or(&Value::Null));
-    let zoomed = optional(given, "zoomed").map(PaneId::new);
+    let zoomed: Vec<_> = optional(given, "zoomed").map(PaneId::new).into_iter().collect();
     Tab {
         id: TabId::new(text(given, "id")),
         label: optional(given, "label"),
@@ -129,7 +129,8 @@ pub(crate) fn read_tab(given: &Value) -> Tab {
             optional(given, "copy").map_or_else(|| CopyNode::of(&root), |copy| read_copy(&copy)),
         ),
         root: Some(root),
-        copy_zoomed: optional(given, "copyZoomed").map(PaneId::new).or_else(|| zoomed.clone()),
+        copy_zoomed: optional(given, "copyZoomed")
+            .map_or_else(|| zoomed.clone(), |pane| vec![PaneId::new(pane)]),
         zoomed,
         hidden: given.get("hidden").and_then(Value::as_bool).unwrap_or_default(),
         local_float_revision: 0,

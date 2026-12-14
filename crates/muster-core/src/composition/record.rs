@@ -199,6 +199,7 @@ pub struct Region {
 #[derive(Debug, Clone, PartialEq)]
 pub struct MusterTab {
     pub id: TabId,
+    pub zoom_focus: crate::zoom::ZoomFocus,
     /// In the order they are laid out, one per machine holding panes in this tab.
     regions: Vec<Region>,
     /// Which of them the keyboard is in while this tab is on screen.
@@ -242,6 +243,7 @@ impl MusterTab {
 /// list that no daemon still holds is not on it.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Composition {
+    pub zoom_selection: crate::zoom::ZoomSelection,
     daemons: BTreeMap<DaemonId, Daemon>,
     /// In the order they are walked. Not a map: the order is part of the answer, and it is
     /// one of the two things about the arrangement Muster owns.
@@ -376,7 +378,15 @@ impl Composition {
         } else {
             let at = self.opening_at(&tab);
             self.placed_after.remove(&tab);
-            self.tabs.insert(at, MusterTab { id: tab, regions: vec![region], focused: Some(id) });
+            self.tabs.insert(
+                at,
+                MusterTab {
+                    id: tab,
+                    regions: vec![region],
+                    focused: Some(id),
+                    zoom_focus: crate::zoom::ZoomFocus::default(),
+                },
+            );
         }
         Some(id)
     }
@@ -429,6 +439,10 @@ impl Composition {
 
     pub fn tab(&self, id: &TabId) -> Option<&MusterTab> {
         self.tabs.iter().find(|tab| &tab.id == id)
+    }
+
+    pub fn tab_mut(&mut self, id: &TabId) -> Option<&mut MusterTab> {
+        self.tabs.iter_mut().find(|tab| tab.id == *id)
     }
 
     /// Which tab this window is showing, or nothing when it holds none it may show.

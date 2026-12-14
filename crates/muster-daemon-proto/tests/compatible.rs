@@ -23,12 +23,15 @@ fn only_multi_pane_zoom_needs_its_new_minor() {
     };
     let zoom = proto::pane_request::Zoom { panes: tab.zoomed_panes.clone(), ..Default::default() };
     let beside = proto::placement::Beside { join_zoom: true, ..Default::default() };
+    let in_tree =
+        proto::placement::InTree { zoomed_panes: tab.zoomed_panes.clone(), ..Default::default() };
     let facts = proto::member_holding::PaneFacts { zoomed_more: 1, ..Default::default() };
     for (message, bytes) in [
         ("Tab", tab.encode_to_vec()),
         ("TabRequest.SetTree", set.encode_to_vec()),
         ("PaneRequest.Zoom", zoom.encode_to_vec()),
         ("Placement.Beside", beside.encode_to_vec()),
+        ("Placement.InTree", in_tree.encode_to_vec()),
         ("MemberHolding.PaneFacts", facts.encode_to_vec()),
     ] {
         assert_eq!(since::newest_minor(message, &bytes, &[]), minor, "{message}");

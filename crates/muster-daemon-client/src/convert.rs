@@ -356,15 +356,18 @@ pub fn tab(record: proto::Tab) -> Option<Tab> {
     let float_edits =
         stored.local_edits.into_iter().map(|(pane, rev)| (PaneId::new(pane), rev)).collect();
     let copy = muster_core::mirror::backend::CopyLayout { root, floating, float_edits };
-    let copy_zoomed = record.zoomed.map(PaneId::new);
+    let copy_zoomed: Vec<_> =
+        record.zoomed.into_iter().chain(record.zoomed_panes).map(PaneId::new).collect();
     Some(Tab {
         id: TabId::new(record.tab),
         label: label.text.filter(|text| !text.is_empty()),
         generation: label.generation,
         color: muster_core::color::TabColor { generation: color.generation, value: color.value },
         zoomed: copy_zoomed
-            .clone()
-            .filter(|zoomed| own.as_ref().is_some_and(|root| root.panes().contains(&zoomed))),
+            .iter()
+            .filter(|zoomed| own.as_ref().is_some_and(|root| root.panes().contains(zoomed)))
+            .cloned()
+            .collect(),
         root: own,
         hidden: record.hidden,
         copy,
@@ -716,8 +719,8 @@ mod tests {
             tab.copy.root.as_ref().unwrap().to_string(),
             "columns(columns(a, ~x@devenv@0.5), b@0.5)"
         );
-        assert_eq!(tab.zoomed, None, "a zoom on another machine's pane fills no region here");
-        assert_eq!(tab.copy_zoomed, Some(PaneId::new("x")), "the merge still reads that zoom");
+        assert!(tab.zoomed.is_empty(), "a zoom on another machine's pane fills no region here");
+        assert_eq!(tab.copy_zoomed, [PaneId::new("x")], "the merge still reads that zoom");
     }
 
     #[test]

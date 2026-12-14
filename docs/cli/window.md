@@ -385,13 +385,14 @@ other way to tell where each pane sits.
   being the machine running the pane; a divider is `{"axis": "columns"|"rows", "ratio": 0.5,
   "first": …, "second": …}`, where `columns` puts its children side by side and `rows` stacks
   them - so a row of panes is a `columns` split. `ratio` is the first child's share of what the
-  divider divides. The whole tree even while the tab is zoomed, since a zoom covers the
-  arrangement without changing it. `null` while no machine has said how the tab is arranged,
-  which is ordinary rather than a failure and is a different answer from a tab holding no panes.
+  divider divides. The ordinary read describes the tree on screen. `--layout` gives the full
+  arrangement so a zoom's covered tiles also have a place. `null` while no machine has said
+  how the tab is arranged, which is different from a tab holding no panes.
   A leaf with `"unreachable": true` is a pane on a machine this window has not reached since it
   opened, kept in its place until that machine answers; it has no row in `panes[]`.
-- `zoomed` - the pane filling the tab while it is zoomed, which is the pane the keyboard is on
-  there, or `null`. Nothing else in the answer says so: a zoom's hidden panes read
+- `zoomed` - the pane filling a single-pane zoom, or `null`. For every tab, `zoomed_pane_ids`
+  names the tiles in the zoom, `zoomed_count` gives their count, and `tab_tile_count` counts
+  all the tab's tiles. Panes covered by a zoom read
   `on_screen: false` exactly like the panes of a tab in the background.
 
 `rect` on a pane and `layout` answer different halves of the same question. `rect` is where
@@ -423,9 +424,9 @@ window puts them and in proportion, whether or not the tab is on screen:
 
 Each box names its pane and says its label, what its agent is doing and how big its terminal is,
 in columns by rows; with more than one machine attached, which one it is on. `▸` is the pane the
-keyboard is on. A zoomed tab says `zoomed on` the pane filling it and draws that pane alone,
-filling the tab, since that is what is on screen and the size its program sees; the panes behind
-the zoom, other machines' panes among them, are named on a line under it, `behind the zoom:
+keyboard is on. A zoomed tab names the panes in the zoom and draws their part of the split tree,
+filling the tab. The panes behind the zoom, other machines' panes among them, are named on a
+line under it, `behind the zoom:
 p1w3r0ab2n`. A pane on a machine the window has not reached since it opened is drawn in its place
 by its id, saying `unreachable` and which machine it is on; `muster pane remove --pane <id>` takes
 it out of its tab, as its right-click menu's Remove from Tab does, leaving it running on its
@@ -438,13 +439,12 @@ wraps its output. A daemon too old to say leaves the size out, and the box gives
 share of the tab instead, `50% x 70%`. Sizes in points are not offered, because only the app
 knows them and they would change with the font.
 
-`--layout` asks every daemon for its panes' sizes, which the ordinary read does not, so it is a
-flag rather than the default. With `--json` it adds these, and nothing else changes:
+`--layout` asks every daemon for its panes' sizes. With `--json` it includes:
 
 - `tabs[].layout` and `tabs[].zoomed` - as [above](#tabslayout), for every tab rather than only
   the one on screen. On a zoomed tab `frame` and `cells` describe different things: `frame` is
-  each pane's place in the tree, and `cells` is what its program sees, which for the zoomed pane
-  is the whole tab and for the panes behind it the size they had before the zoom.
+  each pane's place in the whole tree. `cells` is what its program sees, or the pane's last size
+  if the zoom covers it.
 - `panes[].frame` - where the pane sits in its tab's arrangement, as fractions of the tab, in
   `rect`'s terms, whether or not the tab is on screen.
 - `panes[].cells` - `{"cols", "rows"}`, or `null` when its daemon could not say.

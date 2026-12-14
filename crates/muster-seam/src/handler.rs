@@ -333,12 +333,37 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::BridgeExited(exited) => bridge_exited(&exited),
         request::Payload::BridgeStarted(started) => bridge_started(&started),
         request::Payload::KeyDown(down) => {
+            if down.key.as_ref().is_some_and(|key| {
+                key.key == "Escape"
+                    && key.modifiers.is_empty()
+                    && session::zoom::escape(window, true, key.action == "repeated")
+            }) {
+                let payload = if down.canvas_target.is_some() {
+                    response::Payload::CanvasKeyHandled(proto::CanvasKeyHandled { to_view: false })
+                } else {
+                    response::Payload::KeyHandled(proto::KeyHandled { to_pane: false })
+                };
+                return Response { payload: Some(payload) };
+            }
             if let Some(target) = down.canvas_target.as_ref() {
                 return canvas_key(window, target, down.key.as_ref());
             }
             with_pane(window, "a keystroke", |pane| key_down(pane, &down))
         }
         request::Payload::KeyUp(up) => {
+            if up.key.as_ref().is_some_and(|key| key.key == "Escape")
+                && session::zoom::escape(window, false, false)
+            {
+                return if up.canvas_target.is_some() {
+                    Response {
+                        payload: Some(response::Payload::CanvasKeyHandled(
+                            proto::CanvasKeyHandled { to_view: false },
+                        )),
+                    }
+                } else {
+                    Response::ok()
+                };
+            }
             if let Some(target) = up.canvas_target.as_ref() {
                 return canvas_key(window, target, up.key.as_ref());
             }
@@ -439,7 +464,8 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
             )
             .map(|()| Response::ok()),
         ),
-        request::Payload::ZoomPane(zoom) => zoom_pane(window, &zoom.daemon_id, &zoom.pane_id),
+        request::Payload::ZoomPane(zoom) => zoom_pane(window, &zoom),
+        request::Payload::ZoomSelection(selection) => zoom_selection(window, &selection),
         request::Payload::FocusPane(focus) if focus.pane_id.is_empty() => Response::failure(
             "a focus request named no pane, so the keyboard stayed where it was. Unlike every \
              other pane request, an empty id has no useful meaning here - it would ask to \
@@ -1776,35 +1802,61 @@ fn terminal_target(
     Ok(target)
 }
 
-/// Zooms a pane, moving the window's keyboard to it first when the request names a pane other
-/// than the keyboard's so that the zoomed tab fills with the pane asked for.
-fn zoom_pane(window: WindowId, daemon_id: &str, pane_id: &str) -> Response {
-    let target = match target(window, daemon_id, pane_id) {
+fn zoom_pane(window: WindowId, zoom: &proto::ZoomPane) -> Response {
+    let Ok(mode) = proto::ZoomMode::try_from(zoom.mode) else {
+        return Response::failure("unknown zoom mode");
+    };
+    let resolved = zoom
+        .pane_ids
+        .iter()
+        .map(|id| {
+            let target = target(window, &zoom.daemon_id, id)?;
+            target
+                .pane
+                .map(|pane| PaneKey::new(&target.daemon, &pane))
+                .ok_or_else(|| Box::new(nothing_to_act_on(window, &target.daemon)))
+        })
+        .collect::<Result<Vec<_>, _>>();
+    let mut refs = match resolved {
+        Ok(refs) => refs,
+        Err(response) => return *response,
+    };
+    let anchor = if mode == proto::ZoomMode::Set {
+        let Some(first) = refs.first() else {
+            return Response::failure("choose at least one tiled pane to zoom");
+        };
+        first.clone()
+    } else {
+        let target = match target(window, &zoom.daemon_id, &zoom.pane_id) {
+            Ok(target) => target,
+            Err(refusal) => return *refusal,
+        };
+        let Some(pane) = target.pane else { return nothing_to_act_on(window, &target.daemon) };
+        PaneKey::new(&target.daemon, &pane)
+    };
+    if refs.is_empty() && matches!(mode, proto::ZoomMode::Add | proto::ZoomMode::Remove) {
+        refs.push(anchor.clone());
+    }
+    relayed(session::zoom::change(window, &anchor, &refs, mode).map(|()| Response::ok()))
+}
+
+fn zoom_selection(window: WindowId, selection: &proto::ZoomSelection) -> Response {
+    use proto::zoom_selection::Mode;
+    let Ok(mode) = Mode::try_from(selection.mode) else {
+        return Response::failure("unknown zoom selection mode");
+    };
+    if mode == Mode::Clear {
+        session::zoom::clear_selection(window);
+        return Response::ok();
+    }
+    let target = match target(window, &selection.daemon_id, &selection.pane_id) {
         Ok(target) => target,
         Err(refusal) => return *refusal,
     };
-    let Some(pane) = target.pane.clone() else {
-        return nothing_to_act_on(window, &target.daemon);
-    };
-    let already_focused = session::focused_daemon(window).as_ref() == Some(&target.daemon)
-        && session::focused_pane(window).as_ref() == Some(&pane);
-    if !already_focused {
-        let already_zoomed = match session::check_zoom(&target.daemon, &pane) {
-            session::ZoomCheck::Ready { already_zoomed } => already_zoomed,
-            session::ZoomCheck::Refused(why) => return Response::failure(why),
-        };
-        if let Err(refusal) = session::focus(window, &target.daemon, &pane) {
-            return placed(Err(refusal), &target);
-        }
-        // Moving the keyboard to a pane the tab already records as zoomed already fills the
-        // window with it; submitting BackendIntent::ZoomPane would toggle zoom off instead.
-        if already_zoomed {
-            return placed(Ok(Response::ok()), &target);
-        }
-    }
-    placed(
-        submit(window, &target.daemon, &BackendIntent::ZoomPane { pane }, Keyboard::Follows),
-        &target,
+    let Some(pane) = target.pane else { return nothing_to_act_on(window, &target.daemon) };
+    relayed(
+        session::zoom::select(window, &PaneKey::new(&target.daemon, &pane), mode)
+            .map(|()| Response::ok()),
     )
 }
 
@@ -3066,6 +3118,9 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
         Action::ResizeRight => resize("right"),
         Action::ResizeUp => resize("up"),
         Action::ResizeDown => resize("down"),
+        Action::CloseConversation if session::zoom::clear_selection(window) => {
+            return Response::ok();
+        }
         Action::CloseConversation => {
             request::Payload::CloseConversation(proto::CloseConversation {
                 daemon_id,
@@ -3073,7 +3128,30 @@ fn run_core_action(window: WindowId, asked: &proto::RunAction) -> Response {
                 group: String::new(),
             })
         }
-        Action::Zoom => request::Payload::ZoomPane(proto::ZoomPane { daemon_id, pane_id }),
+        Action::Zoom => {
+            let selected = session::zoom::take_selection(window);
+            let mode =
+                if selected.is_empty() { proto::ZoomMode::Toggle } else { proto::ZoomMode::Set };
+            request::Payload::ZoomPane(proto::ZoomPane {
+                daemon_id: if selected.is_empty() { daemon_id } else { String::new() },
+                pane_id,
+                pane_ids: selected.iter().map(ToString::to_string).collect(),
+                mode: mode.into(),
+            })
+        }
+        Action::AddPaneToZoom | Action::RemovePaneFromZoom | Action::UnzoomTab => {
+            let mode = match action {
+                Action::AddPaneToZoom => proto::ZoomMode::Add,
+                Action::RemovePaneFromZoom => proto::ZoomMode::Remove,
+                _ => proto::ZoomMode::Clear,
+            };
+            request::Payload::ZoomPane(proto::ZoomPane {
+                daemon_id,
+                pane_id,
+                mode: mode.into(),
+                ..Default::default()
+            })
+        }
         Action::EqualizePanes => request::Payload::EqualizePanes(proto::EqualizePanes {
             daemon_id,
             pane_id,
@@ -3305,6 +3383,9 @@ fn laid_out(now: &session::WindowNow) -> (Vec<proto::TabLayout>, Vec<proto::Pane
                 tree: described.tree,
                 floating: described.floating,
                 zoomed_pane_id: described.zoomed_pane_id,
+                zoomed_pane_ids: described.zoomed_pane_ids,
+                zoomed_count: described.zoomed_count,
+                tab_tile_count: described.tab_tile_count,
                 keyboard_pane_id: described.keyboard_pane_id,
             }
         })
@@ -3572,7 +3653,7 @@ fn make_beside(
         return split_onto(window, &DaemonId::new(onto), pane, side, ratio, keyboard, new);
     }
     let intent = BackendIntent::CreatePane {
-        placement: PanePlacement::Beside { pane: pane.clone(), side, ratio },
+        placement: PanePlacement::Beside { pane: pane.clone(), side, ratio, join_zoom: false },
         new,
     };
     placed(submit(window, daemon, &intent, keyboard), target)
@@ -3616,7 +3697,7 @@ fn split_onto(
         return relayed(session::arrive(window, onto, &tab, spot, &arriving).map(made_or_ok));
     }
     let placement = if let Some(pane) = session::pane_in_part(window, onto, &tab) {
-        PanePlacement::Beside { pane, side, ratio }
+        PanePlacement::Beside { pane, side, ratio, join_zoom: false }
     } else {
         let hidden = session::tab_is_hidden(&tab);
         PanePlacement::JoinTab { tab, hidden }

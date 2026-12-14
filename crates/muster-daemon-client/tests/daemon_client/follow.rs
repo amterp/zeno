@@ -104,7 +104,12 @@ fn a_request_has_taken_effect_in_the_mirror_by_the_time_it_returns() {
     let split = followed
         .backend
         .submit(&BackendIntent::CreatePane {
-            placement: PanePlacement::Beside { pane: pane.clone(), side: Side::Left, ratio: None },
+            placement: PanePlacement::Beside {
+                pane: pane.clone(),
+                side: Side::Left,
+                ratio: None,
+                join_zoom: false,
+            },
             new: NewPane::default(),
         })
         .unwrap()
@@ -163,9 +168,9 @@ fn zooming_twice_puts_the_tab_back() {
         mirror.tab(&mirror.pane(pane).unwrap().tab).unwrap().zoomed.clone()
     };
     followed.backend.submit(&BackendIntent::ZoomPane { pane: pane.clone() }).unwrap();
-    assert_eq!(zoomed(&followed, &pane), Some(pane.clone()));
+    assert_eq!(zoomed(&followed, &pane), std::slice::from_ref(&pane));
     followed.backend.submit(&BackendIntent::ZoomPane { pane: pane.clone() }).unwrap();
-    assert_eq!(zoomed(&followed, &pane), None);
+    assert!(zoomed(&followed, &pane).is_empty());
 }
 
 /// A pane holding more history than one answer carries reads back ending at its newest row,

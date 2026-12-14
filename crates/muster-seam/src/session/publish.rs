@@ -182,6 +182,11 @@ impl Session {
         mirrors: &BTreeMap<&DaemonId, MutexGuard<'_, Mirror>>,
     ) -> ViewPane {
         let key = PaneKey::new(daemon, pane);
+        let zoom_selected = self.windows[window].composition.zoom_selection.contains(pane);
+        let selected = |mut view: ViewPane| {
+            view.zoom_selected = zoom_selected;
+            view
+        };
         let offset = self.font_sizes.offset(&key);
         let record = mirrors.get(daemon).and_then(|mirror| mirror.pane(pane));
         if let Some(record) = record {
@@ -192,14 +197,18 @@ impl Session {
                     &key,
                     &self.windows[window].conversations,
                 );
-                return ViewPane::for_conversation(pane.clone(), conversation_group(group, target));
+                return selected(ViewPane::for_conversation(
+                    pane.clone(),
+                    conversation_group(group, target),
+                ));
             }
             if let Some(canvas) = record.kind.canvas() {
-                return ViewPane::for_canvas(pane.clone(), canvas.info.clone(), offset);
+                return selected(ViewPane::for_canvas(pane.clone(), canvas.info.clone(), offset));
             }
         }
         ViewPane {
             id: pane.clone(),
+            zoom_selected,
             canvas: None,
             conversation: None,
             link_socket_path: self
@@ -239,6 +248,10 @@ impl Session {
         let held = &self.windows[window];
         for tab in &mut roster.tabs {
             tab.folded = held.presentation.folded_tabs.contains(&tab.id);
+            if view.tab.as_ref() == Some(&tab.id) {
+                tab.zoomed_pane_ids.clone_from(&view.zoomed_panes);
+                tab.tab_tile_count = view.tab_tile_count;
+            }
         }
         for pane in roster.tabs.iter_mut().chain(&mut roster.hidden).flat_map(|tab| &mut tab.panes)
         {
@@ -335,6 +348,7 @@ impl Session {
                         }
                         ViewPane {
                             id: pane.clone(),
+                            zoom_selected: false,
                             canvas: None,
                             conversation: None,
                             link_socket_path: None,
@@ -629,6 +643,29 @@ pub(super) fn publish_title_change(cause: &'static str) {
     }
 }
 
+fn settle_windows(session: &mut Session) {
+    // Before the view is built, and over every daemon rather than whichever one prompted
+    // this. Several paths change what is on screen without going near a reconcile:
+    // showing a tab that was just created, surfacing a pane from the sidebar, giving a
+    // daemon its first region, reopening a saved arrangement. Making this a precondition
+    // of building the view means none of them can get it wrong, rather than each having
+    // to remember - and both halves have already been got wrong that way.
+    //
+    // A region that has not been reconciled has no pane, so nothing in it has the
+    // keyboard and every keybinding meaning "the focused pane" is refused. A pane with no
+    // channel is one a shell must not spawn a bridge for, so it renders blank until
+    // something republishes.
+    let daemons: Vec<DaemonId> = session.backends.keys().cloned().collect();
+    for daemon in &daemons {
+        session.reconcile(daemon);
+    }
+    settle_folds(session);
+    session.rebase_bridge_counts();
+    for window in session.windows.ids() {
+        super::zoom::prune_selection(session, window);
+    }
+}
+
 /// Tells the shell what each window is showing.
 ///
 /// The whole view rather than what moved. A shell handed the whole answer holds no picture
@@ -647,29 +684,13 @@ pub(super) fn publish(cause: &str) {
     // the two are settled together rather than left to drift. `noticed` is the panes that were
     // waiting to be noticed and have now been - re-announced below, after the shell has been
     // handed the arrangement they appear in.
-    let (published, noticed, focus, conversation_placements) = {
+    let (published, noticed, focus, conversation_placements, zoom_writes) = {
         let mut guard = poison::lock(&SESSION, "session");
         let session = &mut *guard;
-        // Before the view is built, and over every daemon rather than whichever one prompted
-        // this. Several paths change what is on screen without going near a reconcile:
-        // showing a tab that was just created, surfacing a pane from the sidebar, giving a
-        // daemon its first region, reopening a saved arrangement. Making this a precondition
-        // of building the view means none of them can get it wrong, rather than each having
-        // to remember - and both halves have already been got wrong that way.
-        //
-        // A region that has not been reconciled has no pane, so nothing in it has the
-        // keyboard and every keybinding meaning "the focused pane" is refused. A pane with no
-        // channel is one a shell must not spawn a bridge for, so it renders blank until
-        // something republishes.
-        let daemons: Vec<DaemonId> = session.backends.keys().cloned().collect();
-        for daemon in &daemons {
-            session.reconcile(daemon);
-        }
-        settle_folds(session);
-        session.rebase_bridge_counts();
+        settle_windows(session);
         // Only the windows that have opened: one not yet open has no shell window to draw in,
         // and a view sent there would be lost while `sent` recorded it as delivered.
-        let (built, conversation_placements) = {
+        let (mut built, conversation_placements) = {
             let mirrors = session.mirrors();
             session
                 .windows
@@ -689,6 +710,13 @@ pub(super) fn publish(cause: &str) {
                 })
                 .unzip::<_, _, Vec<_>, Vec<_>>()
         };
+        let zoom_writes = built
+            .iter_mut()
+            .filter_map(|(window, view, ..)| {
+                session.open_channels(view);
+                super::zoom::focus_changed(session, *window, view)
+            })
+            .collect();
         // Seen means on screen in the window in front, and only one window is in front. Fed
         // once, from that window: fed by each in turn, whichever published last would decide
         // what had been seen.
@@ -742,22 +770,15 @@ pub(super) fn publish(cause: &str) {
                 }
             })
             .collect();
-        (published, noticed, focus, conversation_placements)
+        (published, noticed, focus, conversation_placements, zoom_writes)
     };
 
-    if published
-        .iter()
-        .all(|window| window.view_message.is_none() && window.roster_message.is_none())
-    {
-        log::debug("publish.unchanged", fields! { "cause" => cause });
-    }
-    for window in published {
-        window.emit(cause);
-    }
+    emit_views(published, cause);
     // A follow thread can publish immediately after sync. The shell needs the new leaves first.
     let conversations =
         conversation::sync(&mut poison::lock(&SESSION, "session"), conversation_placements);
     drop(publishing);
+    super::zoom::send_focus_changes(zoom_writes);
     conversations.publish();
     // Every change to an arrangement ends in a publish, including one to a tab no window shows,
     // so a watcher drawing the layout hears of each. Many publishes change nothing it draws;
@@ -779,6 +800,18 @@ pub(super) fn publish(cause: &str) {
     announce_asking();
     banners::announce();
     move_departed_parts();
+}
+
+fn emit_views(published: Vec<Published>, cause: &str) {
+    if published
+        .iter()
+        .all(|window| window.view_message.is_none() && window.roster_message.is_none())
+    {
+        log::debug("publish.unchanged", fields! { "cause" => cause });
+    }
+    for window in published {
+        window.emit(cause);
+    }
 }
 
 /// One window's part of a publish, settled under the lock and sent after it.

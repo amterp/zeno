@@ -397,6 +397,7 @@ fn built(
         }
         ViewPane {
             id: pane.clone(),
+            zoom_selected: false,
             canvas: None,
             conversation: None,
             link_socket_path: attached

@@ -332,6 +332,7 @@ pub fn set_zoomed_tree_request(
 pub fn in_tree(tab: &str, text: &str, generation: u64, based_on: u64) -> proto::Placement {
     proto::Placement {
         r#where: Some(placement::Where::InTree(placement::InTree {
+            zoomed_panes: Vec::new(),
             floating: None,
             based_on_local_float_revision: 0,
             tab: tab.to_string(),

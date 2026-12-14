@@ -18,6 +18,7 @@ use crate::intent::{Branch, Side};
 use crate::mirror::Mirror;
 use crate::mirror::backend::{CopyLayout, CopyNode, LayoutNode, PaneId, SplitAxis};
 use crate::resize;
+use crate::zoom::{normalize_zoom, swap_zoomed};
 
 /// A tab's tree over every machine it spans, each leaf naming the machine running its pane.
 #[derive(Debug, Clone, PartialEq)]
@@ -31,7 +32,7 @@ pub enum SpanNode {
 pub struct Part {
     pub daemon: DaemonId,
     pub copy: CopyLayout,
-    pub zoomed: Option<PaneId>,
+    pub zoomed: Vec<PaneId>,
     pub generation: u64,
     pub local_float_revision: u64,
     /// The panes this machine holds in the tab.
@@ -50,7 +51,7 @@ pub struct Part {
 pub struct Merged {
     pub tree: Option<SpanNode>,
     pub floating: Vec<FloatingPane<DaemonId>>,
-    pub zoomed: Option<PaneId>,
+    pub zoomed: Vec<PaneId>,
     float_edits: BTreeMap<PaneId, u64>,
     /// The copies to write, so that every writable part holds `tree`.
     pub writes: Vec<Write>,
@@ -61,7 +62,7 @@ pub struct Merged {
 pub struct Write {
     pub daemon: DaemonId,
     pub layout: CopyLayout,
-    pub zoomed: Option<PaneId>,
+    pub zoomed: Vec<PaneId>,
     pub generation: u64,
     pub based_on: u64,
     pub based_on_local_float_revision: u64,
@@ -220,9 +221,7 @@ pub fn merge(parts: &[Part], settled: &BTreeMap<DaemonId, bool>) -> Option<Merge
         writes: Vec::new(),
     };
     merged.keep_local_edits(parts);
-    merged.zoomed = merged
-        .zoomed
-        .filter(|pane| merged.tree.as_ref().is_some_and(|tree| tree.turns_to(pane).is_some()));
+    merged.normalize_zoom();
     let mut edits = std::mem::take(&mut merged.float_edits);
     edits.retain(|pane, _| merged.names(pane));
     merged.float_edits = edits;
@@ -248,7 +247,7 @@ fn lowest(part: &Part) -> Option<&PaneId> {
     panes_of(&part.copy).into_iter().filter(|pane| part.holds.contains(*pane)).min()
 }
 
-fn side_by_side(parts: &[Part]) -> (Option<SpanNode>, Option<PaneId>) {
+fn side_by_side(parts: &[Part]) -> (Option<SpanNode>, Vec<PaneId>) {
     let mut tiles = parts
         .iter()
         .rev()
@@ -267,7 +266,12 @@ fn side_by_side(parts: &[Part]) -> (Option<SpanNode>, Option<PaneId>) {
         }
         tree
     });
-    (tree, parts.iter().find_map(|part| part.zoomed.clone()))
+    let zoomed = parts
+        .iter()
+        .find(|part| !part.zoomed.is_empty())
+        .map(|part| part.zoomed.clone())
+        .unwrap_or_default();
+    (tree, zoomed)
 }
 
 /// Whether `arriving`, a machine's part of a tab that the window is about to take into it, was
@@ -520,6 +524,9 @@ pub enum Change {
     Zoom {
         pane: PaneId,
     },
+    SetZoom {
+        panes: Vec<PaneId>,
+    },
     /// The panes around `pane` evened out, as [`equalize::dividers`] has it.
     Even {
         pane: PaneId,
@@ -532,6 +539,7 @@ pub enum Change {
         pane: PaneId,
         daemon: DaemonId,
         at: Spot,
+        join_zoom: bool,
     },
     Floating {
         pane: PaneId,
@@ -601,6 +609,15 @@ pub fn rearrange(
     settled: &BTreeMap<DaemonId, bool>,
     change: &Change,
 ) -> Result<Merged, String> {
+    rearrange_with_zoom(parts, settled, change, None)
+}
+
+pub fn rearrange_with_zoom(
+    parts: &[Part],
+    settled: &BTreeMap<DaemonId, bool>,
+    change: &Change,
+    shown: Option<&[PaneId]>,
+) -> Result<Merged, String> {
     let merged = merge(parts, settled).ok_or("the tab has no part on any machine")?;
     let written = parts.iter().map(|part| part.generation).max().unwrap_or_default();
     if let Change::Remove { pane } = change
@@ -612,7 +629,8 @@ pub fn rearrange(
         ));
     }
     let mut next = merged.clone();
-    apply_change(&mut next, parts, settled, change)?;
+    apply_change(&mut next, parts, settled, change, shown)?;
+    next.normalize_zoom();
     if next.tree == merged.tree && next.floating == merged.floating && next.zoomed == merged.zoomed
     {
         return Ok(merged);
@@ -659,6 +677,11 @@ pub fn rearrange(
 }
 
 impl Merged {
+    fn normalize_zoom(&mut self) {
+        let tiles = self.tree.iter().flat_map(SpanNode::leaves).map(|(pane, _)| pane);
+        self.zoomed = normalize_zoom(std::mem::take(&mut self.zoomed), tiles);
+    }
+
     pub fn names(&self, pane: &PaneId) -> bool {
         self.tree.as_ref().is_some_and(|tree| tree.turns_to(pane).is_some())
             || self.floating.iter().any(|float| &float.pane == pane)
@@ -728,14 +751,19 @@ fn apply_change(
     parts: &[Part],
     settled: &BTreeMap<DaemonId, bool>,
     change: &Change,
+    shown: Option<&[PaneId]>,
 ) -> Result<(), String> {
+    if let Change::SetZoom { panes } = change {
+        layout.zoomed.clone_from(panes);
+        return Ok(());
+    }
     if let Change::Floating { pane, change } = change {
         if !held(parts, pane) {
             return Err(format!("{pane} is not on a machine that answers"));
         }
         return change_float(layout, pane, *change);
     }
-    if let Change::Place { pane, daemon, at: Spot::Floating(bounds) } = change {
+    if let Change::Place { pane, daemon, at: Spot::Floating(bounds), .. } = change {
         if !bounds.is_inside_tab() {
             return Err("floating bounds must fit inside the tab".to_string());
         }
@@ -763,7 +791,7 @@ fn apply_change(
         }
         return Ok(());
     }
-    if let Change::Place { pane, daemon, at } = change {
+    if let Change::Place { pane, daemon, at, .. } = change {
         layout.floating.retain(|float| &float.pane != pane);
         if matches!(at, Spot::Column) && layout.tree.is_none() {
             layout.tree = Some(SpanNode::Pane { pane: pane.clone(), daemon: daemon.clone() });
@@ -773,7 +801,7 @@ fn apply_change(
     refuse_floating(layout, change)?;
     let tree = layout.tree.as_ref().ok_or("the tab has no tiled panes")?;
     let drawable = drawable(tree, parts, settled);
-    let (tree, zoomed) = changed(tree, layout.zoomed.as_ref(), change, &drawable)?;
+    let (tree, zoomed) = changed(tree, &layout.zoomed, change, &drawable, shown)?;
     layout.tree = Some(tree);
     layout.zoomed = zoomed;
     Ok(())
@@ -802,9 +830,6 @@ fn remove_tile(layout: &mut Merged, pane: &PaneId) {
         && tree.turns_to(pane).is_some()
     {
         layout.tree = drawn(tree, &|leaf| leaf != pane);
-        if layout.zoomed.as_ref() == Some(pane) {
-            layout.zoomed = None;
-        }
     }
 }
 
@@ -934,11 +959,14 @@ fn replace_subtree(
 /// drawn on one side is not on screen, so no chord or drag means it.
 fn changed(
     tree: &SpanNode,
-    zoomed: Option<&PaneId>,
+    zoomed: &[PaneId],
     change: &Change,
     drawable: &BTreeSet<PaneId>,
-) -> Result<(SpanNode, Option<PaneId>), String> {
-    let draws = |pane: &PaneId| drawable.contains(pane);
+    shown: Option<&[PaneId]>,
+) -> Result<(SpanNode, Vec<PaneId>), String> {
+    let shown = shown.unwrap_or(zoomed);
+    let zoom_visible = shown.iter().any(|pane| drawable.contains(pane));
+    let draws = |pane: &PaneId| drawable.contains(pane) && (!zoom_visible || shown.contains(pane));
     let on_screen = |pane: &PaneId| {
         named_in(tree, pane)?;
         let drawing = drawn(tree, &draws).filter(|_| draws(pane)).ok_or_else(|| {
@@ -951,7 +979,7 @@ fn changed(
             .ok_or_else(|| format!("the tab's tree has no split at {path:?}"))
     };
     let named = |pane: &PaneId| named_in(tree, pane);
-    let zoomed = zoomed.cloned();
+    let mut zoomed = zoomed.to_vec();
     match change {
         Change::Ratio { path, ratio } => {
             let path = whole(path)?;
@@ -980,20 +1008,24 @@ fn changed(
         Change::Swap { pane, with } => {
             named(pane)?;
             named(with)?;
+            swap_zoomed(&mut zoomed, pane, with);
             Ok((tree.swapped(pane, with), zoomed))
         }
         Change::Zoom { pane } => {
             named(pane)?;
-            let unzooming = zoomed.as_ref() == Some(pane);
-            Ok((tree.clone(), (!unzooming).then(|| pane.clone())))
+            let zoomed = if zoomed.contains(pane) { Vec::new() } else { vec![pane.clone()] };
+            Ok((tree.clone(), zoomed))
         }
-        Change::Place { pane, daemon, at } => {
+        Change::Place { pane, daemon, at, join_zoom } => {
             let leaf = SpanNode::Pane { pane: pane.clone(), daemon: daemon.clone() };
             if let Spot::Beside { pane: near, .. } = at {
                 if near == pane {
                     return Err(format!("{pane} cannot go beside itself"));
                 }
                 named(near)?;
+                if *join_zoom && zoomed.contains(near) {
+                    zoomed.push(pane.clone());
+                }
             }
             let Some(rest) = drawn(tree, &|leaf: &PaneId| leaf != pane) else {
                 return Ok((leaf, zoomed));
@@ -1013,7 +1045,7 @@ fn changed(
             };
             Ok((placed, zoomed))
         }
-        Change::Remove { .. } | Change::Floating { .. } => {
+        Change::Remove { .. } | Change::Floating { .. } | Change::SetZoom { .. } => {
             unreachable!("handled at the layout level")
         }
         Change::Even { pane, evenly } => {

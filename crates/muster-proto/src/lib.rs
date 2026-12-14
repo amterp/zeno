@@ -193,7 +193,12 @@ pub fn names(payload: &request::Payload) -> Option<Names<'_>> {
         Payload::CanvasPage(page) => pane(&page.pane_id),
         Payload::CanvasBridgeCall(call) => pane(&call.pane_id),
         Payload::CreateTab(create) => pane(&create.pane_id),
-        Payload::ZoomPane(zoom) => pane(&zoom.pane_id),
+        Payload::ZoomPane(zoom) => pane(if zoom.mode() == ZoomMode::Set {
+            zoom.pane_ids.first().unwrap_or(&zoom.pane_id)
+        } else {
+            &zoom.pane_id
+        }),
+        Payload::ZoomSelection(zoom) => pane(&zoom.pane_id),
         Payload::ResizePane(resize) => pane(&resize.pane_id),
         Payload::RenamePane(rename) => pane(&rename.pane_id),
         Payload::SetPaneColor(set) => pane(&set.pane_id),
@@ -253,7 +258,10 @@ pub fn typed_panes(payload: &mut request::Payload) -> Vec<&mut String> {
         Payload::WriteCanvas(write) => vec![&mut write.pane_id],
         Payload::ReadCanvas(read) => vec![&mut read.pane_id],
         Payload::CreateTab(create) => vec![&mut create.pane_id],
-        Payload::ZoomPane(zoom) => vec![&mut zoom.pane_id],
+        Payload::ZoomPane(zoom) => {
+            std::iter::once(&mut zoom.pane_id).chain(&mut zoom.pane_ids).collect()
+        }
+        Payload::ZoomSelection(zoom) => vec![&mut zoom.pane_id],
         Payload::ResizePane(resize) => vec![&mut resize.pane_id],
         Payload::RenamePane(rename) => vec![&mut rename.pane_id],
         Payload::SetPaneColor(set) => vec![&mut set.pane_id],

@@ -1932,12 +1932,15 @@ fn roster_tab(
     records: &BTreeMap<&str, &daemon_proto::Pane>,
 ) -> muster_proto::RosterTab {
     let floating = if tab.hidden { Vec::new() } else { local_floats(tab) };
+    let own = tab.root.as_ref().and_then(own_panes);
     muster_proto::RosterTab {
         daemon_ids: vec![machine.to_string()],
         tab_id: tab.tab.clone(),
         label: tab.label.as_ref().and_then(|label| label.text.clone()).unwrap_or_default(),
         given_name: tab.label.as_ref().and_then(|label| label.text.clone()).unwrap_or_default(),
         color: tab.color.as_ref().and_then(|color| color.value.clone()).unwrap_or_default(),
+        zoomed_pane_ids: local_zoom(tab, own.as_ref()),
+        tab_tile_count: local_tile_count(own.as_ref()),
         panes: local_members(tab)
             .into_iter()
             .map(|pane| {
@@ -2027,17 +2030,16 @@ fn lay_out(window: &mut muster_proto::Window, snapshot: &daemon_proto::Snapshot,
         .iter()
         .map(|tab| {
             let own = tab.root.as_ref().and_then(own_panes);
-            // A zoom on another machine's pane fills nothing here, since this draws none of them.
-            let zoomed = tab
-                .zoomed
-                .clone()
-                .filter(|zoomed| own.as_ref().is_some_and(|own| names(own, zoomed)));
+            let zoomed = local_zoom(tab, own.as_ref());
             (tab, own, zoomed)
         })
         .map(|(tab, own, zoomed)| muster_proto::TabLayout {
             tab_id: tab.tab.clone(),
             tree: own.as_ref().and_then(|own| view_tree(own, &machine)),
-            zoomed_pane_id: zoomed.unwrap_or_default(),
+            zoomed_pane_id: if zoomed.len() == 1 { zoomed[0].clone() } else { String::new() },
+            zoomed_count: u32::try_from(zoomed.len()).unwrap_or(u32::MAX),
+            zoomed_pane_ids: zoomed,
+            tab_tile_count: local_tile_count(own.as_ref()),
             floating: local_floats(tab)
                 .into_iter()
                 .map(|(pane, placement)| muster_proto::ViewFloat {
@@ -2109,6 +2111,25 @@ fn own_panes(node: &daemon_proto::Node) -> Option<daemon_proto::Node> {
     }
 }
 
+fn local_zoom(tab: &daemon_proto::Tab, own: Option<&daemon_proto::Node>) -> Vec<String> {
+    tab.zoomed
+        .iter()
+        .chain(&tab.zoomed_panes)
+        .filter(|pane| own.is_some_and(|root| names(root, pane)))
+        .cloned()
+        .collect()
+}
+
+fn local_tile_count(own: Option<&daemon_proto::Node>) -> u32 {
+    match own.and_then(|node| node.node.as_ref()) {
+        Some(daemon_proto::node::Node::Pane(_)) => 1,
+        Some(daemon_proto::node::Node::Split(split)) => {
+            local_tile_count(split.first.as_deref()) + local_tile_count(split.second.as_deref())
+        }
+        _ => 0,
+    }
+}
+
 fn names(node: &daemon_proto::Node, pane: &str) -> bool {
     match &node.node {
         Some(daemon_proto::node::Node::Pane(leaf)) => leaf == pane,
@@ -2126,6 +2147,7 @@ fn core_node(node: &daemon_proto::Node, machine: &DaemonId) -> Option<ViewTree> 
             daemon: machine.clone(),
             pane: ViewPane {
                 id: PaneId::new(pane),
+                zoom_selected: false,
                 canvas: None,
                 conversation: None,
                 link_socket_path: None,

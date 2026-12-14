@@ -331,6 +331,18 @@ impl Session {
             && protocol.is_some()
     }
 
+    pub(super) fn multi_zoom_refusal(&self, machine: &DaemonId) -> Option<Refusal> {
+        let protocol = self.backends.get(machine)?.follower.connection().last_protocol();
+        muster_daemon_proto::version::too_old(
+            machine.as_str(),
+            protocol.as_ref(),
+            muster_daemon_proto::version::MULTI_PANE_ZOOM,
+            "zoom on multiple tiles",
+            "changed",
+        )
+        .map(Refusal::Declined)
+    }
+
     /// Why a pane `carrier` runs cannot be put into `tab` as a place in its one tree, or `None`
     /// when it can: the carrier has to answer and keep such a tree, and so does every part of the
     /// tab that answers. A part whose machine is unreachable does not stand in the way, since only
@@ -431,6 +443,7 @@ impl Departure {
             layout.floating.push(float.clone());
             let based_on = u64::try_from(index).expect("number of floats fits in u64");
             let at = InTree {
+                zoomed_panes: Vec::new(),
                 tab: into.clone(),
                 layout: layout.clone(),
                 generation: based_on + 1,
@@ -705,6 +718,13 @@ fn tree_catch_ups(
                     }
                 }
             }
+            if merged.zoomed.len() > 1
+                && parts
+                    .iter()
+                    .any(|part| part.writable && session.multi_zoom_refusal(&part.daemon).is_some())
+            {
+                continue;
+            }
             writes.extend(
                 merged
                     .writes
@@ -790,6 +810,9 @@ pub(super) fn rearranged_as_tree(
         BackendIntent::ZoomPane { pane } => {
             (tab_of(pane)?, spanning::Change::Zoom { pane: pane.clone() })
         }
+        BackendIntent::SetZoom { pane, panes } => {
+            (tab_of(pane)?, spanning::Change::SetZoom { panes: panes.clone() })
+        }
         BackendIntent::SwapPanes { pane, with } => {
             (tab_of(pane)?, spanning::Change::Swap { pane: pane.clone(), with: with.clone() })
         }
@@ -801,7 +824,12 @@ pub(super) fn rearranged_as_tree(
             let at = spanning::Spot::Beside { pane: onto.clone(), side: *side, ratio: None };
             (
                 tab.clone(),
-                spanning::Change::Place { pane: pane.clone(), daemon: daemon.clone(), at },
+                spanning::Change::Place {
+                    pane: pane.clone(),
+                    daemon: daemon.clone(),
+                    at,
+                    join_zoom: false,
+                },
             )
         }
         _ => return None,
@@ -987,8 +1015,29 @@ fn worked_out(
             (part.daemon.clone(), part.generation, part.local_float_revision, part.holds.clone())
         })
         .collect();
-    Some(match spanning::rearrange(&parts, &settled, change) {
-        Ok(merged) => Ok((merged.writes, read)),
+    let view = matches!(
+        change,
+        spanning::Change::Ratio { .. }
+            | spanning::Change::Resize { .. }
+            | spanning::Change::Even { .. }
+    )
+    .then(|| session.view_with(window, &mirrors));
+    let shown = view
+        .as_ref()
+        .filter(|view| view.tab.as_ref() == Some(tab))
+        .map(|view| view.zoomed_panes.as_slice());
+    Some(match spanning::rearrange_with_zoom(&parts, &settled, change, shown) {
+        Ok(merged) => {
+            if merged.zoomed.len() > 1
+                && let Some(refusal) = parts
+                    .iter()
+                    .filter(|part| part.writable)
+                    .find_map(|part| session.multi_zoom_refusal(&part.daemon))
+            {
+                return Some(Err(refusal));
+            }
+            Ok((merged.writes, read))
+        }
         Err(detail) => Err(Refusal::Declined(format!(
             "{detail}, so the tab {tab} was not rearranged. It spans machines, so its \
              arrangement is worked out on its whole tree; `muster window --json` says what that \
@@ -1133,8 +1182,9 @@ pub(crate) fn arrive(
     if let spanning::Spot::Beside { pane: near, .. } = &spot {
         take_in_the_part_holding(window, tab, near);
     }
+    let join_zoom = matches!(arriving, Arriving::Made { keyboard: Keyboard::Follows, .. });
     let Arrival { at, mut writes, read, mut pending } =
-        arrival(window, daemon, tab, &pane, spot.clone())?;
+        arrival(window, daemon, tab, &pane, spot.clone(), join_zoom)?;
     // The pane's own machine refused, which is what it says when a newer write landed after its
     // copy was read: another window's, or this one's own catch-up. Nothing was placed, so the
     // pane it was to be is placed once more, on the tree as the copies hold it now, as a
@@ -1142,7 +1192,7 @@ pub(crate) fn arrive(
     let mut placed = place(window, daemon, &pane, at, arriving);
     if let Err(refusal) = &placed
         && !matches!(refusal, Refusal::Unanswered { .. })
-        && let Ok(retry) = arrival(window, daemon, tab, &pane, spot)
+        && let Ok(retry) = arrival(window, daemon, tab, &pane, spot, join_zoom)
         && retry.read != read
     {
         log::info(
@@ -1205,6 +1255,7 @@ fn arrival(
     tab: &TabId,
     pane: &PaneId,
     spot: spanning::Spot,
+    join_zoom: bool,
 ) -> Result<Arrival, Refusal> {
     let mut session = poison::lock(&SESSION, "session");
     let (worked_out, read, hidden, metadata, new_part) = {
@@ -1244,15 +1295,27 @@ fn arrival(
                 )
             })
             .collect();
-        let change =
-            spanning::Change::Place { pane: pane.clone(), daemon: daemon.clone(), at: spot };
+        let change = spanning::Change::Place {
+            pane: pane.clone(),
+            daemon: daemon.clone(),
+            at: spot,
+            join_zoom,
+        };
         let hidden = mirrors.values().any(|held| held.tab(tab).is_some_and(|part| part.hidden));
         let mut metadata = TabMetadata::default();
         for part in mirrors.values().filter_map(|mirror| mirror.tab(tab)) {
             metadata.observe(part);
         }
         let new_part = mirrors.get(daemon).is_none_or(|mirror| mirror.tab(tab).is_none());
-        (spanning::rearrange(&parts, &settled, &change), read, hidden, metadata, new_part)
+        let worked_out = spanning::rearrange(&parts, &settled, &change);
+        if worked_out.as_ref().is_ok_and(|merged| merged.zoomed.len() > 1)
+            && let Some(refusal) = std::iter::once(daemon)
+                .chain(parts.iter().filter(|part| part.writable).map(|part| &part.daemon))
+                .find_map(|machine| session.multi_zoom_refusal(machine))
+        {
+            return Err(refusal);
+        }
+        (worked_out, read, hidden, metadata, new_part)
     };
     let mut writes = worked_out
         .map_err(|detail| {
@@ -1282,6 +1345,7 @@ fn arrival(
         generation: own.generation,
         based_on: own.based_on,
         based_on_local_float_revision: own.based_on_local_float_revision,
+        zoomed_panes: if own.zoomed.len() > 1 { own.zoomed } else { Vec::new() },
         hidden,
         color,
     };
@@ -1358,7 +1422,7 @@ mod tests {
             layout: muster_core::mirror::backend::CopyLayout::tiled(CopyNode::Own(PaneId::new(
                 "p1",
             ))),
-            zoomed: Some(PaneId::new("p1")),
+            zoomed: vec![PaneId::new("p1")],
             generation: 1,
             based_on: 0,
             based_on_local_float_revision: 0,
@@ -1370,7 +1434,7 @@ mod tests {
         let actual = snapshot(&mut replacement.connect());
         let tab = actual.tabs.iter().find(|tab| tab.tab == "t1").expect("the replacement's tab");
         assert_eq!(tab.layout_generation, 0, "an earlier session wrote to the replacement daemon");
-        assert_eq!(tab.zoomed, None, "an earlier session zoomed the replacement's pane");
+        assert!(tab.zoomed.is_none(), "an earlier session zoomed the replacement's pane");
     }
 
     /// A mirror takes a machine's news in before the window gives that machine a region in the
