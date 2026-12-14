@@ -651,6 +651,42 @@ fn zoom_selection_owns_escape_and_the_zoom_action() {
     assert!(!crate::view::find_pane(&view, SECOND).unwrap().zoom_selected);
 }
 
+#[test]
+fn toggling_zoom_members_preserves_the_keyboard() {
+    use muster::proto::ZoomMode;
+
+    const THIRD: &str = "p3";
+    let _turn = muster::testing::fresh_session();
+    let Open { daemon } = a_window_onto(|daemon| {
+        make(&mut daemon.connect(), create(THIRD, beside(SECOND, Side::Down)));
+    });
+    attach(FIRST);
+    until(
+        "the three tiles to be drawn",
+        || settled(3).is_some(),
+        || format!("{:?}", latest_view()),
+    );
+    assert_ok(&answer(request::Payload::ZoomPane(ZoomPane::default())));
+
+    let toggle = |pane: &str| {
+        assert_ok(&answer(request::Payload::ZoomPane(ZoomPane {
+            pane_id: pane.into(),
+            mode: ZoomMode::ToggleMember.into(),
+            ..Default::default()
+        })));
+        let view = latest_view().unwrap();
+        assert_eq!(view.keyboard_pane_id, FIRST);
+        view.zoomed_pane_ids
+    };
+
+    assert_eq!(toggle(SECOND), [FIRST, SECOND]);
+    assert_eq!(toggle(FIRST), [FIRST, SECOND]);
+    assert_eq!(toggle(SECOND), [FIRST]);
+    assert!(toggle(FIRST).is_empty());
+    assert!(toggle(SECOND).is_empty());
+    assert_eq!(snapshot(&mut daemon.connect()).tabs[0].zoomed, None);
+}
+
 /// A program's zoom of a pane other than the keyboard's moves the window's keyboard to that pane
 /// first, keeping the rule that a zoomed tab fills with the keyboard's pane; zooming pane B while
 /// already zoomed on pane A switches the zoom to pane B; and a refused focus changes nothing.

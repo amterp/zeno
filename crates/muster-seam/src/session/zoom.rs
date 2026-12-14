@@ -302,6 +302,7 @@ pub(crate) fn change(
         let tab_keyboard = record.focused_region().and_then(|region| region.pane.as_ref());
         let ids: Vec<_> = held.keys.iter().map(|key| &key.pane).collect();
         let mut next = record.zoom_focus.zoom_filling(&held.recorded, tab_keyboard, &ids);
+        let keep_keyboard = mode == ZoomMode::ToggleMember;
         if refs.iter().any(|pane| !held.keys.contains(pane)) {
             return Err(Refusal::Declined("choose tiled panes in the same tab".into()));
         }
@@ -337,6 +338,24 @@ pub(crate) fn change(
                 next.clear();
                 None
             }
+            ZoomMode::ToggleMember => {
+                if window != asked
+                    || composition.showing() != Some(&tab)
+                    || next.is_empty()
+                    || !held.keys.contains(key)
+                {
+                    return Ok(());
+                }
+                if let Some(at) = next.iter().position(|pane| pane == &key.pane) {
+                    if next.len() > 1 && previous.as_ref() == Some(key) {
+                        return Ok(());
+                    }
+                    next.remove(at);
+                } else {
+                    next.push(key.pane.clone());
+                }
+                None
+            }
         };
         let next = normalize_zoom(next, ids);
         if next.len() > 1
@@ -349,6 +368,9 @@ pub(crate) fn change(
             return Err(refusal);
         }
         let focus = requested_focus.or_else(|| {
+            if keep_keyboard {
+                return None;
+            }
             next.first()
                 .filter(|_| !previous.as_ref().is_some_and(|at| next.contains(&at.pane)))
                 .and_then(|first| held.keys.iter().find(|tile| &tile.pane == first))
@@ -369,7 +391,7 @@ pub(crate) fn change(
             .expect("this tab is held")
             .zoom_focus
             .expect(&held.recorded, next.clone());
-        (Write { window, tab, anchor, panes: next }, previous)
+        (Write { window, tab, anchor, panes: next }, previous.filter(|_| !keep_keyboard))
     };
     if let Err(refusal) = write.send() {
         write.restore_focus(previous.as_ref());

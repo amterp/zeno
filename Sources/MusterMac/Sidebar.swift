@@ -1598,6 +1598,7 @@ public final class SidebarView: NSView {
     table.target = self
     table.action = #selector(rowClicked)
     table.doubleAction = #selector(rowDoubleClicked)
+    table.modifiedRowClick = { [weak self] in self?.modifiedRowClick($0, $1) ?? false }
     table.registerForDraggedTypes([SidebarView.draggedPane, SidebarView.draggedTab])
     table.rowMenu = { [weak self] row in
       guard let self, self.rows.indices.contains(row) else { return nil }
@@ -1825,6 +1826,7 @@ public final class SidebarView: NSView {
     switch rows[clicked].kind {
     case .pane:
       guard let pane = rows[clicked].pane else { return }
+      Core.speaking(for: shellWindowName) { Core.selectZoom(.clear) }
       onPanePicked?(pane)
     case .tab:
       onTabPicked?(rows[clicked].tab)
@@ -1833,6 +1835,25 @@ public final class SidebarView: NSView {
     case .hidden(_, _, let collapsed):
       onHiddenToggled?(!collapsed)
     }
+  }
+
+  private func modifiedRowClick(_ index: Int, _ modifiers: NSEvent.ModifierFlags) -> Bool {
+    guard rows.indices.contains(index), let key = rows[index].pane else { return false }
+    let row = rows[index]
+    guard !row.hidden, let tab = inputs?.roster.tabs.first(where: { $0.id == row.tab }),
+      let pane = tab.panes.first(where: { $0.key == key }), pane.floatingMinimized == nil
+    else { return true }
+
+    let active = activeZoom?.tab == tab.id
+    let zoomed = active ? (activeZoom?.paneIDs ?? []) : tab.zoomedPaneIDs
+    Core.speaking(for: shellWindowName) {
+      if zoomed.isEmpty {
+        Core.selectZoom(modifiers.contains(.command) ? .toggle : .range, pane: key)
+      } else if active, modifiers.contains(.command) {
+        Core.toggleZoomMember(key)
+      }
+    }
+    return true
   }
 
   /// A double-click asks to rename. Only a pane or a tab is Muster's to rename: a machine's
@@ -1852,6 +1873,7 @@ public final class SidebarView: NSView {
 /// different pane or tab and a roster arriving can change which row is under the pointer.
 final class SidebarTable: NSTableView {
   var rowMenu: ((Int) -> NSMenu?)?
+  var modifiedRowClick: ((Int, NSEvent.ModifierFlags) -> Bool)?
 
   /// A row click chooses a pane, and the keyboard belongs to that pane. A table that took it
   /// kept it whenever the core had nothing to publish, and type-select spent the keys meant for
@@ -1861,6 +1883,16 @@ final class SidebarTable: NSTableView {
   /// by the time `becomeFirstResponder` could refuse, the pane has already given the keyboard up
   /// and the window keeps it instead.
   override var acceptsFirstResponder: Bool { false }
+
+  override func mouseDown(with event: NSEvent) {
+    let modifiers = event.modifierFlags
+    if !modifiers.contains(.control), !modifiers.intersection([.command, .shift]).isEmpty,
+      modifiedRowClick?(row(at: convert(event.locationInWindow, from: nil)), modifiers) == true
+    {
+      return
+    }
+    super.mouseDown(with: event)
+  }
 
   override func menu(for event: NSEvent) -> NSMenu? {
     rowMenu?(row(at: convert(event.locationInWindow, from: nil)))

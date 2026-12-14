@@ -115,7 +115,9 @@ public final class TabView: NSView {
     let floats = Set(floating.map(\.key))
     let missing = (tree?.placeholders ?? []) + floating.flatMap { $0.leaf.placeholders }
     takePlaceholders(missing, floats: floats)
-    let fresh = takePanes(contents.leaves, machines: contents.machines, floats: floats)
+    let fresh = takePanes(
+      contents.leaves, machines: contents.machines, floats: floats,
+      zoomed: contents.zoomedCount > 0)
     let overlays: [NSView] = floating.compactMap { float in
       if let chrome = chrome(for: float.key) { return chrome }
       return placeholders[float.key]
@@ -142,7 +144,8 @@ public final class TabView: NSView {
   /// already still reorders it, and a surface reordered every publish is a flicker on every
   /// agent transition.
   private func takePanes(
-    _ leaves: [PaneTree.Leaf], machines: [String: WindowContents.Machine], floats: Set<PaneKey>
+    _ leaves: [PaneTree.Leaf], machines: [String: WindowContents.Machine], floats: Set<PaneKey>,
+    zoomed: Bool
   ) -> [PaneTree.Leaf] {
     var fresh: [PaneTree.Leaf] = []
     showing = leaves.map(\.key)
@@ -154,6 +157,7 @@ public final class TabView: NSView {
         pointer: { paneID, pointer in Core.pointer(daemonID: daemon, paneID: paneID, pointer) })
       taken.chrome.header.zoomSelected = leaf.zoomSelected
       let floating = floats.contains(leaf.key)
+      taken.chrome.header.allowsZoomSelection = !floating && !zoomed
       let parent: NSView = floating ? floatingLayer : self
       let moved = taken.chrome.superview !== parent
       if moved {

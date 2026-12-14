@@ -1363,6 +1363,52 @@ public enum Core {
     ) { then(refusal($0) == nil) }
   }
 
+  @MainActor
+  static func selectZoom(_ mode: Muster_ZoomSelection.Mode, pane: PaneKey? = nil) {
+    var request = Muster_Request()
+    request.zoomSelection = .with {
+      $0.mode = mode
+      $0.daemonID = pane?.daemon ?? ""
+      $0.paneID = pane?.pane ?? ""
+    }
+    send(request)
+  }
+
+  @MainActor
+  static func toggleZoomMember(_ pane: PaneKey) {
+    var request = Muster_Request()
+    request.zoomPane = .with {
+      $0.mode = .toggleMember
+      $0.daemonID = pane.daemon
+      $0.paneID = pane.pane
+    }
+    act("Toggle Zoom Membership", request) { answer in
+      if refusal(answer) != nil { NSSound.beep() }
+    }
+  }
+
+  @MainActor
+  static func runCoreAction(
+    _ action: String, title: String, pane: PaneKey? = nil,
+    then: @escaping @MainActor @Sendable (Bool) -> Void
+  ) {
+    var request = Muster_Request()
+    request.runAction = .with {
+      $0.action = "core.\(action)"
+      $0.daemonID = pane?.daemon ?? ""
+      $0.pane = pane?.pane ?? ""
+    }
+    act(
+      title, request,
+      pin: pane == nil
+        ? {
+          $0.runAction.daemonID = $1.pane.daemon
+          $0.runAction.pane = $1.pane.pane
+        } : nil,
+      movesKeyboard: true
+    ) { then(refusal($0) == nil) }
+  }
+
   /// Gives every pane in the keyboard's tab the same area, the request `muster pane resize
   /// --equalize` sends. Says whether the core did it.
   @MainActor

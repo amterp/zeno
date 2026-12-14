@@ -1331,6 +1331,8 @@ enum ZoomMode {
   ZOOM_MODE_ADD = 2;
   ZOOM_MODE_REMOVE = 3;
   ZOOM_MODE_CLEAR = 4;
+  // Toggles the clicked tile in the active zoom without moving the keyboard.
+  ZOOM_MODE_TOGGLE_MEMBER = 5;
 }
 
 message ZoomSelection {

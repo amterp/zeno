@@ -2041,7 +2041,10 @@ extension MusterWindow {
   }
 
   @objc public func zoomPane(_ sender: Any?) {
-    speaking { Core.zoom { [weak self] taken in self?.beepUnless(taken) } }
+    speaking {
+      Core.runCoreAction("zoom", title: "Zoom Pane") { [weak self] taken in self?.beepUnless(taken)
+      }
+    }
   }
 
   @objc public func equalizePanes(_ sender: Any?) {

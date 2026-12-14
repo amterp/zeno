@@ -62,6 +62,7 @@ public enum PaneHeaderModel {
 final class PaneHeaderView: NSView, NSDraggingSource {
   /// The pane this drags. Nil for a chrome that has not been told which pane it is.
   var pane: PaneKey?
+  var allowsZoomSelection = false
 
   /// Called on a press, which asks for the keyboard here as a click on the pane does - so the pane
   /// that was moved is the one being typed into, as Ghostty leaves it.
@@ -92,6 +93,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   private var documentKind = "Canvas"
   private var hovering = false
   private(set) var dragging = false
+  private var handledZoomPress = false
 
   /// Whether the grip is drawn: while the pointer is over the header, and mid-drag.
   var gripShown: Bool { hovering || dragging }
@@ -498,6 +500,18 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
   override func mouseDown(with event: NSEvent) {
+    let modifiers = event.modifierFlags
+    handledZoomPress =
+      !modifiers.contains(.control) && !modifiers.intersection([.command, .shift]).isEmpty
+    if handledZoomPress {
+      if allowsZoomSelection, modifiers.contains(.command), let pane {
+        Core.speaking(for: shellWindowName) { Core.selectZoom(.toggle, pane: pane) }
+      }
+      return
+    }
+    if !modifiers.contains(.control), pane != nil {
+      Core.speaking(for: shellWindowName) { Core.selectZoom(.clear) }
+    }
     onPressed?()
     onFloatingDrag?(event, .start)
   }
@@ -508,6 +522,7 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   }
 
   override func mouseDragged(with event: NSEvent) {
+    guard !handledZoomPress else { return }
     if let onFloatingDrag {
       onFloatingDrag(event, .move)
       return
@@ -534,6 +549,10 @@ final class PaneHeaderView: NSView, NSDraggingSource {
   var onFloatingDrag: ((NSEvent, FloatingDragPhase) -> Void)?
 
   override func mouseUp(with event: NSEvent) {
+    if handledZoomPress {
+      handledZoomPress = false
+      return
+    }
     onFloatingDrag?(event, .end)
   }
 
