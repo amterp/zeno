@@ -276,6 +276,91 @@ fn a_window_that_closes_leaves_its_floating_pane_running_and_hidden() {
 }
 
 #[test]
+fn reopening_before_the_close_is_sent_still_hides_the_windows_float() {
+    use daemon_proto::session_request::Request as SessionRequest;
+    use daemon_proto::workspace_snapshot::{self as wire, daemon::Endpoint};
+    use muster::proto::{SetWindowFrame, WindowFrame, WindowRect, event};
+
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let (relay, gate) = daemon.holding_requests_where(|request| {
+        matches!(
+            &request.service,
+            Some(daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
+                request: Some(SessionRequest::Workspace(asked)),
+            })) if match &asked.ask {
+                Some(Ask::SetFrame(set)) => set.window_id == "window-1",
+                Some(Ask::SetOpen(set)) => set.window_id == "window-2" && set.open,
+                _ => false,
+            }
+        )
+    });
+    two_windows(&daemon, &relay.muster_config());
+    let mut control = daemon.connect();
+    let shared = quiet(&mut control);
+    // The relay is the app's transport. The workstation still owns the local panes.
+    change(
+        &mut control,
+        Ask::PutShared(ask::PutShared {
+            daemons: vec![wire::Daemon {
+                id: "local".into(),
+                endpoint: Some(Endpoint::Local(wire::daemon::Local {
+                    socket_path: Some(daemon.socket_path().to_string_lossy().into_owned()),
+                })),
+            }],
+            font_sizes: shared.font_sizes,
+            removed: shared.removed,
+            departed_parts: shared.departed_parts,
+        }),
+    );
+    let pane = a_floating_pane("window-2");
+    until_workspace(&mut control, "the daemon to keep the float", |workspace| {
+        kept(workspace, "window-2") == [pane.clone()]
+    });
+    quiet(&mut control);
+
+    let rect = WindowRect { x: 40.0, y: 60.0, width: 900.0, height: 700.0 };
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::SetWindowFrame(SetWindowFrame {
+            frame: Some(WindowFrame { rect: Some(rect), full_screen: false }),
+            top_left: Some(rect),
+            ..SetWindowFrame::default()
+        }),
+    )));
+    until("the relay to hold the frame report", || gate.held() == 1, String::new);
+    assert_ok(&answer(&in_window("window-2", request::Payload::CloseWindow(CloseWindow {}))));
+    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
+        state_path: daemon.root().join("windows/window-2.toml").to_string_lossy().into_owned(),
+        ..OpenWindow::default()
+    }))));
+    assert_eq!(kept(&get(&mut control), "window-2"), std::slice::from_ref(&pane));
+    gate.release_one();
+    until("the relay to hold the reopen", || gate.held() == 2, String::new);
+    let before_reopen = get(&mut control);
+    gate.release_all();
+
+    assert!(!window(&before_reopen, "window-2").open, "the close never reached the daemon");
+    until_workspace(&mut control, "the daemon to record the reopen", |workspace| {
+        window(workspace, "window-2").open
+    });
+    let settled = quiet(&mut control);
+    assert!(window(&settled, "window-2").open, "the window did not stay open");
+    assert!(kept(&settled, "window-2").is_empty(), "the close left its float in the workspace");
+    assert!(runs(&mut control, &pane));
+    assert_eq!(floats_over(&mut control, &pane), None);
+    assert!(floats("window-2").is_empty(), "the reopened window drew the old float");
+    assert_eq!(
+        crate::workspace::window_events("window-2", |event| matches!(
+            event,
+            event::Payload::ShutWindow(_)
+        )),
+        0,
+        "the shell was asked to close the reopened window"
+    );
+}
+
+#[test]
 fn a_place_made_at_the_daemon_is_drawn_here_and_not_erased() {
     let _turn = quiet_session();
     let daemon = Daemon::start_built();

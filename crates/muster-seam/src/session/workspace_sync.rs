@@ -236,8 +236,9 @@ impl Owed {
     /// Whether this makes `older` pointless: the same kind of request about the same thing.
     fn replaces(&self, older: &Owed) -> bool {
         use WorkspaceChange::{
-            PutTab, SetFloat, SetFocusedFloat, SetFrame, SetOpen, SetPresentation, ShowTab,
+            PutTab, SetFloat, SetFocusedFloat, SetFrame, SetPresentation, ShowTab,
         };
+        // Keep closes and reopens in order because the close clears the window's floats.
         match (self, older) {
             (Owed::Focus(_), Owed::Focus(_))
             | (Owed::Displays(_), Owed::Displays(_))
@@ -255,7 +256,6 @@ impl Owed {
                     (ShowTab { window: new, .. }, ShowTab { window: old, .. })
                     | (SetFrame { window: new, .. }, SetFrame { window: old, .. })
                     | (SetPresentation { window: new, .. }, SetPresentation { window: old, .. })
-                    | (SetOpen { window: new, .. }, SetOpen { window: old, .. })
                     | (SetFocusedFloat { window: new, .. }, SetFocusedFloat { window: old, .. }) => {
                         new == old
                     }
