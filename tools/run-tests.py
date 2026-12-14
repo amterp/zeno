@@ -266,14 +266,47 @@ def deadline_seconds(job, known):
 
 
 RUNNING = set()
+# Held while a job starts, so that each is in RUNNING from the moment it exists, and by
+# stop_everything until this process is gone, so that nothing starts after it has looked.
 RUNNING_LOCK = threading.Lock()
+GROUP_GONE_SECONDS = 5
+STOPPED_BY = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 
-def kill_group(process):
+def kill_groups(processes):
+    """Kills the group each of `processes` leads, again and again until nothing is left in any.
+
+    Once is not enough on macOS: a child being forked as the signal goes out joins the group after
+    it, and lives on."""
+    deadline = time.monotonic() + GROUP_GONE_SECONDS
+    left = set(processes)
+    while left := {process for process in left if signalled(process)}:
+        if time.monotonic() > deadline:
+            say_left(left)
+            return
+        time.sleep(0.01)
+
+
+def signalled(process):
+    """Kills the group `process` leads, if there is still anything in it."""
     try:
         os.killpg(process.pid, signal.SIGKILL)
     except ProcessLookupError:
+        return False
+    except PermissionError:
+        # macOS's answer for a group whose only processes have ended and not been waited for.
         pass
+    process.poll()
+    return True
+
+
+def say_left(processes):
+    groups = {str(process.pid) for process in processes}
+    listed = subprocess.run(["ps", "-axo", "pgid=,pid=,stat=,command="], stdout=subprocess.PIPE, text=True)
+    members = [line for line in listed.stdout.splitlines() if line.split(None, 1)[0] in groups]
+    print(f"run-tests: still running {GROUP_GONE_SECONDS} s after being killed, by group, pid and state. "
+          "They hold whatever files and ports their test opened; a state of U or D is waiting on the "
+          "disk or a device.\n" + "\n".join(members), file=sys.stderr, flush=True)
 
 
 def run(job, timeout_seconds):
@@ -287,18 +320,18 @@ def run(job, timeout_seconds):
         # itself; they stop because OWNED names the job's pid to every daemon its tests start,
         # and the harness keeps them out of this group so they live long enough to end their
         # panes.
-        process = subprocess.Popen([OWNED, *job.argv], cwd=job.cwd, env=environment, stdout=output,
-                                   stderr=subprocess.STDOUT, process_group=0,
-                                   # The jobserver is for cargo, which the doc tests are. A test
-                                   # binary's daemons would hold it.
-                                   close_fds=job.binary is not None)
         with RUNNING_LOCK:
+            process = subprocess.Popen([OWNED, *job.argv], cwd=job.cwd, env=environment, stdout=output,
+                                       stderr=subprocess.STDOUT, process_group=0,
+                                       # The jobserver is for cargo, which the doc tests are. A test
+                                       # binary's daemons would hold it.
+                                       close_fds=job.binary is not None)
             RUNNING.add(process)
         try:
             process.wait(timeout=timeout_seconds)
         except subprocess.TimeoutExpired:
             job.timed_out = True
-            kill_group(process)
+            kill_groups([process])
             process.wait()
         finally:
             with RUNNING_LOCK:
@@ -314,10 +347,12 @@ def run(job, timeout_seconds):
 def stop_everything(signum, _frame):
     """Ends what is running and leaves at once: an orderly exit would wait for the pool, which
     starts every job still queued."""
+    # A second one would interrupt this on its own thread, and wait here for the lock for good.
+    for stopping in STOPPED_BY:
+        signal.signal(stopping, signal.SIG_IGN)
     with RUNNING_LOCK:
-        for process in RUNNING:
-            kill_group(process)
-    os._exit(128 + signum)
+        kill_groups(RUNNING)
+        os._exit(128 + signum)
 
 
 def main():
@@ -357,7 +392,7 @@ def main():
         # Absolute, because each test runs in its package's directory.
         os.environ["MUSTER_SLOW_WAITS"] = str(arguments.slow_waits.absolute())
     # Each job's group is its own, so a ^C at the terminal reaches only this process.
-    for stopping in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+    for stopping in STOPPED_BY:
         signal.signal(stopping, stop_everything)
 
     began = time.monotonic()
@@ -450,7 +485,10 @@ def passes_alone(failure, known):
     job = failure.run
     alone = Job(job.key, [job.binary.executable, "--exact", failure.test], job.cwd, job.env,
                 job.binary, test=failure.test)
-    run(alone, deadline_seconds(job, known))
+    # On a thread of its own: a signal interrupts this one, and stop_everything would wait here for
+    # the lock that `run` held.
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pool.submit(run, alone, deadline_seconds(job, known)).result()
     # libtest passes a run that matched no test, which would call a real failure flaky.
     return alone.passed and alone.tests_run() == 1
 

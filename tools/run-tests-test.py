@@ -8,9 +8,11 @@ how it ends the first time it runs, the second, and so on, the last one repeatin
 import fcntl
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -46,6 +48,49 @@ runner = __import__("run-tests")
 runner.BINARY_FLOOR_SECONDS = runner.SPLIT_FLOOR_SECONDS = 4
 runner.main()
 """
+# Stopped between a job's start and the runner's next step: the start goes on only once the runner
+# has been told to stop, with the job hanging by then.
+RUNNER_STOPPED_AS_A_JOB_STARTS = """
+import subprocess, time
+from pathlib import Path
+
+class Popen(subprocess.Popen):
+    def __init__(self, *arguments, **options):
+        super().__init__(*arguments, **options)
+        hanging = Path(f"{self.pid}.hanging")
+        while self.poll() is None and not Path("stopping").exists():
+            if hanging.exists():
+                Path("starting").write_text(str(self.pid))
+            time.sleep(0.05)
+
+subprocess.Popen = Popen
+runner = __import__("run-tests")
+stop_everything = runner.stop_everything
+
+def stopping(*arguments):
+    Path("stopping").touch()
+    stop_everything(*arguments)
+
+runner.stop_everything = stopping
+runner.main()
+"""
+# The first signal to a group reaches its leader alone, as it does on macOS when the leader is part
+# way through forking the only other process.
+RUNNER_WHOSE_KILL_MISSES_A_CHILD = """
+import os
+
+killpg = os.killpg
+missed = set()
+
+def missing_once(group, number):
+    if group in missed:
+        killpg(group, number)
+    else:
+        missed.add(group)
+        os.kill(group, number)
+
+os.killpg = missing_once
+""" + RUNNER
 
 
 class Ran:
@@ -198,6 +243,44 @@ def a_hang_libtest_never_named_reruns_the_whole_binary():
     expect("  cargo test -p fixture --test suite\n" in ran.report, ran)
 
 
+def a_child_the_first_kill_missed_is_killed_too():
+    # Ran finds nothing the runner started left behind.
+    ran = Ran({"suite": {"a": ["hang"]}}, runner=RUNNER_WHOSE_KILL_MISSES_A_CHILD)
+    expect(ran.code == 101 and ran.verdicts() == {"a": "failed"}, ran)
+
+
+def a_job_starting_as_the_runner_is_stopped_is_stopped_with_it():
+    with tempfile.TemporaryDirectory(prefix="muster-run-tests-") as directory:
+        root = Path(directory)
+        (root / "Cargo.toml").write_text('[package]\nname = "fixture"\n')
+        (root / "plan.json").write_text(json.dumps({"suite": {"a": ["hang"]}}))
+        for name in ("cargo", "suite"):
+            (root / name).symlink_to(FIXTURE)
+        runner = subprocess.Popen(
+            [sys.executable, "-c", RUNNER_STOPPED_AS_A_JOB_STARTS], cwd=root,
+            env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "PYTHONPATH": str(TOOLS),
+                 "PYTHONDONTWRITEBYTECODE": "1"},
+            stdout=subprocess.DEVNULL)
+        starting = root / "starting"
+        job = None
+        try:
+            deadline = time.monotonic() + 60
+            while not job:
+                assert runner.poll() is None and time.monotonic() < deadline, "no job started"
+                time.sleep(0.05)
+                job = starting.exists() and starting.read_text()
+            runner.terminate()
+            assert runner.wait(timeout=60) == 128 + signal.SIGTERM
+            with (root / "group.lock").open("w") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            os.killpg(int(job), signal.SIGKILL)
+            raise AssertionError("a job outlived the runner that was starting it") from None
+        finally:
+            runner.kill()
+            runner.wait()
+
+
 def a_test_that_hangs_alone_is_a_failure():
     ran = Ran({"suite": {"a": ["fail", "hang"]}})
     expect(ran.code == 101 and ran.verdicts() == {"a": "failed"}, ran)
@@ -285,6 +368,8 @@ CHECKS = [
     a_flaky_test_beside_a_failure_is_not_listed_as_one,
     a_test_that_passes_after_a_hang_is_not_flaky,
     a_hang_libtest_never_named_reruns_the_whole_binary,
+    a_child_the_first_kill_missed_is_killed_too,
+    a_job_starting_as_the_runner_is_stopped_is_stopped_with_it,
     a_test_that_hangs_alone_is_a_failure,
     a_binary_that_crashes_is_a_failure,
     a_list_libtest_did_not_print_is_not_believed,
