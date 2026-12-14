@@ -1304,6 +1304,55 @@ fn a_window_reopened_here_stays_open() {
     assert_eq!(tabs_of(&reopened, "window-2"), [second]);
 }
 
+#[test]
+fn navigating_to_a_tab_moved_between_closed_windows_reopens_its_new_window() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let (_first, moved) = two_windows(&daemon, &daemon.muster_config());
+    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
+        state_path: arrangement(&daemon, "window-3").to_string_lossy().into_owned(),
+        ..OpenWindow::default()
+    }))));
+    let mut control = daemon.connect();
+    until_workspace(&mut control, "the third window to have a tab", |workspace| {
+        !tabs_of(workspace, "window-3").is_empty()
+    });
+    for name in ["window-2", "window-3"] {
+        assert_ok(&answer(&in_window(name, request::Payload::CloseWindow(CloseWindow {}))));
+    }
+    until_workspace(&mut control, "both windows to be closed", |workspace| {
+        !window(workspace, "window-2").open && !window(workspace, "window-3").open
+    });
+    quiet(&mut control);
+
+    change(
+        &mut control,
+        Ask::MoveTab(ask::MoveTab {
+            tab: moved.clone(),
+            window_id: "window-3".into(),
+            before: None,
+        }),
+    );
+    let frames_before = frames_sent("window-1").len();
+    change(
+        &mut control,
+        Ask::SetFrame(ask::SetFrame {
+            window_id: "window-1".into(),
+            frame: Some(frame(40.0, 60.0, 900.0, 700.0)),
+            ..Default::default()
+        }),
+    );
+    until(
+        "the app to apply the workspace update",
+        || frames_sent("window-1").len() > frames_before,
+        String::new,
+    );
+    forget_events();
+    focus_tab("window-1", &moved);
+    assert!(!asked_to_open("window-2"), "navigation reopened the old window");
+    assert!(asked_to_open("window-3"), "navigation did not reopen the new window");
+}
+
 /// A launch brings back the windows that were open when Muster ended, and one of them may have
 /// been closed at the daemon since.
 #[test]
@@ -1333,7 +1382,7 @@ fn a_window_closed_at_the_daemon_while_muster_was_not_running_is_shut_at_launch(
     assert_eq!(tabs_of(&settled, "window-2"), [second]);
 }
 
-fn window_events(window: &str, is: impl Fn(&event::Payload) -> bool) -> usize {
+pub(crate) fn window_events(window: &str, is: impl Fn(&event::Payload) -> bool) -> usize {
     EVENTS
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner)

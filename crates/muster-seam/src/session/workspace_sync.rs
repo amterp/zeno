@@ -1067,7 +1067,8 @@ fn give_tabs(session: &mut Session) -> bool {
             let held_there = session.windows.values().any(|window| {
                 window.is_open() && window.name == said.name && window.composition.holds(&tab.id)
             });
-            let in_place = !held_elsewhere && (held_there || !open_here);
+            let recorded = session.holding.holders().holder(&tab.id) == Some(&said.name);
+            let in_place = recorded && !held_elsewhere && (held_there || !open_here);
             if in_place {
                 continue;
             }
