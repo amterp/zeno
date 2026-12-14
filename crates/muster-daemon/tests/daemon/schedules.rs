@@ -212,6 +212,27 @@ fn runtime_and_config_schedules_refuse_to_replace_one_another() {
 }
 
 #[test]
+fn a_finished_runtime_schedule_keeps_its_history_and_releases_its_id_for_config() {
+    let daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    let runtime =
+        || schedule_request::Add { id: Some("nightly".to_string()), ..in_a_minute(sh("true")) };
+    added(&mut control, runtime());
+    daemon.advance(MINUTE);
+    let finished = finished(&mut control, "nightly");
+    expect(
+        &mut control,
+        pushing("first", vec![declaration("nightly", sh("true"))]),
+        proto::Outcome::Done,
+    );
+    assert_eq!(listed(&mut control), ["nightly", "nightly"]);
+    assert_eq!(shown(&mut control, "nightly").source(), proto::schedule::Source::Config);
+    assert!(refusal(&mut control, runtime()).contains("config.toml"));
+    expect(&mut control, pushing("first", vec![]), proto::Outcome::Done);
+    assert_eq!(shown(&mut control, "nightly"), finished);
+}
+
+#[test]
 fn config_edits_and_removals_leave_an_active_run_to_finish() {
     let daemon = Daemon::start_held();
     let mut control = daemon.connect();

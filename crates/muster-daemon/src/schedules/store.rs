@@ -134,6 +134,10 @@ impl Ran {
 }
 
 impl Record {
+    pub(crate) fn holds_id(&self) -> bool {
+        self.state == State::Pending || self.running.is_some()
+    }
+
     pub(crate) fn run_file_id(&self) -> Cow<'_, str> {
         match &self.source_install {
             Some(install) => Cow::Owned(format!("@{install}@{}", self.id)),

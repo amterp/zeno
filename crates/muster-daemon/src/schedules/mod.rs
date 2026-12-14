@@ -696,13 +696,13 @@ impl Schedules {
             return refused;
         }
         let id = add.id.unwrap_or_else(|| new_id(&held.records));
+        if held.records.iter().any(|record| record.id == id && record.source == Source::Config) {
+            return declared_in_config(&id);
+        }
         let before = held.records.clone();
         if let Some(at) = held.records.iter().position(|record| record.id == id) {
             let existing = &held.records[at];
-            if existing.source == Source::Config {
-                return declared_in_config(&id);
-            }
-            if (existing.state == State::Pending || existing.running.is_some()) && !add.replace {
+            if existing.holds_id() && !add.replace {
                 return Reply::refused(format!(
                     "a schedule called {id} is already there; --replace puts this one in its \
                      place"
@@ -1113,22 +1113,35 @@ fn declared_in_config(id: &str) -> Reply {
 }
 
 fn schedule_index(records: &[Record], id: &str) -> Result<usize, Reply> {
-    let mut matches = records
+    let source = id.strip_suffix(')').and_then(|id| id.split_once(" ("));
+    let mut matches: Vec<_> = records
         .iter()
         .enumerate()
-        .filter(|(_, record)| record.id == id || record.qualified_id().as_deref() == Some(id));
-    let (at, first) = matches.next().ok_or_else(|| no_schedule(id))?;
-    let choices: Vec<_> = std::iter::once(first)
-        .chain(matches.map(|(_, record)| record))
-        .filter_map(Record::qualified_id)
+        .filter(|(_, record)| match source {
+            Some((id, install)) => {
+                record.id == id && record.source_install.as_deref() == Some(install)
+            }
+            None => record.id == id,
+        })
         .collect();
-    if choices.len() > 1 {
-        return Err(Reply::refused(format!(
-            "several installs declare schedule {id}; use one of {}",
-            choices.iter().map(|choice| format!("\"{choice}\"")).collect::<Vec<_>>().join(", ")
-        )));
+    if matches.len() > 1 {
+        matches.retain(|(_, record)| record.holds_id());
     }
-    Ok(at)
+    match matches.as_slice() {
+        [(at, _)] => Ok(*at),
+        [] => Err(no_schedule(id)),
+        _ => {
+            let choices: Vec<_> = matches
+                .iter()
+                .filter_map(|(_, record)| record.qualified_id())
+                .map(|choice| format!("\"{choice}\""))
+                .collect();
+            Err(Reply::refused(format!(
+                "several installs declare schedule {id}; use one of {}",
+                choices.join(", ")
+            )))
+        }
+    }
 }
 
 fn not_saved(path: &Path, error: &std::io::Error) -> Reply {

@@ -123,8 +123,11 @@ fn reconciled(
     mut wanted: BTreeMap<String, Record>,
     install: &str,
 ) -> (Vec<Record>, bool, Vec<String>) {
-    let runtime_ids: BTreeSet<_> =
-        records.iter().filter(|record| record.source == Source::Runtime).map(|r| &r.id).collect();
+    let runtime_ids: BTreeSet<_> = records
+        .iter()
+        .filter(|record| record.source == Source::Runtime && record.holds_id())
+        .map(|record| &record.id)
+        .collect();
     let mut collisions = Vec::new();
     wanted.retain(|id, _| {
         let collision = runtime_ids.contains(id);
