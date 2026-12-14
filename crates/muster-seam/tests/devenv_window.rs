@@ -27,6 +27,9 @@ use muster_harness::{built_linux_daemons, daemon_data, until_some, until_within}
 use muster_ssh::remote_environment;
 use prost::Message;
 
+#[path = "devenv_window/remote_cli.rs"]
+mod remote_cli;
+
 /// Where the container is and how to reach it, from `./dev --ssh`.
 fn devenv() -> (String, Vec<String>) {
     let host = std::env::var("MUSTER_DEVENV_HOST").expect(
@@ -62,7 +65,7 @@ fn a_devenv_pane_drives_the_window_it_is_drawn_in() {
 
     let socket = home.join("command.sock");
     let log = home.join("muster.jsonl");
-    open_a_window(&home, &socket, &log, &host, &options);
+    open_a_window(&home, &socket, &log, &host, &options, "");
 
     let (first, callsign) = a_tab_on_the_devenv(&socket, &log);
     let near = muster_daemon_proto::install::socket_path(&home);
@@ -272,14 +275,20 @@ fn the_daemon_answers_only_for_a_window_that_does_not(
     assert!(said.contains("said=42."), "and `pane read` reads the pane from there: {said}");
 }
 
-/// Opens a window configured with the devenv's daemon and nothing else, listening on `socket`.
-fn open_a_window(home: &Path, socket: &Path, log: &Path, host: &str, options: &[String]) {
+fn open_a_window(
+    home: &Path,
+    socket: &Path,
+    log: &Path,
+    host: &str,
+    options: &[String],
+    config_prefix: &str,
+) {
     let config = home.join("config.toml");
     let quoted: Vec<String> = options.iter().map(|option| format!("{option:?}")).collect();
     std::fs::write(
         &config,
         format!(
-            "[[daemon]]\nid = \"devenv\"\nhost = {host:?}\nssh_options = [{}]\n",
+            "{config_prefix}\n[[daemon]]\nid = \"devenv\"\nhost = {host:?}\nssh_options = [{}]\n",
             quoted.join(", ")
         ),
     )
@@ -308,7 +317,7 @@ fn an_image_upload_crosses_ssh_before_the_panes_held_input() {
     let (host, options) = devenv();
     let socket = home.join("command.sock");
     let log = home.join("image-paste.jsonl");
-    open_a_window(&home, &socket, &log, &host, &options);
+    open_a_window(&home, &socket, &log, &host, &options, "");
     let (pane, _) = a_tab_on_the_devenv(&socket, &log);
     let near = muster_daemon_proto::install::socket_path(&home);
     let link = muster_harness::requests::machine_link(
@@ -599,9 +608,19 @@ fn a_devenv_shell(
     options: &[String],
     log_name: &str,
 ) -> (PathBuf, String, Finally<'static>) {
+    a_devenv_shell_with_config(home, host, options, log_name, "")
+}
+
+fn a_devenv_shell_with_config(
+    home: &Path,
+    host: &str,
+    options: &[String],
+    log_name: &str,
+    config_prefix: &str,
+) -> (PathBuf, String, Finally<'static>) {
     let socket = home.join("command.sock");
     let log = home.join(log_name);
-    open_a_window(home, &socket, &log, host, options);
+    open_a_window(home, &socket, &log, host, options, config_prefix);
     let (pane, _) = a_tab_on_the_devenv(&socket, &log);
     let near = muster_daemon_proto::install::socket_path(home);
     let link = muster_harness::requests::machine_link(
