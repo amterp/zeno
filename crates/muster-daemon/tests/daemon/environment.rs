@@ -32,8 +32,8 @@ fn ssh_browser_survives_pane_lifecycle_and_respects_the_remote_login_environment
         make(&mut control, create("direct", in_new_tab("t2")));
         check(&daemon, "direct", "windowless-create");
         crate::reopen::close(&mut control, "direct");
-        crate::reopen::reopened(&mut control, "direct", "t3");
-        check(&daemon, "direct", "reopen");
+        let reopened = crate::reopen::reopened(&mut control, "direct", "t3");
+        check(&daemon, &reopened.pane, "reopen");
 
         let replaced = daemon.replace(None);
         assert_eq!(replaced.outcome(), proto::Outcome::Done, "{replaced:?}");
@@ -41,8 +41,9 @@ fn ssh_browser_survives_pane_lifecycle_and_respects_the_remote_login_environment
         make(&mut control, create("successor", in_new_tab("t4")));
         check(&daemon, "successor", "after-handoff");
         crate::persistence::stop(&mut daemon, &mut control);
-        let _ = daemon.restart_restoring();
-        check(&daemon, "direct", "restore");
+        let mut control = daemon.restart_restoring();
+        crate::persistence::until_restored(&mut control, 3);
+        check(&daemon, &reopened.pane, "restore");
     }
 }
 

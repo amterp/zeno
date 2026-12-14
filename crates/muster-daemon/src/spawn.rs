@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use muster_core::diagnostics::log;
 use muster_core::fields;
+use muster_daemon_client::environment::{BROWSER, BROWSER_VALUE, SSH_DAEMON};
 use muster_daemon_proto as proto;
 
 use crate::data::Data;
@@ -76,6 +77,7 @@ const NOT_INHERITED: &[&str] = &[
     PANE_COMMAND,
     DAEMON,
     DAEMON_SOCKET,
+    SSH_DAEMON,
     "MUSTER_LOG_FILE",
     crate::program_resume::TOKEN_ENV,
     #[cfg(debug_assertions)]
@@ -419,7 +421,16 @@ pub(crate) fn environment(
         .collect();
     let mut requested: Vec<_> = requested.iter().collect();
     requested.sort();
+    // Older daemons need the window to send the shim. Treat that request as a default here.
+    let ssh = inherited.iter().any(|(name, value)| name == SSH_DAEMON && value == "1");
     for (name, value) in requested {
+        if ssh
+            && name == BROWSER
+            && value == BROWSER_VALUE
+            && environment.iter().any(|(name, _)| name == BROWSER)
+        {
+            continue;
+        }
         if !is_reserved(name) {
             put(&mut environment, name, value);
         }

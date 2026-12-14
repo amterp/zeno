@@ -27,6 +27,9 @@ pub const WINDOW_SOCKET: &str = "MUSTER_SOCKET";
 pub const BROWSER: &str = "BROWSER";
 pub const BROWSER_VALUE: &str = "muster-open";
 
+/// Set by the SSH coordinator on the daemon it starts, and never passed on to panes.
+pub const SSH_DAEMON: &str = "MUSTER_SSH_DAEMON";
+
 /// The whole environment to start this machine's daemon with: what it may carry from
 /// `environment`, then what Muster supplies on top.
 pub fn for_daemon(
@@ -45,11 +48,15 @@ pub fn for_daemon(
 /// The same allowlist, less `SSH_AUTH_SOCK`. Over there it names the agent forwarding of the one
 /// ssh connection that happened to start the daemon, a path unique to that connection, so it
 /// goes stale for every pane the moment the connection ends. The rest of an ssh session's own
-/// variables (`SSH_CONNECTION`, `SSH_CLIENT`, `SSH_TTY`) were never on the list. Nothing is
-/// supplied: the locale and the command directory are this machine's answers, not that one's.
+/// variables (`SSH_CONNECTION`, `SSH_CLIENT`, `SSH_TTY`) were never on the list. The browser
+/// travels separately so every pane, including one restored without a window, gets the default
+/// when the remote login leaves it unset.
 pub fn for_far_daemon(environment: &BTreeMap<String, String>) -> BTreeMap<String, String> {
     let mut given = carried(environment);
     given.remove("SSH_AUTH_SOCK");
+    let browser = environment.get(BROWSER).map_or(BROWSER_VALUE, String::as_str);
+    given.insert(BROWSER.to_string(), browser.to_string());
+    given.insert(SSH_DAEMON.to_string(), "1".to_string());
     given
 }
 

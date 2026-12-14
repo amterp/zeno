@@ -2,7 +2,7 @@
   "concept": "daemon.carried",
   "source": "authored",
   "citation": "README.md desiderata, sessions outlive the app; docs/architecture.md, durability; kan a_28YgGqYq7",
-  "why": "Muster's daemon is started by whichever shell started Muster, and it outlives that shell, that window and that app. Every pane it ever spawns is its child, so whatever it was handed at birth becomes permanent state handed to every agent - which for a tool whose entire purpose is running coding agents is close to the worst place for a stray variable to end up.\n\nThat is not hypothetical. Launching Muster from inside a Claude Code session put that session's CLAUDE_CODE_* markers and its messaging credentials into the daemon; a fresh Claude Code started in a pane read them, silently turned its own transcript saving off, and held another session's IPC token. It persisted after that Muster had quit.\n\nSo the daemon is handed an allowlist rather than an inheritance. A denylist would have to keep up with every tool that invents a variable, and would be wrong until somebody noticed - which is the same shape of failure again.\n\nThe list is short on purpose, and the reason is worth stating: a pane runs a shell, and a shell rebuilds its own world from the user's rc files. Toolchain managers, version switchers and prompts all put themselves back. What has to survive is only what a shell cannot work out for itself - where home is, what to run, and the machine's conventions.\n\nCases below name the whole environment a launch might carry and say which of it reaches the daemon. `carried` is name=value so that a case can show a value surviving intact; `dropped` is names alone.\n\n`supplied` is what Muster adds that nobody handed it: a locale when the launch named none, and Muster's own command directory at the front of PATH.\n\nA daemon on another machine is started from that machine's own environment as an ssh session there sees it, through the same allowlist less SSH_AUTH_SOCK (`far`). Nothing is supplied there, since the locale and the command directory are this machine's answers.",
+  "why": "Muster's daemon is started by whichever shell started Muster, and it outlives that shell, that window and that app. Every pane it ever spawns is its child, so whatever it was handed at birth becomes permanent state handed to every agent - which for a tool whose entire purpose is running coding agents is close to the worst place for a stray variable to end up.\n\nThat is not hypothetical. Launching Muster from inside a Claude Code session put that session's CLAUDE_CODE_* markers and its messaging credentials into the daemon; a fresh Claude Code started in a pane read them, silently turned its own transcript saving off, and held another session's IPC token. It persisted after that Muster had quit.\n\nSo the daemon is handed an allowlist rather than an inheritance. A denylist would have to keep up with every tool that invents a variable, and would be wrong until somebody noticed - which is the same shape of failure again.\n\nThe list is short on purpose, and the reason is worth stating: a pane runs a shell, and a shell rebuilds its own world from the user's rc files. Toolchain managers, version switchers and prompts all put themselves back. What has to survive is only what a shell cannot work out for itself - where home is, what to run, and the machine's conventions.\n\nCases below name the whole environment a launch might carry and say which of it reaches the daemon. `carried` is name=value so that a case can show a value surviving intact; `dropped` is names alone.\n\n`supplied` is what Muster adds that nobody handed it: a locale when the launch named none, and Muster's own command directory at the front of PATH.\n\nA daemon on another machine is started from that machine's own environment as an ssh session there sees it, through the same allowlist less SSH_AUTH_SOCK (`far`). The SSH launch also supplies a browser default and marks the daemon as running on that machine.",
   "cases": [
     {
       "name": "a harness's session state does not reach the daemon",
@@ -403,8 +403,10 @@
       },
       "expect": {
         "carried": [
+          "BROWSER=muster-open",
           "HOME=/home/dev",
           "LANG=C.UTF-8",
+          "MUSTER_SSH_DAEMON=1",
           "PATH=/usr/bin:/bin"
         ],
         "supplied": [],
@@ -447,8 +449,10 @@
       },
       "expect": {
         "carried": [
+          "BROWSER=muster-open",
           "HOME=/home/dev",
           "MUSTER_HOME=/tmp/muster-custom",
+          "MUSTER_SSH_DAEMON=1",
           "PATH=/usr/bin:/bin"
         ],
         "supplied": [],

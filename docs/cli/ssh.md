@@ -110,7 +110,8 @@ not subject to `open_urls`, which covers programs that ask to open URLs.
 
 Running `muster open <url>` or using `BROWSER=muster-open` from an SSH pane uses the same
 forward for these loopback links. Program requests still follow `open_urls` and the browser
-open rate limits.
+open rate limits. Muster supplies `muster-open` when the remote login environment leaves
+`BROWSER` unset.
 
 ## Drop files or folders on a pane
 
