@@ -2,7 +2,7 @@
 //! holds it, and whether a pane with nothing to mark is refused with the daemon's reason.
 
 use muster::proto::{
-    MarkUnread, OpenWindow, ReadWindow, Request, Response, Startup, request, response,
+    MarkSeen, MarkUnread, OpenWindow, ReadWindow, Request, Response, Startup, request, response,
 };
 use muster_daemon_proto as daemon_proto;
 use muster_harness::requests::{beside, create, in_new_tab, make};
@@ -10,7 +10,7 @@ use muster_harness::{Daemon, until};
 use prost::Message;
 
 #[test]
-fn an_idle_agent_marked_unread_reads_done_and_a_shell_is_refused() {
+fn an_idle_agent_marked_unread_reads_done_until_marked_seen_and_a_shell_is_refused() {
     let _turn = muster::testing::fresh_session();
     let daemon = Daemon::start_detecting();
     let mut control = daemon.connect();
@@ -32,6 +32,15 @@ fn an_idle_agent_marked_unread_reads_done_and_a_shell_is_refused() {
     until(
         "p1 to read done",
         || state_of("p1").is_some_and(|(state, markable)| state == "done" && !markable),
+        || format!("p1 reads {:?}", state_of("p1")),
+    );
+    accepted(request::Payload::MarkSeen(MarkSeen {
+        pane_id: "p1".to_string(),
+        ..MarkSeen::default()
+    }));
+    until(
+        "p1 to read idle once it is marked seen",
+        || state_of("p1").is_some_and(|(state, _)| state == "idle"),
         || format!("p1 reads {:?}", state_of("p1")),
     );
     let Some(response::Payload::Failure(failure)) = answer(mark("p2")).payload else {

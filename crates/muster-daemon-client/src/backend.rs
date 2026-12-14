@@ -604,6 +604,11 @@ impl BackendChannel for DaemonBackend {
                 self.pane_request(pane_request::Request::Unseen(unseen))?;
                 done
             }
+            BackendIntent::MarkSeen { pane } => {
+                let seen = pane_request::Seen { panes: vec![pane.to_string()] };
+                self.pane_request(pane_request::Request::Seen(seen))?;
+                done
+            }
             BackendIntent::SetPanePluginSettings { pane, plugin, set_json, unset } => {
                 self.speaks_since(
                     muster_daemon_proto::version::PLUGINS,

@@ -489,6 +489,9 @@ you on its own when it next finishes or blocks. An agent row's right-click menu 
 Mark as Unread, and `muster window --json` says where it would work as each agent's
 `markable_unread`.
 
+`muster pane seen otter` does what the first look does, without anybody looking: the agent reads
+`idle` again in every window. On a pane with no finish to see it changes nothing.
+
 ## Restarting an agent
 
     muster pane restart --pane p1w3r0ab2n

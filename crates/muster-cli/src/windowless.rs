@@ -57,6 +57,7 @@ pub fn can_answer(request: &Request) -> bool {
                     | request::Payload::CompactPane(_)
                     | request::Payload::ClearAgent(_)
                     | request::Payload::MarkUnread(_)
+                    | request::Payload::MarkSeen(_)
                     | request::Payload::PaneCompaction(_)
                     | request::Payload::SetPanePluginSettings(_)
                     | request::Payload::RestartAgent(_)
@@ -177,6 +178,10 @@ pub fn ask(request: &Request, environment: &BTreeMap<String, String>) -> Result<
             let pane = named(&mark.pane_id, "marked unread")?;
             respond(mark_unread(&socket, pane)?)
         }
+        Some(request::Payload::MarkSeen(mark)) => {
+            let pane = named(&mark.pane_id, "marked seen")?;
+            respond(mark_seen(&socket, pane)?)
+        }
         Some(request::Payload::RestartAgent(restart)) => {
             let pane = named(&restart.pane_id, "restarted")?;
             respond(restart_agent(&socket, pane, restart)?)
@@ -264,6 +269,7 @@ fn terminal_request(payload: &request::Payload) -> bool {
             | request::Payload::CompactPane(_)
             | request::Payload::ClearAgent(_)
             | request::Payload::MarkUnread(_)
+            | request::Payload::MarkSeen(_)
             | request::Payload::RestartAgent(_)
     )
 }
@@ -831,6 +837,19 @@ fn mark_unread(socket: &Path, pane: &str) -> Result<Response, Trouble> {
     let answer = asked_of_one_since(socket, service, since, "mark a pane unread")?;
     Ok(match answer.outcome() {
         daemon_proto::Outcome::NotThere => not_held(socket, pane, "marked unread"),
+        _ => changed(answer),
+    })
+}
+
+/// Marks a pane's finish seen on its daemon, as a window that showed it would.
+fn mark_seen(socket: &Path, pane: &str) -> Result<Response, Trouble> {
+    let service =
+        pane_service(daemon_proto::pane_request::Request::Seen(daemon_proto::pane_request::Seen {
+            panes: vec![pane.to_string()],
+        }));
+    let answer = asked(socket, service)?;
+    Ok(match answer.outcome() {
+        daemon_proto::Outcome::NotThere => not_held(socket, pane, "marked seen"),
         _ => changed(answer),
     })
 }

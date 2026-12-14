@@ -492,6 +492,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::CompactPane(compact) => compact_pane(window, &compact),
         request::Payload::ClearAgent(clear) => clear_agent(window, &clear),
         request::Payload::MarkUnread(mark) => mark_unread(window, &mark),
+        request::Payload::MarkSeen(mark) => mark_seen(window, &mark),
         request::Payload::PaneCompaction(set) => pane_thresholds(window, &set),
         request::Payload::SetPanePluginSettings(set) => set_pane_plugin_settings(window, set),
         request::Payload::RestartAgent(restart) => restart_agent(window, restart),
@@ -894,6 +895,20 @@ fn mark_unread(window: WindowId, mark: &proto::MarkUnread) -> Response {
         session::mark_unread_refused(&key);
     }
     answer
+}
+
+/// Marks a pane's finish seen on its daemon. This window hears it from there with every other,
+/// as it hears a look at the pane in another window.
+fn mark_seen(window: WindowId, mark: &proto::MarkSeen) -> Response {
+    let target = match terminal_target(window, &mark.daemon_id, &mark.pane_id) {
+        Ok(target) => target,
+        Err(refusal) => return *refusal,
+    };
+    let Some(pane) = target.pane.clone() else {
+        return nothing_to_act_on(window, &target.daemon);
+    };
+    let intent = BackendIntent::MarkSeen { pane };
+    placed(submit(window, &target.daemon, &intent, Keyboard::StaysPut), &target)
 }
 
 /// Hands a line for an agent's prompt to its daemon, with the keyboard left where it is, and

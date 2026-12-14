@@ -144,6 +144,7 @@ message Request {
     SetHelpersOpen set_helpers_open = 183;
     ReconnectSsh reconnect_ssh = 184;
     ReadContextMenuActions read_context_menu_actions = 185;
+    MarkSeen mark_seen = 186;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -459,6 +460,15 @@ message ClearAgent {
 // been out of sight. Refused, saying why, for a pane running no agent or one whose agent is not
 // idle (`PaneStateChanged.markable_unread`).
 message MarkUnread {
+  string daemon_id = 1;
+
+  // Empty means the pane the keyboard is on.
+  string pane_id = 2;
+}
+
+// Marks a pane's finish seen, as a look at it does: it reads `idle` again in every window.
+// Marking a pane that has no finish to see changes nothing.
+message MarkSeen {
   string daemon_id = 1;
 
   // Empty means the pane the keyboard is on.

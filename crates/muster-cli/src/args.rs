@@ -27,12 +27,12 @@ use muster_proto::{
     AdjustFontSize, AdoptHelpers, ArrangePane, CanvasDocument, CanvasKind, CapturePane, ClearAgent,
     CloseConversation, ClosePane, CloseTab, CompactPane, CompactionGuards, CreateTab,
     EqualizePanes, FocusAsking, FocusHistory, FocusPane, FocusPaneAt, FocusRelative,
-    FocusRosterRelative, FocusTab, FocusTabRelative, HideHelpers, HidePane, HideTab, MarkUnread,
-    MoveTab, OpenCanvas, PaneCompaction, QuietPane, ReadCanvas, ReadClosedPanes, ReadDaemons,
-    ReadPane, ReadWindow, ReattachPane, ReloadConfig, RemoveFromTab, RenamePane, RenameTab,
-    ReopenPane, Request, ResizePane, RestartAgent, SendToPane, SetPaneColor, SetPanePluginSettings,
-    SetTabColor, ShowConversation, ShowHelpers, ShowPane, SplitPane, ToggleSidebar, UpgradeMuster,
-    WatchPanes, WriteCanvas, ZoomPane, request,
+    FocusRosterRelative, FocusTab, FocusTabRelative, HideHelpers, HidePane, HideTab, MarkSeen,
+    MarkUnread, MoveTab, OpenCanvas, PaneCompaction, QuietPane, ReadCanvas, ReadClosedPanes,
+    ReadDaemons, ReadPane, ReadWindow, ReattachPane, ReloadConfig, RemoveFromTab, RenamePane,
+    RenameTab, ReopenPane, Request, ResizePane, RestartAgent, SendToPane, SetPaneColor,
+    SetPanePluginSettings, SetTabColor, ShowConversation, ShowHelpers, ShowPane, SplitPane,
+    ToggleSidebar, UpgradeMuster, WatchPanes, WriteCanvas, ZoomPane, request,
 };
 
 use crate::{docs, environment};
@@ -1094,6 +1094,7 @@ impl Doing {
             | Doing::Restart { pane, bare_pane, .. }
             | Doing::Clear { pane, bare_pane, .. }
             | Doing::Unread { pane, bare_pane }
+            | Doing::Seen { pane, bare_pane }
             | Doing::Compaction { pane, bare_pane, .. }
             | Doing::Hide { pane, bare_pane, .. }
             | Doing::Show { pane, bare_pane, .. }
@@ -1360,6 +1361,17 @@ enum Doing {
 
     /// Mark a pane's idle agent unread, so it reads done and asks for you until you next look at it
     Unread {
+        /// The pane to mark, or the one this is running in
+        #[arg(long, value_name = "REF", value_parser = reference)]
+        pane: Option<String>,
+
+        /// The pane, as --pane names it
+        #[arg(value_name = "REF", value_parser = reference, conflicts_with = "pane")]
+        bare_pane: Option<String>,
+    },
+
+    /// Mark a pane's finish seen, as looking at it does, so it reads idle again
+    Seen {
         /// The pane to mark, or the one this is running in
         #[arg(long, value_name = "REF", value_parser = reference)]
         pane: Option<String>,
@@ -2819,6 +2831,10 @@ fn pane(
         Doing::Unread { pane, .. } => send(request::Payload::MarkUnread(MarkUnread {
             pane_id: pane_ref(pane.as_ref(), environment),
             ..MarkUnread::default()
+        })),
+        Doing::Seen { pane, .. } => send(request::Payload::MarkSeen(MarkSeen {
+            pane_id: pane_ref(pane.as_ref(), environment),
+            ..MarkSeen::default()
         })),
         Doing::Restart { pane, env, .. } => send(request::Payload::RestartAgent(RestartAgent {
             pane_id: pane_ref(pane.as_ref(), environment),

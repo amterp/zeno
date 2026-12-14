@@ -347,6 +347,11 @@ pub enum BackendIntent {
         pane: PaneId,
     },
 
+    /// Marks a pane's finish seen, as a look at it in a window does.
+    MarkSeen {
+        pane: PaneId,
+    },
+
     /// Brings back a pane its daemon remembers closing, under its id, callsign and name, where it
     /// was ([`crate::mirror::ClosedPane`]).
     ///

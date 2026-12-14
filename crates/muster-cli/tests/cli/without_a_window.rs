@@ -579,7 +579,7 @@ fn a_wait_on_context_ends_when_the_agent_says_it(here: &Here) {
 }
 
 /// With no window, `pane unread` asks the daemon, which paints the idle agent `done` until it is
-/// seen; a pane with no agent has nothing to mark.
+/// seen, and `pane seen` marks it so; a pane with no agent has nothing to mark.
 fn a_pane_is_marked_unread_by_the_daemon(here: &Here) {
     ok(&here.muster(&["pane", "unread", "p2"]));
     let listed: Value = serde_json::from_str(&ok(&here.muster(&["--json", "window"]))).unwrap();
@@ -590,9 +590,7 @@ fn a_pane_is_marked_unread_by_the_daemon(here: &Here) {
     let refused = refused_with(&here.muster(&["pane", "unread", "--pane", "p1"]), 1);
     assert!(refused.contains("runs no agent"), "{refused}");
 
-    let seen = proto::pane_request::Seen { panes: vec!["p2".to_string()] };
-    let seen = pane(proto::pane_request::Request::Seen(seen));
-    expect(&mut here.daemon.connect(), seen, proto::Outcome::Done);
+    ok(&here.muster(&["pane", "seen", "p2"]));
     let after: Value = serde_json::from_str(&ok(&here.muster(&["--json", "window"]))).unwrap();
     let p2 = after["panes"].as_array().unwrap().iter().find(|pane| pane["pane"] == json!("p2"));
     assert_eq!(p2.map(|p2| &p2["state"]), Some(&json!("idle")), "{after}");
