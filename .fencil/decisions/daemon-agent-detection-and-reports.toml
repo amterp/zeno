@@ -1,0 +1,24 @@
+id = "daemon-agent-detection-and-reports"
+question = "How does muster-daemon identify agents, determine their state (including done), and combine hook reports with screen detection?"
+tags = ["architecture", "daemon", "detection", "harnesses", "reports"]
+paths = ["crates/muster-detect/src/detector.rs", "crates/muster-detect/src/detector/reporting.rs", "crates/muster-daemon/src/detect.rs", "crates/muster-daemon/src/report.rs", "crates/muster-daemon/src/session/reports.rs"]
+
+[[revisions]]
+id = "qu6mgked"
+date = 2026-12-14
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Agent detection evaluates data-driven TOML manifests rather than compiled per-harness Rust code (harness-catalog, harness-directory-precedence). Qualifying state reports sent through muster-daemon report outrank screen rules while they hold, then fall back to screen rules. The daemon owns done (finished_unseen) so completion holds across windows and while no window is open.
+'''
+why = '''
+Keeping detection rules as data lets manifest fixes ship without rebuilding the daemon and keeps detection harness-agnostic. Preferring qualifying state reports avoids breakage when a harness rewords its UI or statusline, while screen fallback recovers when no hook fires. Tracking done in the daemon keeps completion accurate even when no window is attached. Rejected: writing detection rules in Rust slows harness fixes, and deriving done in the app leaves agents finished while closed showing idle.
+'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-09-27
+  source = "docs/mip/0003-own-daemon.md"
+  note = "MIP-3 sections 2 and 8 define data-driven manifest detection, hook report precedence, and daemon-owned done."

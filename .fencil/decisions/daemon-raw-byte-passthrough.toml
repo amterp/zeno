@@ -1,0 +1,30 @@
+id = "daemon-raw-byte-passthrough"
+question = "Does muster-daemon re-render terminal grids to clients, or pass raw PTY bytes through beside a headless terminal?"
+tags = ["architecture", "daemon", "data-plane", "libghostty"]
+paths = ["crates/muster-daemon/src/pane.rs", "crates/muster-daemon/src/screen.rs", "crates/muster-daemon/src/stream.rs", "crates/muster-daemon-client/src/stream.rs", "crates/muster-bridge/src/daemon.rs", "Sources/MusterRenderer/Renderer.swift"]
+
+[[revisions]]
+id = "ds9a9613"
+date = 2026-12-14
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The daemon sends each pane's raw PTY bytes unchanged to its surface bridge instead of re-rendered frame diffs. It also feeds the same bytes into a headless libghostty-vt terminal for agent detection, pane reads, and surface replays. Because the surface parses the real byte stream, Ghostty's own scrollback, search, selection, and mouse handling work natively.
+'''
+why = '''
+Passthrough lets the surface keep native Ghostty scrollback, search, selection, and mouse handling without rebuilding them over a socket. Feeding the same bytes into a headless terminal keeps agent detection, pane reads, and replays available even when no window is attached. Rejected: server-rendered cell diffs hide terminal modes and scrollback from the surface and require maintaining a diff renderer.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-09-27
+  quote = "Yep, this all sounds great. Go ahead and do the round."
+  note = "Blanket agreement to the MIP-3 summary bundle, which proposed sending raw PTY bytes to the bridge beside a headless libghostty-vt terminal for detection, reads, and attach replays so native Ghostty scrollback, search, selection, and mouse handling work."
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-09-26
+  source = "docs/mip/0003-own-daemon.md"
+  note = "MIP-3 section 4 specifies passthrough output beside a headless libghostty-vt terminal."

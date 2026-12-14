@@ -1,0 +1,24 @@
+id = "daemon-protocol-and-versioning"
+question = "How does muster-daemon structure connections, order events, and keep app and daemon versions compatible on its Unix socket?"
+tags = ["architecture", "daemon", "protocol", "protobuf", "versioning"]
+paths = ["proto/muster_daemon.proto", "proto/muster_daemon.v1.baseline.proto", "crates/muster-daemon-proto/src/install.rs", "crates/muster-daemon-proto/src/version.rs", "crates/muster-daemon-proto/src/connection.rs", "crates/muster-daemon-proto/tests/compatible.rs", "crates/muster-daemon/src/server.rs", "crates/muster-daemon/src/control.rs", "crates/muster-daemon-client/src/follow.rs"]
+
+[[revisions]]
+id = "bu6rypxj"
+date = 2026-12-14
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+One daemon runs per machine, per user, per install on an install-scoped Unix socket so releases, development builds, and tests stay isolated. That socket serves length-prefixed protobuf connections split by handshake kind: control, unacknowledged input, per-bridge stream, peer, and public API (protobuf-schema-split). On subscribed internal control connections, events carry monotonic sequence numbers and arrive before a mutation's answer so clients apply events only. Internal protocol clients and daemons speak only within a matching major version while minor versions grow additively under a checked-in baseline test (pane-kind-protocol-floor). Declarative daemon settings travel over the protocol rather than a daemon config file.
+'''
+why = '''
+Isolating sockets by install stops a development build or test suite from adopting a user's release daemon. Separating input onto an unacknowledged connection stops keystrokes from queuing behind large control answers. Ordered events delivered before answers remove replay rejection and broadcast deduplication from the client mirror. Internal major and minor versioning lets a newer app adopt a running daemon without restarting agents. Rejected: JSON lines require base64 for pane bytes and hand-written schemas, and reading config files on the daemon duplicates settings across remote hosts.
+'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-09-26
+  source = "docs/mip/0003-own-daemon.md"
+  note = "MIP-3 sections 1 and 9 define install-scoped sockets, connection kinds, event ordering, and major/minor protocol versioning."

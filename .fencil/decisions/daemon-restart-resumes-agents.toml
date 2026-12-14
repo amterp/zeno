@@ -1,0 +1,30 @@
+id = "daemon-restart-resumes-agents"
+question = "When muster-daemon restarts or a machine reboots, does it resume recognized agent sessions with their original flags?"
+tags = ["daemon", "durability", "resume", "harnesses"]
+paths = ["crates/muster-daemon/src/session/restore.rs", "crates/muster-daemon/src/session/resume.rs", "crates/muster-daemon/src/session/settings.rs", "crates/muster-daemon/src/persist.rs", "crates/muster-detect/src/resume.rs", "extras/harnesses/claude/manifest.toml"]
+
+[[revisions]]
+id = "4lhf4u2o"
+date = 2026-12-14
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+After a daemon restart or reboot, muster-daemon resumes recognized agent sessions using each harness manifest's resume command when a runnable resume record exists and resume is enabled. Resumed agents carry the original startup flags that still apply to the resumed session. Hook-reported session IDs and startup flags are persisted across restarts so resume runs automatically.
+'''
+why = '''
+Persisting the harness-reported session ID and original flags returns each agent pane to the session and configuration that was running before the restart or reboot. Filtering out session-control flags or flags whose referenced files disappeared keeps resumed commands runnable. Rejected: opening bare shells in agent panes or saving session IDs without relaunching forces users to resume every session by hand.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-10-04
+  quote = "Build resume, with flags (Recommended)"
+  note = "Asked what a worker should build after noting that resuming agents after a daemon restart or reboot (kan a_27QdHGMeC) did not yet exist beside the follow-up card to preserve startup flags (kan a_2YXWVPfDI), while the daemon's saved state held no commands, no hook-reported session IDs across restarts, and no manifest resume spelling. The selected option built session resume using each harness's reported session ID, manifest resume spelling, and original flags."
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-10-04
+  source = "docs/mip/0003-own-daemon.md"
+  note = "MIP-3 section 2 records persisting agent resume commands with original flags across daemon restarts."

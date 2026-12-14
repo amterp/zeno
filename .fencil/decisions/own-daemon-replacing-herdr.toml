@@ -1,0 +1,36 @@
+id = "own-daemon-replacing-herdr"
+question = "Does Muster use an external terminal daemon like herdr, or build and ship its own muster-daemon?"
+tags = ["architecture", "daemon", "backend"]
+paths = ["crates/muster-daemon/Cargo.toml", "crates/muster-daemon/src/main.rs", "crates/muster-daemon-client/src/lib.rs", "crates/muster-seam/src/session/reach.rs", "dev"]
+
+[[revisions]]
+id = "c22ubfat"
+date = 2026-12-14
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = '''
+Muster builds and ships its own session daemon (muster-daemon) and removes herdr in a clean cut with no fallback adapter. The daemon prioritizes macOS and Linux, with no Windows support for now. It implements only what Muster needs rather than feature parity with herdr. Its goal is typing responsiveness, search, and terminal feel basically equivalent to native Ghostty.
+'''
+why = '''
+Herdr re-renders panes for its own TUI, causing bimodal typing latency, invisible terminal modes, no surface scrollback, and one SSH exec per remote pane. Building only what Muster needs avoids maintaining features Muster never uses. Rejected: forking herdr or pushing asks upstream keeps re-rendering and its single render thread. Rejected: keeping a herdr adapter for a transition release doubles maintenance. Rejected: importing live agents through herdr's handoff depends on unmeasured herdr internals.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-09-26
+  quote = "I want us to tackle the muster daemon/herdr replacement and removal, while also keeping e.g. the council idea in mind..."
+  note = "Initiating MIP-3 to replace and remove herdr with Muster's own daemon while keeping future council work in mind."
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-09-27
+  quote = "we dont need to worry about actually supporting windows for now, priority is macos & linux ... the goal is certainly not feature parity with herdr, it's only whatever muster needs to meet its vision and goals right? ... a definite goal will be responsiveness and feel basically equivalent to the native ghostty. search, etc and other features one might get used to with ghostty ... 1 A - clean cut"
+  note = "Setting platform priority, non-parity scope, and native Ghostty feel as the goal while choosing Option 1A (clean cut) over keeping a herdr transition adapter or importing live agents via herdr's handoff."
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-09-26
+  source = "docs/mip/0003-own-daemon.md"
+  note = "MIP-3 records the replacement architecture and removal of herdr."

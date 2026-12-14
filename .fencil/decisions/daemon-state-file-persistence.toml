@@ -1,0 +1,24 @@
+id = "daemon-state-file-persistence"
+question = "What does muster-daemon persist in its state file across restarts, and how does that file evolve safely across daemon versions?"
+tags = ["architecture", "daemon", "persistence", "durability"]
+paths = ["crates/muster-daemon/src/persist.rs", "crates/muster-daemon/src/session/restore.rs", "crates/muster-daemon/src/main.rs"]
+
+[[revisions]]
+id = "2k1tuz9h"
+date = 2026-12-14
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Each daemon writes a versioned JSON state file beside its socket via atomic sync and rename, storing durable layout, pane metadata, settings, and restart-resume records while scrollback lives separately (scrollback-persistence). Restored terminal panes start a shell in their saved directory (or home if gone) instead of re-running arbitrary startup commands, except where a resume record applies. Schema fields are added with defaults and never renamed or retyped without bumping the format version, guarded by frozen version fixtures. A newer format version is left untouched with saving disabled, and a corrupt file is moved aside - or left untouched with saving disabled if moving fails - so the daemon still starts. Restoring runs after the socket starts serving and pauses writes until finished, keeping the pre-restore file intact if the daemon crashes mid-restore.
+'''
+why = '''
+Atomic rewrites and paused writes during restore prevent crashes from truncating or dropping saved tabs. Additive schema rules and never overwriting unreadable or newer files protect saved state across upgrades and downgrades. Restoring after serving lets clients connect even if a saved directory sits on a hung mount. Rejected: overwriting unreadable or newer state files risks silently wiping a user's saved tabs, and re-running arbitrary startup commands would launch unintended programs after a reboot.
+'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-09-27
+  source = "docs/mip/0003-own-daemon.md"
+  note = "MIP-3 section 2 defines the versioned JSON state file, additive evolution rules, and safe restore behavior."

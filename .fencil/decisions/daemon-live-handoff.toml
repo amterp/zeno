@@ -1,0 +1,24 @@
+id = "daemon-live-handoff"
+question = "How is a running muster-daemon upgraded or replaced without ending its panes and running agents?"
+tags = ["architecture", "daemon", "handoff", "durability"]
+paths = ["crates/muster-daemon/src/handoff/mod.rs", "crates/muster-daemon/src/handoff/fds.rs", "crates/muster-daemon/src/replace.rs", "crates/muster-daemon-client/src/handover.rs", "crates/muster-daemon-client/src/follow.rs", "crates/muster-bridge/src/daemon.rs", "crates/muster-seam/src/session/reach.rs"]
+
+[[revisions]]
+id = "2b8bpl93"
+date = 2026-12-15
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A running daemon hands its live panes to a successor without ending any pane or running agent. If a handoff fails before the successor serves while the predecessor is still alive, the predecessor resumes serving with no panes lost. App and bridge connections disconnect on handoff and reconnect rather than being carried across. The app requests handoff automatically for an older managed daemon (or a same-version local daemon whose app bundle has gone), and never replaces a daemon a person configured by socket.
+'''
+why = '''
+Adopting running daemons protects live agents across upgrades, so live handoff delivers daemon fixes without forcing manual restarts. Rebuilding terminal state on the successor stays portable across libghostty upgrades, and dropping connections reuses the ordinary reconnect path. Leaving user-configured sockets alone respects externally managed daemons. Rejected: restarting the daemon ends every running agent, and libghostty snapshots have no cross-version compatibility guarantee.
+'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-09-27
+  source = "docs/mip/0003-own-daemon.md"
+  note = "MIP-3 section 10 defines live daemon handoff, failure rollback, reconnect-on-replace, and automatic upgrade trigger."

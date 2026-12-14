@@ -1,0 +1,24 @@
+id = "daemon-vt-replay-and-catchup"
+question = "How does muster-daemon bring an attaching or lagging surface up to date, and how are kitty graphics handled?"
+tags = ["architecture", "daemon", "vt", "replay", "libghostty"]
+paths = ["crates/muster-vt/src/replay.rs", "crates/muster-vt/src/terminal.rs", "crates/muster-vt/tests/vt/replay.rs", "crates/muster-daemon/src/screen.rs", "crates/muster-daemon/src/stream.rs", "deps/ghostty-patches/0001-formatter-screens-and-terminal-state.patch"]
+
+[[revisions]]
+id = "59n54wzv"
+date = 2026-12-14
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+On attach, the daemon composes a VT replay from its headless libghostty-vt terminal rather than using libghostty's all-in-one formatter or snapshot format. Replays emit only palette and color entries that differ from the defaults, so replayed panes still follow theme switches. A bridge that fell behind receives a screen-only catch-up that preserves the surface's existing scrollback. Kitty graphics pass through live and are not replayed.
+'''
+why = '''
+libghostty's single formatter emits modes before content, corrupts tabstops and blank rows, overrides every palette entry, and omits the primary screen during alternate-screen use. Composing VT bytes works across libghostty versions and is checked by a conformance replay oracle. Skipping image replay avoids transferring large image stores on attach or over SSH. Rejected: libghostty's snapshot API lacks cross-version compatibility, and a full terminal reset on catch-up would erase existing scrollback.
+'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-09-26
+  source = "docs/mip/0003-own-daemon.md"
+  note = "MIP-3 sections 4 and 5 specify composed VT replays, screen-only catch-up, and non-replayed kitty graphics."

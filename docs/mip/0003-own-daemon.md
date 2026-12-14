@@ -1469,3 +1469,9 @@ first.
   over ssh.
 - 2026-09-27 Handoff built (section 10): the exchange, what each side pauses and when, what a
   failure at any step costs (nothing), and what the app does across one.
+- 2026-12-14 Decisions migrated to Fencil: `own-daemon-replacing-herdr`,
+  `daemon-raw-byte-passthrough`, `daemon-sole-pty-writer`, `libghostty-carried-patches`,
+  `daemon-stream-flow-control`, `daemon-vt-replay-and-catchup`, `daemon-protocol-and-versioning`,
+  `daemon-live-handoff`, `daemon-state-file-persistence`, `daemon-restart-resumes-agents`,
+  `daemon-agent-detection-and-reports`, `agent-declared-waiting`, `bundled-static-linux-daemons`,
+  and `daemon-own-log-and-follow-stream`.
