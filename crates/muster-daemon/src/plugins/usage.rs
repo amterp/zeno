@@ -41,6 +41,7 @@ pub(crate) fn source(caller: Caller) -> Option<ActionSource> {
         Caller::Omni | Caller::Key => None,
         Caller::Plugin => Some(ActionSource::Plugin),
         Caller::Cli | Caller::Api => Some(ActionSource::Api),
+        Caller::Canvas => Some(ActionSource::CanvasBridge),
     }
 }
 
