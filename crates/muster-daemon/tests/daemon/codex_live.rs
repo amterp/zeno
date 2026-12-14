@@ -734,14 +734,16 @@ fn a_codex_draft_holds_its_wake_until_the_composer_is_empty() {
     );
     let said = String::from_utf8_lossy(&posted.stdout);
     assert!(posted.status.success(), "{said}");
-    assert!(said.contains("its prompt holds something typed and not sent"), "{said}");
-    let who =
-        as_integrator(&muster, &daemon, &["msg", "who", "--as", "integrator", "--group", &group]);
-    assert!(who.status.success());
-    assert!(
+    // Not looked for in the post's own answer: a composer redrawn in the last half second is held
+    // without a look, and Codex can redraw at any time.
+    let held = until_turns(Duration::from_secs(20), "the draft to be what holds the wake", || {
+        let who = ["msg", "who", "--as", "integrator", "--group", &group];
+        let who = as_integrator(&muster, &daemon, &who);
+        assert!(who.status.success());
         String::from_utf8_lossy(&who.stdout)
             .contains("its prompt holds something typed and not sent")
-    );
+    });
+    assert!(held, "worker: {}", read_text(&mut control, "worker", 0, 0).text);
     assert_eq!(
         prompt_sessions(&daemon).len(),
         1,
