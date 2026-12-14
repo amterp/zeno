@@ -520,10 +520,13 @@ final class CanvasView: NSView, PaneContent {
   }
 
   /// The canvas's daemon can be reached again. A page that could not be read while it was away
-  /// is asked for again, since the daemon sends a revision only when it changes.
+  /// is asked for again, since the daemon sends a revision only when it changes. A page on
+  /// screen says again what its scripts failed with: a report sent while the daemon was away
+  /// went nowhere, and each report carries every error so far.
   func daemonReturned() {
-    guard !closed, readFailed else { return }
-    fetchIfIdle()
+    guard !closed else { return }
+    if readFailed { fetchIfIdle() }
+    sendScriptErrors()
   }
 
   private func recoverWebContent(_ lost: CanvasDocumentVersion) {

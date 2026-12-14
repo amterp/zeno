@@ -356,6 +356,40 @@ struct CanvasViewTests {
     #expect(canvas.errorBanner.isHidden)
   }
 
+  @Test("a page's script errors are reported again when its daemon returns")
+  func reportsScriptErrorsAgainWhenTheDaemonReturns() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser)
+    defer { canvas.tearDown() }
+    let reports = Heard<ScriptErrorReport>()
+    canvas.reportScriptErrors = { _, revision, errors in
+      reports.all.append(
+        .init(revision: revision, errors: errors?.errors, more: errors?.truncated ?? false))
+    }
+    let failed = try #require(browser.onScriptError)
+    let thrown = CanvasScriptError(kind: .exception, message: "TypeError: thrown", line: 7)
+
+    // Nothing is said of a page that has not loaded, whatever its daemon does.
+    browser.holdNavigation = true
+    await until("the first page request") { source.requested == [1] }
+    try source.answer(1, with: scriptedPage(1))
+    await until("the page to be loading") { browser.isLoading }
+    canvas.daemonReturned()
+    await settle()
+    #expect(reports.all.isEmpty)
+
+    try browser.finishNavigation()
+    await until("the loaded page's report") { reports.all.count == 1 }
+    failed(thrown, 1)
+    await until("the error's report") { reports.all.count == 2 }
+
+    // The report that went out while the daemon was away reached nobody.
+    canvas.daemonReturned()
+    #expect(reports.all.count == 3)
+    #expect(reports.all.last == .init(revision: 1, errors: [thrown]))
+  }
+
   @Test("a banner over the page counts its script errors until dismissed or the page changes")
   func showsScriptErrorsInABanner() async throws {
     let source = TestCanvasSource()
