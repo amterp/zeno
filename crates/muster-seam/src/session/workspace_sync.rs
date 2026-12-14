@@ -659,6 +659,12 @@ fn account(session: &mut Session) -> Vec<WorkspaceWindow> {
             waiting = true;
             to.extend(sync.mirrored.iter().find(|mirrored| &mirrored.name == name).cloned());
         } else {
+            if open.contains(name) && said.is_none() {
+                // A window the daemon first hears of from here has nothing there to take.
+                // Without this, the daemon's echo of it would be applied over whatever the
+                // window has done since it was sent.
+                sync.adopted.insert(name.clone());
+            }
             to.push(record.clone());
         }
     }
@@ -775,6 +781,12 @@ fn settle(queue: &Arc<Queue>) {
 fn owes_unsaved(session: &mut Session, queue: &Arc<Queue>) -> bool {
     if !session.workspace.taken {
         return false;
+    }
+    // A tab moved between two windows has a region in neither until the daemons are
+    // reconciled, and noted in that moment it would read as a tab no window holds.
+    let daemons: Vec<DaemonId> = session.backends.keys().cloned().collect();
+    for daemon in &daemons {
+        session.reconcile(daemon);
     }
     for id in session.windows.opened() {
         let saved = publish::arrangement_of(session, id);

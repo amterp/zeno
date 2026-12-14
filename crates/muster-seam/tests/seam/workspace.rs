@@ -688,6 +688,69 @@ fn a_change_made_while_the_daemon_hands_over_is_kept() {
     });
 }
 
+/// A tab moved from one window to another is one change at the daemon. At no moment is it
+/// in neither window there, whatever else is being applied here while it moves.
+#[test]
+fn a_tab_moved_between_windows_is_never_out_of_both_at_the_daemon() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let (first, _second) = two_windows(&daemon, &daemon.muster_config());
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::CreateTab(CreateTab { take_focus: true, ..CreateTab::default() }),
+    )));
+    until("the window to hold a second tab", || listed("window-1").len() == 2, String::new);
+    let made = listed("window-1").into_iter().find(|tab| tab != &first).expect("the new tab");
+    let mut control = daemon.connect();
+    until_workspace(&mut control, "the daemon to hold both tabs", |workspace| {
+        tabs_of(workspace, "window-1").len() == 2
+    });
+    quiet(&mut control);
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let watching = {
+        let (stop, made, mut reader) = (Arc::clone(&stop), made.clone(), daemon.connect());
+        std::thread::spawn(move || {
+            let (mut dropped, mut was_gone) = (0, false);
+            while !stop.load(Ordering::SeqCst) {
+                let held = get(&mut reader);
+                let gone =
+                    !held.windows.iter().flat_map(|window| &window.tabs).any(|tab| tab.id == made);
+                dropped += usize::from(gone && !was_gone);
+                was_gone = gone;
+            }
+            dropped
+        })
+    };
+    // Something else changes the workspace before each move, so that the daemon's account is
+    // often being applied here while the tab is between the two windows.
+    let mut other = daemon.connect();
+    for turn in 0..200_u32 {
+        change(
+            &mut other,
+            Ask::SetFrame(ask::SetFrame {
+                window_id: "window-2".to_string(),
+                frame: Some(frame(f64::from(turn), 20.0, 700.0, 500.0)),
+                full_screen: false,
+                display_id: None,
+            }),
+        );
+        let to = if turn % 2 == 0 { "window-2" } else { "window-1" };
+        assert_ok(&answer(&in_window(
+            "window-1",
+            request::Payload::MoveTab(MoveTab { tab_id: made.clone(), window: to.to_string() }),
+        )));
+    }
+    let settled = quiet(&mut control);
+    stop.store(true, Ordering::SeqCst);
+    let dropped = watching.join().expect("the watcher to end");
+
+    assert!(tabs_of(&settled, "window-1").contains(&made), "the tab ended in the wrong window");
+    assert_eq!(dropped, 0, "the daemon held the tab in no window while it moved");
+}
+
 /// A window whose display is unplugged is brought onto one that is left, and goes back when
 /// the display does. The frame the daemon records for it is not touched by either move.
 #[test]
