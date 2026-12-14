@@ -9,6 +9,7 @@
 //! inside Muster, and an inherited `MUSTER_SOCKET` is the developer's own window.
 
 use std::io::{BufRead, BufReader};
+use std::path::Path;
 use std::process::{Child, Command, Output, Stdio};
 use std::sync::mpsc::{self, Receiver};
 
@@ -563,8 +564,12 @@ fn pane_wait_follows_osc_7501_on_plain_panes_and_keeps_detector_state_for_agents
 #[test]
 fn pane_wait_follows_a_plain_panes_command_from_shell_integration() {
     let _turn = muster::testing::fresh_session();
-    let open = a_window_onto_one_pane();
-    command_done_after_seconds(&open.daemon, 0);
+    let daemon = Daemon::start_detecting();
+    // Told to both: the window shows the pane before it sends its settings, and what it sends
+    // replaces what the daemon was told.
+    command_done_after_seconds(&daemon, 0);
+    let config = daemon.muster_config_with("[shell]\ncommand_done_after_seconds = 0");
+    let open = a_window_onto(daemon, &config);
 
     let command = "printf '\\033]133;C;cmdline_url=cargo%%20test\\007'; read release; \
                    printf '\\033]133;D;0\\007'";
@@ -704,10 +709,15 @@ impl Open {
 /// this test waits on.
 fn a_window_onto_one_pane() -> Open {
     let daemon = Daemon::start_detecting();
+    let config = daemon.muster_config();
+    a_window_onto(daemon, &config)
+}
 
+/// [`a_window_onto_one_pane`], for a daemon already started and a window reading `config`.
+fn a_window_onto(daemon: Daemon, config: &Path) -> Open {
     let socket = daemon.root().join("command.sock").to_string_lossy().into_owned();
     accepted(&dispatch(request::Payload::Startup(Startup {
-        config_path: daemon.muster_config().to_string_lossy().into_owned(),
+        config_path: config.to_string_lossy().into_owned(),
         command_socket_path: socket.clone(),
         ..Startup::default()
     })));
