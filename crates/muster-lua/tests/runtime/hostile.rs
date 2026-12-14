@@ -5,7 +5,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use muster_lua::host::{Clock, FakeClock, Settings};
+use muster_lua::host::{Clock, FakeClock, Kind, Observation, Settings, Subject};
+use muster_lua::loader::{Layer, PluginSource};
 use muster_lua::runtime::Health;
 use muster_lua::store::MemoryStore;
 use muster_lua::testing::RecordingHost;
@@ -37,6 +38,9 @@ fn assert_stopped_for_instructions(bench: &Bench) {
     assert_eq!(status.health, Health::Degraded);
     assert_eq!(status.disabled.len(), 1, "{status:?}");
     assert_eq!(status.disabled[0].failures, 5);
+    assert_eq!(status.invocations_total, 5);
+    assert_eq!(status.errors_total, 5);
+    assert_eq!(status.breaker_trips_total, 1);
     assert!(status.disabled[0].last_error.contains("500000 instructions"), "{status:?}");
     assert_eq!(bench.logged("plugin.handler.timeout").len(), 1);
     assert_eq!(bench.logged("plugin.handler.timeout")[0]["limit"], "instructions");
@@ -101,6 +105,8 @@ fn a_plugin_past_its_memory_is_stopped_and_says_so() {
         assert_eq!(status.health, Health::Stopped, "{hostile}");
         assert!(status.problem.unwrap().contains("ran out of its 4 MiB of memory"));
         assert!(status.listeners.is_empty());
+        assert_eq!(status.errors_total, 1);
+        assert_eq!(status.recent_errors[0].message, "not enough memory");
         assert_eq!(bench.logged("plugin.memory_exceeded").len(), 1);
     }
 }
@@ -132,6 +138,10 @@ impl Clock for Ticking {
     }
 }
 
+fn resync() -> Observation {
+    Observation::new(Kind::Resync, Subject::None, FakeClock::START_MS)
+}
+
 #[test]
 fn a_handler_past_its_cpu_time_is_interrupted() {
     let mut runtime = Runtime::new(
@@ -145,11 +155,7 @@ fn a_handler_past_its_cpu_time_is_interrupted() {
         &[plugin("slow", "muster.on('resync', function() while true do end end)")],
         &Settings::default(),
     );
-    runtime.deliver(muster_lua::host::Observation::new(
-        muster_lua::host::Kind::Resync,
-        muster_lua::host::Subject::None,
-        0,
-    ));
+    runtime.deliver(resync());
     let log = log.lock().unwrap();
     let timeout = log.iter().find(|record| record.event == "plugin.handler.timeout").unwrap();
     assert_eq!(timeout.fields["limit"], "cpu");
@@ -172,6 +178,75 @@ impl Clock for SpendingCpu {
     }
 }
 
+#[test]
+fn slow_steps_use_cpu_and_take_a_new_threshold_without_resetting_status() {
+    let source = PluginSource::in_memory(
+        "name = 'busy'\nversion = '1.0.0'\napi = '0.3'\n[settings]\n\
+         slow_handler_ms = { type = 'int', optional = true, scope = 'root' }",
+        &[("init.lua", "muster.on('resync', function() end)")],
+        Layer::Local,
+    )
+    .unwrap();
+    let mut settings = Settings::default();
+    let mut runtime = Runtime::new(
+        Box::new(RecordingHost::new()),
+        Arc::new(SpendingCpu(AtomicU64::new(0))),
+        Box::new(MemoryStore::new()),
+        Limits::default(),
+    );
+    runtime.load(&[source], &settings);
+    assert_eq!(runtime.status()[0].health, Health::Ok);
+    runtime.deliver(resync());
+    let status = &runtime.status()[0];
+    assert_eq!(status.invocations_total, 1);
+    assert_eq!(status.slow_handlers_total, 1);
+    assert_eq!(status.cpu_us_total, 50_000);
+    assert_eq!(status.cpu_us_max, 50_000);
+
+    settings
+        .plugins
+        .entry("busy".into())
+        .or_default()
+        .root
+        .insert("slow_handler_ms".into(), 50.into());
+    runtime.configure(&settings);
+    runtime.deliver(resync());
+    let status = &runtime.status()[0];
+    assert_eq!(status.invocations_total, 2);
+    assert_eq!(status.slow_handlers_total, 1);
+    assert_eq!(status.cpu_us_total, 100_000);
+    assert_eq!(status.cpu_us_max, 50_000);
+}
+
+#[test]
+fn status_keeps_the_latest_ten_handler_errors_until_code_changes() {
+    let mut bench = Bench::running(
+        "local n = 0
+         local function fail() n = n + 1 error('failure ' .. n, 0) end
+         for i = 1, 3 do muster.on('resync', function() fail() end) end",
+    );
+    for _ in 0..4 {
+        bench.clock.advance(Duration::from_millis(1));
+        bench.tell(Kind::Resync);
+    }
+    let status = bench.status("subject");
+    assert_eq!(status.errors_total, 12);
+    assert_eq!(status.recent_errors.len(), 10);
+    for (index, error) in status.recent_errors.iter().enumerate() {
+        let failure = index + 3;
+        assert_eq!(error.message, format!("failure {failure}"));
+        assert_eq!(error.at_ms, FakeClock::START_MS + (failure as u64).div_ceil(3));
+        assert!(error.handler.contains("resync"));
+        assert!(error.traceback.contains("init.lua"), "{error:?}");
+    }
+    assert!(status.memory_peak_bytes >= status.memory_bytes as u64);
+    bench.load(&[plugin("subject", "muster.on('resync', function() end)")]);
+    let status = bench.status("subject");
+    assert_eq!(status.invocations_total, 0);
+    assert_eq!(status.errors_total, 0);
+    assert!(status.recent_errors.is_empty());
+}
+
 /// `init.lua` has 2 s of CPU time and a handler 250 ms (`docs/contracts.md`, section 5.13): the
 /// same work that loads a plugin is too much for one of its handlers.
 #[test]
@@ -187,11 +262,7 @@ fn a_load_has_more_cpu_time_than_a_handler() {
     let init = format!("{WORK}\nmuster.on('resync', function() {WORK} end)");
     runtime.load(&[plugin("busy", &init)], &Settings::default());
     assert_eq!(runtime.status()[0].health, Health::Ok, "{:?}", runtime.status()[0].problem);
-    runtime.deliver(muster_lua::host::Observation::new(
-        muster_lua::host::Kind::Resync,
-        muster_lua::host::Subject::None,
-        0,
-    ));
+    runtime.deliver(resync());
     let log = log.lock().unwrap();
     let timeout = log.iter().find(|record| record.event == "plugin.handler.timeout").unwrap();
     assert_eq!(timeout.fields["limit"], "cpu");
@@ -231,11 +302,7 @@ fn a_plugin_turned_off_from_another_thread_stops_mid_handler() {
         })
     };
     let started = std::time::Instant::now();
-    runtime.deliver(muster_lua::host::Observation::new(
-        muster_lua::host::Kind::Resync,
-        muster_lua::host::Subject::None,
-        0,
-    ));
+    runtime.deliver(resync());
     stopping.join().unwrap();
     assert!(started.elapsed() < Duration::from_secs(10), "the loop was stopped");
     let log = log.lock().unwrap();

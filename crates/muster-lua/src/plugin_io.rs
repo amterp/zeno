@@ -69,6 +69,7 @@ pub(crate) fn register_exec(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
             }
             let mut state = shared.state();
             state.execs.insert(id, callback);
+            state.counters.exec_total += 1;
             if let Some(suspending) = state.suspending.as_mut().filter(|_| waits) {
                 suspending.exec = Some(id);
             }

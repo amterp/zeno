@@ -155,6 +155,7 @@ fn exec_rejects_invalid_input_before_submission_and_honors_admission_refusal() {
     assert!(bench.host.exec_requests().is_empty());
     let refused = done(bench.runtime.start_action("subject.exec", &call));
     assert_eq!(refused.json.unwrap()["reason"], "exec_unavailable");
+    assert_eq!(bench.status("subject").exec_total, 0);
 
     bench.host.expect_exec(Duration::ZERO, ExecResult::default());
     assert!(matches!(bench.runtime.start_action("subject.exec", &call), Ran::Waits(_)));
@@ -163,6 +164,42 @@ fn exec_rejects_invalid_input_before_submission_and_honors_admission_refusal() {
     assert_eq!(finished.len(), 1);
     assert_eq!(done(finished.into_iter().next().unwrap().1).json.unwrap()["reason"], "cancelled");
     assert!(bench.host.take_exec().is_none());
+}
+
+#[test]
+fn exec_status_counts_admitted_jobs_and_cpu_for_each_resume() {
+    let mut bench = Bench::running(CALLS);
+    let call = Call::from(Caller::Cli);
+    let duration = Duration::from_millis(40);
+    for (index, timed_out) in [false, true].into_iter().enumerate() {
+        bench.host.expect_exec(
+            duration,
+            ExecResult {
+                exit_code: (!timed_out).then_some(0),
+                timed_out,
+                duration_ms: duration.as_millis() as u64,
+                ..ExecResult::default()
+            },
+        );
+        assert!(matches!(bench.runtime.start_action("subject.exec", &call), Ran::Waits(_)));
+        let status = bench.status("subject");
+        assert_eq!(status.exec_active, 1);
+        assert_eq!(status.exec_total, index as u64 + 1);
+        assert_eq!(status.invocations_total, 2 * index as u64 + 1);
+        bench.clock.wait(duration);
+        let (id, result) = bench.host.take_exec().unwrap();
+        bench.runtime.exec_finished(id, &result);
+        bench.runtime.exec_finished(id, &result);
+    }
+    let status = bench.status("subject");
+    assert_eq!(status.exec_active, 0);
+    assert_eq!(status.exec_total, 2);
+    assert_eq!(status.exec_failed, 1);
+    assert_eq!(status.exec_timed_out, 1);
+    assert_eq!(status.exec_slowest_ms, duration.as_millis() as u64);
+    assert_eq!(status.invocations_total, 4);
+    assert_eq!(status.cpu_us_total, 0);
+    assert_eq!(status.slow_handlers_total, 0);
 }
 
 #[test]

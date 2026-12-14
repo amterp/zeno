@@ -433,6 +433,7 @@ pub(crate) struct State {
     pub(crate) after_breakers: HashMap<String, Breaker>,
     pub(crate) exec_breakers: HashMap<String, Breaker>,
     pub(crate) execs: HashMap<ExecId, Option<crate::plugin_io::ExecCallback>>,
+    pub(crate) counters: crate::diagnostics::Counters,
     pub(crate) process_pane: Option<String>,
     pub(crate) process_breakers: HashMap<(ProcessCallbackKind, String), Breaker>,
     pub(crate) spawns: HashMap<ProcessId, SpawnHandlers>,
@@ -495,6 +496,7 @@ impl Shared {
             after_breakers: HashMap::new(),
             exec_breakers: HashMap::new(),
             execs: HashMap::new(),
+            counters: crate::diagnostics::Counters::default(),
             process_pane: None,
             process_breakers: HashMap::new(),
             spawns: HashMap::new(),
@@ -1649,9 +1651,14 @@ pub(crate) fn new_state(shared: &Arc<Shared>) -> mlua::Result<Lua> {
     lua.globals().set("os", sandbox::os_table(&lua, &shared.env.clock)?)?;
 
     let hooked = Arc::clone(shared);
-    lua.set_global_hook(HookTriggers::new().every_nth_instruction(HOOK_EVERY), move |_, _| {
+    lua.set_global_hook(HookTriggers::new().every_nth_instruction(HOOK_EVERY), move |lua, _| {
         let now = hooked.env.clock.thread_cpu();
-        if let Some(message) = hooked.state().budget.charge(u64::from(HOOK_EVERY), now) {
+        let spent = {
+            let mut state = hooked.state();
+            state.counters.observe_memory(lua.used_memory());
+            state.budget.charge(u64::from(HOOK_EVERY), now)
+        };
+        if let Some(message) = spent {
             return Err(mlua::Error::runtime(message));
         }
         if hooked.env.interrupts().stops(hooked.id(), hooked.source.layer) {
@@ -2363,9 +2370,14 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
             };
             // The runtime answers a repeat itself: only a name that is new, or whose last try
             // allows another now, reaches the daemon (section 5.4).
-            let calling = this.state().kept.operations().calling(&operation, &call.work, now_ms);
+            let calling = {
+                let mut state = this.state();
+                state.counters.intents_called += 1;
+                state.kept.operations().calling(&operation, &call.work, now_ms)
+            };
             let (left, repeat) = match calling {
                 Calling::Reused => {
+                    this.state().counters.intents_refused += 1;
                     let refused =
                         crate::host::Called::refused(muster_verbs::Reason::OperationReused);
                     let mut apart = operations::Operations::default();
@@ -2396,6 +2408,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
                     }
                     this.log(LogLevel::Info, "plugin.intent", fields);
                     let mut state = this.state();
+                    state.counters.intents_refused += u64::from(called.submission.is_none());
                     (state.kept.operations_mut().called(&operation, call, &called, now_ms), false)
                 }
             };

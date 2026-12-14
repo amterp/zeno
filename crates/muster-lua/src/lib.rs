@@ -4,6 +4,7 @@ pub mod breaker;
 pub mod check;
 pub mod command;
 mod convert;
+mod diagnostics;
 pub mod duration;
 mod filter;
 mod group_defaults;

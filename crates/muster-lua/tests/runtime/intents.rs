@@ -18,6 +18,26 @@ fn errors(bench: &Bench) -> Vec<BTreeMap<String, String>> {
 }
 
 #[test]
+fn intent_status_counts_calls_repeats_and_fresh_refusals() {
+    let mut bench = Bench::running(
+        "muster.on('pane.opened', function(ev)
+           local pane = muster.pane(ev.pane)
+           local first = pane:close{operation = 'operate'}
+           local repeated = pane:close{operation = 'operate'}
+           assert(first.submission == repeated.submission)
+           local refused = pane:clear{operation = 'operate'}
+           assert(refused.outcome == 'refused')
+         end)",
+    );
+    bench.pane("otter");
+    let status = bench.status("subject");
+    assert_eq!(status.intents_called, 3);
+    assert_eq!(status.intents_refused, 1);
+    assert_eq!(status.errors_total, 0, "{:?}", status.recent_errors);
+    assert_eq!(asked(&bench).len(), 1);
+}
+
+#[test]
 #[expect(clippy::too_many_lines, reason = "one intent after another, each compared whole")]
 fn each_call_that_acts_reaches_the_host_as_its_intent() {
     let mut bench = Bench::running(

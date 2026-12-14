@@ -19,6 +19,8 @@ use muster_msg::GroupDefaults;
 use crate::breaker::{self, Breaker};
 use crate::command::{ActionSpec, CommandSpec, PaneUse, Parsed};
 use crate::convert::{lua_to_json, map_to_lua};
+pub use crate::diagnostics::RecentError;
+use crate::diagnostics::{just_changed_threshold, slow_handler_threshold};
 use crate::host::{
     BannerAnswer, Clock, ExecId, ExecResult, Host, Json, JsonMap, Kind, Observation, Pane,
     PanePlacement, PidExit, PluginId, PluginIdentity, PluginStore, ProcessEvent, ProcessId,
@@ -195,6 +197,21 @@ pub struct PluginStatus {
     pub spawn_total: u64,
     pub spawn_lines_delivered: u64,
     pub spawn_lines_dropped: u64,
+    pub invocations_total: u64,
+    pub errors_total: u64,
+    pub breaker_trips_total: u64,
+    pub slow_handlers_total: u64,
+    pub cpu_us_total: u64,
+    pub cpu_us_max: u64,
+    pub memory_peak_bytes: u64,
+    pub exec_active: u32,
+    pub exec_total: u64,
+    pub exec_failed: u64,
+    pub exec_timed_out: u64,
+    pub exec_slowest_ms: u64,
+    pub intents_called: u64,
+    pub intents_refused: u64,
+    pub recent_errors: Vec<RecentError>,
     pub shadows: Option<Layer>,
 }
 
@@ -440,6 +457,30 @@ enum Handler {
 }
 
 impl Handler {
+    fn named(&self, state: &plugin::State) -> Option<(String, String)> {
+        Some(match self {
+            Self::Listener(i, ..) => {
+                let listener = state.listeners.get(*i)?;
+                (listener.label.clone(), listener.at.clone())
+            }
+            Self::Watch(i) => {
+                let watch = state.watches.get(*i)?;
+                (watch.label.clone(), watch.at.clone())
+            }
+            Self::Action(i) => {
+                let action = state.actions.get(*i)?;
+                (format!("action \"{}\"", action.spec.name), action.at.clone())
+            }
+            Self::Command(i) => {
+                let command = state.commands.get(*i)?;
+                (format!("command \"{}\"", command.spec.name), command.at.clone())
+            }
+            Self::Ticker { label, at } => (label.clone(), at.clone()),
+            Self::Exec { at } => ("muster.exec on_exit".to_owned(), at.clone()),
+            Self::Process { kind, at, .. } => (kind.label().to_owned(), at.clone()),
+        })
+    }
+
     fn process_pane(
         &self,
         suspending: Option<&Suspending>,
@@ -1164,7 +1205,9 @@ impl Runtime {
         let before = std::mem::replace(&mut self.settings, settings.clone());
         for index in 0..self.slots.len() {
             let id = self.slots[index].source.id().clone();
-            if before.plugins.get(id.as_str()) == settings.plugins.get(id.as_str()) {
+            let previous = before.plugins.get(id.as_str());
+            let current = settings.plugins.get(id.as_str());
+            if previous == current {
                 if let Some(loaded) = &self.slots[index].loaded {
                     loaded
                         .shared
@@ -1186,7 +1229,8 @@ impl Runtime {
                     && (!state.watches.is_empty()
                         || state.listeners.iter().any(hears)
                         || !state.spawns.is_empty()
-                        || !state.pid_watches.is_empty())
+                        || !state.pid_watches.is_empty()
+                        || just_changed_threshold(previous, current))
             });
             match (settled, reconfigure) {
                 (Ok(settled), true) if settled.enabled_for(None) => {
@@ -1601,6 +1645,7 @@ impl Runtime {
         let ran = lua.load(init).set_name("@init.lua").set_mode(ChunkMode::Text).exec();
         let (spent, out_of_memory) = {
             let mut state = shared.state();
+            state.counters.observe_memory(lua.used_memory());
             state.phase = Phase::Idle;
             state.emitted.clear();
             (state.budget.spent, state.out_of_memory)
@@ -2388,22 +2433,13 @@ impl Runtime {
         (result, left)
     }
 
-    fn run_budgeted(
+    fn begin_handler(
         &mut self,
         index: usize,
+        shared: &Shared,
         handler: &Handler,
         suspending: Option<Suspending>,
-        step: impl FnOnce() -> mlua::Result<MultiValue>,
-    ) -> Result<MultiValue, String> {
-        let others_bytes = self.others_bytes(index);
-        let Some(loaded) = &self.slots[index].loaded else {
-            return Err("the plugin is not loaded".to_string());
-        };
-        let shared = Arc::clone(&loaded.shared);
-        let interrupts = self.env.interrupts();
-        if interrupts.stops(shared.id(), shared.source.layer) {
-            return Err(plugin::TURNED_OFF.to_string());
-        }
+    ) {
         let phase = if self.reconfiguring { Phase::Reconfiguring } else { Phase::Handling };
         let linked_settings = self.linked_batch.as_ref().and_then(|batch| {
             Some((batch.pane.record.pane.clone(), Arc::clone(batch.settings_for(index)?)))
@@ -2423,24 +2459,46 @@ impl Runtime {
             phase,
             limits.handler_instructions,
             limits.handler_cpu,
-            others_bytes,
+            self.others_bytes(index),
             world,
             linked_settings,
         );
-        {
-            let mut state = shared.state();
-            state.process_pane =
-                handler.process_pane(suspending.as_ref(), state.running_watch.as_ref());
-            state.suspending = suspending;
+        let mut state = shared.state();
+        state.process_pane =
+            handler.process_pane(suspending.as_ref(), state.running_watch.as_ref());
+        state.suspending = suspending;
+    }
+
+    fn run_budgeted(
+        &mut self,
+        index: usize,
+        handler: &Handler,
+        suspending: Option<Suspending>,
+        step: impl FnOnce() -> mlua::Result<MultiValue>,
+    ) -> Result<MultiValue, String> {
+        let Some(loaded) = &self.slots[index].loaded else {
+            return Err("the plugin is not loaded".to_string());
+        };
+        let shared = Arc::clone(&loaded.shared);
+        let interrupts = self.env.interrupts();
+        if interrupts.stops(shared.id(), shared.source.layer) {
+            return Err(plugin::TURNED_OFF.to_string());
         }
-        let started_cpu = self.env.clock.thread_cpu();
+        self.begin_handler(index, &shared, handler, suspending);
         interrupts.set_running(Some(shared.id()));
+        let started_cpu = self.env.clock.thread_cpu();
         let result = step();
+        let cpu = self.env.clock.thread_cpu().saturating_sub(started_cpu);
         interrupts.set_running(None);
         let now = self.env.clock.monotonic();
 
+        let loaded = self.slots[index].loaded.as_ref().expect("the handler's plugin is loaded");
+        let memory_bytes = loaded.lua.used_memory();
         let (spent, out_of_memory, save, emitted, declared) = {
             let mut state = shared.state();
+            let slow = cpu > slow_handler_threshold(state.settings.for_pane(None));
+            state.counters.handler_step(cpu, slow);
+            state.counters.observe_memory(memory_bytes);
             state.phase = Phase::Idle;
             state.process_pane = None;
             (
@@ -2462,17 +2520,24 @@ impl Runtime {
         }
 
         if out_of_memory || result.as_ref().is_err_and(is_memory_error) {
+            let mut state = shared.state();
+            let label = handler.named(&state).map_or_else(|| handler.kind().to_owned(), |n| n.0);
+            state.counters.error(
+                self.env.clock.now_ms(),
+                &label,
+                "not enough memory",
+                result.as_ref().err(),
+            );
+            drop(state);
             self.stop_for_memory(index);
             return Err("not enough memory".to_string());
         }
-        let late = self.env.clock.thread_cpu().saturating_sub(started_cpu) > limits.handler_cpu;
+        let limits = self.env.limits();
+        let late = cpu > limits.handler_cpu;
         let failure = match (&result, spent, late) {
             (_, Some(plugin::Spent::Instructions), _) => Some((
                 "instructions",
-                format!(
-                    "it ran past its budget of {} instructions",
-                    self.env.limits().handler_instructions
-                ),
+                format!("it ran past its budget of {} instructions", limits.handler_instructions),
             )),
             (_, Some(plugin::Spent::Cpu), _) | (Ok(_), None, true) => Some((
                 "cpu",
@@ -2484,7 +2549,7 @@ impl Runtime {
             (Err(error), None, _) => Some(("error", describe(error))),
             (Ok(_), None, false) => None,
         };
-        self.settle_breaker(index, handler, failure.as_ref(), now);
+        self.settle_breaker(index, handler, failure.as_ref(), result.as_ref().err(), now);
 
         let mut schedule_lost = false;
         if save && let Some(loaded) = &mut self.slots[index].loaded {
@@ -2507,61 +2572,35 @@ impl Runtime {
         index: usize,
         handler: &Handler,
         failure: Option<&(&str, String)>,
+        lua_error: Option<&mlua::Error>,
         now: Duration,
     ) {
         let slot = &self.slots[index];
         let Some(loaded) = &slot.loaded else { return };
         let mut state = loaded.shared.state();
-        let (label, at, breaker): (String, String, &mut Breaker) = match handler {
-            Handler::Listener(at, ..) => match state.listeners.get_mut(*at) {
-                Some(listener) => {
-                    (listener.label.clone(), listener.at.clone(), &mut listener.breaker)
-                }
-                None => return,
-            },
-            Handler::Watch(at) => match state.watches.get_mut(*at) {
-                Some(watch) => (watch.label.clone(), watch.at.clone(), &mut watch.breaker),
-                None => return,
-            },
-            Handler::Action(at) => match state.actions.get_mut(*at) {
-                Some(action) => (
-                    format!("action \"{}\"", action.spec.name),
-                    action.at.clone(),
-                    &mut action.breaker,
-                ),
-                None => return,
-            },
-            Handler::Command(at) => match state.commands.get_mut(*at) {
-                Some(command) => (
-                    format!("command \"{}\"", command.spec.name),
-                    command.at.clone(),
-                    &mut command.breaker,
-                ),
-                None => return,
-            },
-            Handler::Ticker { label, at } => {
-                (label.clone(), at.clone(), state.after_breakers.entry(at.clone()).or_default())
+        let Some((label, at)) = handler.named(&state) else { return };
+        let breaker = match handler {
+            Handler::Listener(i, ..) => &mut state.listeners[*i].breaker,
+            Handler::Watch(i) => &mut state.watches[*i].breaker,
+            Handler::Action(i) => &mut state.actions[*i].breaker,
+            Handler::Command(i) => &mut state.commands[*i].breaker,
+            Handler::Ticker { at, .. } => state.after_breakers.entry(at.clone()).or_default(),
+            Handler::Exec { at } => state.exec_breakers.entry(at.clone()).or_default(),
+            Handler::Process { kind, at, .. } => {
+                state.process_breakers.entry((*kind, at.clone())).or_default()
             }
-            Handler::Exec { at } => (
-                "muster.exec on_exit".to_string(),
-                at.clone(),
-                state.exec_breakers.entry(at.clone()).or_default(),
-            ),
-            Handler::Process { kind, at, .. } => (
-                kind.label().to_string(),
-                at.clone(),
-                state.process_breakers.entry((*kind, at.clone())).or_default(),
-            ),
         };
         let Some((limit, error)) = failure else {
             breaker.succeeded();
             return;
         };
         let newly_disabled = breaker.failed(now, error);
+        let failures = breaker.failures();
+        state.counters.breaker_trips_total += u64::from(newly_disabled);
+        state.counters.error(self.env.clock.now_ms(), &label, error, lua_error);
         if newly_disabled && matches!(handler, Handler::Action(_)) {
             self.action_revision += 1;
         }
-        let failures = breaker.failures();
         drop(state);
         let common = |extra: Vec<(&str, String)>| {
             let mut record = fields([
@@ -2976,7 +3015,10 @@ impl Runtime {
         }
         let found = self.slots.iter().enumerate().find_map(|(index, slot)| {
             let loaded = slot.loaded.as_ref().filter(|loaded| loaded.stopped.is_none())?;
-            Some((index, loaded.shared.state().execs.remove(&id)?))
+            let mut state = loaded.shared.state();
+            let callback = state.execs.remove(&id)?;
+            state.counters.exec_finished(result);
+            Some((index, callback))
         });
         let Some((index, callback)) = found else { return };
         let loaded = self.slots[index].loaded.as_mut().expect("the exec's plugin is loaded");
@@ -3780,35 +3822,7 @@ impl Runtime {
                 continue;
             };
             let state = loaded.shared.state();
-            let mut disabled = Vec::new();
-            let mut note = |handler: String, at: &str, breaker: &Breaker| {
-                if breaker.is_disabled() {
-                    disabled.push(DisabledHandler {
-                        handler,
-                        at: at.to_string(),
-                        failures: breaker.failures(),
-                        last_error: breaker.last_error().unwrap_or_default().to_string(),
-                    });
-                }
-            };
-            for listener in &state.listeners {
-                note(listener.label.clone(), &listener.at, &listener.breaker);
-            }
-            for watch in &state.watches {
-                note(watch.label.clone(), &watch.at, &watch.breaker);
-            }
-            for action in &state.actions {
-                note(format!("action \"{}\"", action.spec.name), &action.at, &action.breaker);
-            }
-            for command in &state.commands {
-                note(format!("command \"{}\"", command.spec.name), &command.at, &command.breaker);
-            }
-            for (at, breaker) in &state.after_breakers {
-                note("a timer".to_string(), at, breaker);
-            }
-            for ((kind, at), breaker) in &state.process_breakers {
-                note(kind.label().to_string(), at, breaker);
-            }
+            let disabled = disabled_handlers(&state);
             let impact = impact_of(&slot.source);
             let (health, problem) = match (&loaded.stopped, disabled.first()) {
                 (Some(why), _) => (
@@ -3826,6 +3840,8 @@ impl Runtime {
                 (None, None) => (Health::Ok, None),
             };
             let registered = |handler: String, at: &str| Registered { handler, at: at.to_string() };
+            let counters = &state.counters;
+            let memory_bytes = loaded.lua.used_memory();
             statuses.push(PluginStatus {
                 plugin: slot.source.id().clone(),
                 layer: slot.source.layer,
@@ -3850,7 +3866,7 @@ impl Runtime {
                     .map(|c| registered(c.spec.name.clone(), &c.at))
                     .collect(),
                 disabled,
-                memory_bytes: loaded.lua.used_memory(),
+                memory_bytes,
                 store_bytes: state.kept.bytes(),
                 operations: state.kept.operations().len(),
                 operations_forgotten: state.kept.operations().forgotten(),
@@ -3858,11 +3874,59 @@ impl Runtime {
                 spawn_total: state.spawn_total,
                 spawn_lines_delivered: state.spawn_lines_delivered,
                 spawn_lines_dropped: state.spawn_lines_dropped,
+                invocations_total: counters.invocations_total,
+                errors_total: counters.errors_total,
+                breaker_trips_total: counters.breaker_trips_total,
+                slow_handlers_total: counters.slow_handlers_total,
+                cpu_us_total: counters.cpu_us_total,
+                cpu_us_max: counters.cpu_us_max,
+                memory_peak_bytes: counters.memory_peak_bytes.max(memory_bytes as u64),
+                exec_active: u32::try_from(state.execs.len()).unwrap_or(u32::MAX),
+                exec_total: counters.exec_total,
+                exec_failed: counters.exec_failed,
+                exec_timed_out: counters.exec_timed_out,
+                exec_slowest_ms: counters.exec_slowest_ms,
+                intents_called: counters.intents_called,
+                intents_refused: counters.intents_refused,
+                recent_errors: counters.recent_errors.iter().cloned().collect(),
                 shadows: slot.report.shadows,
             });
         }
         statuses
     }
+}
+
+fn disabled_handlers(state: &plugin::State) -> Vec<DisabledHandler> {
+    let mut disabled = Vec::new();
+    let mut note = |handler: String, at: &str, breaker: &Breaker| {
+        if breaker.is_disabled() {
+            disabled.push(DisabledHandler {
+                handler,
+                at: at.to_string(),
+                failures: breaker.failures(),
+                last_error: breaker.last_error().unwrap_or_default().to_string(),
+            });
+        }
+    };
+    for listener in &state.listeners {
+        note(listener.label.clone(), &listener.at, &listener.breaker);
+    }
+    for watch in &state.watches {
+        note(watch.label.clone(), &watch.at, &watch.breaker);
+    }
+    for action in &state.actions {
+        note(format!("action \"{}\"", action.spec.name), &action.at, &action.breaker);
+    }
+    for command in &state.commands {
+        note(format!("command \"{}\"", command.spec.name), &command.at, &command.breaker);
+    }
+    for (at, breaker) in &state.after_breakers {
+        note("a timer".to_string(), at, breaker);
+    }
+    for ((kind, at), breaker) in &state.process_breakers {
+        note(kind.label().to_string(), at, breaker);
+    }
+    disabled
 }
 
 /// What a plugin not loaded costs the person, and what to check, for its log record.
@@ -3942,6 +4006,21 @@ fn not_running(report: &LoadReport) -> PluginStatus {
         spawn_total: 0,
         spawn_lines_delivered: 0,
         spawn_lines_dropped: 0,
+        invocations_total: 0,
+        errors_total: 0,
+        breaker_trips_total: 0,
+        slow_handlers_total: 0,
+        cpu_us_total: 0,
+        cpu_us_max: 0,
+        memory_peak_bytes: 0,
+        exec_active: 0,
+        exec_total: 0,
+        exec_failed: 0,
+        exec_timed_out: 0,
+        exec_slowest_ms: 0,
+        intents_called: 0,
+        intents_refused: 0,
+        recent_errors: Vec::new(),
         shadows: report.shadows,
     }
 }
