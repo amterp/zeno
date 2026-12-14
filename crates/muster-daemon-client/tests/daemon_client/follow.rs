@@ -168,6 +168,20 @@ fn zooming_twice_puts_the_tab_back() {
         mirror.tab(&mirror.pane(pane).unwrap().tab).unwrap().zoomed.clone()
     };
     followed.backend.submit(&BackendIntent::ZoomPane { pane: pane.clone() }).unwrap();
+    assert!(zoomed(&followed, &pane).is_empty());
+    followed
+        .backend
+        .submit(&BackendIntent::CreatePane {
+            placement: PanePlacement::Beside {
+                pane: pane.clone(),
+                side: Side::Left,
+                ratio: None,
+                join_zoom: false,
+            },
+            new: NewPane::default(),
+        })
+        .unwrap();
+    followed.backend.submit(&BackendIntent::ZoomPane { pane: pane.clone() }).unwrap();
     assert_eq!(zoomed(&followed, &pane), std::slice::from_ref(&pane));
     followed.backend.submit(&BackendIntent::ZoomPane { pane: pane.clone() }).unwrap();
     assert!(zoomed(&followed, &pane).is_empty());
