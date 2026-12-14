@@ -1277,6 +1277,38 @@ struct CanvasViewTests {
     #expect(browser.opened.isEmpty, "that port here may be another canvas's by now")
   }
 
+  @Test("toggling canvas_policy off and back on before refetching asks for a fresh forward")
+  func rapidPolicyToggleDropsStaleForwards() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser)
+    defer { canvas.tearDown() }
+    var asked: [String] = []
+    canvas.forward = { url, answered in
+      asked.append(url.absoluteString)
+      answered(.forwarding)
+    }
+    let page = "http://localhost:3000/app"
+    await until("the initial page request") { source.requested == [1] }
+    try source.answer(1, with: webPage(1, page))
+    await until("the initial page") { browser.loads.count == 1 }
+    canvas.forwarded(asked: page, reached: "http://localhost:51234/app", error: "")
+    #expect(browser.opened.map(\.absoluteString) == ["http://localhost:51234/app"])
+
+    // Simulate canvas_policy turning off (which releases forwards and sends reset) and back on
+    // again before the first reset fetch completes.
+    source.notify(1, reset: true)
+    await until("the off-policy refetch") { source.requested == [1, 1] }
+    source.notify(1, reset: true)
+    try source.answer(1, with: webPage(1, page))
+    await until("the on-policy refetch") { source.requested == [1, 1, 1] }
+    try source.answer(1, with: webPage(1, page))
+    await until("the reloaded page") { browser.loads.count == 2 }
+    #expect(
+      asked == [page, page], "must ask for a fresh forward instead of reusing the closed one")
+    #expect(browser.opened.count == 1, "must wait for the fresh forward")
+  }
+
   @Test("a forwarded page's links open at the address its machine knows them by")
   func opensOutsideByTheAddressThePageMeans() async throws {
     let source = TestCanvasSource()

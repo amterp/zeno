@@ -566,6 +566,10 @@ final class CanvasView: NSView, PaneContent {
   private func invalidateDocument() {
     generation &+= 1
     displayed = nil
+    forwards = [:]
+    released = [:]
+    awaitingForward = nil
+    unforwarded = nil
     hideBrowser()
   }
 

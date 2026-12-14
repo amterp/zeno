@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use muster_core::attention::GroupKey;
+use muster_core::canvas::CanvasKind;
 use muster_core::composition::{DaemonId, PaneKey};
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
@@ -293,7 +294,37 @@ fn announce_bootstrap(daemon: &DaemonId, changes: Vec<Change>, unreadable: usize
 }
 
 fn canvas_change(daemon: &DaemonId, change: &Change) -> Option<Event> {
+    canvas_change_with(
+        daemon,
+        change,
+        pane_is_url_canvas,
+        super::canvas_navigation::release_page_forwards,
+    )
+}
+
+fn pane_is_url_canvas(daemon: &DaemonId, pane: &PaneId) -> bool {
+    let session = poison::lock(&SESSION, "session");
+    session.backends.get(daemon).is_some_and(|backend| {
+        let mirror = poison::lock(&backend.mirror, "mirror");
+        mirror
+            .pane(pane)
+            .and_then(|pane| pane.kind.canvas())
+            .is_some_and(|canvas| canvas.info.kind == CanvasKind::Url)
+    })
+}
+
+fn canvas_change_with(
+    daemon: &DaemonId,
+    change: &Change,
+    is_url: impl FnOnce(&DaemonId, &PaneId) -> bool,
+    release: impl FnOnce(&DaemonId, &PaneId),
+) -> Option<Event> {
     let Change::CanvasChanged { pane, revision, reset } = change else { return None };
+    // A daemon-side write (such as a plugin's muster.canvas.write) bypasses the window's write
+    // handler; if the canvas is no longer a URL canvas, release any page forwards it held.
+    if !is_url(daemon, pane) {
+        release(daemon, pane);
+    }
     Some(Event::new(event::Payload::CanvasChanged(crate::proto::CanvasChanged {
         daemon_id: daemon.to_string(),
         pane_id: pane.to_string(),
@@ -648,5 +679,35 @@ mod tests {
         assert_eq!(changed.pane_id, "p1");
         assert_eq!(changed.revision, 7);
         assert!(changed.reset);
+    }
+
+    #[test]
+    fn a_canvas_rewritten_away_from_url_releases_page_forwards() {
+        let daemon = DaemonId::new("devenv");
+        let pane = PaneId::new("p1");
+        let change = Change::CanvasChanged { pane: pane.clone(), revision: 2, reset: false };
+
+        let mut released = Vec::new();
+        assert!(
+            canvas_change_with(
+                &daemon,
+                &change,
+                |_, _| true,
+                |d, p| released.push((d.clone(), p.clone())),
+            )
+            .is_some()
+        );
+        assert!(released.is_empty(), "a URL canvas still owns its page forwards");
+
+        assert!(
+            canvas_change_with(
+                &daemon,
+                &change,
+                |_, _| false,
+                |d, p| released.push((d.clone(), p.clone())),
+            )
+            .is_some()
+        );
+        assert_eq!(released, vec![(daemon, pane)]);
     }
 }
