@@ -534,6 +534,11 @@ replaces either without being listed.
 Handlers run in this order too. `muster plugin list` says which source each plugin came from and
 which one it shadows.
 
+A fifth source, `ephemeral`, is code a daemon is given while it runs: `muster lua --watch` loads a
+chunk as a plugin kept in memory only (section 5.3). It replaces nothing and nothing replaces it.
+A load is refused when a plugin of any source has its name, and a push that brings a plugin of
+that name stops the ephemeral one. Its handlers run last.
+
 To replace a built-in plugin for some panes and not others, turn it off for them and write the
 replacement. Every plugin has one setting it did not declare, `enabled`, which resolves per pane
 like any other (section 13). A plugin never receives a pane-subject observation or a pane-scoped
@@ -579,6 +584,30 @@ the daemon restarts, or the circuit breaker.
 environment, loads `builtin` plugins only. It is for a broken `init.lua`: the shipped behavior
 keeps working while the user's code is out of the way. A running daemon gets the same effect from
 `muster plugin disable --all-user`.
+
+**Ephemeral.** `muster lua --watch` loads a chunk as an `ephemeral` plugin: the chunk is its
+`init.lua`, so it registers listeners, timers, watches, actions and commands under the limits
+every plugin has. Nothing about it is written to disk: it has no store file, its durable timers end
+with it, and a handoff does not carry it, so the daemon that takes over starts without it. A push,
+`muster plugin disable` of another plugin and a reload leave it running. It ends when
+`muster plugin stop <name>` or `muster plugin disable --all-user` names it, when the pane it is
+tied to is closed for good, when its time to live passes, or with its daemon. `disable`, `enable`
+and `forget` refuse its name and say to stop it. A daemon runs at most 16.
+
+`muster lua` decides what ends a watcher from where it runs. Run in
+a pane without `--detached`, the watcher is tied to that pane and has no time to live unless
+`--ttl` gives one. `--until-pane-closed <pane>` ties it to another pane. Detached or outside any
+pane, the command is refused until `--ttl <time>`, `--until-pane-closed <pane>` or `--no-ttl` says
+how long it runs.
+
+**Run once.** `muster lua` without `--watch` runs a chunk once and answers with what it printed
+and its first return value, as JSON. The chunk runs as an action's handler does: registration
+raises, and a verb called with `await = true` and a `muster.exec` with no `on_exit` suspend it
+until they end. It gets a handler's CPU and memory budgets, 1 MiB of printed text, and a wall-clock
+timeout of 30 seconds unless `--timeout` gives another, 300 seconds at most. At the timeout, or
+when the caller's connection closes, the daemon ends the chunk and the process it waits on. It
+runs as a plugin of its own that no list shows and that is gone when the chunk ends, so one run
+shares nothing with the next.
 
 ## 6. Observations and intents
 
@@ -822,8 +851,13 @@ message from Muster that their window shows as a notice:
 The sentence before the commands is the plugin's `impact` line from `plugin.toml` (`impact =
 "Stall notices from this machine are off"`), so the notice says what the person lost. A built-in
 plugin's notice adds that it ships with Muster, so this is likely a bug in Muster. A plugin stopped
-for memory, or one that failed to load, sends the same notice with its own first line; a load that
-fails again with the same error is not told twice. The notice is sent by the daemon that runs the
+for memory, or one that failed to load, sends the same notice with its own first line. One load
+error is told once in ten minutes per plugin, however many pushes repeat it and whatever was fixed
+or broken in between, so saving a broken `init.lua` ten times raises one notice. A plugin refused
+at the push, before any of it loads, is told the same way. An `ephemeral` plugin's failures are
+not told: whoever loaded it reads them in the command's answer and in `muster plugin status`. Each
+attached daemon tells its own copy of a pushed plugin's error, so a window on two machines can
+show two notices for one mistake. The notice is sent by the daemon that runs the
 plugin, and reaches the person on the machine their messages are kept on; while the two are not
 linked it waits, and is told once they are. It carries no buttons: no handler in the daemon answers
 a notice's options yet.
@@ -1160,8 +1194,9 @@ bytes, and the resolved `[plugins]` settings. The daemon:
    file, fsync, rename, fsync the directory). That rename is the whole switch: a directory cannot
    be renamed over one that holds files, and a file can.
 4. Tells the worker to load. Plugins whose files and settings did not change are left running.
-5. Answers with a `LoadReport` per plugin, which `muster reload` prints, and removes every
-   generation but the current one and the one before it.
+5. Answers with a report per plugin and removes every generation but the current one and the one
+   before it. `muster plugin reload --from-disk`, and `muster reload` with no window, print each
+   plugin that did not load as `<file>:<line>: <message>` and exit 1.
 
 Steps 1 to 3 run on the thread the request arrives on, so a push is written, or refused, whatever
 the worker is doing. One mutex covers steps 2 and 3 and the message to the worker, so two pushes
@@ -1632,6 +1667,14 @@ elsewhere travels as an API request over `ApiFrame`. `MemberHolding` and `Member
 new peer frames, sent only to a peer at `PLUGINS` or later, and the three verb frames only to one
 at `VERBS` or later: an older one would drop them unread (section 9 says what that pair loses).
 
+Protocol 1.23 (`version::LUA_SCRIPTS`) adds three session requests. `RunLua { source, chunk_name,
+pane, timeout_ms, json }` runs a chunk once and answers `lua_ran`, a `PluginActionOutcome` whose
+`stdout` is what it printed and whose `json` is what it returned; a chunk ended at its timeout
+answers with exit 5. `WatchLua { name, source, owner_pane, ttl_ms }` loads an ephemeral plugin and
+answers its `PluginReport`, which gains `owner_pane` and `expires_at_ms`. `StopPlugin { name,
+all_ephemeral }` stops one or all of them and answers the plugins left. A daemon being replaced
+refuses all three.
+
 ### 17.2 MIP-10 API
 
 Replaced by [`contracts.md`](contracts.md), section 6.
@@ -1644,6 +1687,10 @@ omni bar and its answer back, shaped as `PluginPrompt` and `AnswerPluginPrompt` 
 gives each the window that sent the invocation. A request carries `RunAction { action, args_json,
 pane }` from the omni bar or a keybinding, and the core fills in `caller`, `interactive` and
 `invocation`.
+
+`RunLua` carries `muster lua` from a pane on an SSH machine, which can dial its own daemon and
+no other: the window asks the daemon named, or the first on its own machine, and answers `LuaRan`
+or, for `--watch`, `LuaWatched`.
 
 ### 17.4 Files
 
@@ -1685,6 +1732,10 @@ other warnings do.
 | `plugin.spawn.started` | info | `spawn_id` |
 | `plugin.spawn.stopped` | info | `spawn_id`, `reason` |
 | `plugin.spawn.exited` | info | `spawn_id`, `exit_code`, `signal`, `reason`, `error` when available |
+| `plugin.eval` | info | `script`, `pane`, `exit`, `took_ms` |
+| `plugin.ephemeral.loaded` | info | `owner_pane`, `expires_at_ms` |
+| `plugin.ephemeral.expired` | info | `why` (`ttl`, `pane_closed`) |
+| `plugin.ephemeral.stopped` | info | `why` (`asked`, `shadowed`) |
 | `plugin.rate_limited` | warn | `what`, `limit` |
 | `plugin.observations.dropped` | warn | `dropped`, `queued` |
 | `plugin.store.corrupt`, `.write_failed` | warn | `path`, `error` |
@@ -1698,7 +1749,9 @@ input or output.
 The daemon logs each handler's first slow step per plugin load. Status counts every slow step.
 
 A command's arguments and an action's `args` are not logged: a prompt given to a plugin's command
-is the kind of text the run log promises not to hold. `plugin.handler.*` is logged for the first failure
+is the kind of text the run log promises not to hold. Neither is the code `muster lua` was given.
+An ephemeral plugin lost to a handoff logs nothing: the daemon being replaced cannot know the
+handoff will succeed. `plugin.handler.*` is logged for the first failure
 and each one that changes the breaker's state, not for every failure of a handler on a 1-second
 timer.
 
@@ -1716,12 +1769,18 @@ its log file and the one rotated before it, read by the daemon itself (`ReadPlug
 |---|---|
 | `muster plugin list` | Every plugin on every attached daemon: name, version, source, health, what it shadows. |
 | `muster plugin status [name]` | Health and the problem sentence, counts of handlers, memory, who pushed, disabled handlers with their last error. `--json`. |
-| `muster plugin reload [name]` | Push and load again. Prints each `LoadReport`. |
+| `muster plugin reload` | What `muster reload` does. |
+| `muster plugin reload --from-disk [name] [--all]` | Read the plugins from this machine's disk and push them, and no schedules. Prints each plugin that did not load, or only `name`, as `<file>:<line>: <message>` and exits 1. |
+| `muster plugin stop <name>`, `stop --all-ephemeral` | End an ephemeral plugin, or all of them. |
 | `muster plugin disable <name>`, `enable <name>`, `disable --all-user` | Until the daemon restarts. |
 | `muster plugin set [--pane P] <plugin>.<key> <value>`, `--unset` | A pane's own setting. |
 | `muster plugin forget <name>` | Delete a removed plugin's store file. |
 | `muster plugin logs [name]` | Section 18's records of one plugin or all, from each attached daemon's log file, newest last. `--follow`, `--level`, `--daemon`, `--lines`, `--json`. |
 | `muster plugin check <dir>`, `muster plugin test <dir> [TEST]...` | Section 15. No daemon. |
+
+`muster lua` is a core verb beside it (section 5.3): `muster lua [-e CODE | FILE | -]` runs code
+once, and `--watch` loads it as an ephemeral plugin. Both go to the workstation's daemon from any
+pane; `--here` names the daemon of the pane's own machine and `--daemon <id>` any other.
 
 ## 20. Building it
 

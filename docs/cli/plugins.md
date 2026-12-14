@@ -56,6 +56,7 @@ not answer.
 | `muster plugin disable --all-user` | Turns off every plugin that is not built in, and every one loaded later, for a broken `init.lua`. Built-in plugins keep running, a built-in one a turned-off copy replaced among them; `muster plugin enable <name>` brings that copy back over it. |
 | `muster plugin enable <name>` | Turns a disabled plugin back on and loads it, and reloads a plugin that is degraded or stopped, which clears what its breaker turned off. |
 | `muster plugin forget <name>` | Deletes the store of each plugin of that name the daemon no longer has, such as a package's copy that was removed, and keeps the store of each copy it has, running or not. Refused when it has a copy and nothing else of that name left a store. |
+| `muster plugin stop <name>` | Ends an ephemeral plugin, one `muster lua --watch` loaded. `--all-ephemeral` ends every one. `disable`, `enable` and `forget` refuse an ephemeral plugin's name. |
 | `muster plugin logs [name]` | What the plugin logged, or every plugin with no name, from each daemon's own log. See below. |
 
 Status shows CPU, memory, handler errors and breaker trips, exec activity, and intent calls and
@@ -66,6 +67,53 @@ handing the daemon over starts fresh.
 Use `muster plugin status --sort cpu` to see the busiest plugin first on each daemon. Sort keys
 are `cpu` for total CPU time, `errors` for total handler errors, and `memory` for peak Lua memory.
 Each sorts largest first and applies to text and JSON.
+
+`muster plugin reload` does what `muster reload` does. `muster plugin reload --from-disk` reads
+the plugins from this machine's disk instead of asking the window, and pushes them to this
+machine's daemon, or with `--all` to every reachable SSH daemon too. It pushes no schedules. Each
+plugin that did not load is printed to stderr as `<file>:<line>: <message>` and the command exits
+1, so an agent editing `init.lua` learns of a mistake from the command it ran. A name after
+`--from-disk` reports that plugin alone; the push is still every plugin. `muster reload` with no
+window reports the same way.
+
+A plugin's load error also reaches the person as a notice in the window, once in ten minutes per
+plugin and error.
+
+## Running Lua without writing a plugin
+
+`muster lua` runs Lua on a daemon, with the API a plugin's handler has.
+
+    muster lua -e 'return muster.panes()'
+    muster lua check.lua --json
+    muster lua - < check.lua
+    muster lua --watch -e 'muster.on("pane.state", function(e) muster.log.info("state", { to = e.to }) end)'
+
+Without `--watch` the code runs once. The command prints what it printed and then its first
+return value: a string as it is, anything else as JSON, nothing for `nil`. `--json` prints one
+object, `{"result": ..., "output": "..."}`. A Lua error goes to stderr as
+`<file>:<line>: <message>` and exits 1. The code may wait: a verb called with `await = true` and a
+`muster.exec` with no `on_exit` suspend it until they end. `--timeout` says how long it may take,
+30 seconds unless given and 300 at most, and a script ended at its timeout exits 5 after printing
+what it had printed. `--pane` gives the script a pane as an action gets one, and inside a pane
+that is the pane it runs in. It cannot register a listener, a timer or an action; `--watch` is for
+that.
+
+`--watch` loads the code as an ephemeral plugin, which runs until something ends it:
+
+| Run | It ends |
+|---|---|
+| In a pane | When that pane is closed for good. `--ttl 4h` adds a time. |
+| With `--until-pane-closed <pane>` | When that pane is closed for good. |
+| With `--detached`, or outside any pane | At `--ttl <time>`, or never with `--no-ttl`. One of the two, or `--until-pane-closed`, is required. |
+
+`muster plugin stop <name>` ends it sooner, and so does its daemon ending or being replaced by a
+newer one. `--name` names it; otherwise the command mints a name such as `lua_kqzd` and prints
+it. The name must be one no plugin has. `muster plugin list` shows it as `ephemeral` with what
+ends it. Nothing of it is kept on disk, and a daemon runs at most 16.
+
+Both forms go to the workstation's daemon from every pane, a pane on an SSH machine included,
+where the window carries the request. `--here` runs the code on the daemon of the pane's own
+machine, and `--daemon <id>` on any daemon `muster window` lists.
 
 ## What plugins logged
 

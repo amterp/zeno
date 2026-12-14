@@ -953,6 +953,10 @@ an earlier one of the same name, are unchanged: built-in, package, the person's 
 A package plugin replaces a built-in one only when `[packages.<name>] replaces` in `config.toml`
 lists its name.
 
+Code loaded with `muster lua --watch` is a plugin of a fifth layer, `ephemeral`, that takes no
+other plugin's name, is kept in memory only, and so has no store that outlives it
+([`lua-plugins.md`](lua-plugins.md), section 5.3).
+
 **A plugin is its name and where it came from**: the layer, and for a package its repository and
 the directory of it the package is in.
 That identity owns the plugin's store, its operations (4.4), the banners it raised (5.9) and the

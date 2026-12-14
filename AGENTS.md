@@ -150,7 +150,7 @@ event may hold text a person typed, a path, or a name they gave to anything but 
 `crates/muster-lua` is the runtime and `crates/muster-daemon/src/plugins/` hosts it: each daemon loads the
 built-in plugins in its data directory's `plugins/`, which `./dev` copies from the repo's `plugins/` (`compaction`
 decides when an agent's context is compacted and when it is told to compact itself), and `muster plugin list`, `status`, `logs`, `disable`, `enable` and
-`forget` ask it about them. A plugin's intents are carried out by the daemon that owns their pane, on this
+`forget` ask it about them, and `muster lua` runs Lua on one, once or as a plugin kept until its pane closes. A plugin's intents are carried out by the daemon that owns their pane, on this
 machine or another. The app pushes the user's `init.lua`, the `plugins/` beside `config.toml`, the installed packages'
 plugins and the `[plugins]` settings to every daemon it attaches, which keeps the last push under
 `<socket>.plugins/code/` (`docs/lua-plugins.md`, section 10.2). `muster plugin check` and `muster plugin test` run a
