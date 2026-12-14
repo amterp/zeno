@@ -1142,6 +1142,92 @@ fn the_daemons_workspace_and_the_real_windows_follow_each_other() {
     expect_nothing_wrong(&records, &[]);
 }
 
+#[test]
+#[ignore = "needs a logged-in GUI session: ./dev --contract"]
+fn a_window_float_stays_above_a_tab_switch_and_toggles_minimized() {
+    // A pane floated over its window is kept by two daemons' accounts, which here are one
+    // daemon's: its place in the window and its own mark. The place is made at the daemon, as
+    // a plugin would make it, and the app completes the other half and draws the pane.
+    let scratch = Scratch::new("window-float");
+    let daemon = holding_one_pane();
+    scratch.point_at(&daemon);
+    let mut app = Running::start(&built_app(), &scratch, &[], &[]);
+    app.until_settled();
+    let mut control = daemon.connect();
+
+    let callsign = muster(&scratch, &["--window", "window-1", "pane", "new", "--down"]);
+    let made =
+        || panes_of(&scratch).into_iter().find(|pane| pane["callsign"].as_str() == Some(&callsign));
+    until("the window to list the new pane", || made().is_some(), String::new);
+    let pane = made().expect("just waited for it");
+    let (id, machine) = (text(&pane["pane"]), text(&pane["daemon"]));
+    change_workspace(
+        &mut control,
+        Ask::PutFloat(ask::PutFloat {
+            window_id: "window-1".to_string(),
+            daemon: machine.clone(),
+            pane_id: id.clone(),
+            bounds: Some(proto::FloatingBounds {
+                x_fraction: 0.25,
+                y_fraction: 0.25,
+                width_fraction: 0.5,
+                height_fraction: 0.5,
+            }),
+            minimized: false,
+            above_rev: 0,
+        }),
+    );
+    let floating = || panes_of(&scratch).into_iter().find(|pane| pane["pane"] == id.as_str());
+    let drawn = |minimized: bool| {
+        floating().is_some_and(|pane| {
+            pane["layout"] == "window_float"
+                && pane["floating"]["minimized"] == minimized
+                && pane["on_screen"] == !minimized
+        })
+    };
+    until("the pane to float over its window", || drawn(false), || format!("{:?}", floating()));
+
+    let before = tab_on_screen(&scratch, "window-1");
+    muster(&scratch, &["--window", "window-1", "tab", "new"]);
+    until(
+        "the window to show its new tab",
+        || tab_on_screen(&scratch, "window-1") != before,
+        String::new,
+    );
+    app.until_settled();
+    assert!(drawn(false), "the pane left the screen with its tab: {:?}", floating());
+
+    let minimize = |control: &mut muster_harness::Control, minimized: bool| {
+        change_workspace(
+            control,
+            Ask::SetFloat(ask::SetFloat {
+                daemon: machine.clone(),
+                pane_id: id.clone(),
+                change: Some(ask::set_float::Change::Minimized(minimized)),
+            }),
+        );
+    };
+    minimize(&mut control, true);
+    until("the pane to be minimized", || drawn(true), || format!("{:?}", floating()));
+    minimize(&mut control, false);
+    until("the pane to be restored", || drawn(false), || format!("{:?}", floating()));
+    let records = app.stop();
+
+    expect_nothing_wrong(&records, &[]);
+}
+
+/// The panes a window lists, as `muster window --json` gives them.
+fn panes_of(scratch: &Scratch) -> Vec<Value> {
+    let answer: Value =
+        serde_json::from_str(&muster(scratch, &["--window", "window-1", "window", "--json"]))
+            .expect("`muster window --json` answers JSON");
+    answer["panes"].as_array().cloned().unwrap_or_default()
+}
+
+fn text(value: &Value) -> String {
+    value.as_str().unwrap_or_default().to_string()
+}
+
 /// The workspace the daemon holds, or an empty one while it keeps none.
 fn workspace(control: &mut muster_harness::Control) -> proto::WorkspaceSnapshot {
     let asked = control.ask(Service::Session(proto::SessionRequest {
