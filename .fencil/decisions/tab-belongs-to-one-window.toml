@@ -1,0 +1,30 @@
+id = "tab-belongs-to-one-window"
+question = "Can two windows share or list the same tab, and what happens to a closed window's tabs?"
+tags = ["architecture", "window", "tab", "holding"]
+paths = ["crates/muster-core/src/composition/holding.rs", "crates/muster-seam/src/holding.rs", "crates/muster-seam/src/session/navigation.rs", "crates/muster-daemon/src/screen.rs", "crates/muster-daemon/src/workspace/state.rs"]
+
+[[revisions]]
+id = "1nr3f4k9"
+date = 2026-12-14
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Every tab in the workspace belongs to exactly one window, and no tab is duplicated across windows because one client draws a pane at a time. A closed window keeps its tabs while their agents keep running. Reopening a closed window or focusing one of its tabs brings those tabs back. Durable tab-to-window ownership now lives in the local workstation daemon (local-daemon-workspace-state), and per-window request routing lives in window-routing-in-protobuf-and-one-socket.
+'''
+why = '''
+Listing every tab in every window let one window steal a pane's terminal from another on the first click. Giving each tab one owning window makes each window an independent workspace. Rejected: moving a closed window's tabs into an open window destroys the closed window as a reopenable workspace. Rejected: listing other windows' tabs greyed out repeats every agent state across windows with unclickable rows.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-09-25
+  quote = "Yes, build that"
+  note = "Asked one question by itself with three options, ending \"Is this the model you want?\" for the proposed model: every tab belongs to exactly one window; any command works from any window and goes to the one holding the tab; a tab is not duplicated, since one client at a time draws a pane; a closed window keeps its tabs, and reopening brings them back. He rejected the alternative where closing a window moves its tabs into a window still open."
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-09-24
+  source = "docs/mip/0002-muster-tabs.md"
+  note = "MIP-2 History records adopting single-window tab ownership (kan a_2Mhi0EZlv); durable ownership later moved to the local workstation daemon (local-daemon-workspace-state)."

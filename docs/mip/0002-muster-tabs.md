@@ -464,3 +464,5 @@ enum rather than a second meaning for the same field.
   `(hidden)`, it means a pane whose tab is not on screen, which `muster window` now marks
   `(off screen)`. A hidden pane is one taken out of every window with `muster pane hide`, which
   this MIP did not have.
+- 2026-12-14 Decisions migrated to Fencil: `muster-units-window-tab-pane`,
+  `tab-belongs-to-one-window`, `close-off-screen-tabs-and-panes`, and `sidebar-machine-footer`.

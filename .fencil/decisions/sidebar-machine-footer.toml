@@ -1,0 +1,24 @@
+id = "sidebar-machine-footer"
+question = "How does the agent list represent attached machines now that tabs are listed flat instead of grouped by machine?"
+tags = ["ui", "agent-list", "remote", "machines"]
+paths = ["Sources/MusterMac/Sidebar.swift", "Sources/MusterMac/MusterWindow.swift", "crates/muster-core/src/roster.rs", "crates/muster-seam/src/session/lifecycle.rs"]
+
+[[revisions]]
+id = "ytqqlun7"
+date = 2026-12-14
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The agent list renders tabs as one flat list rather than under per-machine headings, while pane rows carry per-machine tags (agent-list-rows). A machine appears in a footer section only when it is unreachable, holds zero panes, or has a restart notice needing attention, and clicking its row requests a new tab on that machine. An empty machine alone does not trigger a replacement tab, because the footer row keeps that machine reachable.
+'''
+why = '''
+A single tab can hold panes from several machines, so per-machine section headings cannot group tabs accurately. Listing connected machines that already have panes in the footer would duplicate the tags on their rows. An actionable footer row keeps empty and unreachable machines reachable without forcing replacement tabs whenever a machine empties. Rejected: keeping per-machine headings or auto-refilling empty machines breaks the flat multi-machine tab model.
+'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-09-03
+  source = "docs/mip/0002-muster-tabs.md"
+  note = "MIP-2 Open Question 3 and kan a_2I6h18OU6 were settled during stages 3-4 with no owner quote."

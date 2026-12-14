@@ -1,0 +1,30 @@
+id = "close-off-screen-tabs-and-panes"
+question = "Can a close that names a tab or pane reach one that is not currently on screen?"
+tags = ["cli", "tab", "pane", "safety"]
+paths = ["crates/muster-seam/src/handler.rs", "crates/muster-seam/src/session/intents.rs", "crates/muster-seam/src/session/mod.rs"]
+
+[[revisions]]
+id = "cj1b11zm"
+date = 2026-12-14
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A close request that names a tab or pane reaches a background tab held by an open window rather than only what is on screen. A named tab close also reaches a tab held by a closed window. A close naming a tab or pane that no attached daemon holds is refused.
+'''
+why = '''
+Once a window shows one tab at a time, almost every other tab is off screen. Requiring an on-screen region would break explicit close commands for nearly every tab or pane a script can name. Two months of use produced no accidental closes, while refusing unattached daemons still protects sessions outside the window. Rejected: allowing off-screen tab closes while refusing off-screen pane closes was inconsistent. Rejected: adding CLI confirmation was deferred unless accidental closes appear in practice.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-11-11
+  quote = "the rest of your recommended actions sound reasonable."
+  note = "Blanket agreement to a board triage bundle that recommended closing kan a_2JtSGeKhK to keep named closes reaching off-screen tabs and panes after two months without accidental closes, while still refusing targets no attached daemon holds."
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-09-03
+  source = "docs/mip/0002-muster-tabs.md"
+  note = "MIP-2 History records relaxing named tab and pane closes from on-screen regions to any tab or pane held by an attached daemon."
