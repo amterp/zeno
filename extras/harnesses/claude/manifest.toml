@@ -1,5 +1,5 @@
 id = "claude"
-version = "2026.12.14.2"
+version = "2026.12.14.3"
 min_engine_version = 21
 updated_at = "2026-12-14T00:00:00Z"
 aliases = ["claude-code"]
@@ -10,17 +10,17 @@ id = "box_bottom"
 regex = '^(?:─{1,2}\s*$|─{3})'
 
 [[rows]]
-id = "composer_caret"
-regex = '^❯'
+id = "composer_marker"
+regex = '^(?:❯|!(?:\s|$))'
 end = { row = "box_bottom" }
 
 # A clipped session title can leave one rule character at the right edge. Only the row
-# directly above the caret can be the top of the box.
+# directly above the chat or shell marker can be the top of the box.
 [[rows]]
 id = "box_top"
 regex = '^(?:─{1,2}\s*$|─{3}|─{0,2} \S.* ─$)'
-start = { row = "composer_caret", offset = -1 }
-end = { row = "composer_caret" }
+start = { row = "composer_marker", offset = -1 }
+end = { row = "composer_marker" }
 
 # Some dialogs draw their rules indented, and what they ask is below the last one.
 [[rows]]
@@ -117,7 +117,8 @@ any = [
 # What is typed into the prompt box while Claude works is queued and taken into the running
 # turn, so an urgent message may be typed here. Read in the box alone: the request that started
 # the turn is drawn above it with the same caret.
-prompt = '^\s*❯\s?'
+# Only the chat marker takes a wake. A caret indented in a shell draft is part of the command.
+prompt = '^❯\s?'
 prompt_region = "composer"
 prompt_placeholder = '^Press up to edit queued messages$'
 
@@ -128,7 +129,7 @@ state = "idle"
 region = "last_line_above_composer"
 priority = 1110
 visible_idle = true
-prompt = '^\s*❯\s?'
+prompt = '^❯\s?'
 prompt_region = "composer"
 prompt_placeholder = '^Press up to edit queued messages$'
 line_regex = ['^\s*[\x{002A}\x{00B7}\x{2722}\x{2736}\x{273B}\x{273D}]\s+Waiting for [1-9]\d* background agents? to finish\s*$']
@@ -347,9 +348,9 @@ state = "idle"
 priority = 950
 region = "composer"
 visible_idle = true
-line_regex = ['^\s*❯']
+line_regex = ['^❯']
 # What follows the caret is the prompt's text; 2.1.283 puts a no-break space after it.
-prompt = '^\s*❯\s?'
+prompt = '^❯\s?'
 prompt_placeholder = '^Press up to edit queued messages$'
 not = [
   { contains = ["enter to select"] },

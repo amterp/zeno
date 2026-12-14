@@ -25,12 +25,22 @@ In a headless terminal 24 columns wide, a long session title rendered as
 ` Example session has … ─` immediately above the caret. The bottom rule still spanned the full
 width. The narrow empty prompt and wrapped draft are in `corpus/conformance/agent-prompt.json`.
 
+## 4. Shell mode draws an exclamation mark at the left edge
+
+At 24 and 100 columns, pressing `!` in the chat composer replaced `❯` with `!` and changed
+the footer to `! for shell mode`. The borders stayed in place with the shell box empty and with
+a command typed into it. Manual, accept-edits and plan modes kept the chat caret, as did the slash
+menu. The shell screens in the prompt corpus were captured without submitting a command.
+
 ## What this decides for Muster
 
 Claude's manifest looks for the bottom rule at column 0. A rule in the status line used to count as
 the lower border, leaving messages and queued compactions waiting for the prompt. The row directly
-above the caret can be a rule starting at column 0 or a clipped session title ending in one rule
-character. A line elsewhere in the transcript or in the draft can have the same shape.
+above the chat or shell marker can be a rule starting at column 0 or a clipped session title ending
+in one rule character. A line elsewhere in the transcript or in the draft can have the same shape.
+
+The shell marker locates the box so state rules can still read above it. A wake or compaction
+requires the chat caret at the left edge. A caret indented in a wrapped shell command is draft text.
 
 Text below the last rule at any indentation is still where a dialog is looked for, because plan mode's
 approval dialog draws its rules indented by two columns (the "claude 2.1.288" plan cases).

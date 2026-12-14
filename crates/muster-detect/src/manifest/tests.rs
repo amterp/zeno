@@ -448,12 +448,12 @@ fn migrated_regions_slice_recorded_screens_like_legacy_regions() {
                 continue;
             }
             let drawn = case.given["screen"].as_str().expect("recorded screen");
-            // The legacy regions accept indented rules but miss a clipped title above the caret.
+            // The legacy regions accept indented rules but miss a clipped title over the box.
             let has_indented_rule = drawn
                 .lines()
                 .any(|line| line.starts_with(' ') && line.trim_start().starts_with("───"));
             let has_clipped_title = drawn.lines().zip(drawn.lines().skip(1)).any(|(row, next)| {
-                next.starts_with('❯')
+                next.starts_with(['❯', '!'])
                     && !row.starts_with("───")
                     && row.trim_start_matches('─').strip_prefix(' ').is_some_and(|title| {
                         !title.starts_with(char::is_whitespace) && title.ends_with(" ─")
