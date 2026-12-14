@@ -106,6 +106,66 @@ fn until_machine(
     source_state(&event, machine).unwrap()
 }
 
+#[test]
+fn watch_waits_for_local_and_linked_panes_and_wakes_the_calling_pane() {
+    let (near, far) = (Daemon::start_detecting(), Daemon::start_detecting());
+    let far_machine = identity(&far);
+    let (mut near_control, mut far_control) = (near.connect(), far.connect());
+    let owner = "near-watch";
+    let watched = "far-watch";
+    make(&mut near_control, create(owner, in_new_tab("near")));
+    make(&mut far_control, create(watched, in_new_tab("far")));
+    near.run_agent(owner);
+    far.run_agent(watched);
+    near.set_agent_state(owner, proto::AgentState::Working);
+    far.set_agent_state(watched, proto::AgentState::Working);
+    let far_callsign = snapshot(&mut far_control).panes.remove(0).callsign.unwrap();
+
+    let mut client = near.api();
+    client.subscribe(&[api::Topic::Panes, api::Topic::Messages]);
+    let _link = link(&near, &far, &mut following(&near), 1);
+    until_machine(&[&near, &far], &mut client, &far_machine, api::SourceState::Current);
+
+    let command = |client: &mut Api, argv: Vec<String>| {
+        let ran = client.ask(api::request::Request::Plugin(api::PluginRequest {
+            request: Some(api::plugin_request::Request::RunCommand(api::RunPluginCommand {
+                argv,
+                caller_pane: Some(owner.to_owned()),
+                ..api::RunPluginCommand::default()
+            })),
+        }));
+        let Some(api::answer::Detail::PluginCommandOutcome(outcome)) = ran.answer.detail else {
+            panic!("expected a command outcome, got {:?}", ran.answer);
+        };
+        assert_eq!(outcome.exit, 0, "{outcome:?}");
+        outcome
+    };
+    let remote = format!("{far_callsign}@far");
+    let argv = ["watch", "add", "--pane", owner, "--pane", &remote, "--until", "idle"];
+    let added = command(&mut client, argv.into_iter().map(str::to_owned).collect());
+    let id = added.stdout.split_whitespace().next().unwrap();
+    assert!(id.starts_with("w_"), "{added:?}");
+    assert!(added.stdout.contains("closes for good"));
+
+    near.set_agent_state(owner, proto::AgentState::Idle);
+    let show = |client: &mut Api| {
+        let argv = ["watch", "show", id, "--json"].into_iter().map(str::to_owned).collect();
+        let outcome = command(client, argv);
+        serde_json::from_str::<serde_json::Value>(outcome.json.as_deref().unwrap()).unwrap()
+    };
+    assert_eq!(show(&mut client)["state"], "armed");
+
+    far.set_agent_state(watched, proto::AgentState::Idle);
+    let prefix = format!("watch {id} matched");
+    client.event_matching("the watch's message in the caller's inbox", |event| {
+        matches!(&event.event, Some(Event::Logged(logged))
+            if logged.entry.as_ref().and_then(|entry| entry.what.as_ref()).is_some_and(|what|
+                matches!(what, api::entry::What::Post(post) if post.body.starts_with(&prefix)
+                    && post.via_plugin.as_deref() == Some("watch"))))
+    });
+    assert_eq!(show(&mut client)["state"], "done");
+}
+
 /// The card's proof, on one machine: a client of the near daemon sees the far daemon's pane,
 /// with the far daemon named as its source, types into it and reads the confirmation and what
 /// it printed, makes a pane there, and is answered the same pane when it asks again with the
