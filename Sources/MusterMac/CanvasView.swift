@@ -203,6 +203,9 @@ protocol CanvasBrowser: AnyObject {
   /// A call the page made through `window.muster`, already checked to come from the page this
   /// browser shows. The reply is called once.
   var onBridgeCall: ((CanvasBridgeCall, @escaping CanvasBridgeReply) -> Void)? { get set }
+  /// A script of the page failed, with the revision of the document whose page it is. Already
+  /// checked to come from the page this browser shows or is loading.
+  var onScriptError: ((CanvasScriptError, UInt64) -> Void)? { get set }
   var onWebState: ((CanvasWebState) -> Void)? { get set }
   var onWebNotice: ((CanvasWebNotice) -> Void)? { get set }
   /// Asked about each web navigation of a URL canvas's main frame before it starts.
@@ -239,6 +242,16 @@ final class CanvasView: NSView, PaneContent {
   private let openLink: (URL) -> Void
   private let errorLabel = NSTextField(wrappingLabelWithString: "")
   let strip = CanvasStrip(frame: .zero)
+  let errorBanner = CanvasErrorBanner(frame: .zero)
+  /// What the scripts of the page being loaded or shown have failed with, and the revision of
+  /// its document. Nil for a page whose errors are not collected: anything but an HTML
+  /// document with its scripts on.
+  private var scriptErrors: (revision: UInt64, errors: CanvasScriptErrors)?
+  /// Whether the page `scriptErrors` is about has finished loading, which is when the daemon
+  /// is first told of it.
+  private var reportsScriptErrors = false
+  private var scriptErrorReportIsDue = false
+  private var errorBannerDismissed = false
   private var web = CanvasWebState()
   /// The title the canvas was given, which is empty when it was given none.
   private var documentTitle: String
@@ -276,6 +289,10 @@ final class CanvasView: NSView, PaneContent {
   var sendKey: ((NSEvent) -> Bool)?
   /// Carries out a call this canvas's page made through `window.muster`.
   var onBridgeCall: ((PaneKey, CanvasBridgeCall, @escaping CanvasBridgeReply) -> Void)?
+  /// Tells the canvas's daemon what the scripts of the page drawn for a revision failed with,
+  /// which is what `muster canvas read --json` then prints. Every error so far each time, and
+  /// none at all for a page that loaded clean.
+  var reportScriptErrors: ((PaneKey, UInt64, CanvasScriptErrors) -> Void)?
   /// Sends a step through the core, so that the strip, a chord, the menu and `muster canvas
   /// reload` all arrive the same way. With none set, as in a test, the step is taken here.
   var requestStep: ((CanvasStep) -> Void)?
@@ -318,6 +335,12 @@ final class CanvasView: NSView, PaneContent {
     addSubview(errorLabel)
     strip.isHidden = true
     addSubview(strip)
+    errorBanner.isHidden = true
+    addSubview(errorBanner)
+    errorBanner.onDismiss = { [weak self] in
+      self?.errorBannerDismissed = true
+      self?.showErrorBanner()
+    }
     strip.onStep = { [weak self] step in self?.ask(step) }
     strip.onAddress = { [weak self] typed in self?.go(toTyped: typed) }
     strip.onLeaveField = { [weak self] in self?.focusPage() }
@@ -344,6 +367,10 @@ final class CanvasView: NSView, PaneContent {
       carryOut(self.pane, call, reply)
     }
 
+    browser.onScriptError = { [weak self] error, revision in
+      self?.scriptFailed(error, revision: revision)
+    }
+
     stopObserving = source.observeRevisions(for: pane) { [weak self] revision, reset in
       self?.request(revision, reset: reset)
     }
@@ -361,8 +388,12 @@ final class CanvasView: NSView, PaneContent {
     let stripHeight = strip.isHidden ? 0 : min(strip.height, bounds.height)
     strip.frame = NSRect(
       x: 0, y: bounds.maxY - stripHeight, width: bounds.width, height: stripHeight)
+    // Never beside the strip: that is a URL canvas's, whose page's errors are its site's.
+    let bannerHeight = errorBanner.isHidden ? 0 : min(CanvasErrorBanner.height, bounds.height)
+    errorBanner.frame = NSRect(
+      x: 0, y: bounds.maxY - bannerHeight, width: bounds.width, height: bannerHeight)
     browser.view.frame = NSRect(
-      x: 0, y: 0, width: bounds.width, height: bounds.height - stripHeight)
+      x: 0, y: 0, width: bounds.width, height: bounds.height - stripHeight - bannerHeight)
     errorLabel.frame = bounds.insetBy(dx: min(16, bounds.width / 4), dy: 0)
   }
 
@@ -466,6 +497,7 @@ final class CanvasView: NSView, PaneContent {
     work = nil
     displayed = nil
     onBridgeCall = nil
+    reportScriptErrors = nil
     requestStep = nil
     forward = nil
     browser.tearDown()
@@ -570,6 +602,7 @@ final class CanvasView: NSView, PaneContent {
         released = [:]
       }
       setStrip(shown: showsWeb)
+      collectScriptErrors(of: page)
       try await browser.load(titled, for: pane, generation: generation)
     } catch {
       if isLatest(page.revision, generation: generation) {
@@ -587,6 +620,10 @@ final class CanvasView: NSView, PaneContent {
     }
     // Keep track of what WebKit displayed even if another revision arrived during navigation.
     displayed = (page.revision, page.kind, page.policy)
+    if scriptErrors?.revision == page.revision {
+      reportsScriptErrors = true
+      sendScriptErrors()
+    }
     browser.update(appearance: style, scrollTo: scroll)
     errorLabel.isHidden = true
     browser.view.isHidden = false
@@ -603,6 +640,55 @@ final class CanvasView: NSView, PaneContent {
         "bytes": String(page.html.utf8.count),
         "ms": String(duration.seconds * 1000 + duration.attoseconds / 1_000_000_000_000_000),
       ])
+  }
+
+  /// Starts over for the page about to load: what the last page's scripts did says nothing of
+  /// this one's, and a banner the person dismissed was that page's.
+  private func collectScriptErrors(of page: CanvasPage) {
+    let collected = page.kind == .html && page.policy.scriptsEnabled && page.url == nil
+    scriptErrors = collected ? (page.revision, CanvasScriptErrors()) : nil
+    reportsScriptErrors = false
+    errorBannerDismissed = false
+    showErrorBanner()
+  }
+
+  private func scriptFailed(_ error: CanvasScriptError, revision: UInt64) {
+    guard !closed, var collected = scriptErrors, collected.revision == revision,
+      collected.errors.add(error)
+    else { return }
+    scriptErrors = collected
+    showErrorBanner()
+    guard reportsScriptErrors, !scriptErrorReportIsDue else { return }
+    // A page can fail many times in one turn of its event loop, and each report carries
+    // every error so far, so one report after the burst says all of it.
+    scriptErrorReportIsDue = true
+    Task { @MainActor [weak self] in
+      guard let self else { return }
+      self.scriptErrorReportIsDue = false
+      self.sendScriptErrors()
+    }
+  }
+
+  private func sendScriptErrors() {
+    guard !closed, reportsScriptErrors, let collected = scriptErrors else { return }
+    reportScriptErrors?(pane, collected.revision, collected.errors)
+    // The count alone: what the errors say is the page's own text, and stays out of the log.
+    Core.info(
+      "canvas.script_errors",
+      [
+        "pane": pane.pane, "revision": String(collected.revision),
+        "count": String(collected.errors.errors.count),
+        "truncated": String(collected.errors.truncated),
+      ])
+  }
+
+  private func showErrorBanner() {
+    let errors = scriptErrors?.errors
+    let shown = errors.map { !$0.errors.isEmpty } == true && !errorBannerDismissed
+    if shown, let errors { errorBanner.show(errors) }
+    guard errorBanner.isHidden == shown else { return }
+    errorBanner.isHidden = !shown
+    needsLayout = true
   }
 
   private func isLatest(_ revision: UInt64, generation: UInt64) -> Bool {
@@ -869,6 +955,9 @@ final class CanvasView: NSView, PaneContent {
       window.makeFirstResponder(self)
     }
     browser.view.isHidden = true
+    scriptErrors = nil
+    reportsScriptErrors = false
+    showErrorBanner()
     // A hidden page is one being replaced or one that failed. Its scripts must not keep running
     // while its replacement is fetched, or at all if that fetch fails: the replacement may be the
     // same document under a stricter `canvas_policy`.

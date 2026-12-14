@@ -486,6 +486,10 @@ pub(crate) fn serve(
             Some(Service::Session(proto::SessionRequest {
                 request: Some(session_request::Request::PostFromCanvas(asked)),
             })) => Handled::Reply(messages::post_from_canvas(shared, &asked)),
+            // Outside the session's lock too: it holds it only to find the canvas.
+            Some(Service::Session(proto::SessionRequest {
+                request: Some(session_request::Request::ReportCanvasScriptErrors(asked)),
+            })) => Handled::Reply(crate::canvas::report_script_errors(shared, asked)),
             Some(Service::Session(proto::SessionRequest {
                 request: Some(session_request::Request::ReconnectMachineLink(asked)),
             })) => {

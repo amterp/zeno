@@ -7,7 +7,7 @@ use muster_core::telemetry::event::{ErrorCode, Subsystem};
 use muster_daemon_proto as proto;
 use proto::{answer::Detail, pane_request};
 
-use super::{Document, Stage, WriteError, validate};
+use super::{Canvas, Document, Stage, WriteError, validate};
 use crate::api::Cause;
 use crate::clock;
 use crate::session::{Reply, Session, Shared};
@@ -58,13 +58,13 @@ pub(crate) fn serve(
             answer(create(shared, asked, cause, |_, answer| answer));
         }
         pane_request::Request::WriteCanvas(write) => {
-            access(shared, &write.pane, answer, |serial, recovering| {
+            access(shared, &write.pane, answer, |serial, _, recovering| {
                 written(shared, &write.pane, serial, recovering, write.document, cause)
             });
         }
         pane_request::Request::ReadCanvas(read) => {
-            access(shared, &read.pane, answer, |serial, recovering| {
-                read_back(shared, &read.pane, serial, recovering)
+            access(shared, &read.pane, answer, |serial, canvas, recovering| {
+                read_back(shared, &read.pane, serial, canvas, recovering)
             });
         }
         _ => unreachable!("only the canvas requests are served here"),
@@ -103,7 +103,7 @@ fn access(
     shared: &Shared,
     name: &str,
     answer: impl FnOnce(Answer),
-    run: impl FnOnce(u64, &mut bool) -> Answer,
+    run: impl FnOnce(u64, &Canvas, &mut bool) -> Answer,
 ) {
     let target = shared.lock().canvas_target(name);
     let (serial, canvas) = match target {
@@ -121,7 +121,7 @@ fn access(
     };
     let current = shared.lock().canvas_target(name);
     let reply = match current {
-        Ok((held, _)) if held == serial => run(serial, &mut recovering),
+        Ok((held, _)) if held == serial => run(serial, &canvas, &mut recovering),
         Ok(_) => Err(Failure::request(Reply::not_there(format!(
             "canvas {name} closed while the request waited"
         )))),
@@ -130,11 +130,18 @@ fn access(
     answer(reply);
 }
 
-fn read_back(shared: &Shared, name: &str, serial: u64, recovering: &mut bool) -> Answer {
+fn read_back(
+    shared: &Shared,
+    name: &str,
+    serial: u64,
+    canvas: &Canvas,
+    recovering: &mut bool,
+) -> Answer {
     let document = read_document(shared, name, serial, recovering, None)?;
     Ok(Reply {
         detail: Some(Box::new(Detail::CanvasRead(proto::CanvasRead {
             revision: document.revision,
+            script_errors: canvas.script_errors(document.revision),
             document: Some(document.content),
         }))),
         ..Reply::done()

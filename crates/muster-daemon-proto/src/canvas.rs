@@ -1,6 +1,12 @@
-use muster_core::canvas::{CanvasDocument, CanvasDocumentKind, CanvasKind};
+use muster_core::canvas::{
+    CanvasDocument, CanvasDocumentKind, CanvasKind, ScriptError, ScriptErrorKind, ScriptErrors,
+};
 
-use crate::{CanvasDocument as WireDocument, CanvasKind as WireKind};
+use crate::canvas_script_error::Kind as WireErrorKind;
+use crate::{
+    CanvasDocument as WireDocument, CanvasKind as WireKind, CanvasScriptError as WireError,
+    CanvasScriptErrors as WireErrors,
+};
 
 pub fn kind(kind: WireKind) -> CanvasKind {
     match kind {
@@ -30,4 +36,52 @@ pub fn decode(document: WireDocument) -> Result<CanvasDocument, String> {
         document.title,
         &document.image_type,
     )
+}
+
+pub fn encode_script_errors(errors: ScriptErrors) -> WireErrors {
+    let errors = errors.held();
+    WireErrors {
+        errors: errors
+            .errors
+            .into_iter()
+            .map(|error| WireError {
+                kind: match error.kind {
+                    ScriptErrorKind::Parse => WireErrorKind::Parse,
+                    ScriptErrorKind::Exception => WireErrorKind::Exception,
+                    ScriptErrorKind::Rejection => WireErrorKind::Rejection,
+                }
+                .into(),
+                message: error.message,
+                line: error.line,
+                column: error.column,
+                source: error.source,
+            })
+            .collect(),
+        truncated: errors.truncated,
+    }
+}
+
+/// What `errors` says, within what is kept of a page's. An error of a kind this build does not
+/// know is left out.
+pub fn decode_script_errors(errors: WireErrors) -> ScriptErrors {
+    let known = errors
+        .errors
+        .into_iter()
+        .filter_map(|error| {
+            let kind = match error.kind() {
+                WireErrorKind::Unspecified => return None,
+                WireErrorKind::Parse => ScriptErrorKind::Parse,
+                WireErrorKind::Exception => ScriptErrorKind::Exception,
+                WireErrorKind::Rejection => ScriptErrorKind::Rejection,
+            };
+            Some(ScriptError {
+                kind,
+                message: error.message,
+                line: error.line,
+                column: error.column,
+                source: error.source,
+            })
+        })
+        .collect();
+    ScriptErrors { errors: known, truncated: errors.truncated }.held()
 }

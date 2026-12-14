@@ -96,7 +96,7 @@ fn a_canvas_is_announced_before_its_split_and_writes_publish_the_revision() {
     assert_eq!((canvas.revision, canvas.title.as_str(), canvas.bytes), (1, "Plan", 5));
     assert_eq!(
         read(&mut control, "paper"),
-        proto::CanvasRead { revision: 1, document: Some(first) }
+        proto::CanvasRead { revision: 1, document: Some(first), script_errors: None }
     );
     let next = markdown("Revised", "Next");
     let written = expect(&mut control, writing("paper", next.clone()), Outcome::Done);
@@ -108,7 +108,7 @@ fn a_canvas_is_announced_before_its_split_and_writes_publish_the_revision() {
     }));
     assert_eq!(
         read(&mut control, "paper"),
-        proto::CanvasRead { revision: 2, document: Some(next) }
+        proto::CanvasRead { revision: 2, document: Some(next), script_errors: None }
     );
 }
 
@@ -196,7 +196,11 @@ fn a_write_with_unknown_durability_publishes_the_revision_it_reads_back() {
     }));
     assert_eq!(
         read(&mut control, "paper"),
-        proto::CanvasRead { revision: 2, document: Some(markdown("second", "new")) }
+        proto::CanvasRead {
+            revision: 2,
+            document: Some(markdown("second", "new")),
+            script_errors: None
+        }
     );
 }
 
@@ -338,7 +342,7 @@ fn a_mixed_tab_restores_the_latest_canvas_and_reopens_it_in_place() {
     assert!(after_record.quiet);
     assert_eq!(
         read(&mut control, "paper"),
-        proto::CanvasRead { revision: 2, document: Some(latest.clone()) }
+        proto::CanvasRead { revision: 2, document: Some(latest.clone()), script_errors: None }
     );
 
     close(&mut control, "paper");
@@ -355,7 +359,7 @@ fn a_mixed_tab_restores_the_latest_canvas_and_reopens_it_in_place() {
     assert_eq!(snapshot(&mut control).tabs, before.tabs);
     assert_eq!(
         read(&mut control, "paper"),
-        proto::CanvasRead { revision: 2, document: Some(latest) }
+        proto::CanvasRead { revision: 2, document: Some(latest), script_errors: None }
     );
 }
 
@@ -388,7 +392,10 @@ fn a_url_canvas_keeps_its_url_through_a_restart_and_a_reopen() {
         Some(proto::CanvasKind::Url)
     );
     expect(&mut control, writing("web", url("file:///etc/hosts")), Outcome::Refused);
-    assert_eq!(read(&mut control, "web"), proto::CanvasRead { revision: 1, document: Some(first) });
+    assert_eq!(
+        read(&mut control, "web"),
+        proto::CanvasRead { revision: 1, document: Some(first), script_errors: None }
+    );
     let latest = url("http://localhost:3000/app?tab=2#top");
     expect(&mut control, writing("web", latest.clone()), Outcome::Done);
     let callsign = record(&snapshot(&mut control), "web").callsign.clone().unwrap();
@@ -401,7 +408,7 @@ fn a_url_canvas_keeps_its_url_through_a_restart_and_a_reopen() {
         record(&after, "web").canvas().map(proto::Canvas::kind),
         Some(proto::CanvasKind::Url)
     );
-    let kept = proto::CanvasRead { revision: 2, document: Some(latest) };
+    let kept = proto::CanvasRead { revision: 2, document: Some(latest), script_errors: None };
     assert_eq!(read(&mut control, "web"), kept);
 
     close(&mut control, "web");
@@ -741,7 +748,7 @@ fn a_mixed_handoff_waits_for_the_canvas_write_and_keeps_the_terminal_process() {
     );
     assert_eq!(
         read(&mut control, "paper"),
-        proto::CanvasRead { revision: 2, document: Some(latest) }
+        proto::CanvasRead { revision: 2, document: Some(latest), script_errors: None }
     );
     assert_eq!(shell_pid(&daemon, "shell-after"), old_shell);
     assert!(file(&daemon, "paper").is_file());
@@ -1147,4 +1154,103 @@ fn the_api_says_a_post_is_a_canvass() {
     let logged = program.event_matching("the canvas's post", |event| post_of(event).is_some());
     let post = post_of(&logged).unwrap();
     assert_eq!((post.author.as_str(), post.author_kind()), ("form", api::AuthorKind::Canvas));
+}
+
+fn script_error(message: &str, line: u32) -> proto::CanvasScriptError {
+    proto::CanvasScriptError {
+        kind: proto::canvas_script_error::Kind::Exception.into(),
+        message: message.into(),
+        line,
+        column: 3,
+        source: String::new(),
+    }
+}
+
+fn reporting(
+    pane: &str,
+    revision: u64,
+    errors: Vec<proto::CanvasScriptError>,
+) -> proto::request::Service {
+    session(session_request::Request::ReportCanvasScriptErrors(proto::ReportCanvasScriptErrors {
+        pane: pane.into(),
+        revision,
+        script_errors: Some(proto::CanvasScriptErrors { errors, truncated: false }),
+    }))
+}
+
+/// A report is what `read` says of the page until the document changes: the next revision's
+/// page has not been drawn, so nothing is known of it, and a report that arrives late for the
+/// old one says nothing about the new.
+#[test]
+fn a_pages_script_errors_are_read_back_until_its_document_is_replaced() {
+    let daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    open_for(&mut control, "form", Some("p1"), html("<script>let = ;</script>"));
+    assert_eq!(read(&mut control, "form").script_errors, None, "no window has drawn it");
+
+    expect(&mut control, reporting("form", 1, Vec::new()), Outcome::Done);
+    let clean = proto::CanvasScriptErrors::default();
+    assert_eq!(read(&mut control, "form").script_errors, Some(clean), "it loaded with none");
+
+    let parse = proto::CanvasScriptError {
+        kind: proto::canvas_script_error::Kind::Parse.into(),
+        message: "SyntaxError: Unexpected token '='".into(),
+        line: 1,
+        column: 13,
+        source: String::new(),
+    };
+    let both = vec![parse, script_error("ReferenceError: x", 4)];
+    expect(&mut control, reporting("form", 1, both.clone()), Outcome::Done);
+    let reported = proto::CanvasScriptErrors { errors: both, truncated: false };
+    assert_eq!(read(&mut control, "form").script_errors, Some(reported.clone()));
+
+    expect(&mut control, reporting("form", 2, vec![script_error("early", 1)]), Outcome::Done);
+    assert_eq!(read(&mut control, "form").script_errors, Some(reported), "revision 2 is not it");
+
+    expect(&mut control, writing("form", html("<script>let a = 1;</script>")), Outcome::Done);
+    assert_eq!(read(&mut control, "form").script_errors, None, "the new page is not drawn yet");
+    expect(&mut control, reporting("form", 1, vec![script_error("late", 1)]), Outcome::Done);
+    assert_eq!(read(&mut control, "form").script_errors, None, "the old page is gone");
+}
+
+/// The errors are a page's own words, so the daemon holds them to a size whatever sent them.
+#[test]
+fn a_pages_script_errors_are_cut_to_what_the_daemon_keeps() {
+    let daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    open_for(&mut control, "form", Some("p1"), html("<p>hi</p>"));
+
+    let long = proto::CanvasScriptError {
+        message: "é".repeat(600),
+        source: format!("https://example.com/{}", "a".repeat(3000)),
+        ..script_error("", 1)
+    };
+    let unknown = proto::CanvasScriptError { kind: 0, ..script_error("no kind", 1) };
+    let mut many = vec![long, unknown, script_error("again", 2), script_error("again", 2)];
+    many.extend((0..30).map(|at| script_error("one of many", 10 + at)));
+    expect(&mut control, reporting("form", 1, many), Outcome::Done);
+
+    let kept = read(&mut control, "form").script_errors.expect("the report was kept");
+    assert_eq!(kept.errors.len(), 20);
+    assert!(kept.truncated);
+    assert_eq!(kept.errors[0].message, "é".repeat(512), "1024 bytes, at a character's edge");
+    assert_eq!(kept.errors[0].source.len(), 2048);
+    assert_eq!(kept.errors[1], script_error("again", 2), "the one with no kind is left out");
+    assert_eq!(kept.errors[2], script_error("one of many", 10), "a repeat is kept once");
+}
+
+#[test]
+fn only_an_html_canvas_takes_a_report_of_script_errors() {
+    let daemon = Daemon::start_detecting();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    open(&mut control, "notes", "# Plan");
+
+    let markdown = expect(&mut control, reporting("notes", 1, Vec::new()), Outcome::Refused);
+    assert_eq!(markdown.answer.reason, "pane notes is not an HTML canvas");
+    expect(&mut control, reporting("p1", 1, Vec::new()), Outcome::Refused);
+    expect(&mut control, reporting("gone", 1, Vec::new()), Outcome::NotThere);
+    assert_eq!(read(&mut control, "notes").script_errors, None);
 }

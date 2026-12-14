@@ -443,6 +443,60 @@ fn canvas_info(info: &muster_core::canvas::CanvasInfo) -> proto::CanvasInfo {
     }
 }
 
+pub(crate) fn script_errors(
+    errors: muster_core::canvas::ScriptErrors,
+) -> proto::CanvasScriptErrors {
+    use muster_core::canvas::ScriptErrorKind;
+    use proto::canvas_script_error::Kind;
+    proto::CanvasScriptErrors {
+        errors: errors
+            .errors
+            .into_iter()
+            .map(|error| proto::CanvasScriptError {
+                kind: match error.kind {
+                    ScriptErrorKind::Parse => Kind::Parse,
+                    ScriptErrorKind::Exception => Kind::Exception,
+                    ScriptErrorKind::Rejection => Kind::Rejection,
+                }
+                .into(),
+                message: error.message,
+                line: error.line,
+                column: error.column,
+                source: error.source,
+            })
+            .collect(),
+        truncated: errors.truncated,
+    }
+}
+
+/// What a shell reported, within what is kept of a page's. An error with no kind is left out.
+pub(crate) fn reported_script_errors(
+    errors: proto::CanvasScriptErrors,
+) -> muster_core::canvas::ScriptErrors {
+    use muster_core::canvas::{ScriptError, ScriptErrorKind, ScriptErrors};
+    use proto::canvas_script_error::Kind;
+    let known = errors
+        .errors
+        .into_iter()
+        .filter_map(|error| {
+            let kind = match error.kind() {
+                Kind::Unspecified => return None,
+                Kind::Parse => ScriptErrorKind::Parse,
+                Kind::Exception => ScriptErrorKind::Exception,
+                Kind::Rejection => ScriptErrorKind::Rejection,
+            };
+            Some(ScriptError {
+                kind,
+                message: error.message,
+                line: error.line,
+                column: error.column,
+                source: error.source,
+            })
+        })
+        .collect();
+    ScriptErrors { errors: known, truncated: errors.truncated }.held()
+}
+
 pub(crate) fn canvas_kind(kind: muster_core::canvas::CanvasKind) -> proto::CanvasKind {
     use muster_core::canvas::CanvasKind;
     match kind {

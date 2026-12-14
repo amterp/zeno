@@ -852,14 +852,12 @@ impl Session {
                 S::SetPersistScrollback(set) => self.set_persist_scrollback(set.persist),
                 S::SetTelemetry(set) => self.set_telemetry(set),
                 S::SetHumanName(set) => self.set_human_name(set.name),
-                S::SetCallsignsElsewhere(set) => {
-                    self.callsigns_elsewhere = set.callsigns;
-                    Reply::done()
-                }
+                S::SetCallsignsElsewhere(set) => self.set_callsigns_elsewhere(set.callsigns),
                 S::SetMachineLinks(_)
                 | S::GetMachineLink(_)
                 | S::ListMachineLinks(_)
                 | S::PostFromCanvas(_)
+                | S::ReportCanvasScriptErrors(_)
                 | S::ReconnectMachineLink(_)
                 | S::StopLinkedDaemon(_)
                 | S::Forward(_)

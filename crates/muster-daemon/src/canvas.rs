@@ -19,7 +19,9 @@ use crate::clock;
 use crate::persist::{self, Loaded, State};
 
 mod requests;
+mod script_errors;
 pub(crate) use requests::{Answer, Failure, FailureKind, create, serve};
+pub(crate) use script_errors::report as report_script_errors;
 
 use muster_core::canvas::{CanvasImageType, MAX_BODY, validate_title};
 const MAX_HEADER: usize = proto::connection::LARGEST_MESSAGE as usize;
@@ -44,6 +46,8 @@ struct References {
 #[derive(Debug, Default)]
 pub(crate) struct Canvas {
     recovering: Mutex<bool>,
+    /// The newest report of the page's script errors, with the revision it is about.
+    script_errors: Mutex<Option<(u64, proto::CanvasScriptErrors)>>,
 }
 
 #[derive(Debug)]
@@ -55,6 +59,18 @@ pub(crate) struct Document {
 impl Canvas {
     pub(crate) fn recovering(&self) -> bool {
         *poison::lock(&self.recovering, "daemon.canvas")
+    }
+
+    pub(crate) fn report_script_errors(&self, revision: u64, errors: proto::CanvasScriptErrors) {
+        *poison::lock(&self.script_errors, "daemon.canvas") = Some((revision, errors));
+    }
+
+    /// What was reported of `revision`'s page, and nothing of any other revision's.
+    pub(crate) fn script_errors(&self, revision: u64) -> Option<proto::CanvasScriptErrors> {
+        poison::lock(&self.script_errors, "daemon.canvas")
+            .as_ref()
+            .filter(|(reported, _)| *reported == revision)
+            .map(|(_, errors)| errors.clone())
     }
 }
 

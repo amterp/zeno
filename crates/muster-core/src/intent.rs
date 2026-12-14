@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use crate::canvas::{CanvasDocument, CanvasRead};
+use crate::canvas::{CanvasDocument, CanvasRead, ScriptErrors};
 use crate::mirror::backend::{PaneId, TabId};
 use crate::pane_text::{PaneText, Scope};
 
@@ -881,6 +881,17 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
         _delivery: Option<&str>,
     ) -> Result<CanvasPosted, Refusal> {
         Err(Refusal::Declined("this backend does not post for a canvas".to_string()))
+    }
+
+    /// Tells the daemon what went wrong in the scripts of the page drawn for `revision` of the
+    /// HTML canvas `pane`, in place of whatever it was told before.
+    fn report_canvas_script_errors(
+        &self,
+        _pane: &PaneId,
+        _revision: u64,
+        _errors: ScriptErrors,
+    ) -> Result<(), Refusal> {
+        Err(Refusal::Declined("this backend keeps no canvas script errors".to_string()))
     }
 
     /// A pane's screen as its agent detection reads it, as the daemon encoded it

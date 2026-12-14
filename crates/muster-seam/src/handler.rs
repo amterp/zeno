@@ -175,6 +175,14 @@ fn handle(mut request: Request, origin: Origin) -> Response {
              `muster msg post` and run an action with `muster action run`",
         );
     }
+    // A page's errors are whatever its web view saw, and only the window has that web view.
+    if origin == Origin::Socket && matches!(payload, request::Payload::ReportCanvasScriptErrors(_))
+    {
+        return Response::failure(
+            "a canvas page's script errors are reported by the window that draws it. Read them \
+             with `muster canvas read --json`",
+        );
+    }
     // `open_urls` is about programs asking, as it is for `muster open`: it refuses a URL canvas
     // asked for over the command socket and nothing the window sends itself.
     if origin == Origin::Socket && !session::open_urls_allowed() && asks_for_url_canvas(&payload) {
@@ -415,6 +423,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::ReadCanvas(read) => read_canvas(window, &read, from_pane),
         request::Payload::CanvasPage(page) => canvas_page(&page),
         request::Payload::CanvasBridgeCall(call) => canvas_bridge_call(call),
+        request::Payload::ReportCanvasScriptErrors(report) => report_canvas_script_errors(report),
         request::Payload::RemoveFromTab(remove) => {
             answer(session::remove_from_tab(window, &PaneId::new(&remove.pane_id)))
         }
@@ -680,10 +689,12 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
 fn leaves_the_chord_armed(payload: &request::Payload) -> bool {
     muster_proto::only_reads(payload)
         || match payload {
-            // A canvas page's script calling is not the person doing something else.
+            // A canvas page's script calling, or failing, is not the person doing something
+            // else.
             request::Payload::PressNumberedChord(_)
             | request::Payload::KeyUp(_)
-            | request::Payload::CanvasBridgeCall(_) => true,
+            | request::Payload::CanvasBridgeCall(_)
+            | request::Payload::ReportCanvasScriptErrors(_) => true,
             request::Payload::Mouse(mouse) => {
                 mouse.action == "motion" && matches!(mouse.button.as_str(), "none" | "")
             }
@@ -4261,9 +4272,27 @@ fn read_canvas(window: WindowId, read: &proto::ReadCanvas, from: &str) -> Respon
         payload: Some(response::Payload::CanvasRead(proto::CanvasRead {
             revision: read.revision,
             document: Some(original_canvas(read.document)),
+            script_errors: read.script_errors.map(convert::script_errors),
         })),
     });
     placed(read, &target)
+}
+
+fn report_canvas_script_errors(report: proto::ReportCanvasScriptErrors) -> Response {
+    if report.daemon_id.is_empty() || report.pane_id.is_empty() {
+        return Response::failure("a canvas page's script errors need its daemon and pane IDs");
+    }
+    let errors = convert::reported_script_errors(report.script_errors.unwrap_or_default());
+    let reported = session::canvas_errors::report(
+        &DaemonId::new(&report.daemon_id),
+        &PaneId::new(&report.pane_id),
+        report.revision,
+        errors,
+    );
+    match reported {
+        Ok(()) => Response::ok(),
+        Err(refusal) => Response::failure(refusal.detail()),
+    }
 }
 
 /// What a canvas's page asked for through `window.muster`.

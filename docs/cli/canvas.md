@@ -41,7 +41,7 @@ Pass `--pane` with the canvas's callsign when you opened several or are calling 
 `read` writes the original document to stdout. Use `--output FILE` to save any kind of document
 to a local file. A successful export replaces the destination with a private file containing the
 original bytes. For an image, use `--output` or redirect stdout to a file or pipe. `--json` prints the kind, title, and
-revision, plus `image_type` for images. Combine `--output` and `--json` to save the bytes and
+revision, plus `image_type` for images and [`script_errors`](#script-errors) for HTML. Combine `--output` and `--json` to save the bytes and
 print the metadata.
 
 An HTML canvas is an ordinary web page unless `canvas_policy` in `config.toml` says otherwise. It
@@ -72,6 +72,58 @@ command reaches a daemon with no window open, which does not know the setting.
 
 Markdown and image canvases never run scripts and never load from the network, under every
 setting.
+
+## Script errors
+
+`open` and `write` do not wait for the page to load, so they exit 0 for an HTML document whose
+script is broken. After writing one, check with `read --json`:
+
+```sh
+muster canvas write page.html
+muster canvas read --json
+```
+
+```json
+{"kind": "html", "title": "", "revision": 2, "script_errors": [
+  {"kind": "parse", "message": "SyntaxError: Unexpected token '='", "line": 12, "column": 5, "source": ""}
+]}
+```
+
+`script_errors` has three states:
+
+| `script_errors` | Means |
+|---|---|
+| `null` | No window has loaded this revision's page yet, or its scripts are off. Ask again in a moment. |
+| `[]` | The page loaded and no script has failed so far. |
+| a list | What failed, oldest first. |
+
+An error thrown later, by a timer or a click, is added when it happens, so a list can grow
+after you read it. Each error has:
+
+- `kind`: `parse` for a script in the document that did not parse and so never ran,
+  `exception` for an exception nothing caught, or `rejection` for a rejected Promise nothing
+  handled. A script the page added to itself that does not parse is an `exception` whose
+  message starts `SyntaxError`, because the web view reports it the way it reports
+  `JSON.parse` failing.
+- `message`: the web view's message, cut to 1024 bytes. It is `Script error.`, with `line` 0,
+  when the web view withholds the details: for a script loaded from another origin without
+  CORS, and for an exception a built-in such as `JSON.parse` throws when called at a script's
+  top level rather than inside a function.
+- `line` and `column`: where it happened, counted from 1, or 0 when the web view did not say.
+- `source`: empty when `line` is a line of the document as you wrote it, and otherwise the URL
+  of the script file, cut to 2048 bytes. If the document is a fragment with no `<html>`, `<head>`
+  or `<body>`, Muster puts a head before it on line 1, so `column` is off on that line only.
+
+The list holds the first 20 different errors. When there were more, `"script_errors_truncated":
+true` is added. Not listed: an error inside a frame, a script file that failed to load, and
+anything on a URL canvas, whose page is somebody else's site.
+
+The pane shows the same errors to the person: a red line above the page with the count and
+the first message, which they can dismiss and which returns with the next document's errors.
+
+The errors are kept in memory by the daemon that owns the canvas. After a daemon restart
+`script_errors` is `null` until a window draws the page again. Reading them requires daemon
+protocol 1.23 or later.
 
 You can type into an HTML canvas's inputs, textareas and editable regions, but the typing stays
 in the window. `read` returns the document as it was last written, and the next `write` replaces

@@ -438,7 +438,34 @@ fn canvas_metadata(read: &muster_proto::CanvasRead) -> Result<String, Trouble> {
     if document.kind() == muster_proto::CanvasKind::Image {
         metadata["image_type"] = json!(document.image_type);
     }
+    if document.kind() == muster_proto::CanvasKind::Html {
+        // `null` until a window has drawn this revision's page and said how its scripts went.
+        metadata["script_errors"] = json!(
+            read.script_errors
+                .as_ref()
+                .map(|reported| { reported.errors.iter().map(script_error).collect::<Vec<_>>() })
+        );
+        if read.script_errors.as_ref().is_some_and(|reported| reported.truncated) {
+            metadata["script_errors_truncated"] = json!(true);
+        }
+    }
     Ok(metadata.to_string())
+}
+
+fn script_error(error: &muster_proto::CanvasScriptError) -> Value {
+    use muster_proto::canvas_script_error::Kind;
+    json!({
+        "kind": match error.kind() {
+            Kind::Parse => "parse",
+            Kind::Exception => "exception",
+            Kind::Rejection => "rejection",
+            Kind::Unspecified => "unknown",
+        },
+        "message": error.message,
+        "line": error.line,
+        "column": error.column,
+        "source": error.source,
+    })
 }
 
 fn canvas_kind(kind: muster_proto::CanvasKind) -> &'static str {

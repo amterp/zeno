@@ -194,6 +194,7 @@ pub fn names(payload: &request::Payload) -> Option<Names<'_>> {
         Payload::ReadCanvas(read) => pane(&read.pane_id),
         Payload::CanvasPage(page) => pane(&page.pane_id),
         Payload::CanvasBridgeCall(call) => pane(&call.pane_id),
+        Payload::ReportCanvasScriptErrors(report) => pane(&report.pane_id),
         Payload::CanvasNavigate(navigate) => pane(&navigate.pane_id),
         Payload::CanvasForward(forward) => pane(&forward.pane_id),
         Payload::CreateTab(create) => pane(&create.pane_id),

@@ -11,7 +11,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use muster_core::Key;
-use muster_core::canvas::{CanvasDocumentKind, CanvasRead};
+use muster_core::canvas::{CanvasDocumentKind, CanvasRead, ScriptErrors};
 use muster_core::input::{InputEvent, InputSink, NotSent};
 use muster_core::intent::{
     ActionCaller, BackendChannel, BackendIntent, CanvasPosted, CompactionGuards, Directory,
@@ -958,7 +958,30 @@ impl BackendChannel for DaemonBackend {
         Ok(CanvasRead {
             revision: read.revision,
             document: proto::canvas::decode(document).map_err(Refusal::Declined)?,
+            script_errors: read.script_errors.map(proto::canvas::decode_script_errors),
         })
+    }
+
+    fn report_canvas_script_errors(
+        &self,
+        pane: &PaneId,
+        revision: u64,
+        errors: ScriptErrors,
+    ) -> Result<(), Refusal> {
+        self.speaks_since(
+            proto::version::CANVAS_SCRIPT_ERRORS,
+            "keep a canvas page's script errors",
+        )?;
+        self.ask(Service::Session(proto::SessionRequest {
+            request: Some(session_request::Request::ReportCanvasScriptErrors(
+                proto::ReportCanvasScriptErrors {
+                    pane: pane.to_string(),
+                    revision,
+                    script_errors: Some(proto::canvas::encode_script_errors(errors)),
+                },
+            )),
+        }))?;
+        Ok(())
     }
 
     fn post_from_canvas(

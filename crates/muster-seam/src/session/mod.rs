@@ -61,6 +61,7 @@ use attention::{
 };
 mod bridges;
 pub(crate) mod canvas_bridge;
+pub(crate) mod canvas_errors;
 pub(crate) mod canvas_navigation;
 pub(crate) mod conversation;
 mod intents;

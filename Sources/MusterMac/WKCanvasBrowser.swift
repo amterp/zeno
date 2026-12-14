@@ -146,6 +146,20 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     }
   }
 
+  private final class ScriptErrorHandler: NSObject, WKScriptMessageHandler {
+    weak var browser: WKCanvasBrowser?
+
+    init(browser: WKCanvasBrowser) {
+      self.browser = browser
+    }
+
+    func userContentController(
+      _ controller: WKUserContentController, didReceive message: WKScriptMessage
+    ) {
+      browser?.receive(scriptError: message)
+    }
+  }
+
   /// Takes what a page sends through `window.muster` and answers it, which settles the
   /// Promise the page holds.
   private final class BridgeHandler: NSObject, WKScriptMessageHandlerWithReply {
@@ -205,6 +219,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   var onBlockedNavigation: ((URL?) -> Void)?
   var onContentLost: ((CanvasDocumentVersion) -> Void)?
   var onBridgeCall: ((CanvasBridgeCall, @escaping CanvasBridgeReply) -> Void)?
+  var onScriptError: ((CanvasScriptError, UInt64) -> Void)?
   var onWebState: ((CanvasWebState) -> Void)?
   var onWebNotice: ((CanvasWebNotice) -> Void)?
   var redirect: ((URL) -> CanvasRedirect)?
@@ -224,6 +239,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
 
   private static let linkMessage = "musterCanvasLink"
   static let bridgeMessage = "musterCanvasBridge"
+  private static let scriptErrorMessage = "musterCanvasScriptError"
   static let largestPostBytes = 1024 * 1024
   static let largestArgsBytes = 64 * 1024
   nonisolated static let scheme = "muster-canvas"
@@ -283,6 +299,10 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     if !policy.allowNavigation {
       if let rules { controller.add(rules) }
       controller.add(LinkHandler(browser: self), contentWorld: world, name: Self.linkMessage)
+      // In Muster's own world, which the page's scripts cannot reach: a page says what went
+      // wrong by failing, and has no way to call this itself.
+      controller.add(
+        ScriptErrorHandler(browser: self), contentWorld: world, name: Self.scriptErrorMessage)
       // In the page's own world, since the page is what calls it. Every frame of the page can
       // reach a handler there, so each message is checked for where it came from.
       if policy.bridgeEnabled {
@@ -428,6 +448,14 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
           source: try Self.bridgeScript(token: document.token, pane: pane, page: page),
           injectionTime: .atDocumentStart, forMainFrameOnly: true, in: .page))
     }
+    // Only for a document somebody wrote as a page: Muster builds a Markdown or image page
+    // itself, and nothing in one runs.
+    if page.kind == .html, page.policy.scriptsEnabled {
+      controller.addUserScript(
+        WKUserScript(
+          source: Self.scriptErrorScript, injectionTime: .atDocumentStart,
+          forMainFrameOnly: true, in: world))
+    }
     self.pane = pane
     displayed = nil
     try await withCheckedThrowingContinuation {
@@ -551,6 +579,72 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       visualViewport.addEventListener("\(reopenedSignal)", listen);
       """
   }
+
+  /// What tells the shell of a script that failed in the page: one that did not parse, an
+  /// exception nothing caught, and a rejected Promise nothing handled. It runs in Muster's own
+  /// world after `documentScript`, whose token it sends, and only in the main frame: a frame is
+  /// a document of its own.
+  ///
+  /// An `error` event a script made itself is not a failure and is left alone. WebKit does not
+  /// mark its own `unhandledrejection` events as trusted, so those cannot be told from a
+  /// script's, and all are taken: a page that wants a failure reported can cause one anyway.
+  ///
+  /// A script in the document that did not parse arrives as a `SyntaxError` with no stack,
+  /// since nothing ran. One thrown by `JSON.parse` or `eval` has the stack of what called it.
+  /// So does a script the page added itself that did not parse, which is therefore reported as
+  /// an exception.
+  private static let scriptErrorScript = """
+    (() => {
+      const here = location.href.split("#")[0];
+
+      function send(kind, message, line, column, source) {
+        const from = typeof source === "string" && source.split("#")[0] !== here ? source : "";
+        try {
+          window.webkit.messageHandlers.\(scriptErrorMessage).postMessage({
+            token: globalThis.musterCanvasDocument,
+            kind,
+            message: String(message).slice(0, 4096),
+            line: Number.isInteger(line) && line > 0 ? line : 0,
+            column: Number.isInteger(column) && column > 0 ? column : 0,
+            source: from.slice(0, 4096),
+          });
+        } catch {}
+      }
+
+      function failed(event) {
+        if (!event.isTrusted || event.target !== window) return;
+        const error = event.error;
+        const parse = error?.name === "SyntaxError" && !error.stack;
+        send(parse ? "parse" : "exception", event.message, event.lineno, event.colno,
+          event.filename);
+      }
+
+      function described(reason) {
+        try {
+          if (typeof reason?.message === "string") {
+            return (typeof reason.name === "string" ? reason.name + ": " : "") + reason.message;
+          }
+          return String(reason);
+        } catch {
+          return "a rejection whose reason could not be read";
+        }
+      }
+
+      function rejected(event) {
+        const reason = event.reason;
+        send("rejection", described(reason), reason?.line, reason?.column, reason?.sourceURL);
+      }
+
+      // Adding a listener that is already there adds nothing, so this is safe to run again.
+      function listen() {
+        window.addEventListener("error", failed);
+        window.addEventListener("unhandledrejection", rejected);
+      }
+
+      listen();
+      visualViewport.addEventListener("\(reopenedSignal)", listen);
+    })();
+    """
 
   /// What gives a page `window.muster`, before its own scripts run. The object and everything
   /// in it is frozen and the property cannot be redefined, so a script the page loads from
@@ -695,6 +789,48 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     default:
       return refuse("window.muster has post and action")
     }
+  }
+
+  /// A script error as it is kept, if the message saying so counts: only from the main frame of
+  /// this browser's own web view, at the origin of the pane it shows, holding the token of the
+  /// document shown now. What it says is a page's own words, so each string is cut to what is
+  /// kept of one.
+  static func admitScriptError(
+    _ body: Any, from sender: BridgeSender, pane: PaneKey?, token: String?
+  )
+    -> CanvasScriptError?
+  {
+    guard sender.isThisWebView, sender.isMainFrame, let pane, sender.scheme == scheme,
+      sender.host == pane.pane, let body = body as? [String: Any], let token,
+      body["token"] as? String == token,
+      let kind = (body["kind"] as? String).flatMap(CanvasScriptError.Kind.init(rawValue:)),
+      let message = body["message"] as? String
+    else { return nil }
+    func position(_ name: String) -> UInt32 {
+      (body[name] as? NSNumber).flatMap { UInt32(exactly: $0.int64Value) } ?? 0
+    }
+    return CanvasScriptError(
+      kind: kind,
+      message: CanvasScriptErrors.cut(message, toBytes: CanvasScriptErrors.mostMessageBytes),
+      line: position("line"), column: position("column"),
+      source: CanvasScriptErrors.cut(
+        body["source"] as? String ?? "", toBytes: CanvasScriptErrors.mostSourceBytes))
+  }
+
+  private func receive(scriptError message: WKScriptMessage) {
+    // A page's scripts run while its load is still pending, so that document counts.
+    guard message.name == Self.scriptErrorMessage, let document = pending?.document ?? displayed
+    else { return }
+    let origin = message.frameInfo.securityOrigin
+    let sender = BridgeSender(
+      isMainFrame: message.frameInfo.isMainFrame,
+      isThisWebView: webView != nil && message.webView === webView,
+      scheme: origin.protocol, host: origin.host)
+    guard
+      let error = Self.admitScriptError(
+        message.body, from: sender, pane: pane, token: document.token)
+    else { return }
+    onScriptError?(error, document.version.revision)
   }
 
   private func receive(
@@ -1109,6 +1245,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     onBlockedNavigation = nil
     onContentLost = nil
     onBridgeCall = nil
+    onScriptError = nil
     onWebState = nil
     onWebNotice = nil
     redirect = nil
@@ -1127,6 +1264,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     self.webView = nil
     let controller = webView.configuration.userContentController
     controller.removeScriptMessageHandler(forName: Self.linkMessage, contentWorld: world)
+    controller.removeScriptMessageHandler(forName: Self.scriptErrorMessage, contentWorld: world)
     controller.removeScriptMessageHandler(forName: Self.bridgeMessage, contentWorld: .page)
     webView.navigationDelegate = nil
     webView.uiDelegate = nil

@@ -1635,6 +1635,35 @@ fn roster_canvas_kind(kind: daemon_proto::CanvasKind) -> i32 {
     }
 }
 
+/// The daemon's report as the window would have answered with it. The daemon has already cut
+/// it to what is kept of a page's.
+fn roster_script_errors(
+    reported: daemon_proto::CanvasScriptErrors,
+) -> muster_proto::CanvasScriptErrors {
+    use daemon_proto::canvas_script_error::Kind as Daemon;
+    use muster_proto::canvas_script_error::Kind;
+    muster_proto::CanvasScriptErrors {
+        errors: reported
+            .errors
+            .into_iter()
+            .map(|error| muster_proto::CanvasScriptError {
+                kind: match error.kind() {
+                    Daemon::Parse => Kind::Parse,
+                    Daemon::Exception => Kind::Exception,
+                    Daemon::Rejection => Kind::Rejection,
+                    Daemon::Unspecified => Kind::Unspecified,
+                }
+                .into(),
+                message: error.message,
+                line: error.line,
+                column: error.column,
+                source: error.source,
+            })
+            .collect(),
+        truncated: reported.truncated,
+    }
+}
+
 fn read_canvas(socket: &Path, pane: String) -> Result<Response, Trouble> {
     use daemon_proto::{answer::Detail, pane_request};
     let read = pane_request::ReadCanvas { pane };
@@ -1661,6 +1690,7 @@ fn read_canvas(socket: &Path, pane: String) -> Result<Response, Trouble> {
                 title: document.title,
                 image_type: document.image_type,
             }),
+            script_errors: read.script_errors.map(roster_script_errors),
         })),
     })
 }

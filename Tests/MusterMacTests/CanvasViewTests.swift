@@ -16,6 +16,28 @@ private func page(_ revision: UInt64, kind: CanvasPage.Kind = .markdown) -> Canv
     policy: canvasPolicy)
 }
 
+private func scriptedPage(_ revision: UInt64) -> CanvasPage {
+  CanvasPage(
+    revision: revision, kind: .html, title: "Page \(revision)", html: "<script></script>",
+    policy: CanvasPolicy(
+      loadSchemes: ["data", "blob", "about"], scriptsEnabled: true,
+      externalLinkSchemes: ["http", "https", "mailto"], lockdownMode: true))
+}
+
+/// What a canvas told its daemon of one page's scripts.
+private struct ScriptErrorReport: Equatable {
+  var revision: UInt64
+  var errors: [CanvasScriptError]
+  var more = false
+}
+
+/// Lets what is already queued on the main actor run, for checking that nothing more follows.
+@MainActor
+private func settle() async {
+  for _ in 0..<5 { await Task.yield() }
+  try? await Task.sleep(for: .milliseconds(20))
+}
+
 private let webPolicy = CanvasPolicy(
   loadSchemes: [], scriptsEnabled: true, externalLinkSchemes: ["http", "https", "mailto"],
   allowNetwork: true, allowNavigation: true, persistentStore: true)
@@ -254,6 +276,128 @@ struct CanvasViewTests {
     #expect(carried.all == [canvasPane])
     let closed = CanvasBridgeAnswer.refused("this canvas has closed")
     #expect(heard.all == [closed, .ran(text: "hello", json: nil), closed])
+  }
+
+  @Test("a page's script errors are reported once it has loaded, and again as they happen")
+  func reportsScriptErrors() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser)
+    let reports = Heard<ScriptErrorReport>()
+    canvas.reportScriptErrors = { pane, revision, errors in
+      #expect(pane == canvasPane)
+      reports.all.append(.init(revision: revision, errors: errors.errors, more: errors.truncated))
+    }
+    let failed = try #require(browser.onScriptError)
+    let parse = CanvasScriptError(kind: .parse, message: "SyntaxError: Unexpected token '='")
+    let thrown = CanvasScriptError(kind: .exception, message: "TypeError: thrown", line: 7)
+
+    // A script that does not parse fails while the page is still loading. Nothing is said of
+    // a page until it has loaded, and then all of it at once.
+    browser.holdNavigation = true
+    await until("the first page request") { source.requested == [1] }
+    try source.answer(1, with: scriptedPage(1))
+    await until("the page to be loading") { browser.isLoading }
+    failed(parse, 1)
+    #expect(reports.all.isEmpty)
+    try browser.finishNavigation()
+    await until("the loaded page's report") { !reports.all.isEmpty }
+    #expect(reports.all == [.init(revision: 1, errors: [parse])])
+
+    // A burst is one report, a repeat is not another error, and neither is one from a page
+    // that is no longer the one shown.
+    failed(thrown, 1)
+    failed(thrown, 1)
+    failed(parse, 1)
+    failed(CanvasScriptError(kind: .exception, message: "from the page before"), 0)
+    await until("the burst's report") { reports.all.count == 2 }
+    await settle()
+    #expect(reports.all.last == .init(revision: 1, errors: [parse, thrown]))
+    #expect(reports.all.count == 2)
+
+    // A page that loads clean says so, which is how a reader tells it from one not yet drawn.
+    source.notify(2)
+    await until("the second page request") { source.requested == [1, 2] }
+    try source.answer(2, with: scriptedPage(2))
+    await until("the clean page's report") { reports.all.count == 3 }
+    #expect(reports.all.last == .init(revision: 2, errors: []))
+
+    // Twenty are kept, and one more report says there were more.
+    for line in 1...25 {
+      failed(CanvasScriptError(kind: .exception, message: "one of many", line: UInt32(line)), 2)
+    }
+    await until("the report of many") { reports.all.count == 4 }
+    await settle()
+    #expect(reports.all.count == 4)
+    #expect(reports.all.last?.errors.count == 20)
+    #expect(reports.all.last?.more == true)
+
+    // A Markdown page is Muster's own, and nothing is collected or said of it.
+    source.notify(3)
+    await until("the third page request") { source.requested == [1, 2, 3] }
+    try source.answer(3, with: page(3))
+    await until("the Markdown page") { browser.loads.count == 3 }
+    failed(thrown, 3)
+    await settle()
+    #expect(reports.all.count == 4)
+    #expect(canvas.errorBanner.isHidden)
+  }
+
+  @Test("a banner over the page counts its script errors until dismissed or the page changes")
+  func showsScriptErrorsInABanner() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser)
+    canvas.frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+    let failed = try #require(browser.onScriptError)
+    let banner = canvas.errorBanner
+    await until("the first page request") { source.requested == [1] }
+    try source.answer(1, with: scriptedPage(1))
+    await until("the page to load") { !browser.view.isHidden }
+    canvas.layoutSubtreeIfNeeded()
+    #expect(banner.isHidden)
+    #expect(browser.view.frame.height == 300)
+
+    // What a page says is its own words: a line break in them does not make a second line.
+    failed(
+      CanvasScriptError(
+        kind: .parse, message: "SyntaxError: Unexpected\n token '='\u{202E}", line: 12), 1)
+    #expect(!banner.isHidden)
+    #expect(
+      banner.label.stringValue == "1 script error: SyntaxError: Unexpected token '=' (line 12)")
+    canvas.layoutSubtreeIfNeeded()
+    #expect(banner.frame == NSRect(x: 0, y: 300 - CanvasErrorBanner.height, width: 400, height: 24))
+    #expect(
+      browser.view.frame.height == 300 - CanvasErrorBanner.height, "beside the page, not over it")
+    failed(CanvasScriptError(kind: .exception, message: "TypeError: thrown"), 1)
+    #expect(banner.label.stringValue.hasPrefix("2 script errors: SyntaxError: Unexpected"))
+
+    // Dismissed is for this page: its later errors do not bring the banner back.
+    banner.dismiss.performClick(nil)
+    #expect(banner.isHidden)
+    failed(CanvasScriptError(kind: .exception, message: "another"), 1)
+    #expect(banner.isHidden)
+    canvas.layoutSubtreeIfNeeded()
+    #expect(browser.view.frame.height == 300)
+
+    // The next page starts with none, and its own errors are shown.
+    source.notify(2)
+    await until("the second page request") { source.requested == [1, 2] }
+    try source.answer(2, with: scriptedPage(2))
+    await until("the second page") { browser.loads.count == 2 && !browser.view.isHidden }
+    #expect(banner.isHidden)
+    let elsewhere = CanvasScriptError(
+      kind: .rejection, message: "Error: no data", line: 3, source: "https://example.com/js/app.js")
+    failed(elsewhere, 2)
+    #expect(banner.label.stringValue == "1 script error: Error: no data (app.js line 3)")
+    for line in 1...25 {
+      failed(CanvasScriptError(kind: .exception, message: "many", line: UInt32(line)), 2)
+    }
+    #expect(banner.label.stringValue.hasPrefix("20+ script errors: Error: no data"))
+
+    // A page that is replaced takes its banner with it while the next one is fetched.
+    source.notify(3, reset: true)
+    #expect(banner.isHidden)
   }
 
   @Test("the page a browser loads carries the canvas's title, for window.muster.info")
@@ -1072,6 +1216,7 @@ private final class TestCanvasBrowser: CanvasBrowser {
   var onBlockedNavigation: ((URL?) -> Void)?
   var onContentLost: ((CanvasDocumentVersion) -> Void)?
   var onBridgeCall: ((CanvasBridgeCall, @escaping CanvasBridgeReply) -> Void)?
+  var onScriptError: ((CanvasScriptError, UInt64) -> Void)?
   var onWebState: ((CanvasWebState) -> Void)?
   var onWebNotice: ((CanvasWebNotice) -> Void)?
   var redirect: ((URL) -> CanvasRedirect)?

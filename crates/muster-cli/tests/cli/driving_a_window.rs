@@ -91,7 +91,8 @@ fn a_canvas_round_trips_text_and_image_bytes_through_the_cli() {
     assert_eq!(std::fs::read(output).unwrap(), original);
     assert_eq!(
         json_from(&run(&["canvas", "read", "--json"], &environment)),
-        json!({ "kind": "html", "title": "One", "revision": 1 }),
+        // No window has drawn the page, so nothing is known of its scripts.
+        json!({ "kind": "html", "title": "One", "revision": 1, "script_errors": null }),
     );
 
     let image = include_bytes!("../../../muster-daemon/tests/fixtures/canvas/pixel.png");

@@ -2,9 +2,10 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use muster::proto::{
-    CanvasChanged, CanvasDocument, CanvasKeyTarget, CanvasKind, CanvasPage, CanvasRendered, Event,
-    KeyDown, KeyEvent, OpenCanvas, OpenWindow, ReadCanvas, ReadWindow, ReloadConfig, Request,
-    Response, Startup, WriteCanvas, event, open_canvas, request, response,
+    CanvasChanged, CanvasDocument, CanvasKeyTarget, CanvasKind, CanvasPage, CanvasRendered,
+    CanvasScriptError, CanvasScriptErrors, Event, KeyDown, KeyEvent, OpenCanvas, OpenWindow,
+    ReadCanvas, ReadWindow, ReloadConfig, ReportCanvasScriptErrors, Request, Response, Startup,
+    WriteCanvas, canvas_script_error, event, open_canvas, request, response,
 };
 use muster_daemon_proto::{self as daemon_proto, pane_request};
 use muster_harness::Daemon;
@@ -43,6 +44,65 @@ fn canvas_can_be_written_by_its_opener_and_read_as_original_bytes_or_a_page() {
     assert_eq!(page.load_schemes, ["muster-canvas", "data", "blob", "about"]);
     assert_eq!(page.external_link_schemes, ["http", "https", "mailto"]);
     assert_eq!(permissions(&page), [false; 6], "a Markdown page under the default policy");
+}
+
+fn report(pane: &str, revision: u64, errors: Vec<CanvasScriptError>) -> request::Payload {
+    request::Payload::ReportCanvasScriptErrors(ReportCanvasScriptErrors {
+        daemon_id: "local".into(),
+        pane_id: pane.into(),
+        revision,
+        script_errors: Some(CanvasScriptErrors { errors, truncated: false }),
+    })
+}
+
+fn script_errors(pane: &str) -> Option<CanvasScriptErrors> {
+    let read = answer(read(pane), "");
+    let response::Payload::CanvasRead(read) = read else { panic!("read returned {read:?}") };
+    read.script_errors
+}
+
+/// What the window's web view saw go wrong in a page's scripts is kept by the canvas's daemon
+/// and comes back from a read, which is how the agent that wrote the page learns of it. Only
+/// the window may report: a program on the command socket has no web view to have seen it in.
+#[test]
+fn a_pages_script_errors_reported_by_the_window_come_back_from_a_read() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let opener = start(&daemon.muster_config());
+    let canvas = made(answer(open_html(&opener, b"<script>let = ;</script>"), &opener)).pane_id;
+    let notes = made(answer(open(&opener, false), &opener)).pane_id;
+    assert_eq!(script_errors(&canvas), None, "nothing has drawn the page");
+
+    let parse = CanvasScriptError {
+        kind: canvas_script_error::Kind::Parse.into(),
+        message: "SyntaxError: Unexpected token '='".into(),
+        line: 1,
+        column: 13,
+        source: String::new(),
+    };
+    // The canvas reaches the window's mirror a moment after the daemon has made it.
+    until_some("the window to hold the canvas", || {
+        matches!(answer(report(&canvas, 1, vec![parse.clone()]), ""), response::Payload::Ok(_))
+            .then_some(())
+    });
+    assert_eq!(
+        script_errors(&canvas),
+        Some(CanvasScriptErrors { errors: vec![parse.clone()], truncated: false })
+    );
+
+    let mut forged = Request::new(report(&canvas, 1, Vec::new()));
+    forged.from_pane = opener.clone();
+    let reply = muster::dispatch_from_socket(&forged.encode_to_vec());
+    let reply = Response::decode(reply.as_slice()).unwrap().payload;
+    let Some(response::Payload::Failure(refused)) = reply else { panic!("{reply:?}") };
+    assert!(refused.reason.starts_with("a canvas page's script errors are reported by"));
+    assert_eq!(script_errors(&canvas).map(|kept| kept.errors), Some(vec![parse]));
+
+    for other in [notes.as_str(), opener.as_str()] {
+        let refused = answer(report(other, 1, Vec::new()), "");
+        let response::Payload::Failure(refused) = refused else { panic!("{refused:?}") };
+        assert_eq!(refused.reason, format!("pane {other} is not an HTML canvas"));
+    }
 }
 
 /// scripts, network, lockdown, bridge, navigation, persistent store.

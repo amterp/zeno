@@ -1608,6 +1608,20 @@ may ask a question, which the window's plugin prompt overlay draws; the page's P
 with how the action ended. See the
 [canvas web view decision](../.fencil/decisions/canvas-web-view.toml).
 
+An HTML page's script errors travel the same three steps, and need no bridge: they are collected
+under every policy in which the page's scripts run. A user script in Muster's own content world
+listens in the main frame for a script that did not parse, an uncaught exception and an
+unhandled rejection, and `WKCanvasBrowser.admitScriptError` applies the bridge's checks of
+frame, origin and token. The canvas view draws a banner of its own above the page and sends
+every error so far as `ReportCanvasScriptErrors`, first when the page has loaded, with an empty
+list for a clean page. The core refuses that request from the command socket and checks in its
+mirror that the pane is an HTML canvas. The daemon keeps the newest report in memory beside the
+canvas, tagged with the document's revision, and `ReadCanvas` returns it only for that revision,
+so a write needs no step that clears it. Nothing saves it or hands it to a replacement daemon,
+because the shell reports again whenever it draws the page. An error's text is the page's own
+words: all three hold it to 20 errors of 1024 bytes each, it is drawn only as plain text, and it
+is written to neither the run log nor telemetry.
+
 ## Degradation
 
 Health is per-connection *and* per-channel, and it is state, not an error path:

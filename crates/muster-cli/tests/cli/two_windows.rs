@@ -447,6 +447,7 @@ fn holding(path: &str, pane: &str) -> Receiver<Request> {
                             body: format!("canvas from {pane}\n\n").into_bytes(),
                             ..muster_proto::CanvasDocument::default()
                         }),
+                        script_errors: None,
                     })
                 }
                 _ => response::Payload::Ok(Accepted::default()),

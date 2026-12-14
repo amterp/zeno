@@ -686,6 +686,153 @@ struct CanvasWebKitTests {
     #expect(canvas.bridge.calls.isEmpty)
   }
 
+  @Test(
+    "a script that does not parse, throws or leaves a Promise rejected is reported as that",
+    arguments: [true, false])
+  func scriptErrorsAreReported(unrestricted: Bool) async throws {
+    let row: LoadedCanvas.Row = unrestricted ? .unrestricted : .offline
+    // An offline page has no window.muster: collecting its errors does not depend on one.
+    let canvas = try await LoadedCanvas(
+      html: """
+        <!doctype html>
+        <p>page</p>
+        <script>
+        let = ;
+        </script>
+        <script>
+        function boom() { throw new TypeError("thrown"); }
+        boom();
+        </script>
+        <script>
+        function read() { JSON.parse("{"); }
+        read();
+        </script>
+        <script>JSON.parse("{");</script>
+        <script>
+        const added = document.createElement("script");
+        added.textContent = "let = ;";
+        document.head.appendChild(added);
+        </script>
+        <script>Promise.reject(new RangeError("no data"));</script>
+        <script>Promise.reject("plain words");</script>
+        <script>document.documentElement.dataset.bridge = typeof window.muster;</script>
+        """, row: row)
+    defer { canvas.close() }
+    try await eventually("all seven failures to be reported") { canvas.failures.all.count >= 7 }
+    let failures = canvas.failures.all
+    #expect(failures.count == 7, "\(failures)")
+    #expect(failures.allSatisfy { $0.source.isEmpty }, "each is in the canvas's own document")
+
+    #expect(failures[0].kind == .parse)
+    #expect(failures[0].message.hasPrefix("SyntaxError:"), "\(failures[0])")
+    #expect(failures[0].line == 4, "the line of the document as written")
+    #expect(
+      failures[1] == .init(kind: .exception, message: "TypeError: thrown", line: 7, column: 48))
+    // A SyntaxError a running script threw is an exception, not a script that failed to parse.
+    #expect(failures[2].kind == .exception)
+    #expect(failures[2].message.hasPrefix("SyntaxError: JSON Parse error"), "\(failures[2])")
+    #expect(failures[2].line == 11)
+    // Two things WebKit 22625 does that nothing here can improve on. It withholds what a
+    // built-in threw when a script called it at its top level, as it does for a script from
+    // another origin. And a script that the page added itself and that does not parse arrives
+    // with the adding script's stack, which is what an exception looks like.
+    #expect(failures[3] == .init(kind: .exception, message: "Script error."))
+    #expect(failures[4].kind == .exception)
+    #expect(failures[4].message.hasPrefix("SyntaxError:"), "\(failures[4])")
+    #expect(
+      failures[5...].map(\.kind) == [.rejection, .rejection], "after the scripts that ran")
+    #expect(failures[5].message == "RangeError: no data")
+    #expect(failures[6].message == "plain words")
+    #expect(
+      try await canvas.read("document.documentElement.dataset.bridge")
+        == (row == .unrestricted ? "object" : "undefined"))
+  }
+
+  @Test("only a real failure of the page's own main frame is reported")
+  func onlyTheMainFramesRealFailuresAreReported() async throws {
+    let canvas = try await LoadedCanvas(
+      html: """
+        <!doctype html>
+        <iframe srcdoc="<script>throw new Error('in a frame')</script>"></iframe>
+        <img src="data:image/png;base64,broken">
+        <script>
+        const handlers = window.webkit?.messageHandlers ?? {};
+        document.documentElement.dataset.handler = typeof handlers.musterCanvasScriptError;
+        window.dispatchEvent(new ErrorEvent("error", {
+          message: "forged", lineno: 1, colno: 1, filename: location.href,
+          error: new SyntaxError("forged"),
+        }));
+        Promise.reject(new Error("handled")).catch(() => {});
+        try { throw new Error("caught"); } catch {}
+        window.addEventListener("load", () => setTimeout(() => { throw new Error("last"); }, 50));
+        </script>
+        """, row: .unrestricted)
+    defer { canvas.close() }
+    try await eventually("the one real failure to be reported") {
+      canvas.failures.all.contains { $0.message == "Error: last" }
+    }
+    #expect(canvas.failures.all.map(\.message) == ["Error: last"])
+    // The page's own world has no way to say a script failed but to fail.
+    #expect(try await canvas.read("document.documentElement.dataset.handler") == "undefined")
+  }
+
+  @Test("a page whose scripts are off, or that Muster built itself, reports nothing")
+  func nothingIsCollectedWhereNoAuthoredScriptRuns() async throws {
+    let throwing = "<!doctype html><script>throw new Error('ran')</script><p id=shown>page</p>"
+    let off = try await LoadedCanvas(html: throwing, row: .nothing)
+    defer { off.close() }
+    // A Markdown page never has its scripts on. Were one ever to, its errors would still be
+    // Muster's own page's, and not for the author of the document.
+    let built = try await LoadedCanvas(html: throwing, row: .offline, kind: .markdown)
+    defer { built.close() }
+    for canvas in [off, built] {
+      #expect(try await canvas.read("document.getElementById('shown').textContent") == "page")
+      try await Task.sleep(for: .milliseconds(200))
+      #expect(canvas.failures.all.isEmpty)
+    }
+  }
+
+  @Test("a script error counts only from the shown page, cut to what is kept of one")
+  func admitsOnlyThePagesOwnScriptErrors() {
+    typealias Sender = WKCanvasBrowser.BridgeSender
+    let here = LoadedCanvas.pane
+    func admit(
+      _ body: Any, from sender: Sender = Sender(host: LoadedCanvas.pane.pane),
+      pane shown: PaneKey? = LoadedCanvas.pane, token: String? = "shown"
+    ) -> CanvasScriptError? {
+      WKCanvasBrowser.admitScriptError(body, from: sender, pane: shown, token: token)
+    }
+    let body: [String: Any] = [
+      "token": "shown", "kind": "parse", "message": "SyntaxError: Unexpected token '='",
+      "line": 4, "column": 5, "source": "",
+    ]
+    let parse = CanvasScriptError(
+      kind: .parse, message: "SyntaxError: Unexpected token '='", line: 4, column: 5)
+    #expect(admit(body) == parse)
+
+    #expect(admit(body, from: Sender(isMainFrame: false, host: here.pane)) == nil)
+    #expect(admit(body, from: Sender(isThisWebView: false, host: here.pane)) == nil)
+    #expect(admit(body, from: Sender(scheme: "https", host: here.pane)) == nil)
+    #expect(admit(body, from: Sender(host: "another-pane")) == nil)
+    #expect(admit(body, pane: nil) == nil)
+    #expect(admit(body, token: nil) == nil, "no document is shown or loading")
+    #expect(admit(body.merging(["token": "the last document's"]) { $1 }) == nil)
+    #expect(admit(body.merging(["kind": "warning"]) { $1 }) == nil)
+    #expect(admit(body.merging(["message": 7]) { $1 }) == nil)
+    #expect(admit("not an object") == nil)
+
+    let odd = admit(
+      body.merging(["kind": "rejection", "line": -3, "column": "five", "source": 9]) { $1 })
+    #expect(odd == CanvasScriptError(kind: .rejection, message: parse.message))
+    let long = admit(
+      body.merging([
+        "message": String(repeating: "é", count: 600),
+        "source": "https://example.com/" + String(repeating: "a", count: 3000),
+      ]) { $1 })
+    #expect(long?.message == String(repeating: "é", count: 512), "1024 bytes of UTF-8")
+    #expect(long?.source.utf8.count == 2048)
+  }
+
   @Test("a message to the bridge counts only from the shown page, within a canvas's limits")
   func admitsOnlyThePagesOwnCalls() {
     typealias Sender = WKCanvasBrowser.BridgeSender
@@ -846,6 +993,12 @@ private struct LoadedCanvas {
   let webView: WKWebView
   let seen: Seen
   let bridge: Bridge
+  let failures: Failures
+
+  /// The script errors the browser let through, in order.
+  final class Failures {
+    var all: [CanvasScriptError] = []
+  }
 
   /// The calls the page's `window.muster` made that the browser let through, in order.
   final class Bridge {
@@ -881,6 +1034,7 @@ private struct LoadedCanvas {
   init(
     html: String, row: Row, dialogs: any CanvasDialogs = RecordingDialogs(),
     title: String? = nil, callsign: String = "", opener: String = "",
+    kind: CanvasPage.Kind = .html,
     answering: @escaping (CanvasBridgeCall) -> CanvasBridgeAnswer = { _ in
       .refused("the test staged no answer")
     }
@@ -893,6 +1047,12 @@ private struct LoadedCanvas {
       reply(answering(call))
     }
     self.bridge = bridge
+    let failures = Failures()
+    browser.onScriptError = { error, revision in
+      #expect(revision == 1)
+      failures.all.append(error)
+    }
+    self.failures = failures
     browser.onBlockedNavigation = { seen.refused.append($0?.absoluteString ?? "nil") }
     browser.onLink = { _, url in seen.opened.append(url.absoluteString) }
     self.seen = seen
@@ -902,7 +1062,7 @@ private struct LoadedCanvas {
       try await browser.prepare(policy)
       try await browser.load(
         CanvasPage(
-          revision: 1, kind: .html, title: title, html: html, policy: policy,
+          revision: 1, kind: kind, title: title, html: html, policy: policy,
           callsign: callsign, opener: opener),
         for: Self.pane, generation: 1)
       webView = try #require(browser.focusTarget as? WKWebView)

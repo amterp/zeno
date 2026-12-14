@@ -206,6 +206,9 @@ pub fn service_name(service: &request::Service) -> &'static str {
             Some(session_request::Request::SetTelemetry(_)) => "session.set_telemetry",
             Some(session_request::Request::PullTelemetry(_)) => "session.pull_telemetry",
             Some(session_request::Request::PostFromCanvas(_)) => "session.post_from_canvas",
+            Some(session_request::Request::ReportCanvasScriptErrors(_)) => {
+                "session.report_canvas_script_errors"
+            }
             Some(session_request::Request::SetCallsignsElsewhere(_)) => {
                 "session.set_callsigns_elsewhere"
             }
@@ -254,25 +257,29 @@ pub fn service_name(service: &request::Service) -> &'static str {
             None => "tab",
         },
         Service::Pane(asked) => pane_service_name(asked.request.as_ref()),
-        Service::Msg(asked) => match &asked.request {
-            Some(msg_request::Request::Join(_)) => "msg.join",
-            Some(msg_request::Request::Leave(_)) => "msg.leave",
-            Some(msg_request::Request::Who(_)) => "msg.who",
-            Some(msg_request::Request::Post(_)) => "msg.post",
-            Some(msg_request::Request::Read(_)) => "msg.read",
-            Some(msg_request::Request::Log(_)) => "msg.log",
-            Some(msg_request::Request::Wait(_)) => "msg.wait",
-            Some(msg_request::Request::Groups(_)) => "msg.groups",
-            Some(msg_request::Request::GroupNew(_)) => "msg.group_new",
-            Some(msg_request::Request::GroupSet(_)) => "msg.group_set",
-            Some(msg_request::Request::GroupMembers(_)) => "msg.group_members",
-            Some(msg_request::Request::Pause(_)) => "msg.pause",
-            Some(msg_request::Request::Resume(_)) => "msg.resume",
-            Some(msg_request::Request::Peer(_)) => "msg.peer",
-            Some(msg_request::Request::GroupDelete(_)) => "msg.group_delete",
-            Some(msg_request::Request::Ack(_)) => "msg.ack",
-            None => "msg",
-        },
+        Service::Msg(asked) => msg_service_name(asked.request.as_ref()),
+    }
+}
+
+fn msg_service_name(request: Option<&msg_request::Request>) -> &'static str {
+    match request {
+        Some(msg_request::Request::Join(_)) => "msg.join",
+        Some(msg_request::Request::Leave(_)) => "msg.leave",
+        Some(msg_request::Request::Who(_)) => "msg.who",
+        Some(msg_request::Request::Post(_)) => "msg.post",
+        Some(msg_request::Request::Read(_)) => "msg.read",
+        Some(msg_request::Request::Log(_)) => "msg.log",
+        Some(msg_request::Request::Wait(_)) => "msg.wait",
+        Some(msg_request::Request::Groups(_)) => "msg.groups",
+        Some(msg_request::Request::GroupNew(_)) => "msg.group_new",
+        Some(msg_request::Request::GroupSet(_)) => "msg.group_set",
+        Some(msg_request::Request::GroupMembers(_)) => "msg.group_members",
+        Some(msg_request::Request::Pause(_)) => "msg.pause",
+        Some(msg_request::Request::Resume(_)) => "msg.resume",
+        Some(msg_request::Request::Peer(_)) => "msg.peer",
+        Some(msg_request::Request::GroupDelete(_)) => "msg.group_delete",
+        Some(msg_request::Request::Ack(_)) => "msg.ack",
+        None => "msg",
     }
 }
 

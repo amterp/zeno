@@ -440,6 +440,42 @@ public enum Core {
     sendLater(request, then: then)
   }
 
+  /// Tells the canvas's daemon what the scripts of the page drawn for `revision` failed with,
+  /// off the main thread. Nothing waits on the answer: a refusal means the canvas has closed
+  /// or its daemon is too old to keep the report, and the pane has drawn its own banner.
+  @MainActor
+  static func reportCanvasScriptErrors(
+    _ errors: CanvasScriptErrors, of pane: PaneKey, revision: UInt64, window: String
+  ) {
+    var report = Muster_ReportCanvasScriptErrors()
+    report.daemonID = pane.daemon
+    report.paneID = pane.pane
+    report.revision = revision
+    report.scriptErrors.truncated = errors.truncated
+    report.scriptErrors.errors = errors.errors.map { error in
+      var reported = Muster_CanvasScriptError()
+      switch error.kind {
+      case .parse: reported.kind = .parse
+      case .exception: reported.kind = .exception
+      case .rejection: reported.kind = .rejection
+      }
+      reported.message = error.message
+      reported.line = error.line
+      reported.column = error.column
+      reported.source = error.source
+      return reported
+    }
+    var request = Muster_Request()
+    request.window = window
+    request.reportCanvasScriptErrors = report
+    sendLater(request, queue: canvasScriptErrorReports) { _ in }
+  }
+
+  /// One at a time: each report replaces the last, so two sent out of order would leave the
+  /// daemon holding the older.
+  private static let canvasScriptErrorReports = DispatchQueue(
+    label: "dev.amterp.muster.canvas-script-errors", qos: .utility)
+
   /// Asks for the port a URL canvas's page names on its own machine to be forwarded here. Off
   /// the main thread, and `CanvasForwarded` says later how a forward went: making one waits on
   /// the machine's SSH connection.
@@ -2935,6 +2971,7 @@ public enum Core {
     case .readCanvas: return "read_canvas"
     case .canvasPage: return "canvas_page"
     case .canvasBridgeCall: return "canvas_bridge_call"
+    case .reportCanvasScriptErrors: return "report_canvas_script_errors"
     case .canvasNavigate: return "canvas_navigate"
     case .canvasForward: return "canvas_forward"
     case .setTabColor: return "set_tab_color"

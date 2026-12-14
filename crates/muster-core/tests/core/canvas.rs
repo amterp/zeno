@@ -1,6 +1,7 @@
 use conformance::{CaseError, Conformance, Outcome};
 use muster_core::canvas::{
     self, CanvasDocument, CanvasDocumentKind, CanvasImageType, CanvasPolicy, CanvasPolicyMode,
+    ScriptError, ScriptErrorKind, ScriptErrors,
 };
 use serde_json::{Value, json};
 
@@ -357,4 +358,55 @@ fn a_refused_url_canvas_draws_no_url_and_names_the_setting() {
         );
     }
     assert_eq!(canvas::url_refusal(CanvasPolicyMode::Unrestricted), None);
+}
+
+/// A script error is reported by its line in the page. An HTML document is served as written,
+/// and a fragment gets a head put before it: that head must add no line of its own, or every
+/// line an agent is told would be off from the file it wrote.
+#[test]
+fn an_html_page_keeps_the_line_numbers_of_the_document_as_written() {
+    let fragment = "<p>one</p>\n<script>\nlet = ;\n</script>\n";
+    for source in [fragment.to_string(), format!("<!doctype html>\n{fragment}")] {
+        let mut document = html(&source);
+        document.title = "A \"title\" <with> marks".into();
+        let page = canvas::render(&document, CanvasPolicyMode::Unrestricted).unwrap().html;
+        let at = page.find(&source).expect("the page holds the document as written");
+        assert!(!page[..at].contains('\n'), "{:?} comes before the document", &page[..at]);
+    }
+}
+
+fn script_error(message: &str, line: u32) -> ScriptError {
+    ScriptError {
+        kind: ScriptErrorKind::Exception,
+        message: message.into(),
+        line,
+        column: 1,
+        source: String::new(),
+    }
+}
+
+/// What a page says went wrong is the page's to choose, so what is kept of it is bounded: 20
+/// different errors, with each string cut at a character's edge.
+#[test]
+fn script_errors_are_held_to_a_count_and_a_size() {
+    let long =
+        ScriptError { message: "é".repeat(600), source: "s".repeat(3000), ..script_error("", 1) };
+    let mut reported = vec![long, script_error("twice", 2), script_error("twice", 2)];
+    reported.extend((0..18).map(|at| script_error("more", 10 + at)));
+    let exactly = ScriptErrors { errors: reported.clone(), truncated: false }.held();
+    assert_eq!(exactly.errors.len(), 20);
+    assert!(!exactly.truncated, "20 different errors are all kept");
+    assert_eq!(exactly.errors[0].message.len(), ScriptErrors::MOST_MESSAGE_BYTES);
+    assert_eq!(exactly.errors[0].message, "é".repeat(512));
+    assert_eq!(exactly.errors[0].source.len(), ScriptErrors::MOST_SOURCE_BYTES);
+    assert_eq!(exactly.errors[1..3], [script_error("twice", 2), script_error("more", 10)]);
+    assert_eq!(exactly.clone().held(), exactly, "holding what is already held changes nothing");
+
+    reported.push(script_error("one too many", 99));
+    let over = ScriptErrors { errors: reported, truncated: false }.held();
+    assert_eq!(over.errors, exactly.errors);
+    assert!(over.truncated);
+
+    let said = ScriptErrors { errors: Vec::new(), truncated: true }.held();
+    assert!(said.truncated, "a sender that already cut its list is believed");
 }

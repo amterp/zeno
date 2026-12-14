@@ -165,6 +165,7 @@ pub(crate) fn read(shared: &Shared, pane: &str) -> Result<CanvasRead, Reason> {
                 Some(proto::answer::Detail::CanvasRead(proto::CanvasRead {
                     revision,
                     document: Some(document),
+                    ..
                 })) => Ok(CanvasRead {
                     revision,
                     kind: match document.kind() {

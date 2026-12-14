@@ -147,6 +147,75 @@ impl fmt::Debug for CanvasDocument {
 pub struct CanvasRead {
     pub revision: u64,
     pub document: CanvasDocument,
+    /// What a window said of this revision's page. `None` when none has reported on it.
+    pub script_errors: Option<ScriptErrors>,
+}
+
+/// What went wrong in the scripts of an HTML canvas's page, oldest first.
+///
+/// Every string here was chosen by the page, a document a model wrote: it is drawn as plain
+/// text and nothing acts on it. [`ScriptErrors::held`] is the bound on how much of it is kept.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ScriptErrors {
+    pub errors: Vec<ScriptError>,
+    /// The page had more errors than `errors` holds.
+    pub truncated: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScriptError {
+    pub kind: ScriptErrorKind,
+    pub message: String,
+    /// Where in `source`, counted from 1, or 0 when the web view did not say.
+    pub line: u32,
+    pub column: u32,
+    /// The script's URL, or empty for the canvas's own document.
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScriptErrorKind {
+    /// A script that did not parse, and so never ran.
+    Parse,
+    /// An exception no script caught.
+    Exception,
+    /// A rejected Promise nothing handled.
+    Rejection,
+}
+
+impl ScriptErrors {
+    pub const MOST_ERRORS: usize = 20;
+    pub const MOST_MESSAGE_BYTES: usize = 1024;
+    pub const MOST_SOURCE_BYTES: usize = 2048;
+
+    /// The same errors within what is kept of a page's: each string cut to its limit, an error
+    /// that repeats an earlier one dropped, and the first [`Self::MOST_ERRORS`] of what is left.
+    #[must_use]
+    pub fn held(self) -> Self {
+        let mut truncated = self.truncated;
+        let mut errors: Vec<ScriptError> = Vec::new();
+        for mut error in self.errors {
+            cut(&mut error.message, Self::MOST_MESSAGE_BYTES);
+            cut(&mut error.source, Self::MOST_SOURCE_BYTES);
+            if errors.contains(&error) {
+                continue;
+            }
+            if errors.len() == Self::MOST_ERRORS {
+                truncated = true;
+                break;
+            }
+            errors.push(error);
+        }
+        Self { errors, truncated }
+    }
+}
+
+/// Shortens `text` to at most `most_bytes`, at a character's edge.
+fn cut(text: &mut String, most_bytes: usize) {
+    if text.len() > most_bytes {
+        let end = (0..=most_bytes).rev().find(|&at| text.is_char_boundary(at)).unwrap_or(0);
+        text.truncate(end);
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

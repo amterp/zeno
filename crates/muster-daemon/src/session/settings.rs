@@ -199,6 +199,11 @@ impl Session {
         self.settings_changed()
     }
 
+    pub(super) fn set_callsigns_elsewhere(&mut self, callsigns: Vec<String>) -> Reply {
+        self.callsigns_elsewhere = callsigns;
+        Reply::done()
+    }
+
     /// An empty name is none: the human is shown by the address alone.
     pub(super) fn set_human_name(&mut self, name: Option<String>) -> Reply {
         let name = name.filter(|name| !name.is_empty());

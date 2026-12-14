@@ -258,6 +258,8 @@ message SessionRequest {
     PullTelemetry pull_telemetry = 125;
     // Since 1.23. Answered with CanvasPosted.
     PostFromCanvas post_from_canvas = 120;
+    // Since 1.23. Answered DONE with no detail.
+    ReportCanvasScriptErrors report_canvas_script_errors = 175;
     // Since 1.23. What this workstation's windows hold. Refused by a daemon that keeps none.
     WorkspaceRequest workspace = 135;
   }
@@ -1362,6 +1364,53 @@ message CanvasPosted {
   string group = 1;
   // The post's number in the group's log.
   uint64 seq = 2;
+}
+
+// What went wrong in the scripts of the page a window drew for an HTML canvas, as the window
+// collected it. The daemon keeps the newest report in memory beside the canvas, replacing the
+// one before, and ReadCanvas returns it while `revision` is still the canvas's: a report for
+// any other revision describes a page that is gone, and is dropped with DONE. It is not saved
+// and not handed to a replacement daemon. NOT_THERE when no pane is called `pane`; REFUSED for
+// a pane that is not an HTML canvas. Since 1.23.
+//
+// The errors are text a page chose, and a page can make them say anything: draw them as plain
+// text and act on none of it.
+message ReportCanvasScriptErrors {
+  // The canvas's pane, by its id.
+  string pane = 1;
+  // The revision of the document whose page had these errors.
+  uint64 revision = 2;
+  CanvasScriptErrors script_errors = 3;
+}
+
+// Since 1.23. The script errors of one page, oldest first. A list with no errors says the page
+// loaded and none has happened yet.
+message CanvasScriptErrors {
+  // At most 20, each one different: the daemon keeps the first 20 of a longer list.
+  repeated CanvasScriptError errors = 1;
+  // The page had more errors than `errors` holds.
+  bool truncated = 2;
+}
+
+// Since 1.23.
+message CanvasScriptError {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    // A script that did not parse, and so never ran.
+    KIND_PARSE = 1;
+    // An exception no script caught.
+    KIND_EXCEPTION = 2;
+    // A rejected Promise nothing handled.
+    KIND_REJECTION = 3;
+  }
+  Kind kind = 1;
+  // At most 1024 bytes: a longer one is cut.
+  string message = 2;
+  // Where in `source`, counted from 1, or 0 when the page's engine did not say.
+  uint32 line = 3;
+  uint32 column = 4;
+  // The URL of the script, of at most 2048 bytes, or empty for the canvas's own document.
+  string source = 5;
 }
 
 // How long a pane closed from now on can be reopened (`PaneRequest.Reopen`), in minutes; 0
@@ -2823,6 +2872,9 @@ message CanvasWritten {
 message CanvasRead {
   uint64 revision = 1;
   CanvasDocument document = 2;
+  // Since 1.23. What ReportCanvasScriptErrors last said of this revision's page. Absent when
+  // no window has reported on this revision: none has drawn it yet, or its scripts do not run.
+  CanvasScriptErrors script_errors = 3;
 }
 
 message ImageStored {

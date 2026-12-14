@@ -1843,6 +1843,70 @@ fn a_windowless_canvas_write_with_no_answer_lands_once() {
     assert_eq!(read, json!({ "kind": "markdown", "title": "Once", "revision": 2 }));
 }
 
+/// An agent finds out its page is broken from `read --json`, wherever it runs: the daemon keeps
+/// what the window that drew the page reported, and the command asks the daemon.
+#[test]
+fn a_windowless_canvas_read_prints_the_script_errors_a_window_reported() {
+    use proto::canvas_script_error::Kind;
+    let here = Here::new(Daemon::start_built());
+    let source = here.home.join("page.html");
+    std::fs::write(&source, "<script>let = ;</script>").unwrap();
+    let canvas = ok(&here.muster(&["canvas", "open", source.to_str().unwrap()]));
+    let read = |here: &Here| -> Value {
+        let read = here.muster(&["canvas", "read", "--pane", &canvas, "--json"]);
+        serde_json::from_str(&ok(&read)).unwrap()
+    };
+    assert_eq!(
+        read(&here),
+        json!({ "kind": "html", "title": "", "revision": 1, "script_errors": null }),
+        "no window has drawn the page"
+    );
+
+    let mut window = here.daemon.connect();
+    let held = snapshot(&mut window);
+    let pane = held.panes.iter().find(|record| record.canvas().is_some()).unwrap().pane.clone();
+    let mut report = |errors: Vec<proto::CanvasScriptError>, truncated: bool| {
+        let report = proto::ReportCanvasScriptErrors {
+            pane: pane.clone(),
+            revision: 1,
+            script_errors: Some(proto::CanvasScriptErrors { errors, truncated }),
+        };
+        let report = session_request::Request::ReportCanvasScriptErrors(report);
+        expect(&mut window, session(report), proto::Outcome::Done);
+    };
+    report(Vec::new(), false);
+    assert_eq!(read(&here)["script_errors"], json!([]), "the page loaded and nothing failed");
+
+    let error = |kind: Kind, message: &str, source: &str| proto::CanvasScriptError {
+        kind: kind.into(),
+        message: message.into(),
+        line: 1,
+        column: 13,
+        source: source.into(),
+    };
+    report(
+        vec![
+            error(Kind::Parse, "SyntaxError: Unexpected token '='", ""),
+            error(Kind::Exception, "ReferenceError: Can't find variable: chart", ""),
+            error(Kind::Rejection, "Error: no data", "https://example.com/app.js"),
+        ],
+        true,
+    );
+    let read = read(&here);
+    assert_eq!(
+        read["script_errors"],
+        json!([
+            { "kind": "parse", "message": "SyntaxError: Unexpected token '='",
+              "line": 1, "column": 13, "source": "" },
+            { "kind": "exception", "message": "ReferenceError: Can't find variable: chart",
+              "line": 1, "column": 13, "source": "" },
+            { "kind": "rejection", "message": "Error: no data",
+              "line": 1, "column": 13, "source": "https://example.com/app.js" },
+        ])
+    );
+    assert_eq!(read["script_errors_truncated"], json!(true));
+}
+
 #[test]
 fn a_windowless_canvas_image_exports_original_bytes_and_metadata() {
     let here = Here::new(Daemon::start_built());

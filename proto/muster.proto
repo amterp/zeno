@@ -154,6 +154,7 @@ message Request {
     CanvasForward canvas_forward = 211;
     ExpandLinkPreview expand_link_preview = 250;
     ReportLinkRules report_link_rules = 251;
+    ReportCanvasScriptErrors report_canvas_script_errors = 240;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -1787,6 +1788,51 @@ message ReadCanvas {
 message CanvasRead {
   uint64 revision = 1;
   CanvasDocument document = 2;
+  // What went wrong in the scripts of this revision's page, for an HTML canvas. Absent when no
+  // window has reported on this revision: none has drawn it yet, or its scripts do not run.
+  CanvasScriptErrors script_errors = 3;
+}
+
+// The script errors of one page, oldest first. A list with no errors says the page loaded and
+// none has happened yet. Every string in it is text a page chose: draw it as plain text.
+message CanvasScriptErrors {
+  // At most 20, each one different.
+  repeated CanvasScriptError errors = 1;
+  // The page had more errors than `errors` holds.
+  bool truncated = 2;
+}
+
+message CanvasScriptError {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    // A script that did not parse, and so never ran.
+    KIND_PARSE = 1;
+    // An exception no script caught.
+    KIND_EXCEPTION = 2;
+    // A rejected Promise nothing handled.
+    KIND_REJECTION = 3;
+  }
+  Kind kind = 1;
+  // At most 1024 bytes.
+  string message = 2;
+  // Where in `source`, counted from 1, or 0 when the web view did not say.
+  uint32 line = 3;
+  uint32 column = 4;
+  // The URL of the script, of at most 2048 bytes, or empty for the canvas's own document.
+  string source = 5;
+}
+
+// The script errors of the page a web view drew for an HTML canvas, whole each time: the
+// canvas's daemon keeps the newest report and `ReadCanvas` returns it. Only the shell sends it,
+// for the web view that drew the page, once the page has loaded (with no errors, when it has
+// none) and again as errors happen. Answered Ok, also when `revision` is no longer the
+// canvas's, since a report on a page that is gone is nothing to act on. Refused for a pane
+// that is not an HTML canvas.
+message ReportCanvasScriptErrors {
+  string daemon_id = 1;
+  string pane_id = 2;
+  uint64 revision = 3;
+  CanvasScriptErrors script_errors = 4;
 }
 
 // Fetches a page and its policy through the shell's C ABI. The shell schedules this read
