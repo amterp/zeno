@@ -8,6 +8,7 @@ local poll_timers = {}
 local timeout_timers = {}
 local link_timers = {}
 local retention_timers = {}
+local run_action
 local POLL_OUTPUT_BYTES = 4096
 local RETENTION_MS = 3600000
 
@@ -134,7 +135,6 @@ local terminal_deliveries = {
 }
 
 local function terminal_delivery(watch, body, delivery)
-  if not watch[delivery.enabled] or watch[delivery.sent] then return end
   local operation = watch.id .. delivery.suffix
   local previous = muster.intent(operation)
   if previous and previous.outcome == "done" then
@@ -145,18 +145,25 @@ local function terminal_delivery(watch, body, delivery)
   end
 end
 
+local function delivers(watch, delivery)
+  return watch[delivery.enabled] or (delivery.enabled == "notify" and watch.action and not watch.wake
+    and (watch.state == "failed" or watch.state == "timed_out"))
+end
+
 local function terminal_post(watch, body)
   if not watch.retain_until_ms then retain_until(watch, after_ms(RETENTION_MS)) end
   watch.notice_body = watch.notice_body or body
   persist(watch)
   for _, delivery in ipairs(terminal_deliveries) do
-    terminal_delivery(watch, watch.notice_body, delivery)
+    if delivers(watch, delivery) and not watch[delivery.sent] then
+      terminal_delivery(watch, watch.notice_body, delivery)
+    end
   end
 end
 
 local function notice_pending(watch)
   for _, delivery in ipairs(terminal_deliveries) do
-    if watch[delivery.enabled] and not watch[delivery.sent] then return true end
+    if delivers(watch, delivery) and not watch[delivery.sent] then return true end
   end
   return false
 end
@@ -192,14 +199,16 @@ local function readable_output(text)
   end))
 end
 
-local function finish(watch, state, reason)
+local function finish(watch, state, reason, triggered)
   if not active(watch) then return end
   watch.state = state
   watch.reason = reason
+  watch.triggered = watch.action and triggered or nil
   watch.ended_at_ms = muster.now_ms()
   cancel_timer(timeout_timers, watch.id)
   badge(watch.owner)
   persist(watch)
+  if watch.triggered then run_action(watch, "matched", 1) end
   if watch.condition == "stream" and conditions.stream.finish(watch) then return end
   for _, part in ipairs(watch.conditions) do
     conditions[part.kind].stop(watch, part)
@@ -230,7 +239,7 @@ local function maybe_finish(watch, panes_checked)
     if not part.satisfied then return end
     if part.match_note then notes[#notes + 1] = part.match_note end
   end
-  finish(watch, "done", "matched " .. watch.description .. table.concat(notes))
+  finish(watch, "done", "matched " .. watch.description .. table.concat(notes), true)
 end
 
 local function matched(watch, part, note)
@@ -269,13 +278,17 @@ end
 
 local function lifetime(ctx)
   local flags = ctx.flags
+  local argv = ctx.args.argv
+  local has_action = #argv > 0
   local caller = ctx.caller_pane or (ctx.pane and ctx.pane.pane)
   local owner = not flags.detached and caller and muster.pane(caller) or nil
   if flags.timeout and flags.forever then return nil, "choose one of --timeout and --forever" end
-  if not owner and (not (flags.wake or flags.notify) or not (flags.timeout or flags.forever)) then
+  if has_action and argv[1] == "" then return nil, "the trigger command requires an executable" end
+  if not owner and (not (flags.wake or flags.notify or has_action) or not (flags.timeout or flags.forever)) then
     return nil, "detached watches require --timeout <duration> or --forever and a delivery target (--wake <pane>, --notify, or -- <argv...>)"
   end
-  local wake = flags.wake and lookup_pane(flags.wake) or not flags.wake and not flags.notify and owner
+  local wake = flags.wake and lookup_pane(flags.wake)
+    or not flags.wake and not flags.notify and not has_action and owner
   if flags.wake and not wake then return nil, "no pane matches --wake " .. flags.wake end
   return { owner = owner, wake = wake, notify = flags.notify, timeout_ms = flags.timeout }
 end
@@ -318,6 +331,7 @@ local function add(ctx)
     wake_daemon = life.wake and life.wake.source and life.wake.source.daemon or nil,
     wake_name = life.wake and pane_name(life.wake) or nil,
     notify = life.notify,
+    action = #ctx.args.argv > 0 and { argv = ctx.args.argv, cwd = ctx.cwd ~= "" and ctx.cwd or nil } or nil,
     timeout_ms = life.timeout_ms,
     deadline_at_ms = life.timeout_ms and after_ms(life.timeout_ms) or nil,
   }
@@ -363,13 +377,17 @@ local function describe(watch)
     end
   end
   local link = #unreachable > 0 and "  unreachable: " .. table.concat(unreachable, ", ") or ""
-  return string.format("%s  %s  %s  %s%s", watch.id, watch.state,
-    watch.description, watch.owner_name or "detached", link)
+  local action = watch.action and "  action configured" or ""
+  return string.format("%s  %s  %s  %s%s%s", watch.id, watch.state,
+    watch.description, watch.owner_name or "detached", link, action)
 end
 
 local function public_watch(watch)
   local result = {}
-  for key, value in pairs(watch) do result[key] = value end
+  for key, value in pairs(watch) do
+    if key ~= "action" and key ~= "triggered" then result[key] = value end
+  end
+  if watch.action then result.action_configured = true end
   if #watch.conditions == 1 then result.details = watch.conditions[1].details end
   return result
 end
@@ -717,6 +735,7 @@ conditions.stream = require("stream"){
   command_options = command_options, command_argv = command_argv,
   readable_output = readable_output, post = post, notify = notify, terminal_post = terminal_post,
   finish = finish, matched = matched, persist = persist,
+  run_action = function(watch, event, number) run_action(watch, event, number) end,
 }
 
 for _, id in ipairs(muster.store:keys()) do
@@ -729,6 +748,8 @@ for _, id in ipairs(muster.store:keys()) do
     watches[id] = watch
   end
 end
+
+run_action = require("action")(watches, notify)
 
 local booted = false
 local function boot(how)
@@ -768,6 +789,7 @@ local function boot(how)
       local at_ms = watch.retain_until_ms
         or (watch.notice_sent or watch.notice_body) and watch.ended_at_ms + RETENTION_MS
       if at_ms then retain_until(watch, at_ms) end
+      if watches[watch.id] and watch.triggered then run_action(watch, "matched", 1) end
       if watches[watch.id] and notice_pending(watch) then
         if watch.condition == "stream" and not watch.notice_body then
           conditions.stream.recover(watch, stream)
@@ -811,7 +833,10 @@ muster.command("watch", {
   target = "caller",
   summary = "Wake a pane when a command or pane condition matches.",
   subcommands = {
-    add = { summary = "Start a watch.", flags = add_flags, run = add },
+    add = {
+      summary = "Start a watch.", flags = add_flags, run = add,
+      args = { { name = "argv", type = "string", variadic = true, help = "Run these arguments on a match." } },
+    },
     list = { summary = "List watches on this daemon.", flags = { pane = pane_arg }, run = list },
     show = {
       summary = "Show a watch.",

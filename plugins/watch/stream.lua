@@ -133,6 +133,7 @@ return function(ops)
       watch.stream_group, watch.stream_entry = nil, nil
       ops.persist(watch)
       local heading = "watch " .. watch.id .. " output #" .. stream.sequence .. " [" .. daemon .. "]"
+      ops.run_action(watch, "output", stream.sequence)
       if watch.notify then ops.notify(watch, heading .. body, operation .. ":banner") end
       if watch.wake then
         local intent = ops.post(watch, heading .. body, operation)

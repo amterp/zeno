@@ -1480,6 +1480,8 @@ end)
 | `t.handoff()`, `t.handoff_refused()` | Quiesce, export, and either load a fresh `Runtime` from the import or resume this one (section 8.2). |
 | `t.advance(duration)` | Move the clock, run every timer that comes due and end every try whose deadline passes. |
 | `t.file_fixture(path, [content])` | Create or replace a file in the fake filesystem. The clock sets its modification time. Omit content to remove the file. |
+| `t.exec_fixture{...}` | Queue the next exec result. Set `at` to a duration from launch, and set any of `exit_code`, `signal`, `stdout`, `stderr` and `timed_out`. An empty result exits zero immediately. |
+| `t.exec_requests()` | Read every exec request the fake host received in order, with `argv`, `cwd` and `env`. |
 | `t.config{...}`, `t.pane_config(pane, {...})` | Set the plugin's settings. |
 | `t.expect_intent{...}`, `t.expect_no_intent()`, `t.intents()` | Assert on what the plugin asked for since the last assertion. |
 | `t.expect_cancel(operation)`, `t.cancels()` | Assert on what the plugin cancelled since the last assertion. |

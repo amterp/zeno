@@ -11,7 +11,7 @@ use super::harness::{Finishing, Harness, ending};
 use super::{CaseReport, SpawnFixtureEvent};
 use crate::convert::{json_to_lua, lua_to_json, map_to_lua};
 use crate::duration;
-use crate::host::{Clock, FakeClock, Json, JsonMap, OutputStream, SpawnExit};
+use crate::host::{Clock, ExecResult, FakeClock, Json, JsonMap, OutputStream, SpawnExit};
 use crate::loader::PluginSource;
 use crate::plugin::caller;
 use crate::prompt::Kind as PromptKind;
@@ -685,6 +685,48 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
                     .fixture_file(&path, content.as_deref())
                     .map_err(|reason| format!("t.file_fixture: {reason}"))
             })
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "exec_fixture",
+        lua.create_function(move |lua, result: Table| {
+            let at = result.raw_get::<Option<String>>("at")?.unwrap_or_else(|| "0s".into());
+            let delay = duration::parse(&at)
+                .map_err(|error| failed(lua, format!("t.exec_fixture: {error}")))?;
+            let stdout = result.raw_get::<Option<mlua::LuaString>>("stdout")?;
+            let stderr = result.raw_get::<Option<mlua::LuaString>>("stderr")?;
+            let signal = result.raw_get::<Option<i32>>("signal")?;
+            let timed_out = result.raw_get::<Option<bool>>("timed_out")?.unwrap_or_default();
+            let exit_code = result
+                .raw_get::<Option<i32>>("exit_code")?
+                .or_else(|| (signal.is_none() && !timed_out).then_some(0));
+            let result = ExecResult {
+                exit_code,
+                signal,
+                timed_out,
+                stdout: stdout.map_or_else(Vec::new, |bytes| bytes.as_bytes().to_vec()),
+                stderr: stderr.map_or_else(Vec::new, |bytes| bytes.as_bytes().to_vec()),
+                duration_ms: u64::try_from(delay.as_millis()).unwrap_or(u64::MAX),
+                ..ExecResult::default()
+            };
+            with(lua, &this, |harness| {
+                harness.expect_exec(delay, result);
+                Ok(())
+            })
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "exec_requests",
+        lua.create_function(move |lua, ()| {
+            let requests = with(lua, &this, |harness| Ok(harness.exec_requests()))?;
+            let requests = requests.into_iter().map(|(_, request)| {
+                serde_json::json!({ "argv": request.argv, "cwd": request.cwd, "env": request.env })
+            }).collect();
+            json_to_lua(lua, &Json::Array(requests))
         })?,
     )?;
 
