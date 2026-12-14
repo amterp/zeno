@@ -141,10 +141,11 @@ pub(crate) fn clicked_terminal(
     let key = PaneKey::new(&DaemonId::new(daemon), &PaneId::new(pane));
     let session = poison::lock(&SESSION, "session");
     let backend = session.backends.get(&key.daemon).ok_or("the terminal's daemon has detached")?;
-    let mirror = poison::lock(&backend.mirror, "mirror");
-    let terminal = mirror.pane(&key.pane).ok_or("the clicked terminal has closed")?;
-    terminal.require_terminal()?;
-    if session.window_holding(&terminal.tab) != Some(window) {
+    poison::lock(&backend.mirror, "mirror")
+        .pane(&key.pane)
+        .ok_or("the clicked terminal has closed")?
+        .require_terminal()?;
+    if !session.reachable(window, &key) {
         return Err("the clicked terminal is no longer in this window".into());
     }
     Ok(key)

@@ -8,7 +8,8 @@ use muster::proto::set_window_float::{Change, Tile};
 use muster::proto::{
     ClosePane, CloseWindow, CreateTab, FloatPlacement, FloatingBounds, FocusPane, OpenWindow,
     ReadPane, Request, Response, RunAction, SearchOmniBar, SendText, SetFloatingPane, SetTabColor,
-    SetWindowFloat, ShowHelpers, SplitPane, request, set_floating_pane, view_tree,
+    SetWindowFloat, ShowHelpers, SplitPane, TerminalLinkClick, request, response,
+    set_floating_pane, terminal_link_click, view_tree,
 };
 use muster::testing::assert_ok;
 use muster_daemon_proto as daemon_proto;
@@ -158,6 +159,50 @@ fn a_pane_floated_over_its_window_stays_drawn_across_a_tab_switch() {
     assert_eq!(listed("window-1").len(), 2);
 }
 
+/// Whether `window` takes a click on a custom link in `pane`, and what it opens.
+fn click_link(window: &str, pane: &str) -> Result<String, String> {
+    let click = TerminalLinkClick {
+        daemon_id: "local".to_string(),
+        pane_id: pane.to_string(),
+        matched: Some(terminal_link_click::Match { text: b"REF-42".to_vec(), captures: vec![] }),
+        target: Some(terminal_link_click::Target::UrlTemplate("https://docs.example/$0".into())),
+    };
+    let request = in_window(window, request::Payload::TerminalLinkClick(click));
+    match answer(&request).payload {
+        Some(response::Payload::TerminalLinkUrl(opened)) => Ok(opened.url.unwrap_or_default()),
+        Some(response::Payload::Failure(failure)) => Err(failure.reason),
+        other => panic!("a link click answered {other:?}"),
+    }
+}
+
+#[test]
+fn a_custom_link_opens_from_the_window_its_pane_floats_over_and_no_other() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    two_windows(&daemon, &daemon.muster_config());
+    let opens = Ok("https://docs.example/REF-42".to_string());
+    let elsewhere = Err("the clicked terminal is no longer in this window".to_string());
+    let pane = a_floating_pane("window-1");
+    assert_eq!(click_link("window-1", &pane), opens);
+    assert_eq!(click_link("window-2", &pane), elsewhere);
+
+    assert_ok(&set("window-2", "", &pane, Change::Float(bounds(0.1))));
+    until(
+        "the pane to be drawn floating over the other window",
+        || floats("window-2") == [pane.clone()] && floats("window-1").is_empty(),
+        || format!("{:?} and {:?}", floats("window-1"), floats("window-2")),
+    );
+    assert_eq!(click_link("window-2", &pane), opens);
+    assert_eq!(click_link("window-1", &pane), elsewhere);
+
+    assert_ok(&set("window-2", "", &pane, Change::Minimized(true)));
+    assert_eq!(click_link("window-2", &pane), elsewhere, "a minimized pane is not on screen");
+
+    let tiled = keyboard_in("window-1").expect("the first window's own pane");
+    assert_eq!(click_link("window-1", &tiled), opens);
+    assert_eq!(click_link("window-2", &tiled), elsewhere);
+}
+
 #[test]
 fn a_move_and_a_minimize_show_at_once_and_reach_the_daemons_workspace() {
     let _turn = quiet_session();
@@ -193,7 +238,7 @@ fn a_move_and_a_minimize_show_at_once_and_reach_the_daemons_workspace() {
 }
 
 fn refused_it(response: &Response) -> bool {
-    matches!(response.payload, Some(muster::proto::response::Payload::Failure(_)))
+    matches!(response.payload, Some(response::Payload::Failure(_)))
 }
 
 fn daemon_bounds(x_fraction: f32) -> daemon_proto::FloatingBounds {
