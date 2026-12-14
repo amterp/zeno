@@ -23,6 +23,9 @@ impl PluginId {
     pub const USER: &'static str = "user";
 
     pub fn new(name: &str) -> Result<PluginId, String> {
+        if name == "core" {
+            return Err("`core` is reserved for built-in actions".to_string());
+        }
         let mut characters = name.chars();
         let starts_right = characters.next().is_some_and(|first| first.is_ascii_lowercase());
         let rest_is_right =
