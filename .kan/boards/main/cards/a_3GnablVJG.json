@@ -10,19 +10,28 @@
   "blocked_by": [
     "a_3Gnaap64N"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3H6JoT1it",
+      "body": "2026-12-14: landed on main (nine commits, tip 7ab13f6bf): [[links]] in config.toml and muster.link_rule in Lua, ordered as OSC 8, config rules, plugin rules by priority, layer, plugin and id, then the default URL matcher, capped at 64; URL templates with a literal http(s) scheme and host, captures percent-encoded unless ${n:raw}; the accepted list pushed to the renderer with a diagnostic naming the refused rule; the hover preview expanded in-process. Reviewed by Gemini Neon, one P1 fixed. Changed-files check green on main. To check: this card says action is a registered action name and Fencil programmable-link-rules says a Lua action callback; built as an action id the same plugin registered, a bare function refused. A later include replaces [[links]] whole. Raw captures refuse .., encoded slashes, backslashes and percent signs; hosts accept a literal port and punycode and refuse Unicode spellings and userinfo; previews are plain text of at most 240 characters. Rules come from the workstation's daemon only. SurfaceGUITests.customLinkHoverPreview is compiled and has not run.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797236623417
+    }
+  ],
   "created_at_millis": 1797191986907,
   "creator": "Alexander Terp",
   "description": "Add declarative cmd-click link rule configuration in `config.toml` and Lua `muster.link_rule`, enforce template safety, and wire zero-latency hover previews (`programmable-link-rules@gprpw35k`, `lua-ui-and-cli-surfaces@si5z4ay2`).\n\n## Scope\n- **`config.toml` `[[links]]`:** Ordered tables with `pattern` (regex), `url` (URL template with `$0`, `$1`..`$9`, `${1:raw}`), optional `preview` template.\n- **Lua `muster.link_rule(spec)`:** Fields `id` (`[a-z0-9_-]+`), `pattern`, `priority?` (default 100, lower matches earlier), `preview?`, and exactly one of `url` or `action` (registered action name). Collected from workstation daemon plugins (`init.lua`, local plugins, packages) and applied uniformly across every pane in the window.\n- **Precedence \u0026 cap:** OSC 8 first -\u003e `config.toml` `[[links]]` in declaration order -\u003e workstation plugin rules sorted by `(priority asc, layer order, plugin name, rule id)` -\u003e default URL matcher last. Hard cap of **64 active custom rules** (excess rejected loudly at load/reload).\n- **Template safety (enforced at config/plugin load \u0026 `muster plugin check`):**\n  - Every `url` template MUST use a literal `http://` or `https://` scheme and literal host (reject any template containing a capture in the scheme or host).\n  - Captures (`$0`, `$1`..`$9`) are URL-encoded (percent-encoded) by default; `${1:raw}` opts out for intentional path segments.\n- **Hover preview:** Push effective ordered rule list over the seam to `Sources/MusterRenderer/Appearance.swift` (via patch 0005). When Ghostty reports hover with `(rule_index, captures)`, `muster-core` expands `preview` (or `url`) synchronously in-process and shows it in the bottom-left hover banner with zero IPC.\n\n## Verification \u0026 Docs\n- Unit tests in `crates/muster-core` and `crates/muster-lua` for precedence ordering, 64-rule cap, literal scheme/host rejection, percent-encoding default vs `${1:raw}`, and hover preview expansion.\n- Update `docs/configuration.md`, `docs/contracts.md`, and `crates/muster-lua/src/reference.rs`.",
   "id": "a_3GnablVJG",
   "parent": "a_3GezEa0TR",
-  "position": "Zk",
+  "position": "ZF",
   "provenance": "approved",
   "title": "M3.1: config.toml [[links]], Lua muster.link_rule, and safe zero-latency hover preview",
   "type": "feature",
-  "updated_at_millis": 1797232836288,
+  "updated_at_millis": 1797236623909,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797191986907},
-    {"field":"column","value":"in-progress","at":1797232836288}
+    {"field":"column","value":"in-progress","at":1797232836288},
+    {"field":"column","value":"review","at":1797236623909}
   ]
 }
