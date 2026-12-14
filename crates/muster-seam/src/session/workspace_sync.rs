@@ -418,7 +418,9 @@ impl Queue {
 
     fn next(&self) -> Next {
         let mut state = self.lock();
-        state.settling = false;
+        if std::mem::take(&mut state.settling) {
+            self.moved.notify_all();
+        }
         loop {
             if state.closed {
                 break;
@@ -1420,6 +1422,8 @@ pub(super) fn flush() {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+
     use super::*;
 
     fn show(window: &str, tab: &str) -> Owed {
@@ -1523,6 +1527,35 @@ mod tests {
         assert!(matches!(queue.next(), Next::Settle));
         assert!(matches!(queue.next(), Next::Stop));
         assert!(!behind());
+    }
+
+    #[test]
+    fn a_caller_waiting_on_the_daemon_is_not_held_by_a_frame_still_moving() {
+        static WAITING: AtomicBool = AtomicBool::new(false);
+        let queue = held();
+        {
+            let mut state = queue.lock();
+            state.settling = true;
+            let due = Instant::now() + Duration::from_secs(5);
+            state.owed.push_back((frame("window-1", 10.0), Some(due)));
+        }
+        std::thread::scope(|threads| {
+            let caller = threads.spawn(|| {
+                let waiting = |state: &Queued| {
+                    WAITING.store(true, Ordering::SeqCst);
+                    state.behind()
+                };
+                queue.wait_while(waiting, Duration::from_secs(10));
+            });
+            while !WAITING.load(Ordering::SeqCst) {
+                std::thread::yield_now();
+            }
+            threads.spawn(|| queue.next());
+            caller.join().expect("the caller waits without panicking");
+            let still_owed = owed(&queue);
+            queue.close();
+            assert_eq!(still_owed, vec![frame("window-1", 10.0)], "it waited for the frame");
+        });
     }
 
     #[test]
