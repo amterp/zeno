@@ -4,6 +4,57 @@ An agent in a Muster pane can make panes, start agents in them, and tell them wh
 needs nothing but `$MUSTER_PANE`, `$MUSTER_SOCKET` and `$MUSTER_DAEMON_SOCKET`, which Muster
 already set.
 
+## Before you start or message an agent
+
+Agents break these rules most often. The rest of this page covers waiting, reading, compacting,
+restarting and helpers in full, and `muster docs msg` covers messages.
+
+- **Read `muster window` before you act.** The person may have closed, renamed or moved a pane
+  since you made it. If a machine reads `stale`, what the answer says of its panes is old.
+- **Call a pane by its callsign**, such as `otter`: the word that starts its line in `muster window`
+  and that the person sees in the agent list. When the person names a pane with one unfamiliar
+  word, it is almost always a callsign. Yours is `$MUSTER_CALLSIGN`.
+- **Tell an agent something with `muster msg post --to otter`, not `muster pane send`**, on this
+  machine or another. `pane send` types at the keyboard, and is for a prompt or dialog the agent is
+  blocked on.
+- **Ask the person with `muster msg post --to @human`.** It notifies them, on the laptop when you
+  are on a devenv, and their answer wakes you.
+- **After posting, end your turn.** An answer wakes you. Exit 6 means no live agent heard the post,
+  so no answer is coming. Run the `muster msg read` a wake names before you post to that group
+  again. A wake that quotes the message and names no read is already read. `muster msg who` says
+  why an answer has not come.
+- **Do not poll or sleep in a loop.** Wait on an agent with `muster pane wait`, and for a helper's
+  message with `report --waiting`. To come back to something later, schedule it (`muster docs
+  schedule`):
+
+      muster schedule add --in 20m --pane "$MUSTER_PANE" -- \
+        muster msg post --to "$MUSTER_PANE" 'Check the deploy now.'
+
+- **Do not retry on exit 4.** What you asked for may already have happened, and sending it again
+  can give an agent your instruction twice. Look first, with `muster pane read` or `muster canvas
+  read`. Only exit 3 proves that nothing happened.
+- **Make the agents you start for your own work with `--helper`, and `--name` each for its task**:
+  `muster pane new --helper --name "review the parser" --run claude`. A pane with no name takes the
+  title its harness writes, which is often about the first message that woke it. Close a helper
+  when its work is done.
+- **Fix a layout with `muster pane move`**, never by closing a working agent.
+- **Pass `--tab` when you rename a tab.** Without it, `muster tab rename` renames the tab the
+  person's keyboard is in. Yours is the `tab` on your own row of `muster window --json`.
+- **Check that your own adapter reports** before relying on what it gives: your state, your context
+  for compaction, and your session coming back after a restart.
+
+      muster window --json | jq -r '.panes[] | select(.pane == env.MUSTER_PANE) | .adapter'
+
+  For `silent`, ask the person to run `muster harness install <harness>`, which takes effect when
+  your session restarts. `null` is normal until your first turn has ended, and `none` means your
+  harness has no adapter.
+- **Show the person a plan, diff summary, diagram or table in a canvas**, and keep working while
+  they read it (`muster docs canvas`).
+- **Several agents working one question together is a council.** The `council` skill, which ships
+  beside Muster's own, covers taking part in one, directing it and convening it.
+
+## Making a pane
+
 Make a pane below this one, running an agent:
 
     A=$(muster pane new --down --run claude)

@@ -70,6 +70,34 @@ fn every_topic_a_document_names_is_one_there_is() {
     }
 }
 
+/// A copy of the skill outlives the `muster` it was copied from, so a verb or flag it taught could
+/// go stale with nothing to say so. It may only point at the reference inside the binary.
+#[test]
+fn the_skill_names_no_command_but_the_docs() {
+    let path = conformance::repo_root().join("extras/skill/SKILL.md");
+    let skill = std::fs::read_to_string(&path).expect("the skill is in the repo");
+    let mut named = BTreeSet::new();
+    for command in skill.split("muster ").skip(1) {
+        let Some(rest) = command.strip_prefix("docs") else {
+            let taught = command.lines().next().unwrap_or_default();
+            panic!("the skill teaches `muster {taught}`, which belongs in `muster docs`");
+        };
+        let topic: String = rest
+            .trim_start_matches(' ')
+            .chars()
+            .take_while(|c| c.is_ascii_lowercase() || *c == '-')
+            .collect();
+        assert!(
+            topic.is_empty() || docs::topic(&topic).is_some(),
+            "the skill sends its reader to `muster docs {topic}`, which is no topic"
+        );
+        named.insert(topic);
+    }
+    for topic in ["agents", "msg"] {
+        assert!(named.contains(topic), "the skill does not name `muster docs {topic}`");
+    }
+}
+
 #[test]
 fn every_document_says_something_and_says_what_it_is() {
     for topic in docs::TOPICS {
