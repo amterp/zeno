@@ -631,6 +631,15 @@ fn run(
 /// Runs `command` to its end and says what it printed, or stops it and says nothing once it has
 /// run for `limit`.
 fn run_within(command: &mut Command, limit: Duration) -> io::Result<Option<Output>> {
+    run_or_stop(command, limit, kill_group)
+}
+
+/// [`run_within`], stopping the command's process group with `kill_group`.
+fn run_or_stop(
+    command: &mut Command,
+    limit: Duration,
+    kill_group: impl FnMut(i32) -> bool,
+) -> io::Result<Option<Output>> {
     let mut child = command
         .process_group(0)
         .stdin(Stdio::null())
@@ -651,56 +660,59 @@ fn run_within(command: &mut Command, limit: Duration) -> io::Result<Option<Outpu
     let stdout = drain(child.stdout.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
     let stderr = drain(child.stderr.take().map(|pipe| Box::new(pipe) as Box<dyn Read + Send>));
     let began = Instant::now();
-    let mut status = None;
     let mut output = None;
     let mut errors = None;
     loop {
-        if status.is_none() {
-            status = child.try_wait()?;
-        }
         if output.is_none() {
             output = stdout.try_recv().ok();
         }
         if errors.is_none() {
             errors = stderr.try_recv().ok();
         }
-        if let (Some(status), Some(stdout), Some(stderr)) = (status, &output, &errors) {
+        // Asked last, because an answer reaps the child, and `stop_group` needs it unreaped.
+        if let (Some(stdout), Some(stderr)) = (&output, &errors)
+            && let Some(status) = child.try_wait()?
+        {
             return Ok(Some(Output { status, stdout: stdout.clone(), stderr: stderr.clone() }));
         }
         if began.elapsed() >= limit {
             // A harness can leave a child holding its pipes even after the harness itself exits.
             // Stop the group and never wait for pipe-reader threads past the deadline.
-            stop_group(&mut child);
+            stop_group(&mut child, kill_group);
             return Ok(None);
         }
         std::thread::sleep(Duration::from_millis(20));
     }
 }
 
-/// How long [`stop_group`] keeps signalling a group that still has members.
+/// How long [`stop_group`] keeps signaling a group that still has members.
 const GROUP_STOP_LIMIT: Duration = Duration::from_secs(1);
 
 /// Kills `child`, which leads a process group of its own, and every process in that group.
-fn stop_group(child: &mut std::process::Child) {
-    let group = i32::try_from(child.id()).ok();
-    if let Some(group) = group {
-        // SAFETY: the child created its own process group; this signals only that group.
-        unsafe { libc::kill(-group, libc::SIGKILL) };
+///
+/// `child` must not have been reaped yet. Until it is, no other group can be given its number, so
+/// it is reaped here only after the last signal.
+fn stop_group(child: &mut std::process::Child, mut kill_group: impl FnMut(i32) -> bool) {
+    if let Ok(group) = i32::try_from(child.id()) {
+        let began = Instant::now();
+        let mut look_again = Duration::from_millis(1);
+        // On macOS a process a member was forking when the signal went out can join the group
+        // after the signal was delivered to it, and live on, so signal until no member is left.
+        // Linux has no such gap, and goes on taking signals for a group whose only member is a
+        // leader waiting to be reaped.
+        while kill_group(group) && cfg!(target_os = "macos") && began.elapsed() < GROUP_STOP_LIMIT {
+            std::thread::sleep(look_again);
+            look_again = (look_again * 2).min(Duration::from_millis(10));
+        }
     }
     let _ = child.kill();
     let _ = child.wait();
-    let Some(group) = group else { return };
-    // On macOS a process a member was forking when the signal went out can join the group after
-    // the signal was delivered to it, and live on. Signal again, from outside the group, until
-    // no member is left.
-    let began = Instant::now();
-    while began.elapsed() < GROUP_STOP_LIMIT {
-        // SAFETY: as above; a failure (ESRCH) means the group is empty.
-        if unsafe { libc::kill(-group, libc::SIGKILL) } != 0 {
-            return;
-        }
-        std::thread::sleep(Duration::from_millis(10));
-    }
+}
+
+/// Sends SIGKILL to `group`, and says whether there was a process to take it.
+fn kill_group(group: i32) -> bool {
+    // SAFETY: killpg with a positive group id signals that group and nothing else.
+    unsafe { libc::killpg(group, libc::SIGKILL) == 0 }
 }
 
 #[cfg(test)]
@@ -719,6 +731,51 @@ mod tests {
             began.elapsed() < Duration::from_secs(5),
             "the child's pipes held the timeout open"
         );
+    }
+
+    /// Sends what [`kill_group`] does, having checked that the group's leader is not reaped.
+    fn kill_group_of_an_unreaped_leader(group: i32) -> bool {
+        // SAFETY: signal 0 only asks whether the process exists, as one not yet reaped does.
+        let unreaped = unsafe { libc::kill(group, 0) } == 0;
+        assert!(unreaped, "another group could have taken the number by now");
+        kill_group(group)
+    }
+
+    #[test]
+    fn a_group_whose_leader_has_already_exited_is_signaled_before_the_leader_is_reaped() {
+        let mut signals = 0;
+        let ran = run_or_stop(
+            Command::new("/bin/sh").args(["-c", "/bin/sleep 30 &"]),
+            Duration::from_millis(300),
+            |group| {
+                signals += 1;
+                kill_group_of_an_unreaped_leader(group)
+            },
+        );
+        assert!(ran.unwrap().is_none(), "the sleep held the pipes");
+        assert!(signals > 0);
+    }
+
+    /// The first signal reaches the leader alone, as on macOS while the leader is forking.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_process_the_first_signal_missed_is_signaled_before_the_leader_is_reaped() {
+        let mut stopped = None;
+        let ran = run_or_stop(
+            Command::new("/bin/sh").args(["-c", "/bin/sleep 30 & wait"]),
+            Duration::from_millis(300),
+            |group| {
+                if stopped.replace(group).is_none() {
+                    // SAFETY: a positive pid signals that process only, which this test started.
+                    return unsafe { libc::kill(group, libc::SIGKILL) == 0 };
+                }
+                kill_group_of_an_unreaped_leader(group)
+            },
+        );
+        assert!(ran.unwrap().is_none());
+        // SAFETY: signal 0 only asks whether the group has a member.
+        let left = unsafe { libc::killpg(stopped.expect("it was signaled"), 0) } == 0;
+        assert!(!left, "the process the first signal missed outlived the command");
     }
 
     #[test]
