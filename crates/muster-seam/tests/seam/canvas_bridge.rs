@@ -286,6 +286,14 @@ fn a_page_reaches_its_opener_on_another_machine() {
     let opener = Daemon::start_with_plugins(muster_harness::built_daemon(), &[("fixture", files)]);
     let other = Daemon::start_built();
     make(&mut opener.connect(), create("p1", in_new_tab("t1")));
+    let mut link = opener.connect();
+    link.send(daemon_proto::request::Service::Msg(daemon_proto::MsgRequest {
+        caller: Some(daemon_proto::msg_request::Caller::default()),
+        request: Some(daemon_proto::msg_request::Request::Peer(daemon_proto::msg_request::Peer {
+            name: "devenv".into(),
+            socket: other.socket_path().display().to_string(),
+        })),
+    }));
     let config = opener.muster_config_naming("local", &[("devenv", &other)]);
     assert_ok(&dispatch(request::Payload::Startup(Startup {
         config_path: config.to_string_lossy().into_owned(),
@@ -303,6 +311,20 @@ fn a_page_reaches_its_opener_on_another_machine() {
         || "the other daemon has not attached".into(),
     );
     let canvas = open_on("p1", "devenv", CanvasKind::Html);
+    let knows_pane = |daemon: &Daemon, id: &str| {
+        daemon
+            .api()
+            .ask(muster_harness::subscribe_to(&[muster_api::Topic::Panes]))
+            .snapshot()
+            .panes
+            .iter()
+            .any(|pane| pane.pane == id)
+    };
+    until(
+        "both daemons to read each other's pane records",
+        || knows_pane(&opener, &canvas.pane_id) && knows_pane(&other, "p1"),
+        || "one daemon has not read the other's pane".into(),
+    );
     let bridge = |payload| {
         let request::Payload::CanvasBridgeCall(mut call) = payload else { unreachable!() };
         call.daemon_id = "devenv".into();

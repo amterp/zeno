@@ -54,12 +54,25 @@ fn shown(mirror: &Mirror, pane: &PaneId) -> String {
 /// The canvas `pane` on `daemon` as its page may know it, or nothing for a pane with no bridge.
 pub(crate) fn identity(daemon: &DaemonId, pane: &PaneId) -> Option<Identity> {
     let session = poison::lock(&SESSION, "session");
-    let mirror = poison::lock(&session.backends.get(daemon)?.mirror, "mirror");
-    let canvas = mirror.pane(pane).filter(|pane| bridged(pane, session.canvas_policy))?;
-    let opener = canvas.kind.canvas()?.opened_by.as_ref();
+    let (callsign, opener) = {
+        let mirror = poison::lock(&session.backends.get(daemon)?.mirror, "mirror");
+        let canvas = mirror.pane(pane).filter(|pane| bridged(pane, session.canvas_policy))?;
+        (canvas.callsign.clone().unwrap_or_default(), canvas.kind.canvas()?.opened_by.clone())
+    };
     Some(Identity {
-        callsign: canvas.callsign.clone().unwrap_or_default(),
-        opener: opener.map(|opener| shown(&mirror, opener)).unwrap_or_default(),
+        callsign,
+        opener: opener
+            .map(|opener| {
+                session
+                    .backends
+                    .values()
+                    .find_map(|backend| {
+                        let mirror = poison::lock(&backend.mirror, "mirror");
+                        mirror.pane(&opener).map(|_| shown(&mirror, &opener))
+                    })
+                    .unwrap_or_else(|| opener.to_string())
+            })
+            .unwrap_or_default(),
     })
 }
 
@@ -131,31 +144,19 @@ fn named_pane(mirror: &Mirror, typed: &str) -> Result<Option<PaneId>, Refusal> {
 /// Why a pane a page named is not one its canvas may act on: another daemon holds it, or
 /// nothing does.
 fn not_here(session: &super::Session, daemon: &DaemonId, typed: &str) -> Refusal {
-    let elsewhere = session.backends.iter().any(|(other, backend)| {
-        other != daemon
+    let elsewhere = session.backends.iter().find(|(other, backend)| {
+        *other != daemon
             && poison::lock(&backend.mirror, "mirror").panes().any(|pane| {
                 pane.id.as_str() == typed
                     || pane.callsign.as_deref() == Some(typed)
                     || pane.name.as_deref() == Some(typed)
             })
     });
-    declined(if elsewhere {
-        format!("pane {typed} is on another machine than this canvas")
+    declined(if let Some((machine, _)) = elsewhere {
+        format!("pane {typed} is on {machine}, outside this canvas's reach")
     } else {
         format!("no pane called {typed}")
     })
-}
-
-/// The pane that opened `canvas`, which is what its page acts on when it names no pane.
-fn opener(mirror: &Mirror, canvas: &PaneId) -> Result<PaneId, Refusal> {
-    let opener = mirror.pane(canvas).and_then(|pane| pane.kind.canvas()?.opened_by.clone());
-    let Some(opener) = opener else {
-        return Err(declined("canvas has no opening pane"));
-    };
-    if mirror.pane(&opener).is_none() {
-        return Err(declined(format!("opening pane {opener} is closed")));
-    }
-    Ok(opener)
 }
 
 /// Runs the plugin action `action` for the canvas `canvas`, about the pane the page named or
@@ -181,29 +182,56 @@ pub(crate) fn run_action(
     }
     let (channel, target): (Arc<dyn BackendChannel>, Option<PaneId>) = {
         let session = poison::lock(&SESSION, "session");
-        let Some(backend) = session.backends.get(daemon) else {
+        let Some(source) = session.backends.get(daemon) else {
             return Err(declined(format!("{daemon} is no longer attached")));
         };
-        // A pane the page named is settled first, so what is said of it does not depend on
-        // the action. One mirror is held at a time: the others are read once this one is let go.
-        let named = {
-            let mirror = poison::lock(&backend.mirror, "mirror");
+        let (opener, local_named, local_without_pane) = {
+            let mirror = poison::lock(&source.mirror, "mirror");
             check_bridged(&mirror, canvas, session.canvas_policy)?;
-            pane.map(|typed| named_pane(&mirror, typed)).transpose()?
+            let opener = mirror.pane(canvas).and_then(|pane| pane.kind.canvas()?.opened_by.clone());
+            let named = pane.map(|typed| named_pane(&mirror, typed)).transpose()?.flatten();
+            let without_pane = mirror
+                .plugin_actions()
+                .iter()
+                .any(|listed| listed.id == action && listed.pane == PluginPaneUse::None);
+            (opener, named, without_pane)
         };
-        if let (Some(None), Some(typed)) = (&named, pane) {
-            return Err(not_here(&session, daemon, typed));
-        }
+        let opener_machine = opener.as_ref().and_then(|opener| {
+            session
+                .backends
+                .iter()
+                .find(|(_, backend)| poison::lock(&backend.mirror, "mirror").pane(opener).is_some())
+        });
+        let (machine, backend, named) = match (pane, local_named, opener_machine) {
+            (_, Some(named), _) => (daemon, source, Some(named)),
+            (None, _, _) if local_without_pane => (daemon, source, None),
+            (None, _, Some((machine, backend))) => (machine, backend, None),
+            (Some(typed), _, Some((machine, backend))) if machine != daemon => {
+                let mirror = poison::lock(&backend.mirror, "mirror");
+                let named = named_pane(&mirror, typed)?;
+                drop(mirror);
+                let named = named.ok_or_else(|| not_here(&session, daemon, typed))?;
+                (machine, backend, Some(named))
+            }
+            (Some(typed), _, _) => return Err(not_here(&session, daemon, typed)),
+            (None, _, _) => (daemon, source, None),
+        };
         let mirror = poison::lock(&backend.mirror, "mirror");
+        if mirror.health() != Health::Connected {
+            return Err(declined(format!("{machine} is unreachable")));
+        }
         let listed = mirror.plugin_actions().iter().find(|listed| listed.id == action);
-        let Some(listed) = listed.filter(|_| mirror.health() == Health::Connected) else {
-            return Err(declined(format!("no plugin action called {action} on {daemon}")));
+        let Some(listed) = listed else {
+            return Err(declined(format!("no plugin action called {action} on {machine}")));
         };
-        let takes_pane = listed.pane != PluginPaneUse::None;
-        let target = match named.flatten() {
-            Some(named) => takes_pane.then_some(named),
-            None if takes_pane => Some(opener(&mirror, canvas)?),
-            None => None,
+        let target = match (listed.pane, named, opener) {
+            (PluginPaneUse::None, _, _) => None,
+            (_, Some(named), _) => Some(named),
+            (_, None, Some(opener)) if mirror.pane(&opener).is_some() => Some(opener),
+            (_, None, Some(opener)) => {
+                return Err(declined(format!("opening pane {opener} is closed")));
+            }
+            (_, None, None) => return Err(declined("canvas has no opening pane")),
         };
         (Arc::clone(&backend.channel), target)
     };

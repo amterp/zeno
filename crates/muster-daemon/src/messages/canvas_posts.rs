@@ -6,8 +6,9 @@
 
 use std::sync::Arc;
 
+use muster_api as api;
 use muster_daemon_proto as proto;
-use muster_msg::{CanvasPost, Delivery, LARGEST_BODY, Presence, Refusal};
+use muster_msg::{CanvasPost, Delivery, LARGEST_BODY, Peer, Presence, Refusal};
 use proto::answer::Detail;
 
 use super::{Panes, delivering_checked, now_ms, refused, told, words};
@@ -43,46 +44,115 @@ pub(crate) fn post_from_canvas(shared: &Arc<Shared>, asked: &proto::PostFromCanv
         Ok(canvas) => canvas,
         Err(reason) => return reason,
     };
-    let delivery = match asked.delivery.as_deref() {
-        None => None,
-        Some("now") => Some(Delivery::Now),
-        Some("when_idle") => Some(Delivery::WhenIdle),
-        Some(_) => return Reply::refused("delivery is \"now\" or \"when_idle\""),
-    };
     let Some(opener) = canvas.opened_by else {
         return Reply::refused("canvas has no opening pane");
     };
     let panes = Panes::of(shared);
-    let opener_called = panes.name_of(&opener).unwrap_or_else(|| opener.clone());
-    // A pane that closed is gone to a page even while it could still be reopened: nothing in
-    // it reads a message until it is.
-    if !panes.has_pane(&opener) {
-        return Reply::refused(format!("opening pane {opener_called} is closed"));
+    let posted = if panes.has_pane(&opener) {
+        keep(shared, &panes, asked, &opener, &asked.pane, canvas.callsign.as_deref(), None)
+    } else if let Some(there) = shared.api.linked.holding(&opener) {
+        let mut post = asked.clone();
+        if let Some((base, machine)) = post.group.as_deref().and_then(muster_msg::split_machine)
+            && machine == there.peer.name
+        {
+            post.group = Some(base.to_string());
+        }
+        super::peer::post_from_canvas(
+            shared,
+            &there.peer.name,
+            proto::PeerCanvasPost { post: Some(post), opener },
+        )
+    } else {
+        Err(Reply::refused(format!("opening pane {opener} is closed")))
+    };
+    match posted {
+        Ok(posted) => {
+            Reply { detail: Some(Box::new(Detail::CanvasPosted(posted))), ..Reply::done() }
+        }
+        Err(reason) => reason,
     }
+}
+
+pub(crate) fn linked_html_canvas(shared: &Shared, pane: &str) -> Option<(HtmlCanvas, Peer)> {
+    let (record, peer) = shared.api.linked.connected_pane(pane)?;
+    let Some(api::pane::Kind::Canvas(canvas)) = record.kind else { return None };
+    (canvas.kind() == api::CanvasKind::Html).then_some((
+        HtmlCanvas {
+            callsign: record.callsign.filter(|callsign| !callsign.is_empty()),
+            opened_by: canvas.opened_by,
+        },
+        peer,
+    ))
+}
+
+pub(super) fn receive(
+    shared: &Arc<Shared>,
+    peer: &Peer,
+    asked: &proto::PeerCanvasPost,
+) -> Result<proto::CanvasPosted, Reply> {
+    let Some(post) = &asked.post else {
+        return Err(Reply::refused("the canvas's post was empty"));
+    };
+    let verified = linked_html_canvas(shared, &post.pane).filter(|(canvas, owner)| {
+        owner == peer && canvas.opened_by.as_deref() == Some(asked.opener.as_str())
+    });
+    let Some((canvas, _)) = verified else {
+        return Err(Reply::refused(format!(
+            "cannot confirm an HTML canvas {} on {} opened by {}",
+            post.pane, peer.name, asked.opener
+        )));
+    };
+    let panes = Panes::of(shared);
+    if !panes.has_pane(&asked.opener) {
+        return Err(Reply::refused(format!("opening pane {} is closed", asked.opener)));
+    }
+    keep(
+        shared,
+        &panes,
+        post,
+        &asked.opener,
+        &peer.inward(&post.pane),
+        canvas.callsign.as_deref(),
+        Some(peer),
+    )
+}
+
+fn keep(
+    shared: &Shared,
+    panes: &Panes,
+    asked: &proto::PostFromCanvas,
+    opener: &str,
+    author: &str,
+    callsign: Option<&str>,
+    peer: Option<&Peer>,
+) -> Result<proto::CanvasPosted, Reply> {
+    let delivery = match asked.delivery.as_deref() {
+        None => None,
+        Some("now") => Some(Delivery::Now),
+        Some("when_idle") => Some(Delivery::WhenIdle),
+        Some(_) => return Err(Reply::refused("delivery is \"now\" or \"when_idle\"")),
+    };
+    let opener_called = panes.name_of(opener).unwrap_or_else(|| opener.to_string());
     let post = CanvasPost {
-        canvas: &asked.pane,
-        callsign: canvas.callsign.as_deref(),
-        opener: &opener,
+        canvas: author,
+        callsign,
+        opener,
         group: asked.group.as_deref(),
         body: &asked.body,
         delivery,
     };
-    let delivered = delivering_checked(shared, &panes, None, |messages| {
-        let posted = messages.service.post_from_canvas(&post, &panes, now_ms());
-        posted.map_err(|refusal| refused_for_a_page(&refusal, &opener_called))
-    });
-    let delivered = match delivered {
-        Ok(delivered) => delivered,
-        Err(reply) => return reply,
-    };
+    let delivered = delivering_checked(shared, panes, None, |messages| {
+        let posted = messages
+            .service
+            .post_from_canvas(&post, panes, now_ms())
+            .map_err(|refusal| refused_for_a_page(&refusal, &opener_called))?;
+        if let (Some(peer), Some(callsign)) = (peer, callsign) {
+            messages.service.heard_callsigns(peer, [(asked.pane.clone(), callsign.to_string())]);
+        }
+        Ok(posted)
+    })?;
     let posted = told("msg.canvas.posted", Some(asked.body.len()), &delivered);
-    Reply {
-        detail: Some(Box::new(Detail::CanvasPosted(proto::CanvasPosted {
-            group: posted.group,
-            seq: posted.seq,
-        }))),
-        ..Reply::done()
-    }
+    Ok(proto::CanvasPosted { group: posted.group, seq: posted.seq })
 }
 
 /// A messaging refusal as a page reads it. The words messaging has for a caller at a shell name
@@ -91,7 +161,7 @@ fn refused_for_a_page(refusal: &Refusal, opener: &str) -> Reply {
     let reason = match refusal {
         Refusal::NotAMember { group, .. } => format!("{group} is not a group {opener} is in"),
         Refusal::Unreachable { group, machine } | Refusal::KeptElsewhere { group, machine } => {
-            format!("{group} is kept on {machine}, where a canvas on this machine cannot post")
+            format!("{group} is kept on {machine}, where a canvas cannot post for this opener")
         }
         Refusal::Policy { group, .. } => format!(
             "{group} delivers its posts once idle, and does not let a canvas deliver one at \

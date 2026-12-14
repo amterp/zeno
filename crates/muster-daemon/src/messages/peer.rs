@@ -1296,6 +1296,16 @@ fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Rep
             return (forgotten(shared, link, &forget.group), Callsigns::new());
         }
         Called::Carried(request) => return (carried(shared, link, id, request), Callsigns::new()),
+        Called::CanvasPost(asked) => {
+            let reply = match super::canvas_posts::receive(shared, &link.peer, &asked) {
+                Ok(posted) => Replied::CanvasPosted(posted),
+                Err(reason) => Replied::Refused(proto::peer_reply::Refused {
+                    words: reason.reason,
+                    ..Default::default()
+                }),
+            };
+            return (reply, Callsigns::new());
+        }
         Called::VerbRecord(asked) => {
             return (crate::verbs::record_for(shared, link, asked), Callsigns::new());
         }
@@ -1396,6 +1406,32 @@ fn carried(shared: &Arc<Shared>, link: &Arc<Link>, id: u64, request: proto::MsgR
     let reply = super::carried(shared, &link.peer, asked, agent.as_deref(), &hung_up);
     poison::lock(&link.cancelled, "daemon.peer.cancelled").remove(&id);
     Replied::Carried(super::carry::reply_to(reply))
+}
+
+pub(super) fn post_from_canvas(
+    shared: &Shared,
+    machine: &str,
+    asked: proto::PeerCanvasPost,
+) -> Result<proto::CanvasPosted, Reply> {
+    let Some(link) = shared.peers.to(machine) else {
+        return Err(Reply::refused(format!("{machine} is unreachable")));
+    };
+    if link.speaks.minor < proto::version::CANVAS_BRIDGE {
+        return Err(Reply::refused(format!(
+            "{machine} needs a newer Muster to take a canvas's post"
+        )));
+    }
+    match link.call(Called::CanvasPost(asked), Callsigns::new(), POSTING) {
+        Ok((Replied::CanvasPosted(posted), _)) => Ok(posted),
+        Ok((Replied::Refused(reason), _)) => Err(Reply::refused(reason.words)),
+        Ok(_) => Err(Reply::refused(format!("{machine} did not understand the canvas's post"))),
+        Err(Failed::Unsent(why)) => {
+            Err(Reply::refused(format!("could not send the canvas's post to {machine}: {why}")))
+        }
+        Err(Failed::Unanswered(why)) => Err(Reply::refused(format!(
+            "the canvas's post may have been kept on {machine}, which did not answer: {why}"
+        ))),
+    }
 }
 
 /// Carries a request the person made here to `machine`, where the human is homed, and answers

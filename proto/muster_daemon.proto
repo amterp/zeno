@@ -1350,7 +1350,7 @@ message TelemetryFileChunk {
 
 // A post by a canvas's page, through `window.muster.post`. It is posted as the canvas's pane,
 // with author kind CANVAS, and never as the human. `pane` must be an HTML canvas open on this
-// daemon, and the pane that opened it must still be open here: the post goes to that pane, or
+// daemon, and the pane that opened it must still be open: the post goes to that pane, or
 // to a group it is in. The canvas joins no group. NOT_THERE when no pane is called `pane`;
 // REFUSED, in words a page can show, for a pane that is not an HTML canvas, a canvas no pane
 // opened, an opener that has closed, a group the opener is not in, and an empty or oversized
@@ -1359,7 +1359,7 @@ message PostFromCanvas {
   // The canvas's pane, by its id.
   string pane = 1;
   string body = 2;
-  // A group the opening pane is in, kept on this daemon. Absent: the group the opening pane
+  // A group the opening pane is in, kept on its daemon. Absent: the group the opening pane
   // alone is in, made when there is none, with the post addressed to that pane.
   optional string group = 3;
   // "now" or "when_idle". Absent: at once in the opener's own group, and as the group delivers
@@ -5893,6 +5893,8 @@ message PeerCall {
     CheckGuards check_guards = 121;
     // Since 1.23. A workstation's request to a daemon that owns a tab part.
     TabPartRequest tab_part = 122;
+    // Since 1.23. An HTML canvas on the sending daemon posts to its opener or a group it is in.
+    PeerCanvasPost canvas_post = 61;
   }
   reserved 60;
 
@@ -6050,6 +6052,8 @@ message PeerReply {
     BannerAnswersPage banner_answers = 80;
     // Since 1.23.
     TabPartReply tab_part = 81;
+    // Since 1.23. Where the canvas's post was kept on its opener's machine.
+    CanvasPosted canvas_posted = 61;
   }
 
   message Repeated {
@@ -6102,6 +6106,12 @@ message PeerReply {
     // or `resume`.
     string action = 10;
   }
+}
+
+// Since 1.23. The receiver checks the sending machine's linked pane record and the opener.
+message PeerCanvasPost {
+  PostFromCanvas post = 1;
+  string opener = 2;
 }
 
 // A group's entries after some point, and the policy they are read under.

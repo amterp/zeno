@@ -109,7 +109,11 @@ fn refused_for_a_canvas(shared: &Shared, asked: &Invocation) -> Option<Reply> {
     let Some(canvas) = &asked.caller_pane else {
         return Some(Reply::refused("an action run for a canvas names the canvas"));
     };
-    if let Err(reason) = crate::messages::html_canvas(shared, canvas) {
+    if let Err(reason) = crate::messages::html_canvas(shared, canvas)
+        && !crate::messages::linked_html_canvas(shared, canvas).is_some_and(|(canvas, _)| {
+            canvas.opened_by.is_some_and(|opener| shared.lock().runs(&opener))
+        })
+    {
         return Some(reason);
     }
     let pane = asked.pane.as_ref()?;

@@ -136,6 +136,7 @@ pub(super) fn call_from(called: Called) -> Option<Call> {
         },
         Called::Replicate(_)
         | Called::Carried(_)
+        | Called::CanvasPost(_)
         | Called::Forget(_)
         | Called::VerbRecord(_)
         | Called::CheckGuards(_)
@@ -372,6 +373,7 @@ pub(super) fn reply_from(replied: Replied) -> Option<Reply> {
         Replied::Named(named) => Reply::Named(named.name),
         Replied::Applied(_)
         | Replied::Carried(_)
+        | Replied::CanvasPosted(_)
         | Replied::VerbRecord(_)
         | Replied::TabPart(_)
         | Replied::BannerAnswers(_) => return None,

@@ -39,11 +39,12 @@ web view with no window, against a listener on 127.0.0.1.
 That page also has `window.muster` (`muster docs canvas`), and so does every script it loads. A
 script from anywhere can post a message to the opening pane's agent as the canvas and run any
 plugin's action with arguments of its choosing. It cannot run one of Muster's own actions, post
-as you, post to a group the opening pane is not in, or act on a pane on another machine.
+as you, or post to a group the opening pane is not in. Its actions can target panes on the
+canvas's or the opening pane's machine.
 
 - Nothing limits how often a page posts or runs an action.
-- A canvas whose opening pane is on another machine than the canvas cannot post to it or act on
-  it: the page is told the opening pane is closed.
+- A canvas can post to the pane that opened it over a daemon link. A named group must be kept
+  on the opening pane's machine.
 - Muster does not record that a page ran an action in its usage records.
 - A canvas cannot be posted to. It is a member of no group, so a page learns of nothing unless
   its canvas is written again.

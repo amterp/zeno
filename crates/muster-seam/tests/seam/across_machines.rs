@@ -1189,7 +1189,7 @@ fn a_canvas_page_cannot_act_on_a_pane_on_another_machine() {
             })),
         }))
     };
-    let elsewhere = |pane: &str| format!("pane {pane} is on another machine than this canvas");
+    let elsewhere = |pane: &str| format!("pane {pane} is on devenv, outside this canvas's reach");
     until(
         "the window to hold the canvas",
         || about(&devenv) == elsewhere(&devenv),

@@ -895,6 +895,14 @@ impl Linked {
             .find_map(|held| Some((held.panes.get(pane)?.clone(), held.peer.name.clone())))
     }
 
+    pub(crate) fn connected_pane(&self, pane: &str) -> Option<(api::Pane, Peer)> {
+        self.view()
+            .machines
+            .values()
+            .filter(|held| held.state == api::SourceState::Current)
+            .find_map(|held| Some((held.panes.get(pane)?.clone(), held.peer.clone())))
+    }
+
     /// How to reach the linked machine the link calls `name`. `None` when none is linked.
     pub(crate) fn named(&self, name: &str) -> Option<Reaching> {
         self.view().machines.values().find(|held| held.peer.name == name).map(Reaching::of)

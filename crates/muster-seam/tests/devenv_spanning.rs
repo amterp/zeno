@@ -51,6 +51,75 @@ fn devenv() -> (String, Vec<String>) {
 
 #[test]
 #[ignore = "needs the devenv container; run through ./dev --ssh"]
+fn a_canvas_on_the_devenv_posts_to_its_opener_on_the_laptop() {
+    use muster::proto::{
+        CanvasBridgeCall, CanvasDocument, CanvasKind, OpenCanvas, canvas_bridge_call, open_canvas,
+    };
+    use muster_harness::subscribe_to;
+
+    let home = scratch_home();
+    let (host, options) = devenv();
+    let _turn = muster::testing::fresh_session();
+    let _cleaned = cleaned_after(&host, &options);
+    let laptop = Daemon::start_built();
+    let socket = home.join("command.sock");
+    open_a_window(&home, &socket, &home.join("muster.jsonl"), &laptop, &host, &options);
+    let forwarded = link_to_the_devenv(&laptop);
+    let _stopped = Finally(Box::new(|| {
+        let _ = stop(&forwarded, Duration::from_secs(10));
+        let _ = stop(laptop.socket_path(), Duration::from_secs(10));
+    }));
+
+    let opener = made(&request::Payload::CreateTab(CreateTab {
+        daemon_id: "local".into(),
+        ..CreateTab::default()
+    }));
+    let mut open = Request::new(request::Payload::OpenCanvas(OpenCanvas {
+        placement: Some(open_canvas::Placement::Beside(open_canvas::Beside {
+            pane_id: opener.clone(),
+            new_pane_daemon_id: "devenv".into(),
+            side: "right".into(),
+            ..Default::default()
+        })),
+        document: Some(CanvasDocument {
+            kind: CanvasKind::Html.into(),
+            body: b"<button>Send</button>".to_vec(),
+            ..Default::default()
+        }),
+        ..Default::default()
+    }));
+    open.from_pane = opener;
+    let reply = Response::decode(muster::dispatch(&open.encode_to_vec()).as_slice()).unwrap();
+    let Some(response::Payload::Made(canvas)) = reply.payload else {
+        panic!("the canvas did not open: {reply:?}");
+    };
+    until_within(
+        "the laptop daemon to learn of the canvas on the devenv",
+        LAUNCH_PATIENCE,
+        || {
+            laptop
+                .api()
+                .ask(subscribe_to(&[muster_api::Topic::Panes]))
+                .snapshot()
+                .panes
+                .iter()
+                .any(|pane| pane.pane == canvas.pane_id)
+        },
+        || "the canvas did not reach the laptop's daemon".into(),
+    );
+    let posted = answer(request::Payload::CanvasBridgeCall(CanvasBridgeCall {
+        daemon_id: "devenv".into(),
+        pane_id: canvas.pane_id,
+        call: Some(canvas_bridge_call::Call::Post(canvas_bridge_call::Post {
+            body: "from the remote canvas".into(),
+            ..Default::default()
+        })),
+    }));
+    assert!(matches!(posted.payload, Some(response::Payload::CanvasBridgePosted(_))), "{posted:?}");
+}
+
+#[test]
+#[ignore = "needs the devenv container; run through ./dev --ssh"]
 fn a_tab_interleaving_the_devenv_comes_back_whole_when_its_daemon_restarts() {
     let home = scratch_home();
     let (host, options) = devenv();

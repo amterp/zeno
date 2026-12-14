@@ -953,6 +953,91 @@ fn posting(pane: &str, body: &str) -> proto::PostFromCanvas {
     proto::PostFromCanvas { pane: pane.into(), body: body.into(), group: None, delivery: None }
 }
 
+struct ChangeCanvasOpener(std::sync::atomic::AtomicBool);
+
+impl muster_harness::Pump for ChangeCanvasOpener {
+    fn carry(&self, mut client: std::os::unix::net::UnixStream, daemon: &std::path::Path) {
+        use proto::connection::{receive, send};
+        use proto::peer_call::Call;
+        use proto::peer_frame::Frame;
+        use std::net::Shutdown;
+        use std::os::unix::net::UnixStream;
+        use std::sync::atomic::Ordering;
+
+        let mut upstream = UnixStream::connect(daemon).unwrap();
+        let mut reading = upstream.try_clone().unwrap();
+        let mut sending = client.try_clone().unwrap();
+        std::thread::spawn(move || {
+            let _ = std::io::copy(&mut reading, &mut sending);
+            let _ = sending.shutdown(Shutdown::Both);
+        });
+        let hello = receive::<proto::Hello>(&mut client).unwrap().unwrap();
+        send(&mut upstream, &hello).unwrap();
+        while let Ok(Some(mut frame)) = receive::<proto::PeerFrame>(&mut client) {
+            if self.0.load(Ordering::Acquire)
+                && let Some(Frame::Call(call)) = &mut frame.frame
+                && let Some(Call::CanvasPost(post)) = &mut call.call
+            {
+                post.opener = "p2".into();
+            }
+            if send(&mut upstream, &frame).is_err() {
+                break;
+            }
+        }
+        let _ = upstream.shutdown(Shutdown::Both);
+    }
+}
+
+#[test]
+fn a_link_cannot_change_the_pane_that_opened_a_canvas() {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+
+    let author = daemon();
+    let opener = Daemon::start_detecting();
+    let mut reading = opener.connect();
+    make(&mut reading, create("p1", in_new_tab("t1")));
+    make(&mut reading, create("p2", in_new_tab("t2")));
+    opener.run_agent("p1");
+    opener.run_agent("p2");
+    let mut posting_control = author.connect();
+    open_for(&mut posting_control, "paper", Some("p1"), html("<button>Send</button>"));
+
+    let change = Arc::new(ChangeCanvasOpener(AtomicBool::new(false)));
+    let relay = muster_harness::Relay::start(opener.root(), opener.socket_path(), change.clone());
+    let _hold = crate::linked::link_at(&author, relay.socket_path(), &mut following(&author), 1);
+    let knows_pane = |daemon: &Daemon, pane: &str| {
+        daemon
+            .api()
+            .ask(subscribe_to(&[api::Topic::Panes]))
+            .snapshot()
+            .panes
+            .iter()
+            .any(|known| known.pane == pane)
+    };
+    until(
+        "both daemons to read each other's pane records",
+        || knows_pane(&author, "p1") && knows_pane(&opener, "paper"),
+        || "one daemon has not read the other daemon's pane".into(),
+    );
+    expect(&mut posting_control, from_canvas(posting("paper", "valid")), Outcome::Done);
+    change.0.store(true, Ordering::Release);
+    let refused =
+        expect(&mut posting_control, from_canvas(posting("paper", "forged")), Outcome::Refused);
+    assert!(
+        refused.answer.reason.contains("HTML canvas paper")
+            && refused.answer.reason.contains("opened by p2"),
+        "{refused:?}"
+    );
+    let in_pane =
+        |name: &str| proto::msg_request::Caller { pane: Some(name.into()), ..Default::default() };
+    let received = unread(&mut reading, &in_pane("p1"));
+    assert_eq!(received.len(), 1, "{received:?}");
+    assert_eq!(received[0].3, "valid");
+    let messages = opener.api().ask(subscribe_to(&[api::Topic::Messages]));
+    assert_eq!(messages.snapshot().groups.len(), 1, "the forged post made a group");
+}
+
 fn from_canvas(post: proto::PostFromCanvas) -> proto::request::Service {
     session(session_request::Request::PostFromCanvas(post))
 }
