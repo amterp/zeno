@@ -1927,9 +1927,6 @@ if changed:
     lint = true
     test = true
 
-if proto:
-    build = true
-
 // There is nothing to wrap a bundle around until the binary exists.
 if bundle:
     build = true
@@ -1948,7 +1945,7 @@ if skip_rust_suite and linux_check:
     print_err(red("--skip-rust-suite only applies to the test phase and cannot be combined with --linux-check."))
     exit(1)
 
-if not (deps or build or test or lint or format or clean or bundle or notarize or contract or ssh or claude_code or codex or opencode or linux or linux_check or perf or latency or doctor):
+if not (deps or build or test or lint or format or clean or proto or bundle or notarize or contract or ssh or claude_code or codex or opencode or linux or linux_check or perf or latency or doctor):
     deps = true
     build = true
     test = true
@@ -2030,11 +2027,20 @@ if deps:
         exit(1)
     assemble_daemon_data()
 
+if proto:
+    announce("proto")
+    // Package.swift declares GhosttyKit as a binary target, so SwiftPM needs libghostty
+    // present even when only building protoc and protoc-gen-swift.
+    if not deps:
+        quiet $`python3 tools/prepare-checkout.py libghostty` catch:
+            exit(1)
+    generate_proto()
+
 if build:
     announce("build")
     // Before anything is compiled, because what this catches compiles perfectly well.
     check_keycodes()
-    if proto or not proto_is_current():
+    if not proto and not proto_is_current():
         generate_proto()
     // The core first: it is the layer the shell will call into, and its errors are the
     // ones a contributor can act on without a window.
