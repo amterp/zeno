@@ -281,6 +281,40 @@ fn toggle_hidden(asked: WindowId, key: &PaneKey) -> Result<bool, Refusal> {
     Ok(already_zoomed)
 }
 
+fn change_membership<'a>(
+    next: &mut Vec<PaneId>,
+    key: &'a PaneKey,
+    refs: &'a [PaneKey],
+    mode: ZoomMode,
+    keyboard: Option<&PaneKey>,
+) -> Option<&'a PaneKey> {
+    match mode {
+        ZoomMode::Toggle => {
+            if keyboard == Some(key) && !next.is_empty() {
+                next.clear();
+            } else if !next.contains(&key.pane) {
+                *next = vec![key.pane.clone()];
+            }
+            return Some(key);
+        }
+        ZoomMode::Set => {
+            *next = refs.iter().map(|key| key.pane.clone()).collect();
+            return refs.first().filter(|_| !keyboard.is_some_and(|at| refs.contains(at)));
+        }
+        ZoomMode::Add => next.extend(refs.iter().map(|key| key.pane.clone())),
+        ZoomMode::Remove => next.retain(|pane| refs.iter().all(|key| &key.pane != pane)),
+        ZoomMode::Clear => next.clear(),
+        ZoomMode::ToggleMember => {
+            if let Some(at) = next.iter().position(|pane| pane == &key.pane) {
+                next.remove(at);
+            } else {
+                next.push(key.pane.clone());
+            }
+        }
+    }
+    None
+}
+
 pub(crate) fn change(
     asked: WindowId,
     key: &PaneKey,
@@ -313,50 +347,16 @@ pub(crate) fn change(
             return Err(Refusal::Declined("split zoom applies to tiled panes".into()));
         }
 
-        let requested_focus = match mode {
-            ZoomMode::Toggle => {
-                if previous.as_ref() == Some(key) && !next.is_empty() {
-                    next.clear();
-                } else if !next.contains(&key.pane) {
-                    next = vec![key.pane.clone()];
-                }
-                Some(key)
-            }
-            ZoomMode::Set => {
-                next = refs.iter().map(|key| key.pane.clone()).collect();
-                refs.first().filter(|_| !previous.as_ref().is_some_and(|at| refs.contains(at)))
-            }
-            ZoomMode::Add => {
-                next.extend(refs.iter().map(|key| key.pane.clone()));
-                None
-            }
-            ZoomMode::Remove => {
-                next.retain(|pane| refs.iter().all(|key| &key.pane != pane));
-                None
-            }
-            ZoomMode::Clear => {
-                next.clear();
-                None
-            }
-            ZoomMode::ToggleMember => {
-                if window != asked
-                    || composition.showing() != Some(&tab)
-                    || next.is_empty()
-                    || !held.keys.contains(key)
-                {
-                    return Ok(());
-                }
-                if let Some(at) = next.iter().position(|pane| pane == &key.pane) {
-                    if next.len() > 1 && previous.as_ref() == Some(key) {
-                        return Ok(());
-                    }
-                    next.remove(at);
-                } else {
-                    next.push(key.pane.clone());
-                }
-                None
-            }
-        };
+        if keep_keyboard
+            && (window != asked
+                || composition.showing() != Some(&tab)
+                || next.is_empty()
+                || !held.keys.contains(key)
+                || (next.len() > 1 && previous.as_ref() == Some(key) && next.contains(&key.pane)))
+        {
+            return Ok(());
+        }
+        let requested_focus = change_membership(&mut next, key, refs, mode, previous.as_ref());
         let next = normalize_zoom(next, ids);
         if next.len() > 1
             && let Some(refusal) = record.daemons().find_map(|daemon| {
