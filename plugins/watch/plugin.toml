@@ -1,0 +1,9 @@
+name = "watch"
+version = "1.0.0"
+api = "0.5"
+summary = "Wakes a pane when a command or pane condition matches."
+impact = "Active condition watches stop and muster watch is unavailable"
+
+[settings]
+max_per_pane = { type = "int", default = 8, scope = "root" }
+max_total = { type = "int", default = 32, scope = "root" }
