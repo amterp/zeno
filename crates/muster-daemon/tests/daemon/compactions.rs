@@ -1727,7 +1727,6 @@ fn a_manual_compaction_ends_its_own_work_but_not_a_queued_prompts_turn() {
             ..Default::default()
         };
         finished.set_context_change(proto::ContextChangeKind::Compacted);
-        finished.set_state(Idle);
         expect(
             &mut p1.control,
             pane(proto::pane_request::Request::Report(finished)),

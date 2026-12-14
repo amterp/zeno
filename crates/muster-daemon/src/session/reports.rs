@@ -45,6 +45,12 @@ impl ContextReport {
     fn taken_from(report: &mut pane_request::Report) -> ContextReport {
         ContextReport { kind: report.context_change(), id: report.context_change_id.take() }
     }
+
+    fn already_heard(&self, pane: &proto::Pane) -> bool {
+        self.id.as_ref().is_some_and(|id| {
+            pane.context_change.as_ref().and_then(|held| held.id.as_ref()) == Some(id)
+        })
+    }
 }
 
 fn turn_ended(pane: &str, agent: Option<&str>, waiting: bool) {
@@ -492,9 +498,25 @@ impl Session {
             report.facts.get("compacting").map(|fact| !matches!(fact.as_str(), "" | "false" | "0"));
         let harness_compacts = (report.compacting || compacting_fact == Some(true))
             && self.harness_compacting(index, &agent);
+        let finishes_compaction = compacting_fact == Some(false)
+            && change.kind == proto::ContextChangeKind::Compacted
+            && change.id.is_some();
+        let repeated_finish =
+            finishes_compaction && change.already_heard(&self.panes[index].record);
         let ended_compaction = !harness_compacts
             && compacting_fact == Some(false)
+            && !repeated_finish
             && std::mem::take(&mut self.panes[index].record.compacting_itself);
+        let own_state = own_state.or_else(|| {
+            let pane = &self.panes[index];
+            (finishes_compaction
+                && ended_compaction
+                && pane.record.harness.as_deref() == Some(agent.as_str())
+                && pane.body.terminal().is_some_and(|terminal| {
+                    terminal.compaction_start_generation == Some(pane.record.context_generation)
+                }))
+            .then_some(muster_detect::State::Idle)
+        });
         let session_before = self.session_held(index);
         let cleared = report.clear;
         let new_session =
@@ -651,6 +673,7 @@ impl Session {
         let Some(terminal) = pane.body.terminal_mut() else { return };
         let io = Arc::clone(&terminal.io);
         if pane.record.harness.as_deref() == Some(agent.as_str()) {
+            terminal.compaction_start_generation = None;
             terminal.turns.reports_turns = true;
             if state == muster_detect::State::Idle {
                 terminal.heard_from.clear();
@@ -676,10 +699,11 @@ impl Session {
     /// one detection finds in the pane, and says whether it did.
     fn harness_compacting(&mut self, index: usize, agent: &str) -> bool {
         let pane = &mut self.panes[index];
-        let Some(terminal) = pane.body.terminal() else { return false };
+        let Some(terminal) = pane.body.terminal_mut() else { return false };
         let ours = pane.record.harness.as_deref() == Some(agent);
         if ours {
             terminal.io.compacting_by_itself(clock::now());
+            terminal.compaction_start_generation = Some(pane.record.context_generation);
             pane.record.compacting_itself = true;
             // Said after the turn began, which cleared the finish before it as new work. Not while
             // a wait is declared, which holds a finish back and keeps it in that copy too.
@@ -742,9 +766,7 @@ impl Session {
         let current_agent = pane.harness.as_deref() == Some(agent);
         let cleared = current_agent
             && change.kind == proto::ContextChangeKind::Cleared
-            && (change.id.is_none()
-                || change.id.as_ref()
-                    != pane.context_change.as_ref().and_then(|held| held.id.as_ref()));
+            && !change.already_heard(pane);
         let transcript = transcript.filter(|_| current_agent).and_then(|said| {
             facts::session_transcript(said, session_id.as_deref(), &pane.directory)
         });
@@ -779,9 +801,7 @@ impl Session {
     ) -> bool {
         let pane = &mut self.panes[index];
         let Some(terminal) = pane.body.terminal_mut() else { return false };
-        let held = pane.record.context_change.as_ref().and_then(|held| held.id.as_deref());
-        let repeated = change.id.is_some() && change.id.as_deref() == held;
-        if pane.record.harness.as_deref() != Some(agent) || repeated {
+        if pane.record.harness.as_deref() != Some(agent) || change.already_heard(&pane.record) {
             return false;
         }
         let kind = match change.kind {

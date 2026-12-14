@@ -1514,10 +1514,15 @@ fn codex_keeps_an_idle_report_until_its_working_spinner_ends() {
             next.as_ref().is_none_or(|publication| publication.state == State::Working),
             "idle was published while Codex was still finishing its hook: {next:?}"
         );
-        run.run_for(
-            Duration::from_secs(6),
-            Some("◦ Working (1s • esc to interrupt) · Running hook\n›"),
-        );
+        let quiet = run.run_for(reporting::QUIET + Duration::from_secs(1), None);
+        assert!(quiet.iter().all(|publication| publication.state == State::Working));
+        run.pane.set_title("worker");
+        for seconds in 0..15 {
+            let screen = format!("◦ Working ({seconds}s • esc to interrupt) · Running hook\n›");
+            run.paint(&screen);
+            let ticking = run.run_for(Duration::from_secs(1), None);
+            assert!(ticking.iter().all(|publication| publication.state == State::Working));
+        }
         assert_eq!(run.detector.carried(run.now).report.unwrap().state, State::Idle);
         if resume {
             let carried = run.detector.carried(run.now);
@@ -1527,7 +1532,7 @@ fn codex_keeps_an_idle_report_until_its_working_spinner_ends() {
             assert!(run.tick().is_none_or(|publication| publication.state == State::Working));
         }
         run.pane.set_title("worker");
-        run.paint("›");
+        run.paint("›\n\n  04:00:00 · last call 1m ago");
         let idle = run.until_published(Duration::from_secs(2)).unwrap().1;
         assert_eq!(idle.state, State::Idle);
         assert!(idle.reported, "the stored report was lost while its spinner ran");

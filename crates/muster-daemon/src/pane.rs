@@ -1323,6 +1323,9 @@ pub(crate) struct TerminalPane {
     /// against `compact_at`. Not handed over: a daemon that took the pane over hears the
     /// context again from its next report.
     pub(crate) compaction: Compaction,
+    /// The context generation a compaction reported its start in. A later state report takes
+    /// precedence over that compaction's eventual idle.
+    pub(crate) compaction_start_generation: Option<u64>,
     /// A line a plugin asked to have typed at the agent's prompt. Not handed over either.
     pub(crate) ready: crate::ready_line::Ready,
     /// The last dialog observed, including the notice marker a handoff carries.
@@ -1652,6 +1655,7 @@ impl Pane {
                 helper_launch,
                 session_name: SessionName::default(),
                 compaction: Compaction::default(),
+                compaction_start_generation: None,
                 ready: crate::ready_line::Ready::default(),
                 session_id: None,
                 confirms_prompts: false,

@@ -74,6 +74,12 @@ it, the first Codex runs a hook for (`docs/observations/codex-0.166.0.md`, secti
 `PostCompact` also reports the context the compaction left, from the count Codex writes after it,
 since no turn ends to report it (`docs/observations/codex-0.167.0.md`, section 3).
 
+A typed `/compact` runs `PreCompact` and `PostCompact` with trigger `manual`. The adapter
+reports its start and its completion so Muster can stop counting an old working report even
+if the status line keeps repainting. The completion leaves a newer turn's working report in
+force, including a turn started by queued input. An automatic compaction can happen mid-turn,
+so its hook reports the context change alone.
+
 `SessionStart` also reports the session's id, which lets Muster resume it after a restart. It
 needs nothing installed, since `muster-daemon report` reads the id out of the hook's input itself.
 Wakes are typed into Codex's visible composer. A draft holds the wake until it is sent or cleared;

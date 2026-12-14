@@ -165,6 +165,7 @@ const CODEX: Harness = Harness {
              [at-work][--print-as][context:PostToolUse]",
         ),
         ("PermissionRequest", "[report][--agent][codex][--state][blocked]"),
+        ("PreCompact", "[report][--unless][/agent_id][--agent][codex][--compacting]"),
         ("PostCompact", "[report][--unless][/agent_id][--agent][codex][--context-compacted]"),
         (
             "Stop",
@@ -271,7 +272,7 @@ fn every_hook_reports_what_its_event_means_and_every_turn_end_reports_idle() {
 fn a_hook_leaves_out_a_sub_agents_event_and_never_the_sessions_own() {
     let scratch = Scratch::new("hooks-unless");
     let own = r#"{"session_id":"s1","tool_name":"Bash","tool_input":{"command":"rg '\"agent_id\":' ."},"tool_response":{"stdout":"\"agent_id\": \"a1\""}}"#;
-    let sub_agent = r#"{"session_id":"s1","agent_id":"a1","tool_name":"Bash","tool_input":{}}"#;
+    let sub_agent = r#"{"session_id":"s1","agent_id":"a1","trigger":"manual","turn_id":"t1","tool_name":"Bash","tool_input":{}}"#;
     let hooks = [
         (&CLAUDE_CODE, "PostToolUse"),
         (&CLAUDE_CODE, "PostToolUseFailure"),
@@ -304,22 +305,25 @@ fn a_hook_leaves_out_a_sub_agents_event_and_never_the_sessions_own() {
 }
 
 #[test]
-fn codex_reports_idle_only_after_its_own_manual_compaction() {
+fn codex_marks_only_its_own_manual_compaction_as_ended() {
     let scratch = Scratch::new("codex-manual-compact");
     let command = &commands(&CODEX, "PostCompact")[0];
     for (index, trigger) in [Some("manual"), Some("auto"), None].into_iter().enumerate() {
         let socket = scratch.0.join(format!("event-{index}.sock"));
         let report = legacy_report(&socket);
-        let hook = serde_json::json!({ "trigger": trigger, "turn_id": "compaction-turn" });
+        let mut hook = serde_json::json!({ "turn_id": "compaction-turn" });
+        if let Some(trigger) = trigger {
+            hook["trigger"] = serde_json::json!(trigger);
+        }
         run_hook(command, &hook.to_string(), &socket);
         let report = report.join().unwrap();
         assert_eq!(report.context_change(), proto::ContextChangeKind::Compacted);
+        assert_eq!(report.state, None, "{trigger:?}");
         if trigger == Some("manual") {
-            assert_eq!(report.state, Some(proto::AgentState::Idle.into()));
             assert_eq!(report.facts.get("compacting").map(String::as_str), Some("false"));
             assert_eq!(report.context_change_id.as_deref(), Some("compaction-turn"));
         } else {
-            assert_eq!(report.state, None, "{trigger:?}");
+            assert!(!report.facts.contains_key("compacting"), "{trigger:?}");
         }
     }
 }
