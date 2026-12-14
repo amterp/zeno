@@ -1471,6 +1471,13 @@ public enum Core {
   }
 
   @MainActor
+  static func copyMode(
+    pane: PaneKey? = nil, then: @escaping @MainActor @Sendable (String?) -> Void
+  ) {
+    runCoreAction("copy_mode", title: "Copy Mode", pane: pane, movesKeyboard: false, then: then)
+  }
+
+  @MainActor
   static func runCoreAction(
     _ action: String, title: String, pane: PaneKey? = nil, movesKeyboard: Bool = true,
     then: @escaping @MainActor @Sendable (String?) -> Void

@@ -254,6 +254,8 @@ enum PendingScan {
 pub struct CopyMode {
     cursor_abs_row: u64,
     cursor_col: u16,
+    cursor_wide: bool,
+    cols: u16,
     anchor: Option<(u64, u16)>,
     selection_kind: SelectionKind,
     is_alternate_screen: bool,
@@ -263,17 +265,12 @@ pub struct CopyMode {
 
 impl CopyMode {
     pub fn enter(grid: GridInfo) -> (Self, CopyEffect) {
-        let vp_top = grid.viewport_top_row.min(grid.max_vp());
-        let vp_end =
-            vp_top.saturating_add(u64::from(grid.rows.saturating_sub(1))).min(grid.max_row());
-        let (row, col) = if grid.cursor_row >= vp_top && grid.cursor_row <= vp_end {
-            (grid.cursor_row, grid.cursor_col.min(grid.max_col()))
-        } else {
-            (vp_top.saturating_add(u64::from(grid.rows / 2)).min(grid.max_row()), 0)
-        };
+        let (row, col) = initial_cursor(grid);
         let state = Self {
             cursor_abs_row: grid.to_abs(row),
             cursor_col: col,
+            cursor_wide: false,
+            cols: grid.cols,
             anchor: None,
             selection_kind: SelectionKind::None,
             is_alternate_screen: grid.is_alternate_screen,
@@ -294,7 +291,7 @@ impl CopyMode {
             self.cursor_abs_row = grid.to_abs(row);
         }
         self.cursor_col = self.cursor_col.min(grid.max_col());
-        let mut eff = self.effect(grid, None, false);
+        let mut eff = self.effect(grid, None, self.cursor_wide);
         eff.clear_selection = cleared && eff.selection.is_none();
         eff
     }
@@ -303,7 +300,7 @@ impl CopyMode {
         self.pending = None;
         let cleared = self.reconcile_screen(grid);
         let Some(cmd) = self.keymap.resolve(key) else {
-            let mut eff = self.effect(grid, None, false);
+            let mut eff = self.effect(grid, None, self.cursor_wide);
             eff.clear_selection = cleared && eff.selection.is_none();
             return CopyStep::Done(eff);
         };
@@ -312,7 +309,7 @@ impl CopyMode {
 
     pub fn supply_row(&mut self, screen_row: u64, cells: &[CellInfo], grid: GridInfo) -> CopyStep {
         let Some(scan) = self.pending.take() else {
-            return CopyStep::Done(self.effect(grid, None, false));
+            return CopyStep::Done(self.effect(grid, None, self.cursor_wide));
         };
         match scan {
             PendingScan::AlignWide { moved_right, scroll_to } => {
@@ -358,7 +355,7 @@ impl CopyMode {
                 CopyStep::Done(self.exit_effect(grid, true))
             }
             C::Copy | C::Search => {
-                let mut eff = self.effect(grid, None, false);
+                let mut eff = self.effect(grid, None, self.cursor_wide);
                 eff.clear_selection = cleared && eff.selection.is_none();
                 eff.open_find = cmd == C::Search;
                 CopyStep::Done(eff)
@@ -372,8 +369,9 @@ impl CopyMode {
                     self.cursor_abs_row = a_abs;
                     self.cursor_col = a_col.min(max_col);
                     self.anchor = Some(prev);
+                    return self.need_align(grid.to_screen(self.cursor_abs_row), false, None);
                 }
-                CopyStep::Done(self.finish_motion(grid, None, false))
+                CopyStep::Done(self.finish_motion(grid, None, self.cursor_wide))
             }
             C::Left | C::Right => {
                 let right = cmd == C::Right;
@@ -395,6 +393,7 @@ impl CopyMode {
             }
             C::LineStart => {
                 self.cursor_col = 0;
+                self.cursor_wide = false;
                 CopyStep::Done(self.finish_motion(grid, None, false))
             }
             C::LineFirstNonBlank | C::LineEnd => {
@@ -404,6 +403,7 @@ impl CopyMode {
             C::Top => {
                 self.cursor_abs_row = grid.to_abs(0);
                 self.cursor_col = 0;
+                self.cursor_wide = false;
                 CopyStep::Done(self.finish_motion(grid, Some(0), false))
             }
             C::Bottom => {
@@ -414,8 +414,10 @@ impl CopyMode {
                 let half = matches!(cmd, C::HalfPageUp | C::HalfPageDown);
                 let step = i64::from((if half { grid.rows / 2 } else { grid.rows }).max(1));
                 let delta = if matches!(cmd, C::HalfPageUp | C::PageUp) { -step } else { step };
-                let next_row = apply_delta(cur_row, delta, max_row);
                 let next_vp = apply_delta(grid.viewport_top_row, delta, grid.max_vp());
+                let vp_end =
+                    next_vp.saturating_add(u64::from(grid.rows.saturating_sub(1))).min(max_row);
+                let next_row = apply_delta(cur_row, delta, max_row).clamp(next_vp, vp_end);
                 self.cursor_abs_row = grid.to_abs(next_row);
                 self.need_align(next_row, false, Some(next_vp))
             }
@@ -460,15 +462,15 @@ impl CopyMode {
     ) -> CopyStep {
         self.cursor_abs_row = grid.to_abs(row);
         self.cursor_col = u16::try_from(col).unwrap_or(u16::MAX).min(grid.max_col());
-        let wide = cells.get(col).is_some_and(|c| c.is_wide());
-        CopyStep::Done(self.finish_motion(grid, scroll_to, wide))
+        self.cursor_wide = cells.get(col).is_some_and(|c| c.is_wide());
+        CopyStep::Done(self.finish_motion(grid, scroll_to, self.cursor_wide))
     }
 
     fn toggle_selection(&mut self, kind: SelectionKind, grid: GridInfo) -> CopyStep {
         if self.selection_kind == kind {
             self.selection_kind = SelectionKind::None;
             self.anchor = None;
-            let mut eff = self.effect(grid, None, false);
+            let mut eff = self.effect(grid, None, self.cursor_wide);
             eff.clear_selection = true;
             return CopyStep::Done(eff);
         }
@@ -476,7 +478,7 @@ impl CopyMode {
             self.anchor = Some((self.cursor_abs_row, self.cursor_col));
         }
         self.selection_kind = kind;
-        CopyStep::Done(self.effect(grid, None, false))
+        CopyStep::Done(self.effect(grid, None, self.cursor_wide))
     }
 
     fn step_word_forward(
@@ -536,8 +538,19 @@ impl CopyMode {
                 i = i.checked_sub(1)?;
             }
             let cls = cells[i].class();
-            while i > 0 && (cells[i - 1].is_spacer_tail() || cells[i - 1].class() == cls) {
-                i -= 1;
+            while i > 0 {
+                if cells[i - 1].is_spacer_tail() {
+                    if i >= 2 && cells[i - 2].class() == cls {
+                        i -= 2;
+                        continue;
+                    }
+                    break;
+                }
+                if cells[i - 1].class() == cls {
+                    i -= 1;
+                } else {
+                    break;
+                }
             }
             Some(if cells[i].is_spacer_tail() && i > 0 { i - 1 } else { i })
         });
@@ -601,15 +614,18 @@ impl CopyMode {
     }
 
     fn reconcile_screen(&mut self, grid: GridInfo) -> bool {
-        if self.is_alternate_screen == grid.is_alternate_screen {
+        if self.is_alternate_screen == grid.is_alternate_screen && self.cols == grid.cols {
             return false;
         }
         self.is_alternate_screen = grid.is_alternate_screen;
+        self.cols = grid.cols;
         let had_selection = self.selection_kind != SelectionKind::None;
         self.selection_kind = SelectionKind::None;
         self.anchor = None;
-        self.cursor_abs_row = grid.to_abs(grid.cursor_row.min(grid.max_row()));
-        self.cursor_col = grid.cursor_col.min(grid.max_col());
+        self.cursor_wide = false;
+        let (row, col) = initial_cursor(grid);
+        self.cursor_abs_row = grid.to_abs(row);
+        self.cursor_col = col;
         had_selection
     }
 
@@ -684,6 +700,16 @@ impl CopyMode {
                 Some(CopySelection::new(top, l, bot, r, true))
             }
         }
+    }
+}
+
+fn initial_cursor(grid: GridInfo) -> (u64, u16) {
+    let vp_top = grid.viewport_top_row.min(grid.max_vp());
+    let vp_end = vp_top.saturating_add(u64::from(grid.rows.saturating_sub(1))).min(grid.max_row());
+    if grid.cursor_row >= vp_top && grid.cursor_row <= vp_end {
+        (grid.cursor_row, grid.cursor_col.min(grid.max_col()))
+    } else {
+        (vp_top.saturating_add(u64::from(grid.rows / 2)).min(grid.max_row()), 0)
     }
 }
 
@@ -1026,6 +1052,61 @@ mod tests {
         let eff = grid.drive(&mut mode, text_key("h", false));
         assert_eq!(eff.cursor_col, 1); // snapped from spacer_tail col 2 to head col 1
         assert!(eff.cursor_wide);
+
+        // Starting visual selection or syncing on a wide cell preserves cursor_wide.
+        let eff = grid.drive(&mut mode, text_key("v", false));
+        assert!(eff.cursor_wide);
+        assert_eq!(eff.selection, Some(CopySelection::new(0, 1, 0, 2, false)));
+        let eff = mode.sync(grid.info, false);
+        assert!(eff.cursor_wide);
+    }
+
+    #[test]
+    fn word_backward_stops_at_wide_word_after_wide_punctuation() {
+        let mut grid = FakeGrid::new(10, 2, &["。漢 x"]);
+        grid.info.cursor_row = 0;
+        grid.info.cursor_col = 4; // space after '漢' (cols 0-1 '。', cols 2-3 '漢', col 4 ' ')
+        grid.info.viewport_top_row = 0;
+        let (mut mode, _) = CopyMode::enter(grid.info);
+
+        let eff = grid.drive(&mut mode, text_key("b", false));
+        assert_eq!(eff.cursor_col, 2); // start of '漢', not '。'
+        assert!(eff.cursor_wide);
+
+        let eff = grid.drive(&mut mode, text_key("b", false));
+        assert_eq!(eff.cursor_col, 0); // start of '。'
+        assert!(eff.cursor_wide);
+    }
+
+    #[test]
+    fn column_width_change_clears_stale_selection_after_reflow() {
+        let mut grid = FakeGrid::new(20, 4, &["line0", "line1", "line2", "line3"]);
+        grid.info.cursor_row = 3;
+        let (mut mode, _) = CopyMode::enter(grid.info);
+        grid.drive(&mut mode, text_key("v", false));
+
+        grid.info.cols = 12;
+        grid.info.viewport_top_row = 0;
+        grid.info.cursor_row = 2;
+        let eff = mode.sync(grid.info, false);
+        assert!(eff.active);
+        assert!(eff.selection.is_none());
+        assert!(eff.clear_selection);
+        assert_eq!(eff.cursor_screen_row, 2);
+    }
+
+    #[test]
+    fn paging_after_wheel_scroll_clamps_cursor_into_new_viewport() {
+        let lines: Vec<&str> = vec!["row"; 100];
+        let mut grid = FakeGrid::new(10, 10, &lines);
+        grid.info.cursor_row = 99;
+        let (mut mode, _) = CopyMode::enter(grid.info);
+
+        // User scrolled up to row 20 with the mouse wheel, leaving cursor at row 99.
+        grid.info.viewport_top_row = 20;
+        let eff = grid.drive(&mut mode, KeyEvent::press(Key::PageUp));
+        assert_eq!(eff.scroll_to_row, Some(10));
+        assert!((10..=19).contains(&eff.cursor_screen_row));
     }
 
     #[test]

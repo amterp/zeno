@@ -231,6 +231,7 @@ struct CopyModeTests {
     #expect(surface.selectedText == "alpha")
 
     view.keyDown(with: key("y", keyCode: 0x10))
+    view.keyUp(with: keyUpEvent("y", keyCode: 0x10))
     #expect(!view.isCopyModeActive)
     #expect(!chrome.copyModeOverlay.isShowing)
     #expect(board.string(forType: .string) == "alpha")
@@ -277,11 +278,13 @@ struct CopyModeTests {
     }
     #expect(imageReqs.isEmpty)
 
-    // Esc always leaves even with an active selection.
+    // Esc always leaves even with an active selection, and its keyUp is swallowed too.
     view.keyDown(with: key("\u{1B}", keyCode: 0x35))
+    view.keyUp(with: keyUpEvent("\u{1B}", keyCode: 0x35))
     #expect(!view.isCopyModeActive)
     #expect(surface.selection == nil)
     #expect(!chrome.copyModeOverlay.isShowing)
+    #expect(surface.releasedKeys.isEmpty)
   }
 
   @MainActor
@@ -397,10 +400,23 @@ struct CopyModeTests {
   }
 
   @MainActor
-  @Test("copy_mode action is registered in MenuActions under Pane")
-  func copyModeMenuActionExists() {
+  @Test("copy_mode action is registered in MenuActions under Pane and dispatches core.copy_mode")
+  func copyModeMenuActionExists() async {
     let entry = MenuActions.byName["copy_mode"]
     #expect(entry?.title == "Copy Mode")
     #expect(entry?.group == .pane)
+
+    let core = seam(RecordingDispatcher())
+    let pane = PaneKey(daemon: "local", pane: "p1")
+    await withCheckedContinuation { done in
+      Core.speaking(for: "window-2") {
+        Core.copyMode(pane: pane) { _ in done.resume() }
+      }
+    }
+    let sent = core.sent(since: 0) {
+      if case .runAction = $0.payload { true } else { false }
+    }
+    #expect(sent.map(\.window) == ["window-2"])
+    #expect(sent.map(\.runAction.action) == ["core.copy_mode"])
   }
 }

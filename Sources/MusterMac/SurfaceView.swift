@@ -95,6 +95,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   /// The pane key this view displays, used to key copy-mode state in the core.
   public var copyModePane: PaneKey?
   public private(set) var isCopyModeActive = false
+  private var copyModePressedKeys: Set<UInt16> = []
   /// Called whenever copy mode enters, moves, changes selection label, or exits (`nil`).
   public var onCopyModeChanged: (@MainActor (CopyModeEffect?) -> Void)?
   /// Called when `/` is pressed in copy mode to open the pane's FindBar.
@@ -370,12 +371,16 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
 
   public override func keyDown(with event: NSEvent) {
     if isCopyModeActive {
+      copyModePressedKeys.insert(event.keyCode)
       handleCopyModeKey(event)
       return
     }
     if event.isARepeat && Self.imageKeys.contains(event.keyCode) { return }
     // A release outside Muster never reaches a surface.
-    if !event.isARepeat { Self.imageKeys.remove(event.keyCode) }
+    if !event.isARepeat {
+      Self.imageKeys.remove(event.keyCode)
+      copyModePressedKeys.remove(event.keyCode)
+    }
     if quickTerminal == nil, isTypeable, !hasMarkedText(), event.keyCode == 0x09,
       event.modifierFlags.intersection([.control, .option, .command, .shift]) == .control,
       ClipboardImage.containsImage(pasteboard),
@@ -450,7 +455,11 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   }
 
   public override func keyUp(with event: NSEvent) {
-    if isCopyModeActive { return }
+    if isCopyModeActive {
+      copyModePressedKeys.remove(event.keyCode)
+      return
+    }
+    if copyModePressedKeys.remove(event.keyCode) != nil { return }
     if Self.imageKeys.remove(event.keyCode) != nil { return }
     // Only reported when the pane asked for release events, which the encoder decides from
     // the mode profile. Sending it unconditionally is how a program that never asked ends

@@ -1815,7 +1815,7 @@ extension MusterWindow {
 
   @objc public func copyMode(_ sender: Any?) {
     speaking {
-      Core.runCoreAction("core.copy_mode", title: "Copy Mode") { [weak self] why in
+      Core.copyMode { [weak self] why in
         self?.beepUnless(why == nil)
       }
     }

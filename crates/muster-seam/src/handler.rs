@@ -751,6 +751,14 @@ fn leaves_the_chord_armed(payload: &request::Payload) -> bool {
             | request::Payload::KeyUp(_)
             | request::Payload::CanvasBridgeCall(_)
             | request::Payload::ReportCanvasScriptErrors(_) => true,
+            request::Payload::CopyModeStep(step) => matches!(
+                step.kind,
+                Some(
+                    proto::copy_mode_step::Kind::SyncClampToViewport(_)
+                        | proto::copy_mode_step::Kind::Row(_)
+                        | proto::copy_mode_step::Kind::Exit(_)
+                )
+            ),
             request::Payload::Mouse(mouse) => {
                 mouse.action == "motion" && matches!(mouse.button.as_str(), "none" | "")
             }

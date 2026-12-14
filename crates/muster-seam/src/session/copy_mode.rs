@@ -374,4 +374,25 @@ mod tests {
         clear_window(window);
         assert!(!is_active(&key));
     }
+
+    #[test]
+    fn only_enter_and_key_steps_count_as_user_activity() {
+        let make = |kind| {
+            proto::request::Payload::CopyModeStep(proto::CopyModeStep {
+                daemon_id: LOCAL.to_string(),
+                pane_id: "p1".to_string(),
+                grid: Some(sample_grid()),
+                kind: Some(kind),
+            })
+        };
+        assert!(crate::presence::is_use(&make(copy_mode_step::Kind::Enter(true))));
+        assert!(crate::presence::is_use(&make(copy_mode_step::Kind::Key(
+            proto::KeyEvent::default()
+        ))));
+        assert!(!crate::presence::is_use(&make(copy_mode_step::Kind::SyncClampToViewport(false))));
+        assert!(!crate::presence::is_use(&make(copy_mode_step::Kind::Row(
+            proto::CopyModeRow::default()
+        ))));
+        assert!(!crate::presence::is_use(&make(copy_mode_step::Kind::Exit(true))));
+    }
 }

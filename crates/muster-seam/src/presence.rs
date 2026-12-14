@@ -12,7 +12,7 @@ use muster_core::diagnostics::{clock, poison};
 use muster_core::presence::Presence;
 use muster_daemon_client::follow::PresenceSource;
 
-use crate::proto::request;
+use crate::proto::{copy_mode_step, request};
 use crate::session;
 
 static PRESENCE: LazyLock<Mutex<Presence>> = LazyLock::new(|| Mutex::new(Presence::default()));
@@ -29,7 +29,10 @@ pub(crate) fn is_use(payload: &request::Payload) -> bool {
     matches!(
         payload,
         request::Payload::KeyDown(_)
-            | request::Payload::CopyModeStep(_)
+            | request::Payload::CopyModeStep(crate::proto::CopyModeStep {
+                kind: Some(copy_mode_step::Kind::Enter(_) | copy_mode_step::Kind::Key(_)),
+                ..
+            })
             | request::Payload::SendText(_)
             | request::Payload::Paste(_)
             | request::Payload::QuickTerminalInput(_)
