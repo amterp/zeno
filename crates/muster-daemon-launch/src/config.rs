@@ -64,6 +64,21 @@ pub fn set_plugins(code: &PluginCode, settings_json: &str) -> session_request::R
     })
 }
 
+pub fn plugins_for_minor(
+    mut request: session_request::Request,
+    minor: u32,
+) -> session_request::Request {
+    if minor < proto::version::PLUGIN_SPAWN
+        && let session_request::Request::SetPlugins(plugins) = &mut request
+        && let Ok(serde_json::Value::Object(mut settings)) =
+            serde_json::from_str(&plugins.settings_json)
+        && settings.remove(muster_core::config::MAX_SPAWNS_KEY).is_some()
+    {
+        plugins.settings_json = serde_json::Value::Object(settings).to_string();
+    }
+    request
+}
+
 pub fn local_daemon(config: &Config) -> Option<&Daemon> {
     config
         .daemons
@@ -178,4 +193,22 @@ fn create_source(path: &Path) -> io::Result<String> {
     })();
     let _ = fs::remove_file(staged);
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spawn_cap_is_omitted_for_old_daemons_without_losing_plugin_settings() {
+        let settings = r#"{"max_spawns":5,"plugins":{"fixture":{"enabled":true}}}"#;
+        let request = set_plugins(&PluginCode::default(), settings);
+        let old = plugins_for_minor(request.clone(), proto::version::PLUGIN_SPAWN - 1);
+        let session_request::Request::SetPlugins(old) = old else {
+            panic!("expected a plugin push")
+        };
+        assert_eq!(old.settings_json, r#"{"plugins":{"fixture":{"enabled":true}}}"#);
+        let current = plugins_for_minor(request.clone(), proto::version::PLUGIN_SPAWN);
+        assert_eq!(request, current);
+    }
 }

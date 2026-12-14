@@ -13,13 +13,13 @@ muster-daemon-proto.workspace = true
 muster-detect.workspace = true
 muster-ssh.workspace = true
 prost.workspace = true
-serde_json.workspace = true
 sha2.workspace = true
 tar.workspace = true
 
 [dev-dependencies]
 conformance.workspace = true
 muster-harness.workspace = true
+serde_json.workspace = true
 muster-vt.workspace = true
 
 [lints]

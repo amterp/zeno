@@ -151,7 +151,7 @@ fn push_at(
     let minor = welcome.protocol.unwrap_or_default().minor;
     let mut refused = Vec::new();
     if minor >= version::PLUGINS {
-        let answer = send(plugins.clone(), 1)?;
+        let answer = send(pushing::plugins_for_minor(plugins.clone(), minor), 1)?;
         if !matches!(answer.outcome(), Outcome::Done | Outcome::AlreadySo) {
             refused.push(answer.reason);
         }
