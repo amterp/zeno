@@ -16,9 +16,9 @@ muster telemetry clear --before 90d
 
 All but `sync` read and delete files, so they need no window and no daemon. Run in a pane, they use
 the records of the daemon that pane runs on and of that daemon's app. The app's are found by the
-daemon's socket: those for `<home>/daemon/<name>.sock` are in `<home>/state/<name>/telemetry/`. A `socket` line in
-`config.toml` can put a daemon's socket elsewhere. A pane on such a daemon then sees that daemon's
-records alone, so run these commands outside Muster for the app's.
+daemon's socket: those for `<home>/daemon/<name>.sock` are in `<home>/state/<name>/telemetry/`. A
+`socket` line in `config.toml` can put a daemon's socket elsewhere. A pane on such a daemon then
+sees that daemon's records alone, so run these commands outside Muster for the app's.
 
 ## Which machine
 
