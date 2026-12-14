@@ -4,7 +4,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use muster_core::canvas::{self, CanvasDocument, CanvasKind, CanvasRead};
+use muster_core::canvas::{self, CanvasDocument, CanvasInfo, CanvasKind, CanvasRead};
 use muster_core::composition::{DaemonId, FontSizeChange, PaneKey};
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
@@ -26,8 +26,8 @@ use crate::proto::{
 
 use super::machine_links::ForwardUse;
 use super::{
-    AttachedPane, SESSION, SETTINGS, Session, WindowId, channel, first_local_daemon, machine_links,
-    publish, set_pane_input, submit_on, workspace_sync,
+    AttachedPane, SESSION, SETTINGS, Session, WindowId, canvas_navigation, channel,
+    first_local_daemon, machine_links, publish, set_pane_input, submit_on, workspace_sync,
 };
 
 /// The pane a window's keyboard feeds, if it has one.
@@ -840,11 +840,12 @@ pub(crate) fn canvas_opened_by(from: &str, daemon: &str) -> Result<PaneKey, Stri
 /// Has the shell fetch again the page of every open canvas whose page depends on
 /// `canvas_policy`, an HTML or URL canvas, so that each runs under the setting just read rather
 /// than the one its page was rendered with. A Markdown or image page renders the same either
-/// way, so it is left alone.
+/// way, so it is left alone. A URL canvas the setting now keeps off the network has no page to
+/// forward for.
 pub(crate) fn refetch_policy_canvases() {
-    let canvases: Vec<(DaemonId, PaneId, u64)> = {
+    let (canvases, refuses_urls) = {
         let session = poison::lock(&SESSION, "session");
-        session
+        let canvases: Vec<(DaemonId, PaneId, CanvasInfo)> = session
             .backends
             .iter()
             .flat_map(|(daemon, backend)| {
@@ -854,18 +855,22 @@ pub(crate) fn refetch_policy_canvases() {
                     .filter_map(|pane| {
                         let canvas = pane.kind.canvas()?;
                         matches!(canvas.info.kind, CanvasKind::Html | CanvasKind::Url)
-                            .then(|| (daemon.clone(), pane.id.clone(), canvas.info.revision))
+                            .then(|| (daemon.clone(), pane.id.clone(), canvas.info.clone()))
                     })
                     .collect::<Vec<_>>()
             })
-            .collect()
+            .collect();
+        (canvases, canvas::url_refusal(session.canvas_policy).is_some())
     };
     log::info("config.reload.canvases", fields! { "refetched" => canvases.len().to_string() });
-    for (daemon, pane, revision) in canvases {
+    for (daemon, pane, info) in canvases {
+        if refuses_urls && info.kind == CanvasKind::Url {
+            canvas_navigation::release_page_forwards(&daemon, &pane);
+        }
         ffi::emit(&Event::new(event::Payload::CanvasChanged(CanvasChanged {
             daemon_id: daemon.to_string(),
             pane_id: pane.to_string(),
-            revision,
+            revision: info.revision,
             reset: true,
         })));
     }
@@ -1000,11 +1005,18 @@ pub(crate) fn forward_link_port(
         machine_links::prepare_forward(daemon, pane, socket.clone(), target, port)
             .or_else(|_| machine_links::prepare_forward(daemon, pane, socket, target, 0))
     };
-    let forward = match used_by {
-        ForwardUse::Browser => machine_links::for_a_browser(prepare)?,
-        ForwardUse::Page => prepare()?,
-    };
-    Ok(kept_while_pane_open(daemon, pane, forward)?.local_port)
+    let forward = machine_links::for_a_link(used_by, prepare)?;
+    let forward = kept_while_pane_open(daemon, pane, forward)?;
+    if used_by == ForwardUse::Page {
+        // `canvas_policy` can turn URL canvases off while the forward is made, and the release
+        // that goes with that finds only the forwards there by then.
+        canvas_navigation::require_url_canvas(daemon, pane).inspect_err(|_| {
+            if let Some(made) = &forward.made {
+                remove_forward(made);
+            }
+        })?;
+    }
+    Ok(forward.local_port)
 }
 
 /// `forward`, made for `pane`, if the pane is still open. Its close releases the forwards made

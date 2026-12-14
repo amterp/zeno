@@ -214,12 +214,13 @@ window that holds the setting.
 **A page on an SSH machine.** For a URL canvas whose pane is on an SSH machine, `localhost`,
 `127.0.0.1` and `[::1]` mean that machine. Muster forwards the port to the Mac and loads the
 page through the forward, with "Forwarding localhost:5173…" under the strip while it is made.
-The address field keeps showing the address you gave. The forward lasts until the canvas closes
-or is written anything but a loopback URL. When a forward cannot be made, the line under the
-strip says why and Reload tries again. Only the page's own address, and addresses it
-navigates to, are forwarded: a page that fetches from a second port on that machine does not
-reach it, and `muster forward` is how to forward that port yourself. A form posted to a
-loopback address whose forward is not made yet is sent, with its body, once the forward is.
+The address field keeps showing the address you gave. The forward lasts until the canvas closes,
+shows a page from anywhere else, or is kept from showing URLs by `canvas_policy`. When a forward
+cannot be made, the line under the strip says why and Reload tries again. Only the page's own
+address, and addresses it navigates to, are forwarded: a page that fetches from a second port on
+that machine does not reach it, and `muster forward` is how to forward that port yourself. A form
+posted to a loopback address whose forward is not made yet is sent, with its body, once the
+forward is.
 
 A `localhost` link you open in your browser, from a canvas of any kind on an SSH machine, is
 forwarded too (`muster docs ssh`). Its port stays reachable until the canvas closes, whatever the

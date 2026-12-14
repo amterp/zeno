@@ -1119,7 +1119,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     guard webView === self.webView, showsWeb else { return }
     unreached = nil
     startDialogsOver()
-    onWebNotice?(.committed)
+    onWebNotice?(.committed(webView.url))
   }
 
   /// Whether going to `url` only moves within the document at `shown`: the same URL apart

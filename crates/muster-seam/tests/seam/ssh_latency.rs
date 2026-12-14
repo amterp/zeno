@@ -88,15 +88,15 @@ fn reconnecting_opens_one_new_connection_and_the_machine_comes_back() {
     until_connected_over(&machines, 3);
 }
 
-struct Machines {
+pub(crate) struct Machines {
     laptop: Daemon,
     far: Daemon,
     config: PathBuf,
 }
 
 impl Machines {
-    /// A window showing both machines, with `limits` in its config.
-    fn start(limits: &str) -> Machines {
+    /// A window showing both machines, with `limits` at the top of its config.
+    pub(crate) fn start(limits: &str) -> Machines {
         // No bridge runs here, and a pane waiting for one would raise a problem of its own.
         muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
         *PROBLEMS.lock().unwrap() = None;
@@ -138,7 +138,7 @@ impl Machines {
         std::fs::write(&self.config, contents).unwrap();
     }
 
-    fn reload(&self, limits: &str) {
+    pub(crate) fn reload(&self, limits: &str) {
         self.write(limits);
         assert_ok(&answer(request::Payload::ReloadConfig(ReloadConfig {})));
     }

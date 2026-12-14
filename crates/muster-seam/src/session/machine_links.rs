@@ -487,17 +487,20 @@ pub(crate) enum ForwardUse {
 
 /// The ids of the forwards a browser was sent to.
 ///
-/// Locked while a forward is made or shared for a browser, and while forwards are listed and
-/// removed, so that a page's forward a click has just shared is never taken for the page's alone.
+/// Locked while a forward is made or shared for a link, and while forwards are listed and
+/// removed, so that one just shared is never removed by a release that had already chosen it.
 static IN_A_BROWSER: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
 
-/// The forward `prepare` makes or shares, remembered as one a browser is sent to.
-pub(super) fn for_a_browser(
+/// The forward `prepare` makes or shares for a link, remembered when a browser is sent to it.
+pub(super) fn for_a_link(
+    used_by: ForwardUse,
     prepare: impl FnOnce() -> Result<PanePortForward, String>,
 ) -> Result<PanePortForward, String> {
     let mut in_a_browser = poison::lock(&IN_A_BROWSER, "forwards in a browser");
     let forward = prepare()?;
-    in_a_browser.insert(forward.id.clone());
+    if used_by == ForwardUse::Browser {
+        in_a_browser.insert(forward.id.clone());
+    }
     Ok(forward)
 }
 
@@ -732,7 +735,7 @@ mod tests {
                 release_listed(|| Ok(vec![page()]), remove, &|_| true, &[ForwardUse::Page])
                     .unwrap();
             });
-            for_a_browser(|| {
+            for_a_link(ForwardUse::Browser, || {
                 preparing.send(()).unwrap();
                 let taken = removed.recv_timeout(Duration::from_millis(300));
                 assert!(taken.is_err(), "the forward was removed as the click shared it");

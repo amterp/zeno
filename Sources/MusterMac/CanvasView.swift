@@ -91,8 +91,8 @@ struct CanvasWebState: Equatable {
 
 /// Something a URL canvas's web view has to say about a load.
 enum CanvasWebNotice: Equatable {
-  /// A page arrived, which ends whatever was said before it.
-  case committed
+  /// A page arrived from this address, which ends whatever was said before it.
+  case committed(URL?)
   case failed(String, URL?)
   /// A download, or a file WebKit draws nothing for.
   case unshowable(URL?)
@@ -265,6 +265,8 @@ final class CanvasView: NSView, PaneContent {
   /// The last address the page was asked to go to, which is what it is at until it says.
   private var address: URL?
   private var noticeAddress: URL?
+  /// The address of the page shown, nil until one has arrived.
+  private var shownPage: URL?
   /// Where each loopback server the page asked for is reached on this Mac.
   private var forwards: [CanvasAuthority: CanvasAuthority] = [:]
   /// The address whose forward is being made, which the page goes to once it is.
@@ -833,14 +835,11 @@ final class CanvasView: NSView, PaneContent {
   private func startWebPage(at url: URL?) {
     web = CanvasWebState()
     address = url
+    shownPage = nil
     awaitingForward = nil
     unforwarded = nil
     show(notice: nil)
-    if let url, !forwards.isEmpty, CanvasAuthority(url)?.isLoopback != true {
-      // Asking about an address that needs no forward is how a canvas gives its forwards back.
-      forgetForwards()
-      forward?(url) { _ in }
-    }
+    releaseUnusedForwards()
     showWeb()
   }
 
@@ -868,8 +867,10 @@ final class CanvasView: NSView, PaneContent {
   private func apply(notice: CanvasWebNotice) {
     guard !closed, showsWebPage else { return }
     switch notice {
-    case .committed:
+    case .committed(let url):
+      shownPage = url
       if awaitingForward == nil { show(notice: nil) }
+      releaseUnusedForwards()
     case .failed(let why, let url):
       show(notice: "This page did not load: \(why)", browserAddress: url ?? address)
     case .unshowable(let url):
@@ -929,17 +930,33 @@ final class CanvasView: NSView, PaneContent {
     return .wait
   }
 
-  private func forgetForwards() {
+  /// Gives the forwards back once neither the page shown nor the one it is going to is on its
+  /// machine's loopback. The page shown counts until another arrives: a download or a failed load
+  /// leaves it where it is, still using its forward.
+  private func releaseUnusedForwards() {
+    guard !forwards.isEmpty, awaitingForward == nil,
+      let address, let next = CanvasAuthority(address), !next.isLoopback,
+      shownPage.flatMap(CanvasAuthority.init)?.isLoopback != true
+    else { return }
     // An end here with the number of the port it stood for needs no translating back, and after
     // this the port may be another canvas's forward, so going there has to ask again.
     for (meant, here) in forwards where meant != here { released[here] = meant }
     forwards = [:]
+    // Asking about an address that needs no forward is how a canvas gives its forwards back.
+    // The site alone, since the core refuses to be asked about some addresses a page can have.
+    var site = URLComponents()
+    site.scheme = address.scheme
+    site.host = address.host(percentEncoded: false)
+    site.port = address.port
+    site.path = "/"
+    if let site = site.url { forward?(site) { _ in } }
   }
 
   /// How a forward this canvas asked for went: `asked` is the address it asked about, and
   /// `reached` is that address as this Mac reaches it, or empty with `error` saying why not.
   func forwarded(asked: String, reached: String, error: String) {
-    guard !closed, let asked = URL(string: asked) else { return }
+    // With no web page shown, the core has given back or is giving back this canvas's forwards.
+    guard !closed, showsWebPage, let asked = URL(string: asked) else { return }
     let waiting = awaitingForward == asked
     if waiting { awaitingForward = nil }
     guard error.isEmpty, let reached = URL(string: reached),
@@ -953,7 +970,7 @@ final class CanvasView: NSView, PaneContent {
     }
     forwards[there] = here
     released[here] = nil
-    guard waiting, showsWebPage else { return }
+    guard waiting else { return releaseUnusedForwards() }
     show(notice: nil)
     browser.open(reached, inPlaceOf: asked)
   }

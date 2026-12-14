@@ -75,6 +75,11 @@ struct CanvasURLWebKitTests {
       canvas.browser.step(.back)
       try await canvas.arrives(at: "/")
       #expect(canvas.heard.states.last?.canGoForward == true)
+      #expect(
+        canvas.heard.notices.suffix(2) == [
+          .committed(URL(string: "\(canvas.origin)/next")),
+          .committed(URL(string: "\(canvas.origin)/")),
+        ], "each page names its address as it arrives")
       canvas.browser.step(.forward)
       try await canvas.arrives(at: "/next")
 

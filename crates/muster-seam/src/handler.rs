@@ -4443,6 +4443,7 @@ fn canvas_forward(forward: proto::CanvasForward) -> Response {
         session::canvas_navigation::release_page_forwards(&daemon, &pane);
         return answer(false, forward.url);
     };
+    session::canvas_navigation::page_forward_asked(&daemon, &pane);
     let forwarded = move |url: String, error: String| {
         crate::ffi::emit(&proto::Event::new(event::Payload::CanvasForwarded(
             proto::CanvasForwarded {

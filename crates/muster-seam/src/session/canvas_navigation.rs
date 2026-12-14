@@ -1,8 +1,11 @@
 //! What a URL canvas's page is asked to do from outside it: a step through what it has shown,
 //! and the forwards that carry a page on an SSH machine's loopback to this one.
 
+use std::collections::BTreeMap;
+use std::sync::Mutex;
+
 use muster_core::canvas::{self, CanvasKind};
-use muster_core::composition::DaemonId;
+use muster_core::composition::{DaemonId, PaneKey};
 use muster_core::diagnostics::poison;
 use muster_core::input::{Action, KeyAction, KeyEvent, Modifiers};
 use muster_core::mirror::PaneId;
@@ -44,6 +47,24 @@ pub(crate) fn action_for_key(key: &KeyEvent) -> Option<Action> {
     })
 }
 
+/// How many times each canvas has asked for a forward for its page.
+///
+/// A release runs on a thread of its own, so a page that leaves its machine's loopback and comes
+/// straight back, as one signing in somewhere does, can ask before the release has run. Asking
+/// shares the forward that is still there, so the release must by then leave it alone.
+static PAGE_ASKS: Mutex<BTreeMap<PaneKey, u64>> = Mutex::new(BTreeMap::new());
+
+/// Notes that the canvas `pane` wants its page's port forwarded, which calls off a release asked
+/// for before this. Called before the forward is made or shared.
+pub(crate) fn page_forward_asked(daemon: &DaemonId, pane: &PaneId) {
+    let mut asks = poison::lock(&PAGE_ASKS, "page forwards asked for");
+    *asks.entry(PaneKey::new(daemon, pane)).or_default() += 1;
+}
+
+fn page_asks(canvas: &PaneKey) -> u64 {
+    poison::lock(&PAGE_ASKS, "page forwards asked for").get(canvas).copied().unwrap_or_default()
+}
+
 /// Lets go of the forwards made for the page of the canvas `pane`, which no longer shows one on
 /// its machine's loopback. One a link from the canvas opened in the browser stays until the
 /// canvas closes, and so does another pane's.
@@ -51,6 +72,31 @@ pub(crate) fn release_page_forwards(daemon: &DaemonId, pane: &PaneId) {
     if !poison::lock(&SESSION, "session").remote(daemon) {
         return;
     }
-    let canvas = pane.clone();
-    machine_links::release_page_forwards(daemon, move |pane| *pane == canvas);
+    machine_links::release_page_forwards(daemon, left_its_page(PaneKey::new(daemon, pane)));
+}
+
+/// Whether a pane is `canvas`, with no forward asked for its page since this was called.
+fn left_its_page(canvas: PaneKey) -> impl Fn(&PaneId) -> bool + Send + 'static {
+    let asks = page_asks(&canvas);
+    move |pane| *pane == canvas.pane && page_asks(&canvas) == asks
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_that_comes_back_before_its_release_has_run_calls_it_off() {
+        let daemon = DaemonId::new("devenv");
+        let canvas = PaneKey::new(&daemon, &PaneId::new("returning"));
+        page_forward_asked(&daemon, &canvas.pane);
+        let left = left_its_page(canvas.clone());
+        assert!(left(&canvas.pane));
+        assert!(!left(&PaneId::new("another")));
+        page_forward_asked(&daemon, &PaneId::new("another"));
+        assert!(left(&canvas.pane), "another canvas's page is not this one's");
+        page_forward_asked(&daemon, &canvas.pane);
+        assert!(!left(&canvas.pane));
+        assert!(left_its_page(canvas.clone())(&canvas.pane), "it can leave again");
+    }
 }

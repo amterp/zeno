@@ -1176,6 +1176,85 @@ struct CanvasViewTests {
     #expect(browser.opened.last?.absoluteString == "http://localhost:51234/app")
   }
 
+  @Test(
+    "a canvas gives its forwards back once a page somewhere else has replaced the forwarded one")
+  func givesForwardsBackOnLeaving() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser)
+    defer { canvas.tearDown() }
+    var asked: [String] = []
+    canvas.forward = { url, answered in
+      asked.append(url.absoluteString)
+      answered(.forwarding)
+    }
+    await until("the page request") { source.requested == [1] }
+    try source.answer(1, with: webPage(1, "http://localhost:3000/app"))
+    await until("the page") { browser.loads.count == 1 }
+    let reached = try address("http://localhost:51234/app")
+    canvas.forwarded(
+      asked: "http://localhost:3000/app", reached: reached.absoluteString, error: "")
+    browser.onWebNotice?(.committed(reached))
+    browser.open(try address("http://localhost:4000/"))
+    canvas.forwarded(
+      asked: "http://localhost:4000/", reached: "http://localhost:51235/", error: "")
+    browser.onWebNotice?(.committed(try address("http://localhost:51235/")))
+    asked = []
+
+    // The page shown stays until the next one arrives, and a download never does.
+    let elsewhere = try address("https://user@example.invalid/away?token=abc")
+    browser.open(elsewhere)
+    browser.onWebNotice?(.unshowable(elsewhere))
+    #expect(asked.isEmpty)
+    browser.open(elsewhere)
+    browser.onWebNotice?(.committed(elsewhere))
+    #expect(asked == ["https://example.invalid/"])
+    browser.open(try address("https://example.invalid/more"))
+    browser.onWebNotice?(.committed(try address("https://example.invalid/more")))
+    #expect(asked.count == 1, "there is nothing left to give back")
+
+    browser.open(reached)
+    #expect(asked.last == "http://localhost:3000/app")
+    // The forward arrives after the person has gone elsewhere again.
+    browser.open(elsewhere)
+    asked = []
+    canvas.forwarded(
+      asked: "http://localhost:3000/app", reached: reached.absoluteString, error: "")
+    #expect(asked == ["https://example.invalid/"])
+  }
+
+  @Test("a forward that arrives once the canvas shows no web page is asked for again later")
+  func forwardArrivesWithNoWebPage() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser)
+    defer { canvas.tearDown() }
+    var asked: [String] = []
+    canvas.forward = { url, answered in
+      asked.append(url.absoluteString)
+      answered(.forwarding)
+    }
+    let page = "http://localhost:3000/app"
+    await until("the page request") { source.requested == [1] }
+    try source.answer(1, with: webPage(1, page))
+    await until("the page") { browser.loads.count == 1 }
+    // What a canvas_policy that allows no URL canvas shows in the page's place.
+    source.notify(2)
+    await until("the refusal's request") { source.requested == [1, 2] }
+    var refusal = webPage(2, page)
+    refusal.url = nil
+    try source.answer(2, with: refusal)
+    await until("the refusal") { browser.loads.count == 2 }
+    canvas.forwarded(asked: page, reached: "http://localhost:51234/app", error: "")
+
+    source.notify(3)
+    await until("the page's next request") { source.requested == [1, 2, 3] }
+    try source.answer(3, with: webPage(3, page))
+    await until("the page again") { browser.loads.count == 3 }
+    #expect(asked == [page, page])
+    #expect(browser.opened.isEmpty, "that port here may be another canvas's by now")
+  }
+
   @Test("a forwarded page's links open at the address its machine knows them by")
   func opensOutsideByTheAddressThePageMeans() async throws {
     let source = TestCanvasSource()
@@ -1241,7 +1320,7 @@ struct CanvasViewTests {
     #expect(!canvas.strip.notice.isHidden)
     #expect(!canvas.strip.noticeAction.isHidden)
     canvas.strip.onNoticeAction?()
-    browser.onWebNotice?(.committed)
+    browser.onWebNotice?(.committed(try address("https://example.invalid/")))
     #expect(canvas.strip.notice.isHidden)
     browser.onWebNotice?(.failed("The server could not be found.", nil))
     #expect(

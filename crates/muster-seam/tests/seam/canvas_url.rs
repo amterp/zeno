@@ -5,15 +5,17 @@
 use std::sync::Mutex;
 
 use muster::proto::{
-    CanvasDocument, CanvasForward, CanvasKeyTarget, CanvasKind, CanvasNavigate, CanvasStep,
-    CanvasStepRequested, Event, KeyDown, KeyEvent, OpenCanvas, OpenWindow, ReloadConfig, Request,
-    Response, RunAction, Startup, WriteCanvas, event, request, response,
+    CanvasDocument, CanvasForward, CanvasForwarded, CanvasKeyTarget, CanvasKind, CanvasNavigate,
+    CanvasStep, CanvasStepRequested, Event, KeyDown, KeyEvent, OpenCanvas, OpenWindow,
+    ReloadConfig, Request, Response, RunAction, Startup, WriteCanvas, event, open_canvas, request,
+    response,
 };
 use muster_harness::Daemon;
-use muster_harness::until_some;
+use muster_harness::{until, until_some};
 use prost::Message;
 
 use crate::canvas::{answer, document, keyboard, made, open, page, permissions, read, start};
+use crate::ssh_latency::Machines;
 
 const DOCS: &[u8] = b"https://example.com/docs?token=abc";
 
@@ -277,6 +279,80 @@ fn a_canvas_on_this_machine_forwards_nothing() {
     assert!(not_one.ends_with("is not a URL canvas"), "{not_one}");
     let program = refusal(from_socket(forward(&web, "http://localhost:3000/"), &opener));
     assert!(program.contains("window"), "{program}");
+}
+
+static FORWARDED: Mutex<Vec<CanvasForwarded>> = Mutex::new(Vec::new());
+
+extern "C" fn record_forwards(bytes: *const u8, len: usize) {
+    // SAFETY: the core guarantees `len` readable bytes for the duration of this callback, per
+    // include/muster.h.
+    let bytes = unsafe { std::slice::from_raw_parts(bytes, len) };
+    let event = Event::decode(bytes).expect("the core emits events this build can decode");
+    if let Some(event::Payload::CanvasForwarded(forwarded)) = event.payload {
+        FORWARDED.lock().expect("forward log poisoned").push(forwarded);
+    }
+}
+
+/// Opens a URL canvas on the SSH machine and has its page's port forwarded. Answers the canvas
+/// and the port that reaches the page on this machine.
+fn a_forwarded_page(page_port: u16) -> (String, u16) {
+    let url = format!("http://localhost:{page_port}/");
+    let request::Payload::OpenCanvas(mut asked) = open_url("p1devenv00", url.as_bytes(), false)
+    else {
+        unreachable!()
+    };
+    let Some(open_canvas::Placement::Beside(beside)) = &mut asked.placement else { unreachable!() };
+    beside.daemon_id = "devenv".into();
+    let canvas = made(answer(request::Payload::OpenCanvas(asked), "")).pane_id;
+    let port = forwarded_port(&canvas, &url);
+    (canvas, port)
+}
+
+fn forwarded_port(canvas: &str, url: &str) -> u16 {
+    FORWARDED.lock().unwrap().clear();
+    let asked =
+        CanvasForward { daemon_id: "devenv".into(), pane_id: canvas.into(), url: url.into() };
+    let answered = answer(request::Payload::CanvasForward(asked), "");
+    assert!(
+        matches!(&answered, response::Payload::CanvasForwarding(answer) if answer.forwarding),
+        "{answered:?}"
+    );
+    let forwarded =
+        until_some("the canvas's forward", || FORWARDED.lock().unwrap().first().cloned());
+    assert_eq!((forwarded.pane_id.as_str(), forwarded.error.as_str()), (canvas, ""));
+    let port = forwarded.url.strip_prefix("http://localhost:").expect("the host is kept");
+    port.trim_end_matches('/').parse().unwrap()
+}
+
+fn listening(port: u16) -> bool {
+    std::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)).is_ok()
+}
+
+#[test]
+fn turning_url_canvases_off_closes_the_forwards_of_their_pages() {
+    let _turn = muster::testing::fresh_session();
+    let machines = Machines::start("");
+    muster::ffi::muster_set_event_callback(Some(record_forwards));
+    // A port of this test's own: other tests on this machine may listen on a well-known one.
+    let unused = std::net::TcpListener::bind((std::net::Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let page_port = unused.local_addr().unwrap().port();
+    drop(unused);
+    let (_, first) = a_forwarded_page(page_port);
+    let (second_canvas, second) = a_forwarded_page(page_port);
+    assert_ne!(first, second, "each canvas has a forward of its own");
+    assert!(listening(first) && listening(second));
+
+    machines.reload("canvas_policy = \"offline\"\n");
+    until(
+        "the forwards of both pages to close",
+        || !listening(first) && !listening(second),
+        || format!("{first}: {}, {second}: {}", listening(first), listening(second)),
+    );
+
+    machines.reload("");
+    let again = forwarded_port(&second_canvas, &format!("http://localhost:{page_port}/"));
+    assert!(listening(again), "a page shown again has a forward that works");
+    muster::ffi::muster_set_event_callback(None);
 }
 
 /// The run log says a URL canvas was asked for and by which origin, as it does for `muster
