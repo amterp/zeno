@@ -33,6 +33,36 @@ struct ContextMenuTests {
       ])
   }
 
+  @Test("zoom menu choices carry the clicked pane and the window that opened the menu")
+  func zoomChoicesArePinned() async {
+    let core = recorder()
+    let pane = ContextMenus.pane(
+      laptopPane, surface: nil, machines: ["laptop"], window: "window-2",
+      zoom: .init(canAdd: false, canRemove: true, canUnzoom: true), rename: { _ in })
+    let covered = PaneKey(daemon: "devenv", pane: "covered")
+    let row = ContextMenus.agentRow(
+      covered, onScreen: false, window: "window-2",
+      zoom: .init(canAdd: true, canRemove: false, canUnzoom: true), rename: { _ in })
+
+    #expect(item("Add to Zoom", in: pane)?.isEnabled == false)
+    #expect(item("Remove from Zoom", in: row)?.isEnabled == false)
+    choose("Add to Zoom", in: row)
+    choose("Remove from Zoom", in: pane)
+    choose("Unzoom Tab", in: row)
+    await settled()
+
+    let sent = core.sent(since: 0) {
+      if case .runAction = $0.payload { true } else { false }
+    }
+    #expect(sent.map(\.window) == ["window-2", "window-2", "window-2"])
+    #expect(
+      sent.map(\.runAction.action) == [
+        "core.add_pane_to_zoom", "core.remove_pane_from_zoom", "core.unzoom_tab",
+      ])
+    #expect(sent.map(\.runAction.pane) == [covered.pane, laptopPane.pane, covered.pane])
+    #expect(sent.map(\.runAction.daemonID) == [covered.daemon, laptopPane.daemon, covered.daemon])
+  }
+
   @Test("plugin actions follow all built-ins and run on the target from core")
   func pluginActions() async throws {
     let recorder = seam(

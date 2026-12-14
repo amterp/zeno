@@ -72,6 +72,20 @@ public enum ContextMenuModel {
     }
   }
 
+  public struct Zoom: Equatable, Sendable {
+    let canAdd: Bool
+    let canRemove: Bool
+    let canUnzoom: Bool
+
+    var entries: [ContextEntry] {
+      [
+        .item(.action("add_pane_to_zoom"), enabled: canAdd),
+        .item(.action("remove_pane_from_zoom"), enabled: canRemove),
+        .item(.action("unzoom_tab"), enabled: canUnzoom),
+      ]
+    }
+  }
+
   /// A pane's menu, modeled on the one Ghostty's own surface opens.
   ///
   /// One Split item, on `splitSide`: the side of the pane nearest where it was right-clicked
@@ -81,7 +95,7 @@ public enum ContextMenuModel {
   public static func pane(
     machines: [String], splitSide: DropSide = .right, hasSelection: Bool, canPaste: Bool,
     canCompact: Bool = false, canClear: Bool = false, canRestart: Bool = false,
-    quiet: Bool = false, floatingMinimized: Bool? = nil
+    quiet: Bool = false, floatingMinimized: Bool? = nil, zoom: Zoom? = nil
   ) -> [ContextEntry] {
     let split = "split_\(splitSide.rawValue)"
     var entries: [ContextEntry] = [
@@ -102,7 +116,8 @@ public enum ContextMenuModel {
       [
         .separator,
         .item(.action("zoom")),
-        .item(.action("move_pane_to_new_tab")),
+      ] + (zoom?.entries ?? []) + [
+        .item(.action("move_pane_to_new_tab"))
       ] + floatingChoices(floatingMinimized) + [
         .item(.action("rename_pane")),
         .item(.action("compact_pane"), enabled: canCompact),
@@ -164,8 +179,7 @@ public enum ContextMenuModel {
     [.item(.removeFromTab)]
   }
 
-  /// No splitting or zooming, which act on a pane somebody is looking at, and the row is very
-  /// often for one nobody is. Close is greyed out for such a pane because the core refuses to
+  /// Close is greyed out on a row for a pane nobody is looking at because the core refuses to
   /// close a pane no region shows - the one destructive verb it keeps to what is on screen.
   ///
   /// Compact Agent is greyed out on both menus where the pane's daemon says nothing would be
@@ -178,7 +192,7 @@ public enum ContextMenuModel {
   public static func agentRow(
     onScreen: Bool, canCompact: Bool = false, canClear: Bool = false, canRestart: Bool = false,
     canMarkUnread: Bool = false, quiet: Bool = false, helpers: Helpers? = nil,
-    color: ContextEntry? = nil, floatingMinimized: Bool? = nil
+    color: ContextEntry? = nil, floatingMinimized: Bool? = nil, zoom: Zoom? = nil
   ) -> [ContextEntry] {
     var entries: [ContextEntry] = [
       .item(.markUnread, enabled: canMarkUnread),
@@ -193,6 +207,7 @@ public enum ContextMenuModel {
       .item(.action("move_pane_to_new_tab")),
       .item(.action("hide_pane")),
     ]
+    entries += zoom?.entries ?? []
     entries += floatingChoices(floatingMinimized)
     entries += helpers?.entries ?? []
     entries += [
@@ -446,7 +461,7 @@ public enum ContextMenus {
     _ pane: PaneKey, surface: SurfaceView?, machines: [String], splitSide: DropSide = .right,
     canCompact: Bool = false,
     canClear: Bool = false, canRestart: Bool = false, quiet: Bool = false, window: String = "",
-    floatingMinimized: Bool? = nil,
+    floatingMinimized: Bool? = nil, zoom: ContextMenuModel.Zoom? = nil,
     rename: @escaping @MainActor (PaneKey) -> Void,
     restart: @escaping @MainActor (PaneKey) -> Void = { _ in },
     close: (@MainActor (PaneKey) -> Void)? = nil,
@@ -456,7 +471,7 @@ public enum ContextMenus {
     let entries = ContextMenuModel.pane(
       machines: machines, splitSide: splitSide, hasSelection: surface?.hasSelection ?? false,
       canPaste: surface?.canPaste ?? false, canCompact: canCompact, canClear: canClear,
-      canRestart: canRestart, quiet: quiet, floatingMinimized: floatingMinimized)
+      canRestart: canRestart, quiet: quiet, floatingMinimized: floatingMinimized, zoom: zoom)
     return ContextMenu.build(entries, subject: subject(pane), window: window) { choice in
       switch choice {
       case .copy: surface?.copy(nil)
@@ -499,6 +514,7 @@ public enum ContextMenus {
     canRestart: Bool = false, canMarkUnread: Bool = false, quiet: Bool = false,
     helpers: ContextMenuModel.Helpers? = nil, pasteboard: NSPasteboard = .general,
     window: String = "", color: ColorMenu? = nil, floatingMinimized: Bool? = nil,
+    zoom: ContextMenuModel.Zoom? = nil,
     rename: @escaping @MainActor (PaneKey) -> Void,
     restart: @escaping @MainActor (PaneKey) -> Void = { _ in },
     close: (@MainActor (PaneKey) -> Void)? = nil,
@@ -508,7 +524,7 @@ public enum ContextMenus {
       ContextMenuModel.agentRow(
         onScreen: onScreen, canCompact: canCompact, canClear: canClear, canRestart: canRestart,
         canMarkUnread: canMarkUnread, quiet: quiet, helpers: helpers, color: color?.entry,
-        floatingMinimized: floatingMinimized),
+        floatingMinimized: floatingMinimized, zoom: zoom),
       subject: subject(pane), window: window
     ) { choice in
       if case .action("restart_agent") = choice {
@@ -649,6 +665,11 @@ public enum ContextMenus {
       }
     case .action("zoom"):
       Core.zoom(daemonID: pane.daemon, paneID: pane.pane) { taken in
+        if !taken { NSSound.beep() }
+      }
+    case .action(let name) where MenuActions.zoomActions.contains(name):
+      Core.runCoreAction(name, title: MenuActions.byName[name]?.title ?? name, pane: pane) {
+        taken in
         if !taken { NSSound.beep() }
       }
     case .action("new_floating_pane"):

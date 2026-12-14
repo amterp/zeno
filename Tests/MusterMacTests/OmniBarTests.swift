@@ -86,6 +86,20 @@ struct OmniBarTests {
   }
 
   @MainActor
+  @Test("the omni bar can offer all three core zoom commands by name")
+  func offersZoomCommands() {
+    let bindings = ["add_pane_to_zoom", "remove_pane_from_zoom", "unzoom_tab"].map {
+      Core.Binding(action: $0, key: "", modifiers: [])
+    }
+    let offered = OmniBar.offered(bindings: bindings) { _, _ in true }
+    #expect(
+      offered.map(\.name) == [
+        "core.add_pane_to_zoom", "core.remove_pane_from_zoom", "core.unzoom_tab",
+      ])
+    #expect(offered.map(\.offered.title) == ["Add to Zoom", "Remove from Zoom", "Unzoom Tab"])
+  }
+
+  @MainActor
   @Test("machine splits appear alongside ordinary splits only with several machines")
   func offersSplitsOnMachines() {
     let bindings = [

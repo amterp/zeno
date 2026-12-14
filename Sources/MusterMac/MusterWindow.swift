@@ -1058,6 +1058,12 @@ extension MusterWindow: NSMenuItemValidation {
     if item.action == #selector(restoreFloatingPane(_:)) {
       return tabView.lastMinimizedFloat != nil
     }
+    switch item.action {
+    case #selector(addPaneToZoom(_:)): return zoomMenu(for: keyboardKey)?.canAdd ?? false
+    case #selector(removePaneFromZoom(_:)): return zoomMenu(for: keyboardKey)?.canRemove ?? false
+    case #selector(unzoomTab(_:)): return zoomMenu(for: keyboardKey)?.canUnzoom ?? false
+    default: break
+    }
     return Self.isAvailable(
       item.action, keyboard: keyboard,
       replying: banners.holdsKeyboard || focusedConversation?.host.holdsKeyboard == true,
@@ -1801,7 +1807,7 @@ extension MusterWindow {
       canClear: namedPane(pane)?.clearable ?? false,
       canRestart: !(namedPane(pane)?.resumesAs.isEmpty ?? true),
       quiet: namedPane(pane)?.quiet ?? false, window: name,
-      floatingMinimized: namedPane(pane)?.floatingMinimized,
+      floatingMinimized: namedPane(pane)?.floatingMinimized, zoom: zoomMenu(for: pane),
       rename: { [weak self] in self?.rename(pane: $0) },
       restart: { [weak self] in self?.confirmRestart($0) },
       close: { [weak self] in self?.close(pane: $0) },
@@ -1841,7 +1847,7 @@ extension MusterWindow {
         canMarkUnread: row.agent?.markableUnread ?? false, quiet: row.quiet,
         helpers: roster.helpers(of: pane), window: name,
         color: colorMenu(entry?.color ?? "", title: "Pane Color: \(row.label)"),
-        floatingMinimized: entry?.floatingMinimized,
+        floatingMinimized: entry?.floatingMinimized, zoom: zoomMenu(for: pane),
         rename: { [weak self] in self?.rename(pane: $0) },
         restart: { [weak self] in self?.confirmRestart($0) },
         close: { [weak self] in self?.close(pane: $0) },
@@ -1877,6 +1883,19 @@ extension MusterWindow {
       }
     }
     return menu
+  }
+
+  private func zoomMenu(for key: PaneKey?) -> ContextMenuModel.Zoom? {
+    guard let key, let tab = roster.tabs.first(where: { $0.panes.contains { $0.key == key } }),
+      let pane = tab.panes.first(where: { $0.key == key })
+    else { return nil }
+    let active = sidebar.activeZoom?.tab == tab.id
+    let paneIDs = active ? (sidebar.activeZoom?.paneIDs ?? []) : tab.zoomedPaneIDs
+    let count = active ? tabTileCount : tab.tabTileCount
+    let inZoom = paneIDs.contains(key.pane)
+    return ContextMenuModel.Zoom(
+      canAdd: count > 1 && pane.floatingMinimized == nil && !inZoom,
+      canRemove: inZoom, canUnzoom: !paneIDs.isEmpty)
   }
 
   private func colorMenu(_ current: String, title: String) -> ContextMenus.ColorMenu {
@@ -2041,8 +2060,17 @@ extension MusterWindow {
   }
 
   @objc public func zoomPane(_ sender: Any?) {
+    runZoomAction("zoom")
+  }
+
+  @objc public func addPaneToZoom(_ sender: Any?) { runZoomAction("add_pane_to_zoom") }
+  @objc public func removePaneFromZoom(_ sender: Any?) { runZoomAction("remove_pane_from_zoom") }
+  @objc public func unzoomTab(_ sender: Any?) { runZoomAction("unzoom_tab") }
+
+  private func runZoomAction(_ action: String) {
     speaking {
-      Core.runCoreAction("zoom", title: "Zoom Pane") { [weak self] taken in self?.beepUnless(taken)
+      Core.runCoreAction(action, title: MenuActions.byName[action]?.title ?? action) {
+        [weak self] taken in self?.beepUnless(taken)
       }
     }
   }

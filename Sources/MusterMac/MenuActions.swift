@@ -11,6 +11,8 @@ import AppKit
 /// core one version ahead produces a menu missing an item rather than a crash.
 @MainActor
 public enum MenuActions {
+  static let zoomActions = ["add_pane_to_zoom", "remove_pane_from_zoom", "unzoom_tab"]
+
   /// Which menu an action belongs under.
   ///
   /// The core's list is flat and stays that way - what an action does is not a question about
@@ -189,6 +191,13 @@ public enum MenuActions {
       title: "Resize Pane Down", selector: #selector(MusterWindow.resizePaneDown(_:)), group: .pane),
     "zoom": Described(
       title: "Zoom Pane", selector: #selector(MusterWindow.zoomPane(_:)), group: .pane),
+    "add_pane_to_zoom": Described(
+      title: "Add to Zoom", selector: #selector(MusterWindow.addPaneToZoom(_:)), group: .pane),
+    "remove_pane_from_zoom": Described(
+      title: "Remove from Zoom", selector: #selector(MusterWindow.removePaneFromZoom(_:)),
+      group: .pane),
+    "unzoom_tab": Described(
+      title: "Unzoom Tab", selector: #selector(MusterWindow.unzoomTab(_:)), group: .pane),
     "equalize_panes": Described(
       title: "Equalize Panes", selector: #selector(MusterWindow.equalizePanes(_:)), group: .pane),
     // The ellipsis for the same reason as the two renames: picking it asks something before
