@@ -331,30 +331,94 @@ fn list_asks_every_daemon_the_window_is_attached_to() {
     assert_eq!(listed, [("this machine", "laptop_side"), ("devenv", "devenv_side")]);
 }
 
+#[test]
+fn a_plugin_command_from_ssh_reaches_the_daemons_the_window_holds() {
+    use muster_harness::requests::{create, in_new_tab, make};
+
+    let laptop = muster_harness::Daemon::start_with_plugins(
+        muster_harness::built_daemon(),
+        &[("scratch", &[("plugin.toml", MANIFEST), ("init.lua", "")])],
+    );
+    let ssh = muster_harness::Daemon::start_with_plugins(muster_harness::built_daemon(), &[]);
+    let pane = "far";
+    make(&mut ssh.connect(), create(pane, in_new_tab("t")));
+
+    let app = window_over_ssh(&laptop, &ssh, Some(pane));
+    let from_ssh = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_muster"))
+            .args(args)
+            .env_clear()
+            .env("HOME", ssh.root().join("home"))
+            .env("MUSTER_SOCKET", &app)
+            .env("MUSTER_DAEMON_SOCKET", ssh.socket_path())
+            .env("MUSTER_PANE", pane)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap()
+    };
+    let listed = from_ssh(&["plugin", "list"]);
+    assert!(listed.status.success(), "{}", String::from_utf8_lossy(&listed.stderr));
+    assert!(String::from_utf8_lossy(&listed.stdout).contains("scratch"));
+
+    let disabled = from_ssh(&["plugin", "disable", "scratch"]);
+    assert!(disabled.status.success(), "{}", String::from_utf8_lossy(&disabled.stderr));
+    let status = daemon_cli(&laptop, None, &["plugin", "status", "scratch"]);
+    assert!(String::from_utf8_lossy(&status.stdout).contains("disabled"));
+}
+
 /// The socket of a window attached to `laptop`, on this machine and called `laptop` by
 /// `--daemon`, and to `devenv`, on the machine `devenv` and called `devenv`.
 fn window_over(laptop: &muster_harness::Daemon, devenv: &muster_harness::Daemon) -> PathBuf {
-    use muster_proto::{Machine, Response, Window, frame, response};
+    window_over_ssh(laptop, devenv, None)
+}
+
+fn window_over_ssh(
+    laptop: &muster_harness::Daemon,
+    devenv: &muster_harness::Daemon,
+    ssh_pane: Option<&str>,
+) -> PathBuf {
+    use muster_proto::{
+        Machine, Response, RosterChanged, RosterPane, RosterTab, Window, frame, response,
+    };
     use prost::Message;
 
     let app = laptop.root().join("app.sock");
     let listener = std::os::unix::net::UnixListener::bind(&app).expect("the test root is writable");
+    let socket_seen_from_ssh = |daemon: &muster_harness::Daemon| {
+        let socket = daemon.socket_path();
+        if ssh_pane.is_some() {
+            socket.with_extension("unreachable").display().to_string()
+        } else {
+            socket.display().to_string()
+        }
+    };
     let window = Window {
         name: "window-1".to_string(),
         install: muster_daemon_proto::install::INSTALL.to_string(),
         daemons: vec![
             Machine {
-                socket: laptop.socket_path().display().to_string(),
+                socket: socket_seen_from_ssh(laptop),
                 daemon_id: "laptop".to_string(),
                 ..Machine::default()
             },
             Machine {
                 host: "devenv".to_string(),
-                socket: devenv.socket_path().display().to_string(),
+                socket: socket_seen_from_ssh(devenv),
                 daemon_id: "devenv".to_string(),
                 ..Machine::default()
             },
         ],
+        roster: ssh_pane.map(|pane| RosterChanged {
+            tabs: vec![RosterTab {
+                panes: vec![RosterPane {
+                    pane_id: pane.to_string(),
+                    daemon_id: "devenv".to_string(),
+                    ..RosterPane::default()
+                }],
+                ..RosterTab::default()
+            }],
+            ..RosterChanged::default()
+        }),
         ..Window::default()
     };
     std::thread::spawn(move || {
