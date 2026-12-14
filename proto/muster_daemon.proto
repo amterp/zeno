@@ -1153,6 +1153,8 @@ message Placement {
     optional float ratio = 3;
     // Since 1.20. Float over the anchor's tab. Omit side and ratio.
     FloatingBounds floating = 4;
+    // Since 1.23. A new tile joins its neighbour's zoom when focus follows the new pane.
+    bool join_zoom = 5;
   }
 
   // A tab named `tab` must not already be here. A Muster tab grouped across two machines is a
@@ -5307,6 +5309,8 @@ message MemberHolding {
     bool previously_told = 10;
     bool previously_escalated = 11;
     uint64 revision = 12;
+    // Since 1.23. Tiles zoomed alongside zoomed_on.
+    uint32 zoomed_more = 13;
   }
 
   message PromptDiagnosis {

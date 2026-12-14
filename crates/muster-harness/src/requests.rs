@@ -123,6 +123,7 @@ pub fn beside(pane: &str, side: proto::Side) -> proto::Placement {
             pane: pane.to_string(),
             side: side.into(),
             ratio: None,
+            join_zoom: false,
         })),
     }
 }

@@ -2577,6 +2577,32 @@ fn a_group_held_up_on_a_wake_a_menu_holds_is_told_so() {
     assert!(read[0].contains("(p2), which hides it"), "{read:?}");
 }
 
+#[test]
+fn a_stall_notice_counts_the_other_tiles_hiding_an_agent() {
+    let mut agent = Agent::in_a_pane();
+    for pane in ["p2", "p3"] {
+        make(&mut agent.control, create(pane, beside("p1", proto::Side::Right)));
+    }
+    expect(
+        &mut agent.control,
+        pane(proto::pane_request::Request::Zoom(proto::pane_request::Zoom {
+            pane: "p2".to_string(),
+            panes: ["p2", "p3"].map(str::to_string).to_vec(),
+            zoomed: false,
+        })),
+        proto::Outcome::Done,
+    );
+    agent.type_in("menu", true);
+    agent.until_heard("menu");
+    agent.post("p1", "a brief");
+    agent.daemon.advance(QUIET);
+    agent.daemon.advance(STALLED);
+
+    let read = agent.read_as("integrator");
+    assert_eq!(read.len(), 1, "{read:?}");
+    assert!(read[0].contains("(p2) and 1 more, which hides it"), "{read:?}");
+}
+
 /// A post that fails to trigger the agent it was for - rung, the ring read, and nothing done -
 /// holds its group up too, and whoever posted it is told so, once.
 #[test]

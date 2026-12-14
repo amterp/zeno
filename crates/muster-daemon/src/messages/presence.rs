@@ -99,7 +99,7 @@ pub(crate) struct Panes {
     /// with its agent resuming in it.
     restoring: bool,
     /// The pane each pane a zoom hides is behind, by the hidden pane.
-    zoomed: HashMap<String, String>,
+    zoomed: HashMap<String, (String, u32)>,
     /// The pane each helper was made by, by the helper (MIP-7), while that has not closed: the
     /// parent may be on another machine.
     parents: HashMap<String, String>,
@@ -251,9 +251,9 @@ impl Panes {
         self.parents.get(pane).map(String::as_str)
     }
 
-    /// The pane `pane`'s tab is zoomed on, when the zoom hides `pane`.
-    pub(crate) fn zoomed_on(&self, pane: &str) -> Option<&str> {
-        self.zoomed.get(pane).map(String::as_str)
+    /// The first tile in the zoom hiding `pane` and the number of other zoomed tiles.
+    pub(crate) fn zoomed_on(&self, pane: &str) -> (Option<&str>, u32) {
+        self.zoomed.get(pane).map_or((None, 0), |(first, more)| (Some(first.as_str()), *more))
     }
 }
 

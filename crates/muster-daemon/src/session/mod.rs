@@ -1159,17 +1159,18 @@ impl Session {
     }
 
     /// Each pane a tab's zoom hides, with the pane its tab is zoomed on.
-    pub(crate) fn zoomed_away(&self) -> Vec<(String, String)> {
+    pub(crate) fn zoomed_away(&self) -> Vec<(String, (String, u32))> {
         let mut hidden = Vec::new();
         for tab in &self.tabs {
-            let Some(zoomed) = tab.zoomed().first() else { continue };
+            let Some((zoomed, more)) = tab.zoomed().split_first() else { continue };
+            let more = u32::try_from(more.len()).unwrap_or(u32::MAX);
             for pane in tab
                 .layout
                 .local_tiles()
                 .into_iter()
                 .filter(|pane| tab.zoomed().iter().all(|zoomed| zoomed != pane))
             {
-                hidden.push((pane.to_string(), zoomed.clone()));
+                hidden.push((pane.to_string(), (zoomed.clone(), more)));
             }
         }
         hidden
@@ -1443,7 +1444,12 @@ pub(crate) mod tests {
         });
         session.place(
             "canvas",
-            Target::Beside { pane: "terminal".into(), side: tree::Side::Right, ratio: 0.5 },
+            Target::Beside {
+                pane: "terminal".into(),
+                side: tree::Side::Right,
+                ratio: 0.5,
+                join_zoom: false,
+            },
         );
         drop(session);
         (shared, events, pid)

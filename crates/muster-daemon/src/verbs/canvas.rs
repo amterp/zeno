@@ -56,6 +56,7 @@ pub(super) fn open(
             // A split needs a side, and `muster canvas open` puts a canvas on the right.
             side: side(beside.side.or(Some(Side::Right))).into(),
             ratio: beside.ratio_percent.map(|percent| f32::from(percent) / 100.0),
+            join_zoom: false,
         }),
         None => proto::placement::Where::NewTab(proto::placement::NewTab {
             floating: None,

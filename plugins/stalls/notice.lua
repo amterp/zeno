@@ -78,7 +78,9 @@ local function why(held, work_ms, short)
     local says = not short and held.held_reason and ("a wake for it is held because " .. held.held_reason)
       or "a wake for it is waiting to be rung"
     if held.zoomed_on then
-      says = says .. "; its tab is zoomed on " .. shown(held.zoomed_on, nil, short) .. ", which hides it"
+      says = says .. "; its tab is zoomed on " .. shown(held.zoomed_on, nil, short)
+      if (held.zoomed_more or 0) > 0 then says = says .. " and " .. held.zoomed_more .. " more" end
+      says = says .. ", which hides it"
     end
     return says
   end

@@ -606,6 +606,7 @@ pub struct HoldingDelivery {
     pub parents: Vec<String>,
     pub grid: Option<HeldGrid>,
     pub zoomed_on: Option<String>,
+    pub zoomed_more: u32,
     pub prompt_diagnosis: Option<PromptDiagnosis>,
     pub drawn_ms_ago: Option<u64>,
     pub held_kind: Option<String>,

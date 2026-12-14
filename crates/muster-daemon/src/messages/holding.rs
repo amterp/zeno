@@ -486,6 +486,7 @@ fn wire_pane(pane: &HoldingDelivery, revision: u64) -> PaneFacts {
             ..proto::Grid::default()
         }),
         zoomed_on: pane.zoomed_on.clone(),
+        zoomed_more: pane.zoomed_more,
         prompt_diagnosis: pane.prompt_diagnosis.as_ref().map(|diagnosis| WireDiagnosis {
             rule: diagnosis.rule.clone(),
             shape: diagnosis.shape.clone(),
@@ -513,6 +514,7 @@ fn read_pane(peer: &Peer, pane: &PaneFacts) -> HoldingDelivery {
         parents: pane.parents.iter().map(|name| peer.inward(name)).collect(),
         grid: pane.grid.as_ref().map(|grid| HeldGrid { cols: grid.cols, rows: grid.rows }),
         zoomed_on: pane.zoomed_on.clone(),
+        zoomed_more: pane.zoomed_more,
         prompt_diagnosis: pane.prompt_diagnosis.as_ref().map(|diagnosis| PromptDiagnosis {
             rule: diagnosis.rule.clone(),
             shape: diagnosis.shape.clone(),
@@ -663,6 +665,7 @@ fn here(messages: &Messages, panes: &Panes, parents: &Parents) -> Vec<Holding> {
                 .map(|closed| Closed { by: closed.by.clone(), at_ms: closed.at_ms });
             let parents = parents::tells(&messages.service, panes, parents, &holding.pane);
             let seen = panes.get(&holding.pane);
+            let (zoomed_on, zoomed_more) = panes.zoomed_on(&holding.pane);
             let delivery = HoldingDelivery {
                 activity: seen.and_then(|seen| seen.activity).map(|activity| match activity {
                     muster_msg::Activity::Working => Activity::Working,
@@ -677,7 +680,8 @@ fn here(messages: &Messages, panes: &Panes, parents: &Parents) -> Vec<Holding> {
                     let grid = seen.io.grid();
                     HeldGrid { cols: u32::from(grid.cols), rows: u32::from(grid.rows) }
                 }),
-                zoomed_on: panes.zoomed_on(&holding.pane).map(str::to_string),
+                zoomed_on: zoomed_on.map(str::to_string),
+                zoomed_more,
                 prompt_diagnosis: match &waking.held {
                     Some(Held::Unseen(_, diagnosis)) => Some(PromptDiagnosis {
                         rule: diagnosis.rule.clone(),

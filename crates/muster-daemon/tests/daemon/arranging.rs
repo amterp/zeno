@@ -121,6 +121,47 @@ fn a_multi_pane_zoom_follows_swaps_and_clears_when_all_remaining_tiles_show() {
 }
 
 #[test]
+fn focus_following_creates_join_zoom_and_the_set_survives_restart() {
+    use crate::persistence::{state_file, stop, until_restored};
+
+    let (mut daemon, mut control) = two_panes();
+    expect(&mut control, zoom("b", true), proto::Outcome::Done);
+    let mut foreground = beside("b", Side::Down);
+    let Some(proto::placement::Where::Beside(split)) = foreground.r#where.as_mut() else {
+        unreachable!();
+    };
+    split.join_zoom = true;
+    make(&mut control, create("c", foreground.clone()));
+    make(&mut control, create("background", beside("b", Side::Right)));
+    assert_eq!(snapshot(&mut control).tabs[0].zoomed_panes, ["b", "c"]);
+    expect(
+        &mut control,
+        pane(pane_request::Request::CreateCanvas(pane_request::CreateCanvas {
+            pane: "notes".to_string(),
+            placement: Some(foreground),
+            document: Some(proto::CanvasDocument {
+                kind: proto::CanvasKind::Markdown.into(),
+                body: b"Notes".to_vec(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        })),
+        proto::Outcome::Done,
+    );
+    let before = snapshot(&mut control);
+    assert_eq!(before.tabs[0].zoomed_panes, ["b", "c", "notes"]);
+    assert!(before.tabs[0].zoomed.is_none());
+
+    stop(&mut daemon, &mut control);
+    let state: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(state_file(&daemon)).unwrap()).unwrap();
+    assert_eq!(state["version"], 7);
+    daemon.restart();
+    let after = until_restored(&mut daemon.connect(), 5);
+    assert_eq!(after.tabs, before.tabs);
+}
+
+#[test]
 fn swapping_exchanges_two_panes_in_one_tab() {
     let (daemon, mut control) = two_panes();
     expect(&mut daemon.connect(), pane_color("b", Some("#12ab34")), proto::Outcome::Done);
@@ -154,6 +195,7 @@ fn a_split_with_a_tiny_retained_share_can_be_saved_and_restored() {
             pane: "a".into(),
             side: Side::Left.into(),
             ratio: Some(1.0e-8),
+            join_zoom: false,
         })),
     };
     make(&mut control, create("b", placement));
@@ -180,6 +222,7 @@ fn reopening_the_first_pane_of_a_tiny_split_keeps_the_tab_saveable() {
             pane: "a".into(),
             side: Side::Right.into(),
             ratio: Some(1.0e-8),
+            join_zoom: false,
         })),
     };
     make(&mut control, create("b", placement));

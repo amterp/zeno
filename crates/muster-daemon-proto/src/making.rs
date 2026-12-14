@@ -103,7 +103,13 @@ pub fn create<E>(
 }
 
 pub fn beside(pane: String, side: Side, ratio: Option<f32>) -> placement::Where {
-    placement::Where::Beside(placement::Beside { pane, side: side.into(), ratio, floating: None })
+    placement::Where::Beside(placement::Beside {
+        pane,
+        side: side.into(),
+        ratio,
+        floating: None,
+        join_zoom: false,
+    })
 }
 
 pub fn new_tab(tab: String, hidden: bool) -> placement::Where {
@@ -185,6 +191,7 @@ mod tests {
                 pane: "p0".to_string(),
                 side: Side::Down.into(),
                 ratio: Some(0.3),
+                join_zoom: false,
             })
         );
     }

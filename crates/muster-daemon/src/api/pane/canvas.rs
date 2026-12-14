@@ -72,6 +72,7 @@ fn made(
                     pane: beside.pane,
                     side: side.into(),
                     ratio: beside.ratio,
+                    join_zoom: false,
                 })
             }
         }),

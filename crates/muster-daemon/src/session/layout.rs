@@ -56,6 +56,7 @@ pub(super) enum Target {
         pane: String,
         side: tree::Side,
         ratio: f32,
+        join_zoom: bool,
     },
     Over {
         pane: String,
@@ -246,7 +247,7 @@ impl Session {
                     return Err(Reply::refused("a pane cannot be placed beside itself"));
                 }
                 if let Some(floating) = beside.floating {
-                    if beside.side != 0 || beside.ratio.is_some() {
+                    if beside.side != 0 || beside.ratio.is_some() || beside.join_zoom {
                         return Err(Reply::refused(
                             "floating placement has no split side or ratio",
                         ));
@@ -264,7 +265,7 @@ impl Session {
                     Reply::refused("the side is not one of left, right, up or down")
                 })?;
                 let ratio = beside.ratio.map_or(Ok(0.5), valid_ratio).map_err(Reply::refused)?;
-                Ok(Target::Beside { pane: beside.pane, side, ratio })
+                Ok(Target::Beside { pane: beside.pane, side, ratio, join_zoom: beside.join_zoom })
             }
             proto::placement::Where::NewTab(new_tab) => {
                 self.free_tab(&new_tab.tab)?;
@@ -469,15 +470,20 @@ impl Session {
     /// Puts a pane that is in no tab where `target` says, and announces the tab.
     pub(super) fn place(&mut self, pane: &str, target: Target) {
         match target {
-            Target::Beside { pane: beside, side, ratio } => {
+            Target::Beside { pane: beside, side, ratio, join_zoom } => {
                 let index = self.tab_of(&beside).expect("a checked neighbour is in a tab");
-                self.tabs[index]
-                    .layout
+                let tab = &mut self.tabs[index];
+                tab.layout
                     .root
                     .as_mut()
                     .expect("a checked tile has a split tree")
                     .insert(&beside, pane, side, ratio);
-                let record = self.tabs[index].record();
+                if join_zoom && tab.zoomed().contains(&beside) {
+                    let mut zoomed = tab.zoomed().to_vec();
+                    zoomed.push(pane.to_string());
+                    tab.set_zoom(zoomed);
+                }
+                let record = tab.record();
                 self.emit(Payload::TabChanged(proto::TabChanged { tab: Some(record) }));
             }
             Target::Over { pane: anchor, bounds } => {
@@ -776,6 +782,9 @@ impl Session {
             Ok(target) => target,
             Err(reply) => return reply,
         };
+        if matches!(target, Target::Beside { join_zoom: true, .. }) {
+            return Reply::refused("only a pane being made can join the zoom beside its neighbour");
+        }
         if let Target::Over { pane: anchor, bounds } = &target
             && self.tab_of(anchor) == Some(source)
         {

@@ -5,8 +5,35 @@
 
 use muster_baseline::{breaks, compile, proto_dir, recorded_version, same_schema, version_rule};
 use muster_daemon_proto::version::PROTOCOL;
+use muster_daemon_proto::{self as proto, since};
+use prost::Message;
 
 const SCHEMA: &str = "muster_daemon.proto";
+
+#[test]
+fn only_multi_pane_zoom_needs_its_new_minor() {
+    let mut tab = proto::Tab { zoomed: Some("p1".to_string()), ..Default::default() };
+    let minor = proto::version::MULTI_PANE_ZOOM;
+    assert!(since::newest_minor("Tab", &tab.encode_to_vec(), &[]) < minor);
+    tab.zoomed = None;
+    tab.zoomed_panes = ["p1", "p2"].map(str::to_string).to_vec();
+    let set = proto::tab_request::SetTree {
+        zoomed_panes: tab.zoomed_panes.clone(),
+        ..Default::default()
+    };
+    let zoom = proto::pane_request::Zoom { panes: tab.zoomed_panes.clone(), ..Default::default() };
+    let beside = proto::placement::Beside { join_zoom: true, ..Default::default() };
+    let facts = proto::member_holding::PaneFacts { zoomed_more: 1, ..Default::default() };
+    for (message, bytes) in [
+        ("Tab", tab.encode_to_vec()),
+        ("TabRequest.SetTree", set.encode_to_vec()),
+        ("PaneRequest.Zoom", zoom.encode_to_vec()),
+        ("Placement.Beside", beside.encode_to_vec()),
+        ("MemberHolding.PaneFacts", facts.encode_to_vec()),
+    ] {
+        assert_eq!(since::newest_minor(message, &bytes, &[]), minor, "{message}");
+    }
+}
 
 #[test]
 fn the_schema_reads_everything_its_baseline_wrote() {

@@ -22,6 +22,7 @@ pub(super) struct Member {
     held: Option<Held>,
     size: Option<(u16, u16)>,
     zoomed_on: Option<String>,
+    zoomed_more: u32,
     stopped: Option<(String, u32)>,
 }
 
@@ -39,6 +40,7 @@ pub(crate) fn members(messages: &Messages, panes: &Panes) -> Vec<Member> {
         .map(|holding| {
             let seen = panes.get(&holding.pane);
             let Waking { pending, rung, unsent, held } = Waking::of(messages, &holding);
+            let (zoomed_on, zoomed_more) = panes.zoomed_on(&holding.pane);
             Member {
                 activity: seen.and_then(|seen| seen.activity),
                 covered_by: seen.and_then(|seen| seen.covered_by.clone()),
@@ -52,7 +54,8 @@ pub(crate) fn members(messages: &Messages, panes: &Panes) -> Vec<Member> {
                     let grid = seen.io.grid();
                     (grid.cols, grid.rows)
                 }),
-                zoomed_on: panes.zoomed_on(&holding.pane).map(str::to_string),
+                zoomed_on: zoomed_on.map(str::to_string),
+                zoomed_more,
                 holding,
             }
         })
@@ -207,7 +210,11 @@ fn held(member: &Member, called: &BTreeMap<String, String>) -> String {
         (None, _) => "a wake for it is waiting to be rung".to_string(),
     };
     if let Some(zoomed) = &member.zoomed_on {
-        let _ = write!(said, "; its tab is zoomed on {}, which hides it", shown(called, zoomed));
+        let _ = write!(said, "; its tab is zoomed on {}", shown(called, zoomed));
+        if member.zoomed_more > 0 {
+            let _ = write!(said, " and {} more", member.zoomed_more);
+        }
+        said.push_str(", which hides it");
     }
     said
 }
@@ -239,6 +246,7 @@ mod tests {
                 held: Some(Held::Unseen(Unseen::NoPrompt, Judged::default())),
                 size: Some((311, rows)),
                 zoomed_on: None,
+                zoomed_more: 0,
                 stopped: None,
             };
             held(&member, &BTreeMap::new())

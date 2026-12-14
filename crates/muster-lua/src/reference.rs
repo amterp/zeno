@@ -365,6 +365,7 @@ const RECORDS: &[Record] = &[
             V03 "parents" "list of strings" "Parents that may moderate this holding.";
             V02 "grid" "HeldGrid" "Pane grid size.";
             V02 "zoomed_on" "string" "Pane zoomed over the member's pane.";
+            V05 "zoomed_more" "integer" "Number of tiles zoomed alongside zoomed_on.";
             V02 "prompt_diagnosis" "PromptDiagnosis" "How detection read the prompt.";
             V02 "drawn_ms_ago" "integer" "How long ago it last drew.";
             V02 "held_kind" "string" "Kind of wait, when known.";
