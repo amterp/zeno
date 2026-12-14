@@ -1484,11 +1484,17 @@ fn set_tab_color(window: WindowId, set: &proto::SetTabColor) -> Response {
         Err(why) => return Response::failure(why),
     };
     let tab = if set.tab_id.is_empty() {
-        let target = match target(window, &set.daemon_id, "") {
-            Ok(target) => target,
-            Err(refusal) => return *refusal,
+        // With no machine named either, the tab on screen, and not the hidden one a pane
+        // floating over the window sits in.
+        let pane = if set.daemon_id.is_empty() {
+            session::keyboard_in_tab(window)
+        } else {
+            match target(window, &set.daemon_id, "") {
+                Ok(target) => target.pane.map(|pane| (target.daemon, pane)),
+                Err(refusal) => return *refusal,
+            }
         };
-        let Some(tab) = target.pane.and_then(|pane| session::tab_of(&target.daemon, &pane)) else {
+        let Some(tab) = pane.and_then(|(daemon, pane)| session::tab_of(&daemon, &pane)) else {
             return Response::failure("no tab has the keyboard, so no color was set");
         };
         tab

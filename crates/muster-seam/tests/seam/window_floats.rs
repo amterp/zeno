@@ -7,8 +7,8 @@
 use muster::proto::set_window_float::{Change, Tile};
 use muster::proto::{
     ClosePane, CloseWindow, CreateTab, FloatPlacement, FloatingBounds, FocusPane, OpenWindow,
-    ReadPane, Request, Response, RunAction, SearchOmniBar, SendText, SetFloatingPane,
-    SetWindowFloat, SplitPane, request, set_floating_pane, view_tree,
+    ReadPane, Request, Response, RunAction, SearchOmniBar, SendText, SetFloatingPane, SetTabColor,
+    SetWindowFloat, ShowHelpers, SplitPane, request, set_floating_pane, view_tree,
 };
 use muster::testing::assert_ok;
 use muster_daemon_proto as daemon_proto;
@@ -601,6 +601,33 @@ fn a_floating_pane_is_found_by_the_omni_bar_and_keeps_its_helpers_under_it() {
     quiet(&mut control);
 
     assert_eq!(helper_under(), Some(pane.clone()), "floating the parent lost its helper's row");
+
+    // Shown, its helper is in a tab of the window, and still listed under the floating pane.
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::ShowHelpers(ShowHelpers {
+            pane_id: pane.clone(),
+            ..ShowHelpers::default()
+        }),
+    )));
+    quiet(&mut control);
+    assert_eq!(helper_under(), Some(pane.clone()), "showing a float's helper lost its row");
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::SetTabColor(SetTabColor {
+            color: "blue".to_string(),
+            ..SetTabColor::default()
+        }),
+    )));
+    quiet(&mut control);
+    let colored = |tabs: &[muster::proto::RosterTab]| {
+        tabs.iter().filter(|tab| !tab.color.is_empty()).map(|tab| tab.tab_id.clone()).collect()
+    };
+    let roster = read_window("window-1").roster.expect("a window has a roster");
+    let (on_screen, hidden): (Vec<String>, Vec<String>) =
+        (colored(&roster.tabs), colored(&roster.hidden));
+    assert!(hidden.is_empty(), "a color for the tab on screen went to a hidden tab: {hidden:?}");
+    assert_eq!(on_screen.len(), 1, "{on_screen:?}");
     let found =
         answer(&in_window("window-1", request::Payload::SearchOmniBar(SearchOmniBar::default())));
     assert!(format!("{found:?}").contains(&pane), "the omni bar does not list the floating pane");

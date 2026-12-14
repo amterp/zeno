@@ -1026,12 +1026,16 @@ fn nest_helpers<'a>(
     mirror: &impl Fn(&DaemonId) -> Option<&'a Mirror>,
 ) {
     let under: BTreeMap<PaneId, PaneId> = {
-        let shown: BTreeSet<&PaneId> =
-            tabs.iter().flat_map(|tab| tab.panes.iter()).map(|pane| &pane.key.pane).collect();
+        // A pane floating over the window is on its screen as much as one in a tab.
+        let shown: BTreeSet<&PaneId> = tabs
+            .iter()
+            .flat_map(|tab| tab.panes.iter())
+            .chain(window_floating)
+            .map(|pane| &pane.key.pane)
+            .collect();
         let listed: Vec<&str> = shown
             .iter()
             .copied()
-            .chain(window_floating.iter().map(|pane| &pane.key.pane))
             .chain(hidden.iter().flat_map(|tab| &tab.panes).map(|pane| &pane.key.pane))
             .map(PaneId::as_str)
             .collect();
