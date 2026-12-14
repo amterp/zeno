@@ -1,0 +1,158 @@
+# which app macOS charges panes to across a handoff, once the first daemon's app changed
+#
+# recorded 2026-12-14T17:09:00Z on macOS 27.2.1 arm64
+# by tools/tcc-probe/handoff; read in docs/observations/macos-27.2.1.md
+#
+# kept         nothing changes
+# opened       the new app, started by Launch Services from the first
+# moved        the first daemon's app is moved away
+# deleted      it is moved away and its executable deleted
+# *-own        the same, and the successor restarts itself in place, disclaimed
+# updated      another build is put at the old path, and the old one kept elsewhere
+# updated-del  the same, and the old one's executable deleted
+# linked-del   deleted, with a symlink to the new app at the old path
+#
+# <root> is the scratch directory. Paths below are relative to it.
+
+## each part, asked about itself
+
+deleted      first daemon               pid=90077 ppid=1 charged-to=deleted/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.deleted.old; on disk)
+deleted      old pane, started          pid=90162 ppid=90077 charged-to=deleted/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.deleted.old; on disk)
+deleted      old pane, before           pid=90162 ppid=90077 charged-to=deleted/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.deleted.old; on disk)
+deleted      successor, as spawned      pid=90574 ppid=90077 charged-to=deleted/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.deleted.old; errno 2)
+deleted      successor, serving         pid=90574 ppid=90077 charged-to=deleted/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.deleted.old; errno 2)
+deleted      new pane, started          pid=90580 ppid=90574 charged-to=deleted/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.deleted.old; errno 2)
+deleted      new pane, before           pid=90580 ppid=90574 charged-to=deleted/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.deleted.old; errno 2)
+deleted      new pane, after            pid=90580 ppid=90574 charged-to=deleted/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.deleted.old; errno 2)
+deleted      old pane, after            pid=90162 ppid=1 charged-to=deleted/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.deleted.old; errno 2)
+deleted-own  first daemon               pid=90092 ppid=1 charged-to=deleted-own/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.deleted-own.old; on disk)
+deleted-own  old pane, started          pid=90199 ppid=90092 charged-to=deleted-own/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.deleted-own.old; on disk)
+deleted-own  old pane, before           pid=90199 ppid=90092 charged-to=deleted-own/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.deleted-own.old; on disk)
+deleted-own  successor, as spawned      pid=90563 ppid=90092 charged-to=deleted-own/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.deleted-own.old; errno 2)
+deleted-own  disclaim                   answered 0
+deleted-own  successor, serving         pid=90563 ppid=90092 charged-to=deleted-own/Outer.app/Contents/Library/New.app/Contents/MacOS/Probe (dev.muster.tccprobe.deleted-own.new; on disk)
+deleted-own  new pane, started          pid=90578 ppid=90563 charged-to=deleted-own/Outer.app/Contents/Library/New.app/Contents/MacOS/Probe (dev.muster.tccprobe.deleted-own.new; on disk)
+deleted-own  new pane, before           pid=90578 ppid=90563 charged-to=deleted-own/Outer.app/Contents/Library/New.app/Contents/MacOS/Probe (dev.muster.tccprobe.deleted-own.new; on disk)
+deleted-own  new pane, after            pid=90578 ppid=90563 charged-to=deleted-own/Outer.app/Contents/Library/New.app/Contents/MacOS/Probe (dev.muster.tccprobe.deleted-own.new; on disk)
+deleted-own  old pane, after            pid=90199 ppid=1 charged-to=deleted-own/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.deleted-own.old; errno 2)
+kept         first daemon               pid=90049 ppid=1 charged-to=kept/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.kept.old; on disk)
+kept         old pane, started          pid=90100 ppid=90049 charged-to=kept/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.kept.old; on disk)
+kept         old pane, before           pid=90100 ppid=90049 charged-to=kept/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.kept.old; on disk)
+kept         successor, as spawned      pid=90562 ppid=90049 charged-to=kept/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.kept.old; on disk)
+kept         successor, serving         pid=90562 ppid=90049 charged-to=kept/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.kept.old; on disk)
+kept         new pane, started          pid=90576 ppid=90562 charged-to=kept/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.kept.old; on disk)
+kept         new pane, before           pid=90576 ppid=90562 charged-to=kept/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.kept.old; on disk)
+kept         new pane, after            pid=90576 ppid=90562 charged-to=kept/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.kept.old; on disk)
+kept         old pane, after            pid=90100 ppid=1 charged-to=kept/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.kept.old; on disk)
+linked-del   first daemon               pid=90114 ppid=1 charged-to=linked-del/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.linked-del.old; on disk)
+linked-del   old pane, started          pid=90262 ppid=90114 charged-to=linked-del/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.linked-del.old; on disk)
+linked-del   old pane, before           pid=90262 ppid=90114 charged-to=linked-del/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.linked-del.old; on disk)
+linked-del   successor, as spawned      pid=90619 ppid=90114 charged-to=linked-del/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.linked-del.old; on disk)
+linked-del   successor, serving         pid=90619 ppid=90114 charged-to=linked-del/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.linked-del.old; on disk)
+linked-del   new pane, started          pid=90620 ppid=90619 charged-to=linked-del/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.linked-del.old; on disk)
+linked-del   new pane, before           pid=90620 ppid=90619 charged-to=linked-del/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.linked-del.old; on disk)
+linked-del   new pane, after            pid=90620 ppid=90619 charged-to=linked-del/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.linked-del.old; on disk)
+linked-del   old pane, after            pid=90262 ppid=1 charged-to=linked-del/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.linked-del.old; on disk)
+moved        first daemon               pid=90056 ppid=1 charged-to=moved/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.moved.old; on disk)
+moved        old pane, started          pid=90117 ppid=90056 charged-to=moved/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.moved.old; on disk)
+moved        old pane, before           pid=90117 ppid=90056 charged-to=moved/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.moved.old; on disk)
+moved        successor, as spawned      pid=90585 ppid=90056 charged-to=moved/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.moved.old; errno 2)
+moved        successor, serving         pid=90585 ppid=90056 charged-to=moved/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.moved.old; errno 2)
+moved        new pane, started          pid=90598 ppid=90585 charged-to=moved/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.moved.old; errno 2)
+moved        new pane, before           pid=90598 ppid=90585 charged-to=moved/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.moved.old; errno 2)
+moved        old pane, after            pid=90117 ppid=1 charged-to=moved/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.moved.old; errno 2)
+moved        new pane, after            pid=90598 ppid=90585 charged-to=moved/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.moved.old; errno 2)
+moved-own    first daemon               pid=90060 ppid=1 charged-to=moved-own/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.moved-own.old; on disk)
+moved-own    old pane, started          pid=90122 ppid=90060 charged-to=moved-own/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.moved-own.old; on disk)
+moved-own    old pane, before           pid=90122 ppid=90060 charged-to=moved-own/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.moved-own.old; on disk)
+moved-own    successor, as spawned      pid=90560 ppid=90060 charged-to=moved-own/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.moved-own.old; errno 2)
+moved-own    disclaim                   answered 0
+moved-own    successor, serving         pid=90560 ppid=90060 charged-to=moved-own/Outer.app/Contents/Library/New.app/Contents/MacOS/Probe (dev.muster.tccprobe.moved-own.new; on disk)
+moved-own    new pane, started          pid=90582 ppid=90560 charged-to=moved-own/Outer.app/Contents/Library/New.app/Contents/MacOS/Probe (dev.muster.tccprobe.moved-own.new; on disk)
+moved-own    new pane, before           pid=90582 ppid=90560 charged-to=moved-own/Outer.app/Contents/Library/New.app/Contents/MacOS/Probe (dev.muster.tccprobe.moved-own.new; on disk)
+moved-own    new pane, after            pid=90582 ppid=90560 charged-to=moved-own/Outer.app/Contents/Library/New.app/Contents/MacOS/Probe (dev.muster.tccprobe.moved-own.new; on disk)
+moved-own    old pane, after            pid=90122 ppid=1 charged-to=moved-own/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.moved-own.old; errno 2)
+opened       first daemon               pid=90051 ppid=1 charged-to=opened/Outer.app/Contents/Library/New.app/Contents/MacOS/Probe (dev.muster.tccprobe.opened.new; on disk)
+opened       old pane, started          pid=90116 ppid=90051 charged-to=opened/Outer.app/Contents/Library/New.app/Contents/MacOS/Probe (dev.muster.tccprobe.opened.new; on disk)
+opened       old pane, before           pid=90116 ppid=90051 charged-to=opened/Outer.app/Contents/Library/New.app/Contents/MacOS/Probe (dev.muster.tccprobe.opened.new; on disk)
+opened       successor, as spawned      pid=90555 ppid=90051 charged-to=opened/Outer.app/Contents/Library/New.app/Contents/MacOS/Probe (dev.muster.tccprobe.opened.new; on disk)
+opened       successor, serving         pid=90555 ppid=90051 charged-to=opened/Outer.app/Contents/Library/New.app/Contents/MacOS/Probe (dev.muster.tccprobe.opened.new; on disk)
+opened       new pane, started          pid=90569 ppid=90555 charged-to=opened/Outer.app/Contents/Library/New.app/Contents/MacOS/Probe (dev.muster.tccprobe.opened.new; on disk)
+opened       new pane, before           pid=90569 ppid=90555 charged-to=opened/Outer.app/Contents/Library/New.app/Contents/MacOS/Probe (dev.muster.tccprobe.opened.new; on disk)
+opened       new pane, after            pid=90569 ppid=90555 charged-to=opened/Outer.app/Contents/Library/New.app/Contents/MacOS/Probe (dev.muster.tccprobe.opened.new; on disk)
+opened       old pane, after            pid=90116 ppid=1 charged-to=opened/Outer.app/Contents/Library/New.app/Contents/MacOS/Probe (dev.muster.tccprobe.opened.new; on disk)
+updated      first daemon               pid=90099 ppid=1 charged-to=updated/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.updated.old; on disk)
+updated      old pane, started          pid=90217 ppid=90099 charged-to=updated/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.updated.old; on disk)
+updated      old pane, before           pid=90217 ppid=90099 charged-to=updated/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.updated.old; on disk)
+updated      successor, as spawned      pid=90592 ppid=90099 charged-to=updated/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.updated.old; on disk)
+updated      successor, serving         pid=90592 ppid=90099 charged-to=updated/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.updated.old; on disk)
+updated      new pane, started          pid=90600 ppid=90592 charged-to=updated/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.updated.old; on disk)
+updated      new pane, before           pid=90600 ppid=90592 charged-to=updated/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.updated.old; on disk)
+updated      new pane, after            pid=90600 ppid=90592 charged-to=updated/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.updated.old; on disk)
+updated      old pane, after            pid=90217 ppid=1 charged-to=updated/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.updated.old; on disk)
+updated-del  first daemon               pid=90109 ppid=1 charged-to=updated-del/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.updated-del.old; on disk)
+updated-del  old pane, started          pid=90247 ppid=90109 charged-to=updated-del/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.updated-del.old; on disk)
+updated-del  old pane, before           pid=90247 ppid=90109 charged-to=updated-del/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.updated-del.old; on disk)
+updated-del  successor, as spawned      pid=90618 ppid=90109 charged-to=updated-del/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.updated-del.old; on disk)
+updated-del  successor, serving         pid=90618 ppid=90109 charged-to=updated-del/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.updated-del.old; on disk)
+updated-del  new pane, started          pid=90621 ppid=90618 charged-to=updated-del/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.updated-del.old; on disk)
+updated-del  new pane, before           pid=90621 ppid=90618 charged-to=updated-del/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.updated-del.old; on disk)
+updated-del  old pane, after            pid=90247 ppid=1 charged-to=updated-del/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.updated-del.old; on disk)
+updated-del  new pane, after            pid=90621 ppid=90618 charged-to=updated-del/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe (dev.muster.tccprobe.updated-del.old; on disk)
+
+## tccd, on each daemon as it started and on the new program each pane ran
+
+deleted Old                  responsible=itself responsible_path=none
+                             subject=dev.muster.tccprobe.deleted authValue=0, authReason=5 
+deleted-new-pane-after       responsible=dev.muster.tccprobe.deleted.old responsible_path=none
+                             subject=peek/deleted-new-pane-after authValue=0, authReason=5 
+deleted-old-pane-after       responsible=dev.muster.tccprobe.deleted.old responsible_path=none
+                             subject=peek/deleted-old-pane-after authValue=0, authReason=5 
+deleted-own New              responsible=itself responsible_path=none
+                             subject=dev.muster.tccprobe.deleted-own authValue=0, authReason=5 
+deleted-own Old              responsible=itself responsible_path=none
+                             subject=dev.muster.tccprobe.deleted-own authValue=0, authReason=5 
+deleted-own-old-pane-after   responsible=dev.muster.tccprobe.deleted-own.old responsible_path=none
+                             subject=peek/deleted-own-old-pane-after authValue=0, authReason=5 
+kept Old                     responsible=itself responsible_path=none
+                             subject=dev.muster.tccprobe.kept authValue=0, authReason=5 
+kept-new-pane-after          responsible=dev.muster.tccprobe.kept.old responsible_path=kept/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe
+                             subject=dev.muster.tccprobe.kept authValue=0, authReason=5 
+kept-old-pane-after          responsible=dev.muster.tccprobe.kept.old responsible_path=kept/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe
+                             subject=dev.muster.tccprobe.kept authValue=0, authReason=5 
+linked-del Old               responsible=itself responsible_path=none
+                             subject=dev.muster.tccprobe.linked-del authValue=0, authReason=5 
+linked-del-new-pane-after    responsible=dev.muster.tccprobe.linked-del.old responsible_path=linked-del/Outer.app/Contents/Library/New.app/Contents/MacOS/Probe
+                             subject=dev.muster.tccprobe.linked-del authValue=0, authReason=5 
+linked-del-old-pane-after    responsible=dev.muster.tccprobe.linked-del.old responsible_path=linked-del/Outer.app/Contents/Library/New.app/Contents/MacOS/Probe
+                             subject=dev.muster.tccprobe.linked-del authValue=0, authReason=5 
+moved Old                    responsible=itself responsible_path=none
+                             subject=dev.muster.tccprobe.moved authValue=0, authReason=5 
+moved-new-pane-after         responsible=dev.muster.tccprobe.moved.old responsible_path=moved/aside.app/Contents/MacOS/Probe
+                             subject=dev.muster.tccprobe.moved.old authValue=0, authReason=5 
+moved-old-pane-after         responsible=dev.muster.tccprobe.moved.old responsible_path=moved/aside.app/Contents/MacOS/Probe
+                             subject=dev.muster.tccprobe.moved.old authValue=0, authReason=5 
+moved-own New                responsible=itself responsible_path=none
+                             subject=dev.muster.tccprobe.moved-own authValue=0, authReason=5 
+moved-own Old                responsible=itself responsible_path=none
+                             subject=dev.muster.tccprobe.moved-own authValue=0, authReason=5 
+moved-own-old-pane-after     responsible=dev.muster.tccprobe.moved-own.old responsible_path=moved-own/aside.app/Contents/MacOS/Probe
+                             subject=dev.muster.tccprobe.moved-own.old authValue=0, authReason=5 
+opened New                   responsible=itself responsible_path=none
+                             subject=dev.muster.tccprobe.opened authValue=0, authReason=5 
+opened-new-pane-after        responsible=dev.muster.tccprobe.opened.new responsible_path=opened/Outer.app/Contents/Library/New.app/Contents/MacOS/Probe
+                             subject=dev.muster.tccprobe.opened authValue=0, authReason=5 
+opened-old-pane-after        responsible=dev.muster.tccprobe.opened.new responsible_path=opened/Outer.app/Contents/Library/New.app/Contents/MacOS/Probe
+                             subject=dev.muster.tccprobe.opened authValue=0, authReason=5 
+updated Old                  responsible=itself responsible_path=none
+                             subject=dev.muster.tccprobe.updated authValue=0, authReason=5 
+updated-del Old              responsible=itself responsible_path=none
+                             subject=dev.muster.tccprobe.updated-del authValue=0, authReason=5 
+updated-del-new-pane-after   responsible=dev.muster.tccprobe.updated-del.old responsible_path=updated-del/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe
+                             subject=dev.muster.tccprobe.updated-del.old authValue=0, authReason=5 
+updated-del-old-pane-after   responsible=dev.muster.tccprobe.updated-del.old responsible_path=updated-del/Outer.app/Contents/Library/Old.app/Contents/MacOS/Probe
+                             subject=dev.muster.tccprobe.updated-del.old authValue=0, authReason=5 
+updated-new-pane-after       responsible=dev.muster.tccprobe.updated.old responsible_path=updated/aside.app/Contents/MacOS/Probe
+                             subject=dev.muster.tccprobe.updated.old authValue=0, authReason=5 
+updated-old-pane-after       responsible=dev.muster.tccprobe.updated.old responsible_path=updated/aside.app/Contents/MacOS/Probe
+                             subject=dev.muster.tccprobe.updated.old authValue=0, authReason=5 

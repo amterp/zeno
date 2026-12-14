@@ -6,6 +6,7 @@ can rest on a recording rather than on a reading of how TCC is said to work.
 ```
 ./probe          # the four arrangements, ~35 seconds
 ./probe --here   # the same two questions asked of this shell, ~5 seconds
+./handoff        # what happens to panes once the daemon's app is moved or deleted, ~25 seconds
 ```
 
 Most of a full run is deliberate waiting, because the question is what changes when the app
@@ -37,6 +38,16 @@ arm's own executable would quietly give every pane an identity no real pane has.
 It is launched with `open` rather than run from this shell. Responsibility is assigned when a
 process starts, and a binary started from a terminal has no bundled ancestor to be charged to -
 every line then says "itself", which looks like a finding and is an artifact of how it was run.
+
+## `handoff`
+
+Hands over from a daemon in one app to a daemon in another, and changes the first app in between: moves
+it, deletes it, puts another build or a link in its place. Each part then says which app it is charged
+to, and `handoff-tccd` picks out of tccd's log what macOS decided. The transcript lands in
+`corpus/macos-<version>/handoff-app-gone.txt`.
+
+It raises no prompt and stores no permission. The only requests are the Developer Tool checks macOS
+makes by itself when a new program starts. It prints its scratch directory and leaves it there.
 
 ## `--here`
 

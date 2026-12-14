@@ -180,6 +180,8 @@ The `prompts-say` column is derived rather than measured. It is the responsible 
 bundle name, which is what macOS puts in a prompt's heading; a process that is its own
 responsible process and has no bundle is one nothing can put a name to.
 
+`macos-27.2.1.md`, section 1, has a call that answers about other processes, and by app.
+
 ## 8. What starts the daemon, decided
 
 **Launch Services starts it, from a helper bundle Muster ships inside its own.** That is row
@@ -247,6 +249,9 @@ the pane was charged to `dev.amterp.muster.sessions`, pid 76909, the daemon, and
 the subject `dev.amterp.muster`. After it, with that daemon gone, requests from the pane that lived
 through the handoff and from a pane the successor made were charged to the same identifier and
 judged against the same subject.
+
+That holds while something is at the first daemon's app's path. `macos-27.2.1.md` measures what
+happens once nothing is.
 
 **The responsibility call disagrees, and tccd is the one that decides.** Asked by those same
 processes about themselves, `responsibility_get_pid_responsible_for_pid` answered "itself". tccd

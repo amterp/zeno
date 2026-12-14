@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# Asks macOS which app it charges panes to across a daemon handoff, when the app the first daemon
+# was started from is removed, replaced or linked to another.
+#
+# Every app here is a throwaway signed ad hoc with an identifier of its own. The only request
+# made is the Developer Tool check macOS makes by itself as a new program starts, which raises no
+# prompt and stores nothing. Findings are read in docs/observations/macos-<version>.md.
+set -euo pipefail
+
+here=$(cd "$(dirname "$0")" && pwd)
+repo=$(cd "$here/../.." && pwd)
+version=$(sw_vers -productVersion)
+out="$repo/corpus/macos-$version"
+root=$(mktemp -d /private/tmp/tcc-handoff.XXXXXX)
+mkdir -p "$root/peek" "$out"
+# Launch Services refuses an app built for a newer macOS than this one, and swiftc builds for its
+# SDK's unless told.
+swiftc -O -target "$(uname -m)-apple-macosx${version%%.*}.0" "$here/handoff.swift" -o "$root/bare"
+: > "$root/transcript.raw"
+
+# helper <app> <identifier>: an app bundle around the probe.
+helper() {
+  mkdir -p "$1/Contents/MacOS"
+  cp "$root/bare" "$1/Contents/MacOS/Probe"
+  cat > "$1/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>$(basename "$1" .app)</string>
+  <key>CFBundleExecutable</key><string>Probe</string>
+  <key>CFBundleIdentifier</key><string>$2</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleVersion</key><string>$RANDOM$RANDOM</string>
+  <key>LSBackgroundOnly</key><true/>
+</dict></plist>
+PLIST
+  codesign -f -s - "$1" 2>/dev/null
+}
+
+arms="kept opened moved moved-own deleted deleted-own updated updated-del linked-del"
+for arm in $arms; do
+  id="dev.muster.tccprobe.$arm"
+  outer="$root/$arm/Outer.app"
+  helper "$outer" "$id"
+  helper "$outer/Contents/Library/Old.app" "$id.old"
+  helper "$outer/Contents/Library/New.app" "$id.new"
+  codesign -f -s - "$outer" 2>/dev/null
+  for pane in old-pane new-pane; do
+    for step in before after; do
+      cp "$root/bare" "$root/peek/$arm-$pane-$step"
+      codesign -f -s - -i "peek.$RANDOM$RANDOM" "$root/peek/$arm-$pane-$step" 2>/dev/null
+    done
+  done
+done
+
+started=$(date '+%Y-%m-%d %H:%M:%S')
+for arm in $arms; do
+  library="$root/$arm/Outer.app/Contents/Library"
+  how=plain
+  case "$arm" in *-own) how=disclaim ;; esac
+  first="$library/Old.app"
+  # The comparison for the -own arms: the new helper, started by Launch Services itself.
+  [ "$arm" = opened ] && first="$library/New.app"
+  env -i /usr/bin/open -n -a "$first" --args \
+    daemon "$root" "$arm" "$library/New.app/Contents/MacOS/Probe" "$how"
+done
+sleep 4
+for arm in $arms; do touch "$root/$arm.before"; done
+sleep 4
+for arm in $arms; do
+  library="$root/$arm/Outer.app/Contents/Library"
+  id="dev.muster.tccprobe.$arm"
+  old="$library/Old.app" aside="$root/$arm/aside.app"
+  case "$arm" in kept | opened) ;; *) mv "$old" "$aside" ;; esac
+  # Only the executable: it is the file macOS holds on to, and nothing else has to go.
+  case "$arm" in deleted* | *-del) unlink "$aside/Contents/MacOS/Probe" ;; esac
+  case "$arm" in
+    updated*) helper "$old" "$id.old" ;;
+    linked-del) ln -s New.app "$old" ;;
+  esac
+  touch "$root/$arm.handoff"
+done
+sleep 4
+for arm in $arms; do touch "$root/$arm.after"; done
+sleep 6
+for arm in $arms; do touch "$root/$arm.done"; done
+sleep 2
+
+transcript="$out/handoff-app-gone.txt"
+{
+  echo "# which app macOS charges panes to across a handoff, once the first daemon's app changed"
+  echo "#"
+  echo "# recorded $(date -u +%Y-%m-%dT%H:%M:%SZ) on macOS $version $(uname -m)"
+  echo "# by tools/tcc-probe/handoff; read in docs/observations/macos-$version.md"
+  echo "#"
+  echo "# kept         nothing changes"
+  echo "# opened       the new app, started by Launch Services from the first"
+  echo "# moved        the first daemon's app is moved away"
+  echo "# deleted      it is moved away and its executable deleted"
+  echo "# *-own        the same, and the successor restarts itself in place, disclaimed"
+  echo "# updated      another build is put at the old path, and the old one kept elsewhere"
+  echo "# updated-del  the same, and the old one's executable deleted"
+  echo "# linked-del   deleted, with a symlink to the new app at the old path"
+  echo "#"
+  echo "# <root> is the scratch directory. Paths below are relative to it."
+  echo
+  echo "## each part, asked about itself"
+  echo
+  sort -s -k1,1 "$root/transcript.raw"
+  echo
+  echo "## tccd, on each daemon as it started and on the new program each pane ran"
+  echo
+  /usr/bin/log show --start "$started" --style compact --info --debug \
+    --predicate 'process == "tccd" AND subsystem == "com.apple.TCC"' 2>/dev/null \
+    | "$here/handoff-tccd" "$root"
+} | sed "s#$root#<root>#g" > "$transcript"
+cat "$transcript"
+echo "scratch: $root" >&2

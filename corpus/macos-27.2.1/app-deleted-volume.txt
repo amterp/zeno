@@ -1,0 +1,32 @@
+# what tccd decided for programs in panes of a daemon whose app was deleted
+#
+# recorded 2026-12-14 on macOS 27.2.1 arm64, from `log show` of process tccd
+# read in docs/observations/macos-27.2.1.md section 3
+#
+# The daemon ran since 2026-12-13 and was charged to MusterSessions.app, which an update had
+# removed. Only requests for removable volumes and Full Disk Access by programs in its panes are
+# kept, one line each, put together from tccd's AUTHREQ_CTX, _ATTRIBUTION, _SUBJECT and _RESULT.
+# authValue 0 is denied and 2 allowed. `resp` is who was charged, `acc` the program asking.
+#
+# Beside them, from the same machine:
+#   10:39:39.703  the external volume was unmounted, and at 10:45:23.541 mounted again
+#   10:48:28.124  Full Disk Access was turned on for dev.amterp.muster.daemon
+
+10:39:37.522 SystemPolicyRemovableVolumes preflight=no resp ('dev.amterp.muster.sessions', '/opt/homebrew/Cellar/eza/0.20.9/bin/eza') acc ('eza-55554944a7f996026b8a30c88e0e94bbc7c6f71f', '/opt/homebrew/Cellar/eza/0.20.9/bin/eza') subject ['/opt/homebrew/Cellar/eza/0.20.9/bin/eza'] authValue=2, authReason=2
+10:39:39.424     Publishing <TCCDEvent: type=Create, service=kTCCServiceSystemPolicyRemovableVolumes, identifier_type=Path, identifier=/opt/homebrew/Cellar/eza/0.20.9/bin/eza> to 4 subscribers: {
+10:39:39.427 SystemPolicyRemovableVolumes preflight=no resp ('dev.amterp.muster.sessions', '/bin/mkdir') acc ('com.apple.mkdir', '/bin/mkdir') subject ['/bin/mkdir'] authValue=0, authReason=5
+10:39:39.443 SystemPolicyAllFiles preflight=yes resp ('dev.amterp.muster.sessions', '/opt/homebrew/Cellar/eza/0.20.9/bin/eza') acc ('eza-55554944a7f996026b8a30c88e0e94bbc7c6f71f', '/opt/homebrew/Cellar/eza/0.20.9/bin/eza') subject ['/opt/homebrew/Cellar/eza/0.20.9/bin/eza'] authValue=0, authReason=5
+10:39:39.445     Policy disallows prompt for Sub:{/bin/mkdir}Resp:{TCCDProcess: identifier=dev.amterp.muster.sessions, pid=41293, auid=501, euid=501, binary_path=/bin/mkdir}; access to kTCCServiceSystemPolicyRemovableVolumes denied
+10:39:39.447 SystemPolicyRemovableVolumes preflight=no resp ('dev.amterp.muster.sessions', '/bin/mkdir') acc ('com.apple.mkdir', '/bin/mkdir') subject ['/bin/mkdir'] authValue=0, authReason=5
+10:39:39.458     Policy disallows prompt for Sub:{/bin/mkdir}Resp:{TCCDProcess: identifier=dev.amterp.muster.sessions, pid=42294, auid=501, euid=501, binary_path=/bin/mkdir}; access to kTCCServiceSystemPolicyRemovableVolumes denied
+10:39:39.460 SystemPolicyRemovableVolumes preflight=no resp ('dev.amterp.muster.sessions', '/opt/homebrew/bin/bin/atlas') acc ('a.out', '/opt/homebrew/bin/bin/atlas') subject ['/opt/homebrew/bin/bin/atlas'] authValue=2, authReason=2
+10:39:39.467 SystemPolicyRemovableVolumes preflight=no resp ('dev.amterp.muster.sessions', '/opt/homebrew/Cellar/eza/0.20.9/bin/eza') acc ('eza-55554944a7f996026b8a30c88e0e94bbc7c6f71f', '/opt/homebrew/Cellar/eza/0.20.9/bin/eza') subject ['/opt/homebrew/Cellar/eza/0.20.9/bin/eza'] authValue=2, authReason=2
+10:39:39.469 SystemPolicyRemovableVolumes preflight=no resp ('dev.amterp.muster.sessions', '/usr/sbin/diskutil') acc ('com.apple.diskutil', '/usr/sbin/diskutil') subject ['/usr/sbin/diskutil'] authValue=0, authReason=5
+10:39:39.486     Policy disallows prompt for Sub:{/usr/sbin/diskutil}Resp:{TCCDProcess: identifier=dev.amterp.muster.sessions, pid=95635, auid=501, euid=501, binary_path=/usr/sbin/diskutil}; access to kTCCServiceSystemPolicyRemovableVolumes denied
+10:39:39.501 SystemPolicyRemovableVolumes preflight=no resp ('dev.amterp.muster.sessions', '/opt/homebrew/Cellar/eza/0.20.9/bin/eza') acc ('eza-55554944a7f996026b8a30c88e0e94bbc7c6f71f', '/opt/homebrew/Cellar/eza/0.20.9/bin/eza') subject ['/opt/homebrew/Cellar/eza/0.20.9/bin/eza'] authValue=2, authReason=2
+10:42:25.743 SystemPolicyAllFiles preflight=yes resp ('dev.amterp.muster.sessions', '/usr/sbin/diskutil') acc ('com.apple.diskutil', '/usr/sbin/diskutil') subject ['/usr/sbin/diskutil'] authValue=0, authReason=5
+10:42:25.766 SystemPolicyRemovableVolumes preflight=no resp ('dev.amterp.muster.sessions', '/usr/sbin/diskutil') acc ('com.apple.diskutil', '/usr/sbin/diskutil') subject ['/usr/sbin/diskutil'] authValue=0, authReason=5
+10:42:25.774     Policy disallows prompt for Sub:{/usr/sbin/diskutil}Resp:{TCCDProcess: identifier=dev.amterp.muster.sessions, pid=78743, auid=501, euid=501, binary_path=/usr/sbin/diskutil}; access to kTCCServiceSystemPolicyRemovableVolumes denied
+10:50:36.270 SystemPolicyAllFiles preflight=yes resp ('dev.amterp.muster.sessions', '/opt/homebrew/bin/bin/atlas') acc ('a.out', '/opt/homebrew/bin/bin/atlas') subject ['/opt/homebrew/bin/bin/atlas'] authValue=0, authReason=5
+10:50:36.276 SystemPolicyRemovableVolumes preflight=no resp ('dev.amterp.muster.sessions', '/opt/homebrew/bin/bin/atlas') acc ('a.out', '/opt/homebrew/bin/bin/atlas') subject ['/opt/homebrew/bin/bin/atlas'] authValue=2, authReason=2
+11:04:53.039 SystemPolicyAllFiles preflight=yes resp ('dev.amterp.muster.sessions', '/Applications/Xcode.app/Contents/Developer/usr/bin/git') acc ('com.apple.git', '/Applications/Xcode.app/Contents/Developer/usr/bin/git') subject ['com.apple.dt.Xcode'] authValue=2, authReason=4

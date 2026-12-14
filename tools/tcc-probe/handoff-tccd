@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Reads tccd's log on stdin and prints what tccd decided for each daemon and program `handoff` ran."""
+
+import re
+import sys
+
+root = sys.argv[1]
+peeks = {}
+failed = {}
+for line in sys.stdin:
+    thread = re.search(r"tccd\[(\S+?)\]", line)
+    thread = thread.group(1) if thread else ""
+    if "Failed to fetch responsible file descriptor" in line:
+        failed[thread] = re.search(r"\[\d+: [^\]]*\]", line).group(0)
+        continue
+    message = re.search(r"msgID=([\d.]+)", line)
+    if not message:
+        continue
+    key = message.group(1)
+    if "AUTHREQ_CTX" in line:
+        failed.pop(thread, None)
+    if "AUTHREQ_ATTRIBUTION" in line and f"{root}/" in line:
+        accessing = re.search(r"accessing=\{TCCDProcess: ([^}]*)\}", line).group(1)
+        program = re.search(r"binary_path=([^,]+)", accessing).group(1).replace(root + "/", "")
+        if program.startswith("peek/"):
+            name = program.removeprefix("peek/")
+        else:
+            name = program.split("/")[0] + " " + re.search(r"(\w+)\.app/Contents/MacOS", program).group(1)
+        responsible = re.search(r"responsible=\{TCCDProcess: ([^}]*)\}", line)
+        said = responsible.group(1) if responsible else "none"
+        identifier = re.search(r"identifier=([^,]+)", said)
+        path = re.search(r"responsible_path=([^,]+)", said)
+        peeks[key] = {
+            "name": name,
+            "responsible": identifier.group(1) if identifier else "itself",
+            "path": path.group(1).replace(root + "/", "") if path else "none",
+            "failed": failed.pop(thread, ""),
+        }
+    elif key in peeks and "AUTHREQ_SUBJECT" in line:
+        peeks[key]["subject"] = re.search(r"subject=([^,]+)", line).group(1)
+    elif key in peeks and "AUTHREQ_RESULT" in line:
+        peeks[key]["result"] = re.search(r"authValue=\d+, authReason=\d+", line).group(0)
+
+for peek in sorted(peeks.values(), key=lambda peek: peek["name"]):
+    print(
+        f"{peek['name']:<28} responsible={peek['responsible']} responsible_path={peek['path']}\n"
+        f"{'':<28} subject={peek.get('subject', '?').replace(root + '/', '')}"
+        f" {peek.get('result', '')} {peek['failed']}"
+    )
+if not peeks:
+    print("no request from a pane reached tccd")
