@@ -21,6 +21,68 @@ use serde_json::{Value, json};
 use unicode_width::UnicodeWidthStr;
 
 #[test]
+fn relative_cwd_for_a_named_pane_is_only_accepted_on_the_callers_machine() {
+    use muster_harness::requests::{create, in_new_tab, make, snapshot};
+
+    let _turn = muster::testing::fresh_session();
+    let far = Daemon::start_built();
+    std::os::unix::fs::symlink(
+        conformance::repo_root().join("crates/muster-daemon/tests/fixtures/ssh-link"),
+        far.root().join("ssh"),
+    )
+    .unwrap();
+    let path = format!("{}:/usr/bin:/bin", far.root().display());
+    let ssh_log = far.root().join("ssh-calls");
+    let near = Daemon::start_with(
+        muster_harness::built_daemon(),
+        &[("PATH", &path), ("MUSTER_TEST_SSH_LOG", ssh_log.to_str().unwrap())],
+    );
+    make(&mut far.connect(), create("on_ssh", in_new_tab("far_tab")));
+    let config = near.root().join("config.toml");
+    std::fs::write(
+        &config,
+        format!(
+            "[[daemon]]\nid = 'local'\nsocket = {:?}\n\
+             [[daemon]]\nid = 'devenv'\nhost = 'devenv'\nsocket = {:?}\n",
+            near.socket_path(),
+            far.socket_path(),
+        ),
+    )
+    .unwrap();
+    let here = canvas_window(&near, &config);
+    let local_pane = &here[1].1;
+    let mut there = here.clone();
+    there[1].1 = "on_ssh".to_string();
+    until_some("the window to find the SSH pane", || {
+        let window = json_from(&run(&["window", "--json"], &here));
+        window["panes"].as_array()?.iter().any(|pane| pane["pane"] == "on_ssh").then_some(())
+    });
+
+    for (environment, pane) in [(&here, "on_ssh"), (&there, local_pane.as_str())] {
+        let refused = run(&["pane", "new", "--pane", pane, "--cwd", "."], environment);
+        assert_eq!(refused.code, 1, "{}", refused.out);
+        assert!(refused.errors.contains("absolute path"), "{}", refused.errors);
+    }
+    assert_eq!(snapshot(&mut near.connect()).panes.len(), 1);
+    assert_eq!(snapshot(&mut far.connect()).panes.len(), 1);
+
+    let directory = std::env::current_dir().unwrap();
+    let absolute = directory.to_str().unwrap();
+    for (environment, pane, cwd, daemon) in [
+        (&here, local_pane.as_str(), ".", &near),
+        (&there, "on_ssh", ".", &far),
+        (&here, "on_ssh", absolute, &far),
+    ] {
+        let made = run(&["pane", "new", "--pane", pane, "--cwd", cwd, "--json"], environment);
+        assert_eq!(made.code, 0, "{}", made.errors);
+        let pane = json_from(&made);
+        let panes = snapshot(&mut daemon.connect()).panes;
+        let created = panes.iter().find(|held| held.pane == pane["pane"]).unwrap();
+        assert_eq!(Path::new(&created.directory), directory);
+    }
+}
+
+#[test]
 fn zoom_flags_resolve_panes_and_report_the_active_set() {
     let _turn = muster::testing::fresh_session();
     let daemon = Daemon::start_built();
