@@ -6,17 +6,18 @@
 
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use muster::proto::{
     CloseWindow, CreateTab, Event, FocusPane, FocusTab, MoveTab, OpenWindow, ReadWindow,
-    ReportDisplays, Request, Response, SetWindowFrame, SplitPane, Startup, WindowFrame,
+    ReportDisplays, Request, Response, RunAction, SetWindowFrame, SplitPane, Startup, WindowFrame,
     WindowFrameChanged, WindowRect, event, report_displays, request, response,
 };
 use muster::testing::assert_ok;
 use muster_daemon_proto::workspace_request::{self as ask, Ask};
 use muster_daemon_proto::workspace_snapshot as wire;
 use muster_daemon_proto::{self as daemon_proto, WorkspaceSnapshot, session_request};
+use muster_harness::requests::{create, in_new_tab, make};
 use muster_harness::{Control, Daemon, until};
 use prost::Message;
 
@@ -142,6 +143,69 @@ fn a_tab_switch_shows_at_once_while_the_daemon_holds_every_workspace_request() {
             && tabs_of(workspace, "window-1").len() == 2
     });
     assert_eq!(showing_in("window-1"), Some(made), "the daemon's answers moved the window");
+}
+
+/// A plugin's action runs on the daemon, which hears of a person's tab switch from a queue. One
+/// run ahead of that queue would have its own switch undone by the older one.
+#[test]
+fn an_action_run_after_a_tab_switch_reaches_the_daemon_after_it() {
+    const ACTION: &str = r"
+muster.action('back', { title = 'Back to the first tab', run_on = 'workstation' }, function()
+  return muster.tab.focus('t1', { await = true }).outcome
+end)
+";
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    make(&mut control, create("p2", in_new_tab("t2")));
+    let (relay, gate) = daemon.holding_requests_where(|request| {
+        matches!(
+            &request.service,
+            Some(daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
+                request: Some(session_request::Request::Workspace(asked)),
+            })) if matches!(&asked.ask, Some(Ask::ShowTab(show)) if show.tab == "t2")
+        )
+    });
+    std::fs::write(daemon.root().join("init.lua"), ACTION).expect("the plugin's file");
+    one_window(&daemon, &relay.muster_config());
+    until("the window to list both tabs", || listed("window-1").len() == 2, String::new);
+    focus_tab("window-1", "t1");
+    until_workspace(&mut control, "the daemon to show t1", |workspace| {
+        showing(workspace, "window-1").as_deref() == Some("t1")
+    });
+    let run = in_window(
+        "window-1",
+        request::Payload::RunAction(RunAction {
+            action: "user.back".to_string(),
+            ..RunAction::default()
+        }),
+    );
+    until(
+        "the action to be there to run",
+        || matches!(answer(&run).payload, Some(response::Payload::Ok(_))),
+        || format!("{:?}", answer(&run)),
+    );
+    quiet(&mut control);
+
+    let held = gate.held();
+    focus_tab("window-1", "t2");
+    until("the switch to be on its way", || gate.held() > held, String::new);
+    let running = std::thread::spawn(move || answer(&run));
+    let overtaking = Instant::now() + Duration::from_millis(500);
+    while !running.is_finished() && Instant::now() < overtaking {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    gate.release_all();
+
+    assert_ok(&running.join().expect("the action's answer"));
+    let settled = quiet(&mut control);
+    assert_eq!(showing(&settled, "window-1").as_deref(), Some("t1"));
+    until(
+        "the window to follow the action",
+        || showing_in("window-1").as_deref() == Some("t1"),
+        String::new,
+    );
 }
 
 /// The daemon reports each switch back after the window has moved on. None of those reports

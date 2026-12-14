@@ -16,7 +16,7 @@ use muster_core::mirror::backend::{Pane, PaneId, PluginPaneUse};
 use muster_core::mirror::{Health, Mirror};
 use muster_core::pane_address::{self, Address, Candidate};
 
-use super::SESSION;
+use super::{SESSION, workspace_sync};
 
 /// The most a post may say, which is the daemon's limit on any message.
 const LARGEST_BODY_BYTES: usize = 1024 * 1024;
@@ -235,6 +235,7 @@ pub(crate) fn run_action(
         };
         (Arc::clone(&backend.channel), target)
     };
+    workspace_sync::caught_up();
     channel.run_plugin_action(
         action,
         args_json,

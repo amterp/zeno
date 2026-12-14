@@ -491,6 +491,7 @@ pub(crate) fn run_plugin_action(
     if !program && let Some((daemon, channel, context)) = workstation_invocation(window, asked)? {
         let caller =
             if asked.daemon_id.is_empty() { ActionCaller::Key } else { ActionCaller::OmniBar };
+        workspace_sync::caught_up();
         let step =
             channel.run_workstation_action(&asked.action, &asked.args_json, caller, &context)?;
         return Ok((daemon, step));
@@ -557,6 +558,7 @@ pub(crate) fn run_plugin_action(
         (false, true) => ActionCaller::Key,
         (false, false) => ActionCaller::OmniBar,
     };
+    workspace_sync::caught_up();
     let step = channel.run_plugin_action(
         &asked.action,
         &asked.args_json,

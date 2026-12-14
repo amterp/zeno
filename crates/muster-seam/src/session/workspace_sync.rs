@@ -322,6 +322,8 @@ struct Queued {
     /// The daemon's account may differ from the windows', and is to be applied once nothing
     /// is owed.
     settle_wanted: bool,
+    /// That account is being applied, which can owe more.
+    settling: bool,
     /// A worker thread is running; when false, the next thing owed starts one.
     running: bool,
     /// Quitting: nothing waits to settle any more.
@@ -333,6 +335,16 @@ struct Queued {
 impl Queued {
     fn pending(&self) -> bool {
         self.in_flight || !self.owed.is_empty()
+    }
+
+    /// Whether the daemon has yet to take a change made here, other than a frame that is still
+    /// moving. A change can be found only by comparing the two accounts, so a comparison due or
+    /// under way counts.
+    fn behind(&self) -> bool {
+        self.in_flight
+            || self.settle_wanted
+            || self.settling
+            || self.owed.iter().any(|(_, due)| due.is_none())
     }
 }
 
@@ -406,6 +418,7 @@ impl Queue {
 
     fn next(&self) -> Next {
         let mut state = self.lock();
+        state.settling = false;
         loop {
             if state.closed {
                 break;
@@ -425,6 +438,7 @@ impl Queue {
                 continue;
             }
             if std::mem::take(&mut state.settle_wanted) {
+                state.settling = true;
                 return Next::Settle;
             }
             break;
@@ -458,11 +472,15 @@ impl Queue {
     /// Waits until nothing is owed, the worker has stopped because the daemon is away, or
     /// `within` has passed.
     fn flush(self: &Arc<Self>, within: Duration) {
-        let until = Instant::now() + within;
         self.lock().flushing = true;
         self.wake();
+        self.wait_while(Queued::pending, within);
+    }
+
+    fn wait_while(&self, waiting: fn(&Queued) -> bool, within: Duration) {
+        let until = Instant::now() + within;
         let mut state = self.lock();
-        while state.pending() && state.running {
+        while waiting(&state) && state.running {
             let now = Instant::now();
             if now >= until {
                 break;
@@ -1384,6 +1402,16 @@ pub(crate) fn report_displays(displays: Vec<Display>) {
     }
 }
 
+/// Waits for the daemon to take what was changed in the windows so far, for a caller about to
+/// run something there that reads or changes them. Run ahead of those changes it would see the
+/// windows as they were, and a tab switch made before it would take the keyboard back after.
+///
+/// Returns at once while the daemon is away. Never called with the session locked.
+pub(super) fn caught_up() {
+    let queue = Arc::clone(&poison::lock(&SESSION, "session").workspace.queue);
+    queue.wait_while(Queued::behind, ANSWER_WITHIN);
+}
+
 /// Gives the daemon up to a second to take what it is owed, as the app quits.
 pub(super) fn flush() {
     let queue = Arc::clone(&poison::lock(&SESSION, "session").workspace.queue);
@@ -1472,6 +1500,29 @@ mod tests {
         queue.answered();
         assert!(matches!(queue.next(), Next::Settle));
         assert!(matches!(queue.next(), Next::Stop));
+    }
+
+    /// Applying the daemon's account is also what finds a change made here that was never
+    /// owed, such as a window opened while the app was attaching.
+    #[test]
+    fn the_daemon_is_behind_until_what_applying_its_account_owes_is_answered() {
+        let queue = held();
+        let behind = || queue.lock().behind();
+        queue.owe(show("window-1", "t1"));
+        assert!(matches!(queue.next(), Next::Send(_)));
+        queue.answered();
+        assert!(behind(), "its account is still to be applied");
+
+        assert!(matches!(queue.next(), Next::Settle));
+        assert!(behind(), "its account is being applied");
+        queue.owe(show("window-1", "t2"));
+        assert!(matches!(queue.next(), Next::Send(_)));
+        assert!(behind(), "what that owed is not answered");
+
+        queue.answered();
+        assert!(matches!(queue.next(), Next::Settle));
+        assert!(matches!(queue.next(), Next::Stop));
+        assert!(!behind());
     }
 
     #[test]

@@ -1984,6 +1984,10 @@ window or tab replaces one not yet sent, and a frame waits 200 ms for a drag to 
 daemon's file. No request carries a revision to check against: each names exactly what it changes, and the daemon
 refuses one whose tab or window is gone.
 
+Before the core runs a plugin's action it waits, up to ten seconds, for the daemon to take what the windows have
+changed so far. The action runs at the daemon, where it would otherwise see the windows as they were, and a tab
+switch made before it would arrive after it and take the keyboard from whatever it focused.
+
 The daemon's workspace arrives in every event and every answer, and the core applies it to the windows only while
 nothing is queued and no request is unanswered. A daemon sends the event a request caused before it answers the
 request, so that one rule does three things. The echo of a person's own change is never applied over a later

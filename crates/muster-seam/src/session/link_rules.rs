@@ -9,7 +9,9 @@ use prost::Message;
 
 use crate::proto::{self, terminal_link_click::Match};
 
-use super::{Backend, SESSION, SETTINGS, Session, WindowId, poison, problems, startup};
+use super::{
+    Backend, SESSION, SETTINGS, Session, WindowId, poison, problems, startup, workspace_sync,
+};
 
 fn workstation(session: &Session) -> Option<(&DaemonId, &Backend)> {
     let local = |id| {
@@ -179,6 +181,7 @@ pub(crate) fn run_action(
             .ok_or_else(|| Refusal::Declined("the workstation daemon is not attached".into()))?;
         (daemon.clone(), Arc::clone(&backend.channel))
     };
+    workspace_sync::caught_up();
     let step = channel.run_plugin_link(
         action,
         PluginLinkClick {
