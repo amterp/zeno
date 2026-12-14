@@ -240,6 +240,10 @@ fn request_of(task: &PluginTask) -> daemon_proto::session_request::Request {
         }),
         PluginTask::Enable(name) => S::EnablePlugin(asked::EnablePlugin { name: name.clone() }),
         PluginTask::Forget(name) => S::ForgetPlugin(asked::ForgetPlugin { name: name.clone() }),
+        PluginTask::Stop { name, all_ephemeral } => S::StopPlugin(asked::StopPlugin {
+            name: name.clone().unwrap_or_default(),
+            all_ephemeral: *all_ephemeral,
+        }),
         PluginTask::Check(_) | PluginTask::Test { .. } | PluginTask::Logs(_) => {
             unreachable!("answered elsewhere")
         }
@@ -264,7 +268,15 @@ fn of_daemons(
     let answers: Vec<Answered> = targets(environment)?
         .into_iter()
         .map(|target| {
-            let answer = ask(&target, request.clone());
+            let answer = match task {
+                PluginTask::Stop { .. } => ask_since(
+                    &target,
+                    request.clone(),
+                    daemon_proto::version::LUA_SCRIPTS,
+                    "stop ephemeral plugins",
+                ),
+                _ => ask(&target, request.clone()),
+            };
             let pushed_by = match &answer {
                 Ok(daemon_proto::Answer {
                     detail: Some(daemon_proto::answer::Detail::Plugins(plugins)),
@@ -400,7 +412,10 @@ fn said(task: &PluginTask, answers: &[Answered]) -> String {
         };
         match task {
             PluginTask::Forget(name) => lines.push(format!("{indent}Forgot what `{name}` stored.")),
-            PluginTask::List | PluginTask::Disable { .. } | PluginTask::Enable(_) => {
+            PluginTask::List
+            | PluginTask::Disable { .. }
+            | PluginTask::Enable(_)
+            | PluginTask::Stop { .. } => {
                 if reports.is_empty() {
                     lines.push(format!("{indent}No plugins."));
                 }
@@ -436,6 +451,7 @@ fn listed(report: &daemon_proto::PluginReport, width: usize) -> String {
     if report.shadows() != daemon_proto::PluginSourceKind::Unspecified {
         said.push(format!("replaces the {} copy", source_kind_word(report.shadows())));
     }
+    said.extend(lifetime(report));
     let problem = if report.problem.is_empty() {
         String::new()
     } else {
@@ -443,6 +459,32 @@ fn listed(report: &daemon_proto::PluginReport, width: usize) -> String {
     };
     let (name, reset) = (NAME.render(), NAME.render_reset());
     format!("{name}{:width$}{reset}  {}{problem}", report.name, said.join(" · "))
+}
+
+/// When an ephemeral plugin ends, in the words a list gives it.
+pub(crate) fn lifetime(report: &daemon_proto::PluginReport) -> Vec<String> {
+    let mut said = Vec::new();
+    if !report.owner_pane.is_empty() {
+        said.push(format!("until pane {} closes for good", report.owner_pane));
+    }
+    if let Some(expires_at_ms) = report.expires_at_ms {
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(u64::MAX));
+        said.push(format!("for another {}", time_left(expires_at_ms.saturating_sub(now_ms))));
+    }
+    said
+}
+
+/// A time still to pass, to the nearest of its largest unit: a plugin given four hours a moment
+/// ago has `4h` left, not `3h`.
+fn time_left(left_ms: u64) -> String {
+    let seconds = left_ms.div_ceil(1000);
+    match seconds {
+        0..90 => format!("{seconds}s"),
+        90..5400 => format!("{}m", (seconds + 30) / 60),
+        _ => format!("{}h", (seconds + 1800) / 3600),
+    }
 }
 
 fn source_kind_word(kind: daemon_proto::PluginSourceKind) -> &'static str {
@@ -634,6 +676,8 @@ fn report_json(report: &daemon_proto::PluginReport, machine: &str, socket: &str)
         "spawn_total": report.spawn_total,
         "spawn_lines_delivered": report.spawn_lines_delivered,
         "spawn_lines_dropped": report.spawn_lines_dropped,
+        "owner_pane": (!report.owner_pane.is_empty()).then_some(&report.owner_pane),
+        "expires_at_ms": report.expires_at_ms,
         "disabled": report.disabled.iter().map(|handler| json!({
             "handler": handler.handler,
             "at": handler.at,

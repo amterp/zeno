@@ -52,6 +52,7 @@ pub const CORE_CLI_COMMANDS: &[&str] = &[
     "forward",
     "harness",
     "help",
+    "lua",
     "msg",
     "open",
     "pane",

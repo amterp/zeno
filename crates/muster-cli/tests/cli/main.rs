@@ -16,6 +16,7 @@ mod harness;
 #[cfg(target_os = "macos")]
 mod install_main;
 mod left_running;
+mod lua;
 mod messaging;
 mod open_url;
 mod packages;

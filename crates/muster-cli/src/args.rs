@@ -102,6 +102,7 @@ pub enum Asking {
     Print(String),
     /// A Lua plugin's files, read from this machine's disk and answered here.
     Plugin(PluginTask),
+    Lua(LuaTask),
     Package(PackageTask),
     ListThemes,
     Action(ActionTask),
@@ -486,6 +487,51 @@ enum What {
         schema: bool,
     },
 
+    /// Run Lua on a daemon once, or with --watch load it as a plugin for a while
+    #[command(group = clap::ArgGroup::new("lua").required(true).args(["code", "file"]))]
+    Lua {
+        /// A file of Lua, or `-` to read it from standard input
+        #[arg(value_name = "FILE")]
+        file: Option<String>,
+        /// The Lua itself
+        #[arg(short = 'e', value_name = "CODE")]
+        code: Option<String>,
+        /// The pane the code reads as its own (`local ctx = ...; ctx.pane`); the one this is
+        /// running in when omitted
+        #[arg(long, value_name = "REF", value_parser = reference, conflicts_with = "watch")]
+        pane: Option<String>,
+        /// The daemon to run it on, as `muster window` names it; the workstation's when omitted
+        #[arg(long, value_name = "ID", value_parser = reference, conflicts_with = "here")]
+        daemon: Option<String>,
+        /// Run it on the daemon of the pane this is running in
+        #[arg(long)]
+        here: bool,
+        /// How long the code may take, waits included, as `10s`; 30s when omitted, 5m at most
+        #[arg(long, value_name = "TIME", value_parser = milliseconds, conflicts_with = "watch")]
+        timeout: Option<u64>,
+        /// Load the code as an ephemeral plugin: it may listen and set timers, and runs until
+        /// its pane closes for good, its time passes or `muster plugin stop` names it
+        #[arg(long)]
+        watch: bool,
+        /// With --watch: the plugin's name; one is made up when omitted
+        #[arg(long, value_name = "NAME", requires = "watch")]
+        name: Option<String>,
+        /// With --watch: do not tie it to the pane this is running in
+        #[arg(long, requires = "watch")]
+        detached: bool,
+        /// With --watch: stop it after this long, as `4h`
+        #[arg(long, value_name = "TIME", value_parser = milliseconds, requires = "watch",
+              conflicts_with = "no_ttl")]
+        ttl: Option<u64>,
+        /// With --watch: stop it when this pane closes for good, or the one this is running in
+        #[arg(long, value_name = "REF", value_parser = reference, requires = "watch",
+              num_args = 0..=1, default_missing_value = "")]
+        until_pane_closed: Option<String>,
+        /// With --watch: keep it until it is stopped or its daemon ends
+        #[arg(long, requires = "watch")]
+        no_ttl: bool,
+    },
+
     /// List, inspect, turn off and on, and check Lua plugins
     Plugin {
         #[command(subcommand)]
@@ -672,6 +718,15 @@ enum WithPlugin {
         /// The plugin
         name: String,
     },
+    /// Stop an ephemeral plugin, which `muster lua --watch` loads
+    #[command(group = clap::ArgGroup::new("which").required(true).args(["name", "all_ephemeral"]))]
+    Stop {
+        /// The plugin
+        name: Option<String>,
+        /// Every ephemeral plugin
+        #[arg(long)]
+        all_ephemeral: bool,
+    },
     /// What plugins logged, read from the log of each daemon the window is attached to
     Logs {
         /// The plugin; omit for every one
@@ -799,6 +854,36 @@ fn package_task(doing: &WithPackage) -> PackageTask {
     }
 }
 
+/// Where `muster lua` reads its code.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum LuaCode {
+    Inline(String),
+    File(PathBuf),
+    Stdin,
+}
+
+/// What `muster lua` was asked to do.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LuaTask {
+    pub code: LuaCode,
+    pub pane: Option<String>,
+    pub daemon: Option<String>,
+    pub here: bool,
+    pub timeout_ms: Option<u64>,
+    pub watch: Option<LuaWatch>,
+}
+
+/// How long a `muster lua --watch` plugin is to last, as typed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LuaWatch {
+    pub name: Option<String>,
+    pub detached: bool,
+    pub ttl_ms: Option<u64>,
+    pub no_ttl: bool,
+    /// `Some(None)` for the flag with no pane, which means the pane this runs in.
+    pub until_pane_closed: Option<Option<String>>,
+}
+
 /// What `muster plugin` was asked to do: of the daemons, or with the files at a path.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PluginTask {
@@ -807,6 +892,7 @@ pub enum PluginTask {
     Disable { name: Option<String>, all_user: bool },
     Enable(String),
     Forget(String),
+    Stop { name: Option<String>, all_ephemeral: bool },
     Check(PathBuf),
     Test { path: PathBuf, tests: Vec<PathBuf> },
     Logs(PluginLogs),
@@ -838,6 +924,9 @@ fn plugin_task(doing: &WithPlugin) -> PluginTask {
         }
         WithPlugin::Enable { name } => PluginTask::Enable(name.clone()),
         WithPlugin::Forget { name } => PluginTask::Forget(name.clone()),
+        WithPlugin::Stop { name, all_ephemeral } => {
+            PluginTask::Stop { name: name.clone(), all_ephemeral: *all_ephemeral }
+        }
         WithPlugin::Logs { name, follow, level, daemon, lines } => PluginTask::Logs(PluginLogs {
             name: name.clone(),
             follow: *follow,
@@ -2375,6 +2464,40 @@ pub fn parse(
                 ..SetPanePluginSettings::default()
             }))
         }
+        What::Lua {
+            file,
+            code,
+            pane,
+            daemon,
+            here: on_own_daemon,
+            timeout,
+            watch,
+            name,
+            detached,
+            ttl,
+            until_pane_closed,
+            no_ttl,
+        } => Asking::Lua(LuaTask {
+            code: match (code, file.as_deref()) {
+                (Some(code), _) => LuaCode::Inline(code.clone()),
+                (None, Some("-")) => LuaCode::Stdin,
+                (None, Some(file)) => LuaCode::File(local_path(file, here, "muster lua")?),
+                (None, None) => unreachable!("clap requires -e or a file"),
+            },
+            pane: pane.clone(),
+            daemon: daemon.clone(),
+            here: *on_own_daemon,
+            timeout_ms: *timeout,
+            watch: watch.then(|| LuaWatch {
+                name: name.clone(),
+                detached: *detached,
+                ttl_ms: *ttl,
+                no_ttl: *no_ttl,
+                until_pane_closed: until_pane_closed
+                    .as_ref()
+                    .map(|pane| (!pane.is_empty()).then(|| pane.clone())),
+            }),
+        }),
         What::Plugin { doing } => Asking::Plugin(plugin_task(doing)),
         What::Pkg { doing } => Asking::Package(package_task(doing)),
         What::Theme { doing: WithTheme::List } => Asking::ListThemes,
@@ -2588,6 +2711,7 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
         }
         Asking::Print(_)
         | Asking::Plugin(_)
+        | Asking::Lua(_)
         | Asking::Package(_)
         | Asking::ListThemes
         | Asking::Action(_)

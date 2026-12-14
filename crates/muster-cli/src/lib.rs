@@ -33,6 +33,7 @@ pub mod events;
 mod forward;
 pub mod harness;
 mod links;
+mod lua;
 pub mod messaging;
 pub mod opening;
 mod package;
@@ -198,6 +199,10 @@ fn run_command<W: Write>(
         }
         args::Asking::Plugin(task) => {
             return plugins::run(&task, environment, json, out, errors);
+        }
+        args::Asking::Lua(task) => {
+            let asked = lua::Asked { socket: named.as_deref(), no_window, environment, json };
+            return lua::run(&task, &asked, input, out, errors);
         }
         args::Asking::Package(task) => {
             return package::run(&task, environment, here, json, out, errors);
