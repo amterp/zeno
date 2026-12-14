@@ -1282,6 +1282,16 @@ pub(crate) fn tell(shared: &Shared, tells: &[Tell]) -> Vec<msg_answer::Reached> 
 // ---------------------------------------------------------------------------------------------
 // Answering a call
 
+fn canvas_posted(shared: &Arc<Shared>, link: &Arc<Link>, asked: &proto::PeerCanvasPost) -> Replied {
+    match super::canvas_posts::receive(shared, &link.peer, asked) {
+        Ok(posted) => Replied::CanvasPosted(posted),
+        Err(reason) => Replied::Refused(proto::peer_reply::Refused {
+            words: reason.reason,
+            ..Default::default()
+        }),
+    }
+}
+
 /// The reply to a call, with what this machine's pane participants it names are called.
 fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Replied, Callsigns) {
     let refused =
@@ -1297,14 +1307,7 @@ fn answer(shared: &Arc<Shared>, link: &Arc<Link>, call: proto::PeerCall) -> (Rep
         }
         Called::Carried(request) => return (carried(shared, link, id, request), Callsigns::new()),
         Called::CanvasPost(asked) => {
-            let reply = match super::canvas_posts::receive(shared, &link.peer, &asked) {
-                Ok(posted) => Replied::CanvasPosted(posted),
-                Err(reason) => Replied::Refused(proto::peer_reply::Refused {
-                    words: reason.reason,
-                    ..Default::default()
-                }),
-            };
-            return (reply, Callsigns::new());
+            return (canvas_posted(shared, link, &asked), Callsigns::new());
         }
         Called::VerbRecord(asked) => {
             return (crate::verbs::record_for(shared, link, asked), Callsigns::new());

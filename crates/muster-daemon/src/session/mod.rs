@@ -833,7 +833,6 @@ impl Session {
 
     pub(crate) fn handle(&mut self, service: Service, asker: &Outbox) -> Handled {
         use session_request::Request as S;
-        use tab_request::Request as T;
         if self.replacing != Replacing::No && changes_anything(&service) {
             return Handled::Reply(Reply::refused(HANDING_OVER));
         }
@@ -919,20 +918,25 @@ impl Session {
                     Reply::done()
                 }
             },
-            Service::Tab(proto::TabRequest { request: Some(request) }) => match request {
-                T::Close(close) => self.close_tab(&close.tab),
-                T::Rename(rename) => self.rename_tab(rename),
-                T::SetColor(set) => self.set_tab_color(set),
-                T::SetSplitRatio(set) => self.set_split_ratio(&set),
-                T::SetHidden(set) => self.set_tab_hidden(set),
-                T::SetTree(set) => self.set_tree(set),
-            },
+            Service::Tab(proto::TabRequest { request: Some(request) }) => self.handle_tab(request),
             Service::Pane(proto::PaneRequest { request: Some(request) }) => {
                 return self.handle_pane(request);
             }
             _ => Reply::unsupported(),
         };
         Handled::Reply(reply)
+    }
+
+    fn handle_tab(&mut self, request: tab_request::Request) -> Reply {
+        use tab_request::Request as T;
+        match request {
+            T::Close(close) => self.close_tab(&close.tab),
+            T::Rename(rename) => self.rename_tab(rename),
+            T::SetColor(set) => self.set_tab_color(set),
+            T::SetSplitRatio(set) => self.set_split_ratio(&set),
+            T::SetHidden(set) => self.set_tab_hidden(set),
+            T::SetTree(set) => self.set_tree(set),
+        }
     }
 
     fn requires_floating_layout(&self, service: &Service) -> bool {
