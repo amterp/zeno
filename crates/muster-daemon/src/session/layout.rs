@@ -380,7 +380,9 @@ impl Session {
             )));
         }
         if let Some(index) = self.tab_index(tab) {
-            if let Some(refused) = self.holds_one_pane_only(index) {
+            let moving_its_float = joining
+                .is_some_and(|pane| self.is_window_float(pane) && self.tab_of(pane) == Some(index));
+            if !moving_its_float && let Some(refused) = self.holds_one_pane_only(index) {
                 return Err(refused);
             }
             let held = &self.tabs[index];
@@ -813,11 +815,10 @@ impl Session {
 
     /// Moves a pane where a request says. One floating over a window stops floating there.
     pub(super) fn move_pane(&mut self, moved: pane_request::Move) -> Reply {
-        self.leave_window_float(&moved.pane);
-        self.relocate(moved)
+        self.relocate(moved, false)
     }
 
-    pub(super) fn relocate(&mut self, moved: pane_request::Move) -> Reply {
+    pub(super) fn relocate(&mut self, moved: pane_request::Move, keep_window_float: bool) -> Reply {
         let Some(source) = self.tab_of(&moved.pane) else {
             return Reply::not_there(format!("no pane {} on this daemon", moved.pane));
         };
@@ -856,38 +857,47 @@ impl Session {
                 change: Some(change),
             });
         }
+        let left_window_float = !keep_window_float && self.clear_window_float(&moved.pane);
+        self.place_moved_pane(&moved.pane, source, target);
+        // Reconciliation can move other panes, so finish using the checked layout first.
+        if left_window_float {
+            self.settle_window_floats_and_save();
+        }
+        Reply::done()
+    }
+
+    fn place_moved_pane(&mut self, pane: &str, source: usize, target: Target) {
         let source_name = self.tabs[source].name.clone();
         if matches!(&target, Target::InTree { tab, .. } if *tab == source_name) {
             // The tree already says where the pane goes in the tab it is in, and lifting it
             // first could close this daemon's part of the tab only to open it again.
-            self.place(&moved.pane, target);
-            log::info("daemon.pane.moved", fields! { "pane" => moved.pane, "from" => source_name });
-            return Reply::done();
+            self.place(pane, target);
+            log::info("daemon.pane.moved", fields! { "pane" => pane, "from" => source_name });
+            return;
         }
         let staying = matches!(&target, Target::Beside { pane, .. }
             if self.tab_of(pane) == Some(source));
-        let from_float = staying && self.tabs[source].layout.float_index(&moved.pane).is_some();
+        let from_float = staying && self.tabs[source].layout.float_index(pane).is_some();
         let hiding = matches!(&target, Target::NewTab { hidden: true, .. });
-        let hidden_from = (hiding && !self.tabs[source].hidden)
-            .then(|| place_in(&self.tabs[source], &moved.pane));
+        let hidden_from =
+            (hiding && !self.tabs[source].hidden).then(|| place_in(&self.tabs[source], pane));
         if staying {
-            self.tabs[source].layout.remove(&moved.pane);
+            self.tabs[source].layout.remove(pane);
         } else {
-            let source_event = self.lift(&moved.pane);
+            let source_event = self.lift(pane);
             self.emit(source_event);
         }
         if from_float {
             let tab = &mut self.tabs[source];
             tab.local_float_revision += 1;
-            tab.layout.float_edits.insert(moved.pane.clone(), tab.local_float_revision);
+            tab.layout.float_edits.insert(pane.to_string(), tab.local_float_revision);
         }
-        self.place(&moved.pane, target);
-        if let Some(index) = self.pane_index(&moved.pane) {
+        self.place(pane, target);
+        if let Some(index) = self.pane_index(pane) {
             self.panes[index].hidden_from = hidden_from;
             self.persister.changed();
         }
-        log::info("daemon.pane.moved", fields! { "pane" => moved.pane, "from" => source_name });
-        Reply::done()
+        log::info("daemon.pane.moved", fields! { "pane" => pane, "from" => source_name });
     }
 
     // -----------------------------------------------------------------------------------------

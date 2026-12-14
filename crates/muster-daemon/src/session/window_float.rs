@@ -79,10 +79,13 @@ impl Session {
         // Marked before it moves, so that nothing is told of a hidden pane in between.
         self.mark_window_float(index, Some(asked.clone()), asked.rev);
         if !self.holds_only_a_float(tab, &float.pane) {
-            let moved = self.relocate(pane_request::Move {
-                pane: float.pane.clone(),
-                placement: Some(hidden_tab_of_its_own()),
-            });
+            let moved = self.relocate(
+                pane_request::Move {
+                    pane: float.pane.clone(),
+                    placement: Some(hidden_tab_of_its_own()),
+                },
+                true,
+            );
             if moved.outcome != proto::Outcome::Done {
                 let rev =
                     was.as_ref().map_or(self.panes[index].record.window_float_rev, |was| was.rev);
@@ -91,6 +94,7 @@ impl Session {
             }
         }
         self.tell_window_float(&float.pane);
+        self.settle_window_floats_and_save();
         log::info(
             "daemon.pane.floats_over_window",
             fields! { "pane" => float.pane, "window" => asked.window_id, "rev" => asked.rev },
@@ -124,14 +128,21 @@ impl Session {
     /// somewhere, or it is to stay where it is as a hidden pane. Its rev rises, so that the
     /// workstation's entry for it is the older decision.
     pub(super) fn leave_window_float(&mut self, pane: &str) {
-        let Some(index) = self.pane_index(pane) else { return };
+        if self.clear_window_float(pane) {
+            self.settle_window_floats_and_save();
+        }
+    }
+
+    pub(super) fn clear_window_float(&mut self, pane: &str) -> bool {
+        let Some(index) = self.pane_index(pane) else { return false };
         if self.panes[index].record.window_float.is_none() {
-            return;
+            return false;
         }
         let rev = self.panes[index].record.window_float_rev + 1;
         self.mark_window_float(index, None, rev);
         self.tell_window_float(pane);
         log::info("daemon.pane.left_window", fields! { "pane" => pane, "rev" => rev });
+        true
     }
 
     fn mark_window_float(&mut self, index: usize, float: Option<proto::WindowFloat>, rev: u64) {
@@ -145,7 +156,6 @@ impl Session {
         let record = self.panes[index].record.clone();
         self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
         self.persister.changed();
-        self.settle_window_floats_and_save();
     }
 }
 

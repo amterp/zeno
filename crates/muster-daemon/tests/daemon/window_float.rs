@@ -351,6 +351,50 @@ fn a_headless_window_close_hides_its_local_float() {
 }
 
 #[test]
+fn a_refused_move_to_a_stale_tree_keeps_the_window_float() {
+    let (daemon, mut control) = a_workstation();
+    expect(&mut control, put_float("local", "b", "window-1", 0), proto::Outcome::Done);
+    let before = get(&mut control);
+    let original = tab_of(&mut control, "a");
+    let based_on = original.layout_generation;
+    let generation = based_on + 1;
+    expect(&mut control, set_tree_request("work", "a", generation, based_on), proto::Outcome::Done);
+
+    let moved = |based_on| {
+        pane(pane_request::Request::Move(pane_request::Move {
+            pane: "b".into(),
+            placement: Some(in_tree("work", "[a|b 0.50]", based_on + 1, based_on)),
+        }))
+    };
+    let refused = expect(&mut control, moved(based_on), proto::Outcome::Refused);
+    assert!(refused.answer.reason.contains("layout generation"), "{:?}", refused.answer);
+    assert_eq!(floats_over(&mut control, "b"), (Some("window-1".into()), 1));
+    assert_eq!(floats(&get(&mut control), "window-1"), floats(&before, "window-1"));
+    assert!(!api_pane(&daemon, "b").hidden);
+
+    expect(&mut control, moved(generation), proto::Outcome::Done);
+    assert_eq!(tab_of(&mut control, "b").tab, "work");
+    assert_eq!(floats_over(&mut control, "b"), (None, 2));
+    assert!(floats(&get(&mut control), "window-1").is_empty());
+
+    expect(&mut control, put_float("local", "b", "window-1", 2), proto::Outcome::Done);
+    let storage = tab_of(&mut control, "b");
+    let moved = pane(pane_request::Request::Move(pane_request::Move {
+        pane: "b".into(),
+        placement: Some(in_tree(
+            &storage.tab,
+            "b",
+            storage.layout_generation + 1,
+            storage.layout_generation,
+        )),
+    }));
+    expect(&mut control, moved, proto::Outcome::Done);
+    assert_eq!(floats_over(&mut control, "b"), (None, 4));
+    assert_eq!(tab_of(&mut control, "b").tab, storage.tab);
+    assert!(api_pane(&daemon, "b").hidden);
+}
+
+#[test]
 fn a_float_that_closes_or_is_placed_on_its_daemon_gives_up_its_place() {
     let (_daemon, mut control) = a_workstation();
     expect(&mut control, put_float("local", "a", "window-1", 0), proto::Outcome::Done);
