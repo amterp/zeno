@@ -2238,6 +2238,44 @@ message PluginReport {
   uint64 spawn_total = 38;
   uint64 spawn_lines_delivered = 39;
   uint64 spawn_lines_dropped = 40;
+  // Handler steps, including coroutine resumes, measured in the current plugin load. Since 1.23.
+  uint64 invocations_total = 50;
+  // Since 1.23.
+  uint64 errors_total = 51;
+  // Since 1.23.
+  uint64 breaker_trips_total = 52;
+  // Since 1.23.
+  uint64 slow_handlers_total = 53;
+  // Since 1.23.
+  uint64 cpu_us_total = 54;
+  // Since 1.23.
+  uint64 cpu_us_max = 55;
+  // Highest observed Lua allocation. Since 1.23.
+  uint64 memory_peak_bytes = 56;
+  // Since 1.23.
+  uint32 exec_active = 57;
+  // Since 1.23.
+  uint64 exec_total = 58;
+  // Since 1.23.
+  uint64 exec_failed = 59;
+  // Since 1.23.
+  uint64 exec_timed_out = 60;
+  // Since 1.23.
+  uint64 exec_slowest_ms = 61;
+  // Since 1.23.
+  uint64 intents_called = 62;
+  // Since 1.23.
+  uint64 intents_refused = 63;
+  // At most ten errors, oldest first. Since 1.23.
+  repeated PluginRecentError recent_errors = 64;
+}
+
+// Since 1.23.
+message PluginRecentError {
+  uint64 at_ms = 1;
+  string handler = 2;
+  string message = 3;
+  string traceback = 4;
 }
 
 message ListPluginActions {}

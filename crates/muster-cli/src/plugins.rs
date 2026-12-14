@@ -476,6 +476,9 @@ fn detailed(report: &daemon_proto::PluginReport) -> Vec<String> {
             ));
         }
     }
+    if report.memory_peak_bytes > 0 || report.invocations_total > 0 || report.exec_total > 0 {
+        diagnostic_lines(report, &mut lines);
+    }
     for command in &report.shadowed_commands {
         lines.push(format!("  shadowed command: {command}"));
     }
@@ -488,6 +491,44 @@ fn detailed(report: &daemon_proto::PluginReport) -> Vec<String> {
     lines
 }
 
+fn diagnostic_lines(report: &daemon_proto::PluginReport, lines: &mut Vec<String>) {
+    lines.extend([
+        format!(
+            "  handler steps {} · errors {} · breaker trips {} · slow {}",
+            report.invocations_total,
+            report.errors_total,
+            report.breaker_trips_total,
+            report.slow_handlers_total,
+        ),
+        format!(
+            "  CPU {} µs total, {} µs max · peak memory {}",
+            report.cpu_us_total,
+            report.cpu_us_max,
+            bytes(report.memory_peak_bytes),
+        ),
+        format!(
+            "  exec {} active, {} admitted, {} failed, {} timed out · slowest {} ms",
+            report.exec_active,
+            report.exec_total,
+            report.exec_failed,
+            report.exec_timed_out,
+            report.exec_slowest_ms,
+        ),
+        format!("  intents {} called, {} refused", report.intents_called, report.intents_refused),
+    ]);
+    for error in &report.recent_errors {
+        lines.push(format!(
+            "  error at {} ms since epoch · {} · {}",
+            error.at_ms,
+            error.handler.escape_debug(),
+            error.message.escape_debug(),
+        ));
+        lines.extend(
+            error.traceback.lines().map(|line| format!("    {}", line.trim_start().escape_debug())),
+        );
+    }
+}
+
 fn said_json(task: &PluginTask, answers: &[Answered]) -> Value {
     let mut plugins = Vec::new();
     let mut pushes = Vec::new();
@@ -497,7 +538,13 @@ fn said_json(task: &PluginTask, answers: &[Answered]) -> Value {
             (&answered.target.machine, answered.target.socket.display().to_string());
         match &answered.reports {
             Ok(reports) => {
-                plugins.extend(reports.iter().map(|report| report_json(report, machine, &socket)));
+                plugins.extend(reports.iter().map(|report| {
+                    let mut json = report_json(report, machine, &socket);
+                    if matches!(task, PluginTask::Status(_)) {
+                        add_diagnostics_json(report, &mut json);
+                    }
+                    json
+                }));
                 if !answered.pushed_by.is_empty() {
                     pushes.push(json!({
                         "machine": machine, "daemon": socket, "pushed_by": answered.pushed_by,
@@ -514,6 +561,35 @@ fn said_json(task: &PluginTask, answers: &[Answered]) -> Value {
         document = json!({ "forgot": name, "failed": failed });
     }
     document
+}
+
+fn add_diagnostics_json(report: &daemon_proto::PluginReport, value: &mut Value) {
+    let error = |error: &daemon_proto::PluginRecentError| {
+        json!({
+            "at_ms": error.at_ms,
+            "handler": error.handler,
+            "message": error.message,
+            "traceback": error.traceback,
+        })
+    };
+    let object = value.as_object_mut().expect("a plugin report is a JSON object");
+    object.extend([
+        ("invocations_total".into(), report.invocations_total.into()),
+        ("errors_total".into(), report.errors_total.into()),
+        ("breaker_trips_total".into(), report.breaker_trips_total.into()),
+        ("slow_handlers_total".into(), report.slow_handlers_total.into()),
+        ("cpu_us_total".into(), report.cpu_us_total.into()),
+        ("cpu_us_max".into(), report.cpu_us_max.into()),
+        ("memory_peak_bytes".into(), report.memory_peak_bytes.into()),
+        ("exec_active".into(), report.exec_active.into()),
+        ("exec_total".into(), report.exec_total.into()),
+        ("exec_failed".into(), report.exec_failed.into()),
+        ("exec_timed_out".into(), report.exec_timed_out.into()),
+        ("exec_slowest_ms".into(), report.exec_slowest_ms.into()),
+        ("intents_called".into(), report.intents_called.into()),
+        ("intents_refused".into(), report.intents_refused.into()),
+        ("recent_errors".into(), Value::Array(report.recent_errors.iter().map(error).collect())),
+    ]);
 }
 
 fn report_json(report: &daemon_proto::PluginReport, machine: &str, socket: &str) -> Value {
@@ -992,6 +1068,68 @@ mod tests {
         assert_eq!(json["pushes"][0]["machine"], "devenv");
         let nothing = said_json(&PluginTask::Status(None), &[answered("")]);
         assert_eq!(nothing["pushes"], json!([]));
+    }
+
+    #[test]
+    fn status_renders_diagnostics_in_text_and_json() {
+        let answered = [Answered {
+            target: Target { machine: "devenv".into(), socket: "/s".into() },
+            reports: Ok(vec![daemon_proto::PluginReport {
+                name: "subject".into(),
+                health: daemon_proto::PluginHealth::Running.into(),
+                invocations_total: 8,
+                errors_total: 1,
+                breaker_trips_total: 2,
+                slow_handlers_total: 3,
+                cpu_us_total: 120_000,
+                cpu_us_max: 30_000,
+                memory_peak_bytes: 4000,
+                exec_active: 1,
+                exec_total: 4,
+                exec_failed: 2,
+                exec_timed_out: 1,
+                exec_slowest_ms: 200,
+                intents_called: 6,
+                intents_refused: 3,
+                recent_errors: vec![daemon_proto::PluginRecentError {
+                    at_ms: 42,
+                    handler: "timer".into(),
+                    message: "failed to advance".into(),
+                    traceback: "init.lua:1".into(),
+                }],
+                ..Default::default()
+            }]),
+            pushed_by: String::new(),
+        }];
+        let task = PluginTask::Status(Some("subject".into()));
+        let text = said(&task, &answered);
+        for expected in [
+            "handler steps 8 · errors 1 · breaker trips 2 · slow 3",
+            "CPU 120000 µs total, 30000 µs max",
+            "exec 1 active, 4 admitted, 2 failed, 1 timed out · slowest 200 ms",
+            "intents 6 called, 3 refused",
+            "error at 42 ms since epoch · timer · failed to advance",
+            "init.lua:1",
+        ] {
+            assert!(text.contains(expected), "{text}");
+        }
+        let json = said_json(&task, &answered);
+        let report = &json["plugins"][0];
+        let expected = json!({
+            "invocations_total": 8, "errors_total": 1, "breaker_trips_total": 2,
+            "slow_handlers_total": 3, "cpu_us_total": 120000, "cpu_us_max": 30000,
+            "memory_peak_bytes": 4000, "exec_active": 1, "exec_total": 4, "exec_failed": 2,
+            "exec_timed_out": 1, "exec_slowest_ms": 200, "intents_called": 6, "intents_refused": 3,
+            "recent_errors": [{
+                "at_ms": 42, "handler": "timer", "message": "failed to advance", "traceback": "init.lua:1",
+            }],
+        });
+        for (key, value) in expected.as_object().unwrap() {
+            assert_eq!(&report[key], value, "{key}");
+        }
+        assert!(
+            said_json(&PluginTask::List, &answered)["plugins"][0].get("recent_errors").is_none()
+        );
     }
 
     #[test]

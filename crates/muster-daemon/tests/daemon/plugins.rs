@@ -2519,6 +2519,7 @@ muster.action("long", { title = "Long", pane = "optional" }, function()
   return { json = muster.exec({"/bin/sh", home .. "/long"}, {cwd = home}) }
 end)
 muster.action("ping", { title = "Ping" }, function() return "pong" end)
+muster.action("fail", { title = "Fail" }, function() error("fixture failure", 0) end)
 "#;
 
 fn with_exec_plugin() -> Daemon {
@@ -2577,6 +2578,15 @@ fn exec_json(answer: proto::Answer) -> Value {
     serde_json::from_str(json).unwrap()
 }
 
+fn exec_status(control: &mut Control) -> proto::PluginReport {
+    let status = session(S::PluginStatus(PluginStatus { name: "fixture".into() }));
+    let answer = control.ask(status).answer;
+    match answer.detail {
+        Some(proto::answer::Detail::PluginStatus(report)) => report,
+        other => panic!("expected plugin status, got {other:?}: {}", answer.reason),
+    }
+}
+
 fn next_exec_answer(control: &mut Control) -> proto::Answer {
     until_some("the next exec reply", || {
         match control.next_message(std::time::Duration::from_millis(50)) {
@@ -2613,6 +2623,36 @@ fn exec_times_out_while_the_group_holds_the_pipes_open() {
 }
 
 #[test]
+fn exec_status_reports_admission_results_and_recent_lua_errors() {
+    let daemon = with_exec_plugin();
+    let mut control = daemon.connect();
+    let failed = exec_json(control.ask(exec_action("run")).answer);
+    let timed_out = exec_json(control.ask(exec_action("timeout")).answer);
+    let lua_error = exec_outcome(control.ask(exec_action("fail")).answer);
+    assert_ne!(lua_error.exit, 0);
+
+    let report = exec_status(&mut control);
+    assert_eq!(report.invocations_total, 5);
+    assert_eq!(report.errors_total, 1);
+    assert!(report.memory_peak_bytes >= report.memory_bytes);
+    assert_eq!(report.exec_active, 0);
+    assert_eq!(report.exec_total, 2);
+    assert_eq!(report.exec_failed, 2);
+    assert_eq!(report.exec_timed_out, 1);
+    assert_eq!(
+        report.exec_slowest_ms,
+        failed["duration_ms"].as_u64().unwrap().max(timed_out["duration_ms"].as_u64().unwrap())
+    );
+    let [error] = report.recent_errors.as_slice() else {
+        panic!("expected one error, got {:?}", report.recent_errors);
+    };
+    assert!(error.at_ms > 0);
+    assert_eq!(error.handler, "action \"fail\"");
+    assert_eq!(error.message, "fixture failure");
+    assert!(error.traceback.contains("init.lua"), "{error:?}");
+}
+
+#[test]
 fn exec_wait_leaves_control_responsive_and_disable_reaps_the_child() {
     let daemon = with_exec_plugin();
     let mut control = daemon.connect();
@@ -2629,6 +2669,9 @@ fn exec_wait_leaves_control_responsive_and_disable_reaps_the_child() {
     let reply = next_exec_answer(&mut control);
     assert_eq!(reply.id, limit);
     assert_eq!(exec_json(reply)["reason"], "exec_limit");
+    let report = exec_status(&mut control);
+    assert_eq!(report.exec_active, 1);
+    assert_eq!(report.exec_total, 1);
 
     let _ = control
         .send(session(S::DisablePlugin(DisablePlugin { name: "fixture".into(), all_user: false })));

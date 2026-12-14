@@ -1475,6 +1475,30 @@ fn report(status: &PluginStatus, replaced: bool) -> proto::PluginReport {
         spawn_total: status.spawn_total,
         spawn_lines_delivered: status.spawn_lines_delivered,
         spawn_lines_dropped: status.spawn_lines_dropped,
+        invocations_total: status.invocations_total,
+        errors_total: status.errors_total,
+        breaker_trips_total: status.breaker_trips_total,
+        slow_handlers_total: status.slow_handlers_total,
+        cpu_us_total: status.cpu_us_total,
+        cpu_us_max: status.cpu_us_max,
+        memory_peak_bytes: status.memory_peak_bytes,
+        exec_active: status.exec_active,
+        exec_total: status.exec_total,
+        exec_failed: status.exec_failed,
+        exec_timed_out: status.exec_timed_out,
+        exec_slowest_ms: status.exec_slowest_ms,
+        intents_called: status.intents_called,
+        intents_refused: status.intents_refused,
+        recent_errors: status
+            .recent_errors
+            .iter()
+            .map(|error| proto::PluginRecentError {
+                at_ms: error.at_ms,
+                handler: error.handler.clone(),
+                message: error.message.clone(),
+                traceback: error.traceback.clone(),
+            })
+            .collect(),
         package: String::new(),
         disabled: status
             .disabled
