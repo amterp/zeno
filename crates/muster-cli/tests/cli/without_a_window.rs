@@ -2272,6 +2272,41 @@ fn workstation() -> (Here, muster_harness::Control) {
     (here, control)
 }
 
+fn workspace(control: &mut muster_harness::Control) -> proto::WorkspaceSnapshot {
+    let asked = expect(
+        control,
+        session(session_request::Request::Workspace(proto::WorkspaceRequest {
+            base_rev: None,
+            ask: Some(proto::workspace_request::Ask::Get(proto::workspace_request::Get {})),
+        })),
+        proto::Outcome::Done,
+    );
+    let Some(proto::answer::Detail::Workspace(workspace)) = asked.answer.detail else {
+        panic!("expected workspace snapshot");
+    };
+    workspace
+}
+
+fn pane_called(control: &mut muster_harness::Control, callsign: &str) -> proto::Pane {
+    let snapshot = snapshot(control);
+    let found = snapshot.panes.into_iter().find(|pane| pane.callsign.as_deref() == Some(callsign));
+    found.unwrap_or_else(|| panic!("no pane called {callsign}"))
+}
+
+/// The tab whose floats hold `pane`, as its daemon records it.
+fn floats_in(control: &mut muster_harness::Control, pane: &str) -> Option<String> {
+    use proto::floating_pane::Member;
+    let holds = |tab: &proto::Tab| {
+        tab.floating.as_ref().is_some_and(|floating| {
+            floating
+                .panes
+                .iter()
+                .any(|entry| matches!(&entry.member, Some(Member::Pane(id)) if id == pane))
+        })
+    };
+    snapshot(control).tabs.into_iter().find(holds).map(|tab| tab.tab)
+}
+
 #[test]
 fn focusing_a_hidden_pane_with_no_window_says_how_to_bring_it_back() {
     let (here, _control) = workstation();
@@ -2280,4 +2315,42 @@ fn focusing_a_hidden_pane_with_no_window_says_how_to_bring_it_back() {
 
     let refused = refused_with(&here.muster(&["focus", &hidden]), 1);
     assert!(refused.contains("is hidden") && refused.contains("muster pane show"), "{refused}");
+}
+
+/// A split nobody has selected, in a tab nobody is looking at: the pane an agent runs in.
+#[test]
+fn a_float_made_from_a_background_split_stays_with_that_split() {
+    let (here, mut control) = workstation();
+    let tab_of =
+        |control: &mut muster_harness::Control| workspace(control).windows[0].active_tab.clone();
+    let shown = tab_of(&mut control).expect("the first tab");
+    let selected = ok(&here.muster(&["tab", "new", "--focus"]));
+    let home = tab_of(&mut control).expect("the tab just made");
+    assert_ne!(home, shown);
+    let split = ok(&here.muster(&["pane", "new", "--pane", &selected]));
+    let split = pane_called(&mut control, &split).pane;
+    ok(&here.muster(&["tab", "focus", &shown]));
+
+    let place = ["pane", "new", "--floating", "--rect", "0.125", "0.125", "0.5", "0.5"];
+    let implied = here.command(&place).env("MUSTER_PANE", &split).output().unwrap();
+    let implied = pane_called(&mut control, &ok(&implied)).pane;
+    assert_eq!(floats_in(&mut control, &implied).as_ref(), Some(&home), "from $MUSTER_PANE");
+
+    let named = here.muster(&[&place[..], &["--pane", &split]].concat());
+    let named = pane_called(&mut control, &ok(&named)).pane;
+    assert_eq!(floats_in(&mut control, &named).as_ref(), Some(&home), "from --pane");
+
+    assert_eq!(ok(&here.muster(&["window", "new"])).trim(), "window-2");
+    let over = here
+        .command(&["pane", "new", "--floating", "--scope", "window"])
+        .env("MUSTER_PANE", &split)
+        .output()
+        .unwrap();
+    let over = pane_called(&mut control, &ok(&over)).pane;
+    let window = workspace(&mut control)
+        .windows
+        .into_iter()
+        .find(|window| window.floating.iter().any(|entry| entry.pane_id == over))
+        .map(|window| window.window_id);
+    assert_eq!(window.as_deref(), Some("window-1"), "over the window holding the split");
 }

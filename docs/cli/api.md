@@ -194,7 +194,9 @@ helpers, quiet unless asked otherwise, and in its parent's directory unless give
 `env` sets variables for the command (`pane.new.env` in `Features.options`), and optional placement
 fields (`tab`, `window`, `split`, `floating`, `scope`, `rect`, `minimized`, advertised as
 `pane.new.<field>` in `Features.options`) route creation through the workstation daemon to place
-the new pane in an existing tab or float it over a tab or window.
+the new pane in an existing tab or float it over a tab or window. `tab` takes a tab's id, or a
+pane's id to put the new pane wherever that pane is: in its tab, or over its window with `scope`
+`window`.
 
 `machine`, a daemon's identity from `Source.daemon`, makes it on that machine: the answering
 daemon's own, or since 0.8 a machine linked to it ("Other machines"). It carries an operation id

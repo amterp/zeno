@@ -990,7 +990,14 @@ records `focused_float` for a window-scoped float so `muster.pane.focused()` ret
 accepts the same placement fields (`tab`, `window`, `split`, `floating`, `scope`, `rect`,
 `minimized`) and routes placed creates through the workstation daemon. Floating operations refuse
 the quick terminal, out-of-window bounds, and contradictory combinations such as `floating = true`
-with `split` or `scope = "window"` with `tab`.
+with `split`.
+
+In `pane.new`, `tab` is a tab's ID, or a pane's ID for the tab that pane is in now. With
+`scope = "window"` it means the window holding that tab, and a pane that floats over a window means
+that window. An ID nothing has is refused as not found, and a hidden pane is refused because no
+window holds it. With neither `tab` nor `window`, the new pane goes to the focused window.
+`pane.move` refuses `tab` with `scope = "window"`. With no `window`, it floats a pane over the
+window it already floats over, else the one holding its tab, else the focused one.
 
 ## 5. The Lua API
 

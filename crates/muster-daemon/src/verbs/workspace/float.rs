@@ -21,7 +21,7 @@ use super::layout::{
 };
 use super::{
     NewPaneWork, Owner, PART_WAIT, PaneTarget, Request, Shared, WorkspaceState, local_part, now_ms,
-    refused, selected_pane, state_refusal, uncertain, update,
+    pane_target, refused, selected_pane, state_refusal, uncertain, update,
 };
 use crate::session::{self, workspace as session_workspace};
 use crate::workspace::{FloatChange, FloatingBounds as StateBounds, Refused, WindowFloatingEntry};
@@ -145,12 +145,6 @@ pub(super) fn validate_new_pane(work: &NewPaneWork) -> Result<(), Ending> {
     if placement.floating == Some(true) {
         if placement.split.is_some() {
             return Err(refused(Reason::Invalid, "floating = true cannot be combined with split"));
-        }
-        if parsed_scope == Some(FloatScope::Window) && placement.tab.is_some() {
-            return Err(refused(
-                Reason::Invalid,
-                "window-scoped floating cannot be combined with tab",
-            ));
         }
     } else {
         if parsed_scope.is_some() {
@@ -491,7 +485,16 @@ fn float_over_window(
     minimized: Option<bool>,
     ws_float: Option<&(WindowName, StateBounds, bool, u64)>,
 ) -> Result<Ending, Ending> {
-    let win = window_id(state, window)?;
+    let source_tab = TabId::new(&source.part.tab);
+    let own_window = match ws_float {
+        Some((held, _, _, _)) => Some(held),
+        None if source.part.hidden => None,
+        None => state.holder(&source_tab),
+    };
+    let win = match (window, own_window) {
+        (None, Some(own)) => own.clone(),
+        _ => window_id(state, window)?,
+    };
     if !state.window(&win).is_some_and(|record| record.open) {
         return Err(state_refusal(&Refused::WindowClosed(win)));
     }
@@ -515,7 +518,6 @@ fn float_over_window(
     let minimized = minimized.unwrap_or_else(|| {
         if same_window { ws_float.as_ref().is_some_and(|(_, _, m, _)| *m) } else { false }
     });
-    let source_tab = TabId::new(&source.part.tab);
     let stale_tab = if !source.part.hidden && state.tab(&source_tab).is_some() {
         Some((source_tab, pane_after_move(&source.part, pane_id)))
     } else {
@@ -1025,7 +1027,7 @@ fn new_window_float(
     owner: &Owner,
     work: &NewPaneWork,
 ) -> Result<Ending, Ending> {
-    let win = window_id(state, work.placement.window.as_deref())?;
+    let win = place_for_new(shared, state, &work.placement)?.window;
     if !state.window(&win).is_some_and(|record| record.open) {
         return Err(state_refusal(&Refused::WindowClosed(win)));
     }
@@ -1108,22 +1110,88 @@ fn new_window_float(
     }
 }
 
-fn target_tab_for_new(state: &WorkspaceState, placement: &NewPlacement) -> Result<TabId, Ending> {
-    if let Some(tab) = &placement.tab {
-        let id = TabId::new(tab);
-        if let Some(window) = &placement.window {
-            let win = window_id(state, Some(window))?;
-            if state.holder(&id) != Some(&win) {
-                return Err(refused(Reason::NoTab, format!("window {win} does not hold tab {id}")));
-            }
-        }
-        return Ok(id);
+/// Where a new pane goes: over `window`, or in `tab`, which is the one `window` shows when none
+/// was named.
+struct NewPlace {
+    window: WindowName,
+    tab: Option<TabId>,
+}
+
+/// A placement's `tab` is a tab's id, or a pane's id for wherever that pane is now.
+fn place_for_new(
+    shared: &Shared,
+    state: &WorkspaceState,
+    placement: &NewPlacement,
+) -> Result<NewPlace, Ending> {
+    let asked =
+        placement.window.as_deref().map(|window| window_id(state, Some(window))).transpose()?;
+    let shown = |window: WindowName| {
+        let tab = state.window(&window).and_then(|record| record.active_tab.clone());
+        NewPlace { window, tab }
+    };
+    let Some(named) = placement.tab.as_deref() else {
+        return Ok(shown(asked.map_or_else(|| window_id(state, None), Ok)?));
+    };
+    let tab = TabId::new(named);
+    let place = match state.holder(&tab) {
+        Some(window) => NewPlace { window: window.clone(), tab: Some(tab) },
+        None => match place_of_pane(shared, state, named)? {
+            PanePlace::Over(window) => shown(window),
+            PanePlace::In { window, tab } => NewPlace { window, tab: Some(tab) },
+        },
+    };
+    if let Some(asked) = asked.filter(|asked| *asked != place.window) {
+        return Err(refused(Reason::NoTab, format!("window {asked} does not hold tab {named}")));
     }
-    let win = window_id(state, placement.window.as_deref())?;
-    state
-        .window(&win)
-        .and_then(|record| record.active_tab.clone())
-        .ok_or_else(|| refused(Reason::NoTab, format!("window {win} shows no tab")))
+    Ok(place)
+}
+
+enum PanePlace {
+    Over(WindowName),
+    In { window: WindowName, tab: TabId },
+}
+
+fn place_of_pane(shared: &Shared, state: &WorkspaceState, id: &str) -> Result<PanePlace, Ending> {
+    let pane = pane_target(shared, state, id).map_err(|ending| {
+        if ending.reason == Some(Reason::NoPane) {
+            refused(Reason::NoTab, format!("no tab or pane is called {id}"))
+        } else {
+            ending
+        }
+    })?;
+    if pane.quick_terminal {
+        return Err(refused(Reason::Cannot, "the quick terminal has its own panel"));
+    }
+    if let Some((window, _)) = state
+        .float(Some(&pane.owner.id), &PaneId::new(id))
+        .filter(|(_, entry)| entry.rev >= pane.window_float_rev)
+    {
+        return Ok(PanePlace::Over(window.window_id.clone()));
+    }
+    if pane.part.hidden {
+        return Err(refused(
+            Reason::Cannot,
+            format!(
+                "pane {id} is hidden, so no window has a place beside it for a new pane. Name a \
+                 window, or bring the pane back with `muster pane show {id}`"
+            ),
+        ));
+    }
+    let tab = TabId::new(&pane.part.tab);
+    let window = state
+        .holder(&tab)
+        .cloned()
+        .ok_or_else(|| state_refusal(&Refused::NoSuchTab(tab.clone())))?;
+    Ok(PanePlace::In { window, tab })
+}
+
+fn target_tab_for_new(
+    shared: &Shared,
+    state: &WorkspaceState,
+    placement: &NewPlacement,
+) -> Result<TabId, Ending> {
+    let NewPlace { window, tab } = place_for_new(shared, state, placement)?;
+    tab.ok_or_else(|| refused(Reason::NoTab, format!("window {window} shows no tab")))
 }
 
 fn new_tab_float(
@@ -1132,7 +1200,7 @@ fn new_tab_float(
     owner: &Owner,
     work: &NewPaneWork,
 ) -> Result<Ending, Ending> {
-    let target = target_tab_for_new(state, &work.placement)?;
+    let target = target_tab_for_new(shared, state, &work.placement)?;
     let copies = tab_parts(shared, state, target.as_str())?;
     let bounds = work
         .placement
@@ -1160,7 +1228,7 @@ fn new_tiled_pane(
     owner: &Owner,
     work: &NewPaneWork,
 ) -> Result<Ending, Ending> {
-    let target = target_tab_for_new(state, &work.placement)?;
+    let target = target_tab_for_new(shared, state, &work.placement)?;
     let copies = tab_parts(shared, state, target.as_str())?;
     let (parts_vec, _) = parts(&copies);
     let at = match work.placement.split.as_deref().and_then(Side::parse) {

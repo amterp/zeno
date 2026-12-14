@@ -527,6 +527,8 @@ message WorkspaceRequest {
   message PaneMove {
     string pane = 1;
     optional string tab = 2;
+    // Unset, a pane floated with `scope` "window" goes over its own window: the one it floats over,
+    // else the one holding its tab, else the focused one.
     optional string window = 3;
     optional string split = 4;
     optional bool floating = 5;
@@ -929,7 +931,11 @@ message NewPane {
   // pane, such as MUSTER_PANE, is left as Muster sets it.
   map<string, string> env = 9;
   // Since 0.11. Optional workspace placement for the new pane.
+  // A tab's id, or a pane's id for the tab that pane is in now. With `scope` "window" it means the
+  // window holding that tab. A pane that floats over a window means that window. An id nothing has
+  // is refused NOT_FOUND, and a hidden pane, which is in no window, is refused too.
   optional string tab = 10;
+  // Unset, with no `tab`, is the focused window. Given both, the window must hold the tab.
   optional string window = 11;
   optional string split = 12;
   optional bool floating = 13;

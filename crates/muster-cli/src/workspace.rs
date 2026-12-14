@@ -274,25 +274,54 @@ pub(crate) fn new_pane(
     }
 }
 
+/// Fills in what `request` takes from the pane it is made from: its machine, its directory, and
+/// its place, which the daemon works out from the pane's id.
 fn resolve_new_pane_context(
     stream: &mut UnixStream,
     request: &mut api::NewPane,
     reference: &str,
     explicit_pane: bool,
 ) -> Result<(), Trouble> {
+    let snapshot = panes(stream)?;
+    let source = pane_id(&snapshot, reference).and_then(|id| {
+        let held = snapshot.panes.iter().find(|pane| pane.pane == id);
+        held.ok_or_else(|| Trouble::Refused(format!("no pane called {reference}")))
+    });
+    let pane = match source {
+        Ok(pane) => pane,
+        Err(why) if explicit_pane => return Err(why),
+        Err(_) => return Ok(()),
+    };
+    if request.machine.is_empty()
+        && let Some(source) = &pane.source
+    {
+        request.machine.clone_from(&source.daemon);
+    }
+    if request.directory.is_empty() && std::path::Path::new(&pane.directory).is_absolute() {
+        request.directory.clone_from(&pane.directory);
+    }
+    if request.tab.is_none() && request.window.is_none() {
+        request.tab = Some(pane.pane.clone());
+    }
+    Ok(())
+}
+
+/// The panes this machine's daemon knows of, with the machines that hold them.
+fn panes(stream: &mut UnixStream) -> Result<api::Snapshot, Trouble> {
     let asked = api::request::Request::Api(api::ApiRequest {
         request: Some(api::api_request::Request::Subscribe(api::Subscribe {
-            topics: vec![
-                api::Topic::Panes.into(),
-                api::Topic::Machines.into(),
-                api::Topic::Workspace.into(),
-            ],
+            topics: vec![api::Topic::Panes.into(), api::Topic::Machines.into()],
         })),
     });
-    let got = exchange(stream, "workspace-new-pane-context", asked, false)?;
+    let got = exchange(stream, "workspace-panes", asked, false)?;
     let Some(api::answer::Detail::Snapshot(snapshot)) = got.detail else {
         return Err(Trouble::Refused(got.reason));
     };
+    Ok(snapshot)
+}
+
+/// The id of the pane `reference` names, or `reference` itself when it names none of them.
+fn pane_id(snapshot: &api::Snapshot, reference: &str) -> Result<String, Trouble> {
     let candidates: Vec<_> = snapshot
         .panes
         .iter()
@@ -309,62 +338,11 @@ fn resolve_new_pane_context(
             }
         })
         .collect();
-    let pane_id = match pane_address::resolve(reference, &candidates) {
-        Address::Pane(id) => id,
-        Address::AsTyped => reference.to_string(),
-        Address::Ambiguous(why) | Address::Renamed(why) => {
-            if explicit_pane {
-                return Err(Trouble::Refused(why));
-            }
-            return Ok(());
-        }
-    };
-    let Some(pane) = snapshot.panes.iter().find(|pane| pane.pane == pane_id) else {
-        if explicit_pane {
-            return Err(Trouble::Refused(format!("no pane called {reference}")));
-        }
-        return Ok(());
-    };
-    if request.machine.is_empty()
-        && let Some(daemon) = pane.source.as_ref().map(|source| source.daemon.as_str())
-        && !daemon.is_empty()
-    {
-        request.machine = daemon.to_string();
+    match pane_address::resolve(reference, &candidates) {
+        Address::Pane(id) => Ok(id),
+        Address::AsTyped => Ok(reference.to_string()),
+        Address::Ambiguous(why) | Address::Renamed(why) => Err(Trouble::Refused(why)),
     }
-    if request.directory.is_empty() && std::path::Path::new(&pane.directory).is_absolute() {
-        request.directory.clone_from(&pane.directory);
-    }
-    let Some(workspace) = snapshot.workspace.as_ref() else {
-        return Ok(());
-    };
-    let found_window_float = workspace
-        .windows
-        .iter()
-        .find(|w| w.floating.iter().any(|f| f.pane_id == pane.pane))
-        .map(|w| w.window_id.clone());
-    let found_tab = workspace.windows.iter().find_map(|w| {
-        w.tabs.iter().find_map(|tab| {
-            tab.regions
-                .iter()
-                .any(|region| region.pane.as_deref() == Some(pane.pane.as_str()))
-                .then(|| (w.window_id.clone(), tab.id.clone()))
-        })
-    });
-    if request.scope.as_deref() == Some("window") {
-        if request.window.is_none() {
-            request.window = found_tab.map(|(w, _)| w).or(found_window_float);
-        }
-    } else if request.tab.is_none() && request.window.is_none() {
-        if let Some((_, tab)) = found_tab {
-            request.tab = Some(tab);
-        } else if explicit_pane {
-            return Err(Trouble::Refused(format!(
-                "pane {reference} is not the active pane of a tab; pass --scope window or omit \
-                 --rect/--minimized"
-            )));
-        }
-    }
-    Ok(())
 }
 
 fn named_window(name: String) -> Response {
@@ -403,36 +381,7 @@ fn resolve(stream: &mut UnixStream, verb: &mut Verb, window: &str) -> Result<(),
         _ => None,
     };
     if let Some(reference) = reference {
-        let asked = api::request::Request::Api(api::ApiRequest {
-            request: Some(api::api_request::Request::Subscribe(api::Subscribe {
-                topics: vec![api::Topic::Panes.into(), api::Topic::Machines.into()],
-            })),
-        });
-        let got = exchange(stream, "workspace-pane", asked, false)?;
-        let Some(api::answer::Detail::Snapshot(snapshot)) = got.detail else {
-            return Err(Trouble::Refused(got.reason));
-        };
-        let candidates: Vec<_> = snapshot
-            .panes
-            .iter()
-            .map(|pane| {
-                let source = pane.source.as_ref();
-                let machine =
-                    snapshot.machines.iter().find(|machine| machine.source.as_ref() == source);
-                Candidate {
-                    pane: &pane.pane,
-                    name: pane.name.as_deref(),
-                    callsign: pane.callsign.as_deref(),
-                    machine: machine.map_or("", |machine| machine.name.as_str()),
-                    former: &[],
-                }
-            })
-            .collect();
-        match pane_address::resolve(reference, &candidates) {
-            Address::Pane(id) => *reference = id,
-            Address::AsTyped => {}
-            Address::Ambiguous(why) | Address::Renamed(why) => return Err(Trouble::Refused(why)),
-        }
+        *reference = pane_id(&panes(stream)?, reference)?;
     }
     Ok(())
 }

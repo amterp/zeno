@@ -1812,6 +1812,131 @@ return { outcome = r.outcome, pane = r.pane }
     );
 }
 
+fn tab_floating<'a>(snap: &'a proto::Snapshot, pane: &str) -> Option<&'a str> {
+    use proto::floating_pane::Member;
+    let holds = |tab: &&proto::Tab| {
+        tab.floating.as_ref().is_some_and(|floating| {
+            let mut members = floating.panes.iter().filter_map(|entry| entry.member.as_ref());
+            members.any(|member| matches!(member, Member::Pane(id) if id == pane))
+        })
+    };
+    snap.tabs.iter().find(holds).map(|tab| tab.tab.as_str())
+}
+
+/// A pane's id stands for wherever that pane is, whichever machine runs it, so a pane nobody has
+/// selected, in a tab nobody is looking at, still gets its new pane beside it.
+#[test]
+fn a_new_pane_placed_by_a_panes_id_goes_where_that_pane_is() {
+    use api::workspace_request::{self as request, change::Request as Verb};
+
+    let local = workstation();
+    let remote = daemon();
+    let (mut control, mut far) = (local.connect(), remote.connect());
+    make(&mut control, create("shown", in_new_tab("t1")));
+    make(&mut control, create("near-a", in_new_tab("t2")));
+    make(&mut control, create("near-b", beside("near-a", proto::Side::Right)));
+    make(&mut control, create("over", in_new_tab("t5")));
+    make(&mut control, create("away", in_new_hidden_tab("t4")));
+    make(&mut far, create("far-a", in_new_tab("t3")));
+    make(&mut far, create("far-b", beside("far-a", proto::Side::Right)));
+
+    let mut events = local.api();
+    events.subscribe(&[api::Topic::Panes]);
+    let mut near_log = following(&local);
+    let _link = crate::linked::link(&local, &remote, &mut near_log, 1);
+    events.event_matching("far panes linked", |event| {
+        matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
+            if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "far-b"))
+    });
+
+    let mut back = window("window-2", &["t2", "t3"]);
+    back.tabs[0].regions[0].pane = Some("near-a".into());
+    back.tabs[1].regions[0].daemon = "far".into();
+    back.tabs[1].regions[0].pane = Some("far-a".into());
+    let mut front = window("window-1", &["t1"]);
+    front.tabs[0].regions[0].pane = Some("shown".into());
+    for record in [back, front] {
+        let put = workspace_request::PutWindow { window: Some(record) };
+        expect(&mut control, asking(Ask::PutWindow(put)), proto::Outcome::Done);
+    }
+    let focus = workspace_request::FocusWindow { window_id: "window-1".into() };
+    expect(&mut control, asking(Ask::FocusWindow(focus)), proto::Outcome::Done);
+
+    let mut client = local.api();
+    let mut far_client = remote.api();
+    let beside_pane = |operation: &str, pane: &str, scope: &str| api::NewPane {
+        operation: operation.into(),
+        tab: Some(pane.into()),
+        floating: Some(true),
+        scope: Some(scope.into()),
+        ..Default::default()
+    };
+    let made = |answer: &ApiAsked| {
+        assert_eq!(answer.outcome(), api::Outcome::Done, "{:?}", answer.answer);
+        let Some(api::answer::Detail::Made(made)) = &answer.answer.detail else {
+            panic!("expected Made detail, got {:?}", answer.answer);
+        };
+        made.pane.clone()
+    };
+    let over = |control: &mut Control, pane: &str| -> Option<String> {
+        get(control)
+            .windows
+            .into_iter()
+            .find(|record| record.floating.iter().any(|float| float.pane_id == pane))
+            .map(|record| record.window_id)
+    };
+
+    let in_tab = made(&client.ask(new_pane(beside_pane("near-tab", "near-b", "tab"))));
+    assert_eq!(tab_floating(&snapshot(&mut control), &in_tab), Some("t2"));
+    let in_tab = made(&far_client.ask(new_pane(beside_pane("far-tab", "far-b", "tab"))));
+    assert_eq!(tab_floating(&snapshot(&mut far), &in_tab), Some("t3"));
+    let tiled = api::NewPane {
+        operation: "near-tiled".into(),
+        tab: Some("near-b".into()),
+        split: Some("down".into()),
+        ..Default::default()
+    };
+    let tiled = made(&client.ask(new_pane(tiled)));
+    assert_eq!(tiled_tab_of(&snapshot(&mut control), &tiled), Some("t2"));
+
+    for (operation, named) in [("by-pane", "near-b"), ("by-tab", "t2")] {
+        let float = made(&client.ask(new_pane(beside_pane(operation, named, "window"))));
+        assert_eq!(over(&mut control, &float).as_deref(), Some("window-2"), "{operation}");
+    }
+    let float = made(&far_client.ask(new_pane(beside_pane("by-far", "far-b", "window"))));
+    assert_eq!(over(&mut control, &float).as_deref(), Some("window-2"));
+    let beside_float = made(&client.ask(new_pane(beside_pane("by-float", &float, "window"))));
+    assert_eq!(over(&mut control, &beside_float).as_deref(), Some("window-2"));
+
+    // A float given no window goes over the pane's own, and one already floating stays there.
+    for (operation, pane) in [("move-near", "near-b"), ("move-far", "far-b"), ("again", "far-b")] {
+        let moved = request::PaneMove {
+            pane: pane.into(),
+            floating: Some(true),
+            scope: Some("window".into()),
+            ..Default::default()
+        };
+        let moved = workspace_verb(&mut client, operation, Verb::PaneMove(moved));
+        assert_ne!(moved.outcome(), api::Outcome::Refused, "{operation}: {:?}", moved.answer);
+        assert_eq!(over(&mut control, pane).as_deref(), Some("window-2"), "{operation}");
+    }
+
+    let refused = |answer: &ApiAsked, why: &str| {
+        assert_eq!(answer.outcome(), api::Outcome::Refused, "{:?}", answer.answer);
+        assert!(answer.answer.reason.contains(why), "{:?}", answer.answer);
+        answer.answer.refusal()
+    };
+    let hidden = client.ask(new_pane(beside_pane("by-hidden", "away", "window")));
+    refused(&hidden, "pane away is hidden");
+    let nothing = client.ask(new_pane(beside_pane("by-nothing", "nobody", "tab")));
+    assert_eq!(refused(&nothing, "no tab or pane is called nobody"), api::Refusal::NotFound);
+    let elsewhere = api::NewPane {
+        window: Some("window-1".into()),
+        ..beside_pane("not-there", "t2", "window")
+    };
+    refused(&client.ask(new_pane(elsewhere)), "window window-1 does not hold tab t2");
+}
+
 #[test]
 #[expect(
     clippy::too_many_lines,
@@ -1855,10 +1980,22 @@ fn float_verbs_refuse_quick_terminal_invalid_combinations_and_bad_bounds() {
     let qt_rect = workspace_verb(
         &mut client,
         "qt-rect",
-        Verb::PaneSetRect(request::PaneSetRect { pane: qt_pane.pane, rect: Some(valid_rect) }),
+        Verb::PaneSetRect(request::PaneSetRect {
+            pane: qt_pane.pane.clone(),
+            rect: Some(valid_rect),
+        }),
     );
     assert_eq!(qt_rect.outcome(), api::Outcome::Refused, "{:?}", qt_rect.answer);
     assert!(qt_rect.answer.reason.contains("quick terminal"), "{:?}", qt_rect.answer);
+
+    let beside_qt = client.ask(new_pane(api::NewPane {
+        operation: "qt-beside".into(),
+        tab: Some(qt_pane.pane.clone()),
+        floating: Some(true),
+        ..Default::default()
+    }));
+    assert_eq!(beside_qt.outcome(), api::Outcome::Refused, "{:?}", beside_qt.answer);
+    assert!(beside_qt.answer.reason.contains("quick terminal"), "{:?}", beside_qt.answer);
 
     // Invalid option combinations on pane.move.
     let bad_moves: &[(&str, request::PaneMove)] = &[

@@ -390,6 +390,9 @@ an id or a callsign:
 | `muster.canvas.open{...}` | Makes a canvas pane holding a document. | `kind`, `body`, `title`, `name`, `beside`, `side`, `ratio` |
 | `muster.canvas.write(pane, {...})` | Replaces a canvas's document whole. | `kind`, `body`, `title` |
 
+In `muster.pane.new`, `tab` is a tab's id, or a pane's id for wherever that pane is: its tab, or its
+window with `scope = "window"`. So `tab = ctx.pane.pane` opens one where the handler's own pane is.
+
 `muster.pane.new` and `muster.canvas.open` must name their `operation`. A plugin's code runs again
 at every reload, and an unnamed call would make a second pane each time; a named one returns the
 intent of the pane it already made. `command` is a list of words, which Muster quotes into the
