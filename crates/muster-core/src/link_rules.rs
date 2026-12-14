@@ -4,6 +4,7 @@ use std::path::PathBuf;
 use crate::open_url::{self, MAX_URL_BYTES};
 
 pub const MAX_RULES: usize = 64;
+pub const MAX_ACTION_ARGS_BYTES: usize = 64 * 1024;
 const MAX_PATTERN_BYTES: usize = 4096;
 const MAX_PREVIEW_CHARS: usize = 240;
 

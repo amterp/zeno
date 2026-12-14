@@ -2,10 +2,16 @@ use std::fs;
 use std::sync::Mutex;
 
 use muster::proto::{
-    Event, ExpandLinkPreview, ReadAppearance, ReloadConfig, Request, Response, Startup,
-    TerminalLinkRules, event, request::Payload, response,
+    AnswerPluginPrompt, Event, ExpandLinkPreview, OpenWindow, ReadAppearance, ReadCanvas,
+    ReadWindow, ReloadConfig, Request, Response, Startup, TerminalLinkClick, TerminalLinkRules,
+    event,
+    expand_link_preview::Capture,
+    request::Payload,
+    response,
+    terminal_link_click::{Match, Target},
 };
 use muster::testing::{assert_ok, fresh_session};
+use muster_harness::requests::{create, in_new_tab, make};
 use muster_harness::{Daemon, until};
 use prost::Message;
 
@@ -97,10 +103,177 @@ fn hover_expansion_preserves_raw_bytes_without_a_daemon() {
         template: "https://docs.example/$1".into(),
         url: true,
         text: Vec::new(),
-        captures: vec![muster::proto::expand_link_preview::Capture {
-            value: Some(vec![0xff, b'/', b' ']),
-        }],
+        captures: vec![Capture { value: Some(vec![0xff, b'/', b' ']) }],
     }));
     assert!(matches!(preview.payload, Some(response::Payload::TerminalLinkPreview(preview))
         if preview.text.as_deref() == Some("https://docs.example/%FF%2F%20")));
+}
+
+fn clicks(daemon: &str, pane: &str, text: &[u8], captures: &[Option<&[u8]>]) -> TerminalLinkClick {
+    TerminalLinkClick {
+        daemon_id: daemon.into(),
+        pane_id: pane.into(),
+        matched: Some(Match {
+            text: text.to_vec(),
+            captures: captures
+                .iter()
+                .map(|value| Capture { value: value.map(<[u8]>::to_vec) })
+                .collect(),
+        }),
+        target: None,
+    }
+}
+
+fn published_rule(pattern: &str) -> Option<muster::proto::TerminalLinkRule> {
+    let Some(response::Payload::Appearance(appearance)) =
+        answer(Payload::ReadAppearance(ReadAppearance {})).payload
+    else {
+        return None;
+    };
+    appearance.link_rules?.rules.into_iter().find(|rule| rule.pattern == pattern)
+}
+
+fn open_window(config: &std::path::Path) {
+    muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
+    assert_ok(&answer(Payload::Startup(Startup {
+        config_path: config.to_string_lossy().into_owned(),
+        ..Startup::default()
+    })));
+    assert_ok(&answer(Payload::OpenWindow(OpenWindow::default())));
+}
+
+#[test]
+fn clicking_config_and_workstation_links_opens_the_tracker_or_canvas() {
+    let _turn = fresh_session();
+    let daemon = Daemon::start_built();
+    make(&mut daemon.connect(), create("p1", in_new_tab("t1")));
+    let config = daemon.muster_config_with(
+        "[[links]]\npattern = 'PROJ-([0-9]+)'\nurl = 'https://tracker.example/issues/$0'\n",
+    );
+    fs::write(
+        daemon.root().join("init.lua"),
+        r##"
+muster.action("card", {title = "Open card", pane = "required", interactive = true}, function(ctx)
+  assert(ctx.caller == "link" and ctx.interactive)
+  assert(ctx.pane.pane == "p1" and ctx.daemon == "local")
+  assert(ctx.args.match == "a_3GezEa0TR")
+  assert(ctx.args.captures[1] == nil and ctx.args.captures[2] == "")
+  assert(ctx.args.captures[3] == string.char(255))
+  local heading = ui.pick{title = "Open card?", options = {"Open"}}
+  if heading ~= "Open" then return {exit = 1} end
+  local canvas = muster.canvas.open{kind = "markdown", body = "# Card report",
+    beside = ctx.pane, operation = "open-card", await = true}
+  assert(canvas.outcome == "done")
+  return {text = canvas.pane}
+end)
+muster.link_rule{id = "cards", pattern = "a_[A-Za-z0-9]{9}", action = "card"}
+"##,
+    )
+    .unwrap();
+    open_window(&config);
+    until(
+        "the installed action link to be published",
+        || published_rule("a_[A-Za-z0-9]{9}").is_some(),
+        || "the workstation link rule is missing".into(),
+    );
+
+    let mut tracker = clicks("local", "p1", b"PROJ-1234", &[Some(b"1234")]);
+    tracker.target = published_rule("PROJ-([0-9]+)").unwrap().url.map(Target::UrlTemplate);
+    let click = |asked| answer(Payload::TerminalLinkClick(asked)).payload;
+    assert!(matches!(click(tracker.clone()), Some(response::Payload::TerminalLinkUrl(url))
+        if url.url.as_deref() == Some("https://tracker.example/issues/PROJ-1234")));
+
+    let mut long = tracker.clone();
+    long.matched.as_mut().unwrap().text = vec![b'a'; 500];
+    let expected = format!("https://tracker.example/issues/{}", "a".repeat(500));
+    assert!(matches!(click(long), Some(response::Payload::TerminalLinkUrl(url))
+        if url.url.as_deref() == Some(expected.as_str())));
+    let mut raw = clicks("local", "p1", b"../escape", &[Some(b"../escape")]);
+    raw.target = Some(Target::UrlTemplate("https://tracker.example/${1:raw}".into()));
+    assert!(matches!(click(raw), Some(response::Payload::TerminalLinkUrl(url))
+        if url.url.is_none()));
+
+    let mut card = clicks("local", "p1", b"a_3GezEa0TR", &[None, Some(b""), Some(b"\xff")]);
+    card.target = published_rule("a_[A-Za-z0-9]{9}").unwrap().action.map(Target::Action);
+    let base = fs::read_to_string(&config).unwrap();
+    fs::write(&config, format!("open_urls = \"deny\"\n{base}")).unwrap();
+    assert_ok(&answer(Payload::ReloadConfig(ReloadConfig {})));
+    assert!(matches!(click(tracker), Some(response::Payload::Failure(failure))
+        if failure.reason.contains("open_urls is set to deny")));
+
+    let program = Request::new(Payload::TerminalLinkClick(card.clone()));
+    let replied = muster::dispatch_from_socket(&program.encode_to_vec());
+    assert!(matches!(Response::decode(replied.as_slice()).unwrap().payload,
+        Some(response::Payload::Failure(failure)) if failure.reason.contains("in the window itself")));
+    let mut oversized = card.clone();
+    oversized.matched.as_mut().unwrap().text = vec![b'a'; 64 * 1024];
+    assert!(matches!(click(oversized), Some(response::Payload::Failure(failure))
+        if failure.reason.contains("exceed 64 KiB")));
+    let mut core = card.clone();
+    core.target = Some(Target::Action("core.split_down".into()));
+    assert!(matches!(click(core), Some(response::Payload::Failure(failure))
+        if failure.reason.contains("run plugin actions only")));
+
+    let prompt = click(card);
+    let Some(response::Payload::PluginPrompt(prompt)) = prompt else {
+        panic!("expected a prompt from the workstation action, got {prompt:?}");
+    };
+    assert_eq!(prompt.daemon_id, "local");
+    assert_eq!(prompt.title, "Open card?");
+    let opened = answer(Payload::AnswerPluginPrompt(AnswerPluginPrompt {
+        daemon_id: prompt.daemon_id,
+        id: prompt.id,
+        answer: Some("Open".into()),
+        ..AnswerPluginPrompt::default()
+    }));
+    let Some(response::Payload::Ok(canvas)) = opened.payload else {
+        panic!("the handler did not open a canvas: {opened:?}");
+    };
+    let read =
+        answer(Payload::ReadCanvas(ReadCanvas { pane_id: canvas.note, daemon_id: "local".into() }));
+    assert!(matches!(read.payload, Some(response::Payload::CanvasRead(found))
+        if found.document.as_ref().is_some_and(|document| document.body == b"# Card report")));
+}
+
+#[test]
+fn a_click_on_another_daemon_runs_the_workstations_handler() {
+    let _turn = fresh_session();
+    let laptop = Daemon::start_built();
+    let devenv = Daemon::start_built();
+    make(&mut laptop.connect(), create("p1", in_new_tab("t1")));
+    make(&mut devenv.connect(), create("p9", in_new_tab("t9")));
+    let config = laptop.muster_config_naming("laptop", &[("devenv", &devenv)]);
+    fs::write(
+        laptop.root().join("init.lua"),
+        r#"
+muster.action("where", {title = "Which terminal?"}, function(ctx)
+  local home = muster.pane("p1")
+  assert(home and home.owned)
+  return ctx.caller .. " " .. ctx.daemon .. " " .. ctx.pane.pane
+end)
+muster.link_rule{id = "where", pattern = "WHERE", action = "where"}
+"#,
+    )
+    .unwrap();
+    open_window(&config);
+    until(
+        "the workstation action to be published",
+        || published_rule("WHERE").is_some(),
+        || "the workstation link rule is missing".into(),
+    );
+    until(
+        "the other daemon's pane to be in the window",
+        || {
+            matches!(answer(Payload::ReadWindow(ReadWindow::default())).payload,
+            Some(response::Payload::Window(window)) if window.panes.iter().any(|pane| pane.pane_id == "p9"))
+        },
+        || "the pane p9 did not reach the window".into(),
+    );
+    let mut click = clicks("devenv", "p9", b"WHERE", &[]);
+    click.target = published_rule("WHERE").unwrap().action.map(Target::Action);
+    let answered = answer(Payload::TerminalLinkClick(click));
+    assert!(
+        matches!(&answered.payload, Some(response::Payload::Ok(ok)) if ok.note == "link devenv p9"),
+        "{answered:?}"
+    );
 }

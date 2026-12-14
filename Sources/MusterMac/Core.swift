@@ -1495,7 +1495,7 @@ public enum Core {
   }
 
   @MainActor private static var activeLinkRules: [Muster_TerminalLinkRule] = []
-  @MainActor private static var linkRulesRevision: UInt64 = 0
+  @MainActor private(set) static var linkRulesRevision: UInt64 = 0
 
   @MainActor
   public static func startRenderer(appearance: Appearance, configPath: String) throws -> Renderer {
@@ -1516,7 +1516,8 @@ public enum Core {
     let proposed = proposedLinkRules(appearance.linkRules)
     let applied = renderer.apply(
       appearance: rendererAppearance(appearance.pane, rules: proposed ?? activeLinkRules),
-      keepingLinkRulesOnFailure: proposed != nil)
+      keepingLinkRulesOnFailure: proposed != nil,
+      linkRuleTargetsChanged: proposed.map { $0 != activeLinkRules } ?? false)
     if let proposed, applied || renderer.linkRegistrationProblem != nil {
       finishLinkRegistration(proposed, problem: renderer.linkRegistrationProblem)
     }
@@ -1575,17 +1576,69 @@ public enum Core {
     expand.template = useURL ? rule.url : rule.preview
     expand.url = useURL
     expand.text = match.textBytes
-    expand.captures = match.captureBytes.prefix(9).map { bytes in
-      var capture = Muster_ExpandLinkPreview.Capture()
-      if let bytes { capture.value = bytes }
-      return capture
-    }
+    expand.captures = linkCaptures(match.captureBytes.prefix(9))
     var request = Muster_Request()
     request.expandLinkPreview = expand
     guard case .terminalLinkPreview(let preview) = send(request), preview.hasText else {
       return nil
     }
     return preview.text
+  }
+
+  private static func linkCaptures(_ captures: some Sequence<Data?>)
+    -> [Muster_ExpandLinkPreview.Capture]
+  {
+    captures.map { bytes in
+      var capture = Muster_ExpandLinkPreview.Capture()
+      if let bytes { capture.value = bytes }
+      return capture
+    }
+  }
+
+  @MainActor
+  static func terminalLinkClick(_ matched: CustomLinkMatch, in pane: PaneKey, window: String)
+    -> Muster_Request?
+  {
+    guard activeLinkRules.indices.contains(matched.ruleIndex) else { return nil }
+    let rule = activeLinkRules[matched.ruleIndex]
+    var click = Muster_TerminalLinkClick()
+    click.daemonID = pane.daemon
+    click.paneID = pane.pane
+    click.matched.text = matched.textBytes
+    if rule.hasURL {
+      click.urlTemplate = rule.url
+      click.matched.captures = linkCaptures(matched.captureBytes.prefix(9))
+    } else if rule.hasAction {
+      click.action = rule.action
+      click.matched.captures = linkCaptures(matched.captureBytes)
+    } else {
+      return nil
+    }
+    var request = Muster_Request()
+    request.window = window
+    request.terminalLinkClick = click
+    return request
+  }
+
+  static func expandTerminalLink(_ request: Muster_Request) -> Result<
+    OpenedLink?, PaneActionFailure
+  > {
+    switch send(request) {
+    case .terminalLinkURL(let opened) where opened.hasURL:
+      return .success(OpenedLink(kind: .hyperlink, url: opened.url))
+    case .failure(let failure):
+      return .failure(PaneActionFailure(failure.reason))
+    default:
+      return .success(nil)
+    }
+  }
+
+  @MainActor
+  static func runTerminalLinkAction(
+    _ request: Muster_Request,
+    then: @escaping @MainActor @Sendable (PluginActionStep) -> Void
+  ) {
+    sendLater(request) { then(PluginActionStep($0)) }
   }
 
   /// The colours no renderer paints: the line between two regions, the ring saying which pane
@@ -2906,6 +2959,7 @@ public enum Core {
     case .readBindings: return "read_bindings"
     case .readAppearance: return "read_appearance"
     case .expandLinkPreview: return "expand_link_preview"
+    case .terminalLinkClick: return "terminal_link_click"
     case .reportLinkRules: return "report_link_rules"
     case .readWindow: return "read_window"
     case .readPane: return "read_pane"

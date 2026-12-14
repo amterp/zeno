@@ -479,6 +479,7 @@ pub(super) fn run_action(
             pane,
             caller_pane,
             tab: None,
+            link: None,
             caller: who,
             interactive,
             connection: None,

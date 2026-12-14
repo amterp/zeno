@@ -155,6 +155,7 @@ message Request {
     ExpandLinkPreview expand_link_preview = 250;
     ReportLinkRules report_link_rules = 251;
     ReportCanvasScriptErrors report_canvas_script_errors = 240;
+    TerminalLinkClick terminal_link_click = 270;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -1247,6 +1248,24 @@ message ExpandLinkPreview {
 
 message TerminalLinkPreview {
   optional string text = 1;
+}
+
+message TerminalLinkClick {
+  message Match {
+    bytes text = 1;
+    repeated ExpandLinkPreview.Capture captures = 2;
+  }
+  string daemon_id = 1;
+  string pane_id = 2;
+  Match matched = 3;
+  oneof target {
+    string url_template = 4;
+    string action = 5;
+  }
+}
+
+message TerminalLinkUrl {
+  optional string url = 1;
 }
 
 message ReportLinkRules {
@@ -2783,6 +2802,7 @@ message Response {
     CanvasBridgePosted canvas_bridge_posted = 100;
     CanvasForwarding canvas_forwarding = 115;
     TerminalLinkPreview terminal_link_preview = 135;
+    TerminalLinkUrl terminal_link_url = 145;
   }
 
   // What a find and a viewport read answered, which the renderer now answers for itself.

@@ -17,7 +17,7 @@ use muster_core::intent::{
     ActionCaller, BackendChannel, BackendIntent, CanvasPosted, CompactionGuards, Directory,
     ExpectedSession, Grid, InTree, LuaRan, LuaScript, LuaWatch, LuaWatched, MoveDestination,
     NewPane, NewPaneBody, Outcome, PanePlacement, PluginActionOutcome, PluginActionStep,
-    PluginAnswer, PluginAsks, PluginPrompt, Refusal, Reopened, Restarted, Side,
+    PluginAnswer, PluginAsks, PluginLinkClick, PluginPrompt, Refusal, Reopened, Restarted, Side,
 };
 use muster_core::mirror::Mirror;
 use muster_core::mirror::backend::{PaneId, TabId};
@@ -868,6 +868,30 @@ impl BackendChannel for DaemonBackend {
             caller: caller.into(),
             caller_pane: caller_pane.map(ToString::to_string),
             tab: tab.map(Into::into),
+            link: None,
+        }))
+    }
+
+    fn run_plugin_link(
+        &self,
+        action: &str,
+        click: PluginLinkClick,
+    ) -> Result<PluginActionStep, Refusal> {
+        use proto::plugin_link_click::{Match, r#match::Capture};
+
+        self.speaks_since(proto::version::PLUGIN_LINK_RULES, "run an action for a link")?;
+        self.step_plugin_action(session_request::Request::RunPluginAction(proto::RunPluginAction {
+            action: action.to_string(),
+            caller: proto::PluginCaller::Link.into(),
+            link: Some(proto::PluginLinkClick {
+                pane: click.pane.to_string(),
+                daemon: click.daemon.to_string(),
+                matched: Some(Match {
+                    text: click.text,
+                    captures: click.captures.into_iter().map(|value| Capture { value }).collect(),
+                }),
+            }),
+            ..proto::RunPluginAction::default()
         }))
     }
 

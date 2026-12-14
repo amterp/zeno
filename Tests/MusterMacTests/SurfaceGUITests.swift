@@ -563,6 +563,7 @@ extension SurfaceGUITests {
   @Test("shows the accepted custom link preview in the pane")
   func customLinkHoverPreview() async throws {
     let renderer = try sharedRenderer()
+    let revision = Core.linkRulesRevision
     func apply(_ revision: UInt64, _ rules: [Muster_TerminalLinkRule], background: String? = nil) {
       var candidate = Muster_TerminalLinkRules()
       candidate.revision = revision
@@ -577,8 +578,8 @@ extension SurfaceGUITests {
     rule.label = "[[links]] rule 1"
     rule.url = "https://docs.example/$0"
     rule.preview = "Open issue $1"
-    apply(1, [rule])
-    defer { apply(3, []) }
+    apply(revision + 1, [rule])
+    defer { apply(revision + 3, []) }
 
     let frame = NSRect(x: 0, y: 0, width: 400, height: 300)
     let view = SurfaceView(frame: frame)
@@ -611,7 +612,7 @@ extension SurfaceGUITests {
     bad.label = "[[links]] rule 2"
     bad.pattern = "("
     rule.preview = "Unaccepted preview"
-    apply(2, [rule, bad], background: "#123456")
+    apply(revision + 2, [rule, bad], background: "#123456")
     #expect(renderer.linkRegistrationProblem?.contains("[[links]] rule 2") == true)
     #expect(renderer.terminalColors()?.background == "#123456")
     surface.mouseMoved(to: blank, modifiers: .command)
@@ -620,6 +621,123 @@ extension SurfaceGUITests {
     try await answered("the accepted preview after a refused edit") {
       chrome.shownLink == "Open issue 42"
     }
+  }
+
+  @MainActor
+  @Test("custom clicks use the clicked pane and discard replaced rules", .ownsTheSeam)
+  func customLinkClick() async throws {
+    let renderer = try sharedRenderer()
+    let revision = Core.linkRulesRevision
+    let recording = seam(
+      RecordingDispatcher { request in
+        switch request.payload {
+        case .expandLinkPreview(let preview):
+          var shown = Muster_TerminalLinkPreview()
+          shown.text = preview.template
+          return .terminalLinkPreview(shown)
+        case .terminalLinkClick(let click):
+          var opened = Muster_TerminalLinkUrl()
+          opened.url = click.urlTemplate
+          return .terminalLinkURL(opened)
+        case .openPaneLink:
+          var opening = Muster_PaneLinkOpening()
+          opening.forwarding = true
+          return .paneLinkOpening(opening)
+        default:
+          return nil
+        }
+      })
+    let pane = PaneKey(daemon: "devenv", pane: "clicked-pane")
+    let shell = MusterWindow(renderer: renderer, executable: "/unused")
+    shell.name = "window-clicked"
+    shell.openExternalURL = { _ in
+      Issue.record("the browser must wait for the SSH forward")
+      return false
+    }
+    defer {
+      Windows.remove(shell)
+      shell.window.delegate = nil
+      shell.window.close()
+    }
+
+    func apply(_ revision: UInt64, _ url: String?) {
+      var candidate = Muster_TerminalLinkRules()
+      candidate.revision = revision
+      if let url {
+        var rule = Muster_TerminalLinkRule()
+        rule.pattern = "REF-([0-9]+)"
+        rule.url = url
+        candidate.rules = [rule]
+      }
+      Core.applyTerminalAppearance(
+        Core.Appearance(pane: Appearance(), chrome: .none, linkRules: candidate), to: renderer)
+    }
+    let first = "http://localhost:3000/first"
+    let second = "http://localhost:3000/second"
+    apply(revision + 1, first)
+    defer { apply(revision + 3, nil) }
+
+    let frame = NSRect(x: 0, y: 0, width: 400, height: 300)
+    let view = SurfaceView(frame: frame)
+    let chrome = PaneChrome(frame: frame, content: view)
+    let surface = try renderer.makeSurface(
+      in: view, command: "/bin/sh -c 'printf \"\\033[H\\033[2JREF-42\"; sleep 10'")
+    view.attach(surface, typeable: false)
+    surface.setSize(width: 800, height: 600)
+    view.onCustomLinkClick = { matched in
+      guard let request = Core.terminalLinkClick(matched, in: pane, window: shell.name)
+      else { return }
+      shell.openTerminalLink(request, onThisMachine: false, pane: pane)
+    }
+    func point(_ cell: Double) -> NSPoint? {
+      let scale = NSScreen.main?.backingScaleFactor ?? 2
+      return surface.cellPixelSize.map {
+        NSPoint(
+          x: surface.padding + cell * Double($0.width) / scale,
+          y: surface.padding + 0.5 * Double($0.height) / scale)
+      }
+    }
+    func button(pressed: Bool, at point: NSPoint) {
+      surface.mouseButton(0, pressed: pressed, modifiers: .command, at: point)
+    }
+    func forwardRequests() -> [Muster_Request] {
+      recording.requests.filter { if case .openPaneLink = $0.payload { true } else { false } }
+    }
+
+    try await answered("the issue to reach the real surface") {
+      guard let issue = point(2.5), case .custom? = surface.linkMatch(at: issue) else {
+        return false
+      }
+      return true
+    }
+    let issue = try #require(point(2.5))
+    let blank = try #require(point(12.5))
+    surface.mouseMoved(to: issue, modifiers: .command)
+    try await answered("the old target to be previewed") { chrome.shownLink == first }
+    button(pressed: true, at: issue)
+    button(pressed: false, at: issue)
+    apply(revision + 2, second)
+    button(pressed: true, at: issue)
+    try await answered("the press to refresh the hover with the replacement target") {
+      chrome.shownLink == second
+    }
+    button(pressed: false, at: issue)
+    surface.mouseMoved(to: blank, modifiers: .command)
+    try await answered("the pointer to leave the link") { chrome.shownLink == nil }
+    surface.mouseMoved(to: issue, modifiers: .command)
+    try await answered("the replacement target to be previewed") { chrome.shownLink == second }
+    #expect(forwardRequests().isEmpty)
+
+    button(pressed: true, at: issue)
+    button(pressed: false, at: issue)
+    try await answered("the clicked target to reach SSH forwarding") {
+      forwardRequests().count == 1
+    }
+    let forwarded = try #require(forwardRequests().first)
+    #expect(forwarded.window == "window-clicked")
+    #expect(forwarded.openPaneLink.url == second)
+    #expect(forwarded.openPaneLink.daemonID == pane.daemon)
+    #expect(forwarded.openPaneLink.paneID == pane.pane)
   }
 }
 

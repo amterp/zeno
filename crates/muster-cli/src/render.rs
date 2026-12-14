@@ -569,6 +569,7 @@ pub(crate) fn named(payload: &response::Payload) -> &'static str {
         response::Payload::Bindings(_) => "a list of key bindings",
         response::Payload::Appearance(_) => "an appearance",
         response::Payload::TerminalLinkPreview(_) => "a terminal link preview",
+        response::Payload::TerminalLinkUrl(_) => "the terminal link's expanded URL",
         response::Payload::Window(_) => "a window",
         response::Payload::Made(_) => "a pane",
         response::Payload::WindowFrame(_) => "a window frame",

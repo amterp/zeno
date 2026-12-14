@@ -2265,6 +2265,7 @@ fn an_action_carried_to_another_machine_keeps_who_called_it() {
             caller: proto::PluginCaller::Omni.into(),
             caller_pane: Some("owned".to_string()),
             tab: None,
+            link: None,
         };
         let asked = expect(
             &mut control,
@@ -2299,6 +2300,7 @@ fn run_for_canvas(
         caller: proto::PluginCaller::Canvas.into(),
         caller_pane: canvas.map(str::to_string),
         tab: None,
+        link: None,
     })
 }
 
@@ -2538,6 +2540,7 @@ fn run_from_omni(control: &mut Control, action: &str) -> proto::answer::Detail {
         caller: proto::PluginCaller::Omni.into(),
         caller_pane: None,
         tab: None,
+        link: None,
     };
     let asked = expect(
         control,

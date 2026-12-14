@@ -2529,6 +2529,21 @@ message RunPluginAction {
   optional string caller_pane = 44;
   // Since 1.23. The tab and daemon named by the window's menu.
   PluginActionTab tab = 45;
+  // Since 1.23. Link actions run here, even when the terminal belongs to a peer.
+  PluginLinkClick link = 46;
+}
+
+message PluginLinkClick {
+  message Match {
+    message Capture {
+      optional bytes value = 1;
+    }
+    bytes text = 1;
+    repeated Capture captures = 2;
+  }
+  string pane = 1;
+  string daemon = 2;
+  Match matched = 3;
 }
 
 // Since 1.23.
@@ -2548,6 +2563,7 @@ enum PluginCaller {
   // Since 1.23. A canvas's page, through `window.muster`; `caller_pane` is the canvas. It runs
   // plugin actions only, is never carried to another machine, and may ask the person.
   PLUGIN_CALLER_CANVAS = 45;
+  PLUGIN_CALLER_LINK = 46;
 }
 
 message PluginActions {

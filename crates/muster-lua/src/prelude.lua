@@ -276,6 +276,9 @@ local function with_pane(handler, what)
     if ctx.pane ~= nil then
       local named = ctx.pane
       ctx.pane = pane(named)
+      if ctx.pane == nil and ctx.caller == "link" then
+        ctx.pane = pane_from({pane = named})
+      end
       if ctx.pane == nil then error_("there is no pane `" .. named .. "`", 0) end
     end
     -- The caller's pane may be gone, or on a machine this one does not see: then it has none.

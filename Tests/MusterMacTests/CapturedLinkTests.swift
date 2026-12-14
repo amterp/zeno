@@ -1,10 +1,10 @@
 import AppKit
-import MusterRenderer
 import Testing
 
 @testable import MusterMac
+@testable import MusterRenderer
 
-@Suite("web links while the program has the mouse", .ownsTheSeam)
+@Suite("terminal links while the program has the mouse", .ownsTheSeam)
 @MainActor
 struct CapturedLinkTests {
   private let link = OpenedLink(kind: .hyperlink, url: "https://example.com/muster")
@@ -140,5 +140,35 @@ struct CapturedLinkTests {
     view.mouseDown(with: event(.leftMouseDown))
     view.mouseUp(with: event(.leftMouseUp))
     #expect(surface.buttons.count == 2)
+  }
+
+  @Test("custom links take the cmd-click once the current rule is shown")
+  func customLinkClickRequiresTheCurrentRule() {
+    let (view, surface) = pane()
+    let matched = CustomLinkMatch(
+      ruleIndex: 0, textBytes: Data("REF-42".utf8), captureBytes: [Data("42".utf8)])
+    surface.customLinkAtPoint = { _ in matched }
+    var clicked: [CustomLinkMatch] = []
+    var reports: [Core.Pointer] = []
+    view.onCustomLinkClick = { clicked.append($0) }
+    view.onPointer = { reports.append($0) }
+    view.mouseMoved(with: event(.mouseMoved))
+    #expect(view.cursor == .pointingHand)
+
+    surface.linkRuleRevision += 1
+    surface.onCustomLinkHover?(nil)
+    #expect(view.cursor == .iBeam)
+    view.mouseDown(with: event(.leftMouseDown))
+    view.mouseUp(with: event(.leftMouseUp))
+    #expect(clicked.isEmpty)
+
+    view.mouseDown(with: event(.leftMouseDown))
+    view.mouseUp(with: event(.leftMouseUp))
+    #expect(clicked == [matched])
+    #expect(reports.count == 1)
+    if case .mouse(let moved)? = reports.first {
+      #expect(moved.action == .motion)
+    }
+    #expect(surface.buttons.isEmpty)
   }
 }

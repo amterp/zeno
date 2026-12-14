@@ -183,6 +183,9 @@ fn handle(mut request: Request, origin: Origin) -> Response {
              with `muster canvas read --json`",
         );
     }
+    if origin == Origin::Socket && matches!(payload, request::Payload::TerminalLinkClick(_)) {
+        return Response::failure("terminal link rules are clicked in the window itself");
+    }
     // `open_urls` is about programs asking, as it is for `muster open`: it refuses a URL canvas
     // asked for over the command socket and nothing the window sends itself.
     if origin == Origin::Socket && !session::open_urls_allowed() && asks_for_url_canvas(&payload) {
@@ -458,6 +461,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
                 preview,
             ))),
         },
+        request::Payload::TerminalLinkClick(click) => terminal_link_click(window, click),
         request::Payload::ReportLinkRules(report) => {
             session::link_rules::report(&report.problem);
             Response::ok()
@@ -4337,6 +4341,34 @@ fn canvas_bridge_call(call: proto::CanvasBridgeCall) -> Response {
             }
         }
         None => Response::failure("a canvas page's call is a post or an action"),
+    }
+}
+
+fn terminal_link_click(window: WindowId, click: proto::TerminalLinkClick) -> Response {
+    use proto::terminal_link_click::Target;
+    use session::link_rules;
+
+    let clicked = match link_rules::clicked_terminal(window, &click.daemon_id, &click.pane_id) {
+        Ok(key) => key,
+        Err(reason) => return Response::failure(reason),
+    };
+    let Some(matched) = click.matched else {
+        return Response::failure("a terminal link click needs its match");
+    };
+    match click.target {
+        Some(Target::UrlTemplate(template)) => match link_rules::expand_click(template, &matched) {
+            Ok(url) => Response {
+                payload: Some(response::Payload::TerminalLinkUrl(proto::TerminalLinkUrl { url })),
+            },
+            Err(reason) => Response::failure(reason),
+        },
+        Some(Target::Action(action)) => match link_rules::run_action(clicked, &action, matched) {
+            Ok((daemon, step)) => {
+                plugin_action_stepped(&daemon, step).unwrap_or_else(Response::failure)
+            }
+            Err(refusal) => plugin_action_refused(refusal),
+        },
+        None => Response::failure("a terminal link click needs a URL template or plugin action"),
     }
 }
 

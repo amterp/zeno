@@ -1522,6 +1522,24 @@ The core expands `preview`, or `url` when there is no preview. An action rule wi
 has no banner text. The pane draws bounded plain text at the bottom left. The hover path makes
 no daemon request.
 
+Cmd-click expands the full URL and applies the terminal hyperlink policy, including SSH loopback
+forwarding through the clicked pane. `open_urls` can block a custom URL click. The window says so
+when it does. If expansion fails because of its size limit or an invalid raw capture, the click
+has no effect because there is no safe destination. A rule list replacement invalidates a click
+based on the previous hover.
+
+An action rule runs the registered handler on the workstation daemon. The handler sees
+`ctx.caller == "link"`, the clicked terminal as `ctx.pane`, and that terminal's daemon ID as
+`ctx.daemon`, including for terminals on SSH machines. If the workstation has yet to receive the
+pane's record, `ctx.pane.pane` still gives its ID. The handler may ask the person over the window
+they clicked. Its arguments come from the click, with `ctx.args.match` holding the whole match and
+`ctx.args.captures` indexed from 1. A capture group that did not match reads as `nil`. A group
+that matched an empty string reads as `""`. The encoded arguments are limited to 64 KiB.
+
+The match and captures are untrusted terminal bytes. Validate them before using them in paths
+or markup. Pass validated values as individual arguments in `muster.exec`'s argv array. Keep
+terminal text out of shell strings.
+
 ## 6. The API for programs
 
 ### 6.1 Requests

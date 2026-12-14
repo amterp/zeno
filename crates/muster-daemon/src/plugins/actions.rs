@@ -1,10 +1,15 @@
 //! Action calls from the control protocol and the public API.
 
 use muster_api as api;
+use muster_core::composition::DaemonId;
+use muster_core::intent::PluginLinkClick;
+use muster_core::link_rules::MAX_ACTION_ARGS_BYTES;
+use muster_core::mirror::backend::PaneId;
 use muster_core::plugin_action::ActionTab;
 use muster_daemon_proto as proto;
 use muster_lua::command::{ActionSpec, PaneUse, Param};
 use muster_lua::runtime::{Call, Caller, Outcome};
+use prost::Message;
 
 use super::Asked;
 use crate::api::Cause;
@@ -21,6 +26,7 @@ pub(crate) struct Invocation {
     pub(crate) pane: Option<String>,
     pub(crate) caller_pane: Option<String>,
     pub(crate) tab: Option<ActionTab>,
+    pub(crate) link: Option<Box<proto::PluginLinkClick>>,
     pub(crate) caller: Caller,
     /// A person at a window asked, so the handler may ask them.
     pub(crate) interactive: bool,
@@ -39,6 +45,7 @@ impl From<proto::RunPluginAction> for Invocation {
             pane: asked.pane,
             caller_pane: asked.caller_pane,
             tab: asked.tab.map(Into::into),
+            link: asked.link.map(Box::new),
             caller,
             interactive: person_at_window(caller),
             cause: None,
@@ -55,6 +62,7 @@ pub(crate) fn caller(said: proto::PluginCaller) -> Caller {
         proto::PluginCaller::Api => Caller::Api,
         proto::PluginCaller::Plugin => Caller::Plugin,
         proto::PluginCaller::Canvas => Caller::Canvas,
+        proto::PluginCaller::Link => Caller::Link,
         proto::PluginCaller::Cli | proto::PluginCaller::Unspecified => Caller::Cli,
     }
 }
@@ -67,13 +75,14 @@ pub(crate) fn said(caller: Caller) -> proto::PluginCaller {
         Caller::Api => proto::PluginCaller::Api,
         Caller::Plugin => proto::PluginCaller::Plugin,
         Caller::Canvas => proto::PluginCaller::Canvas,
+        Caller::Link => proto::PluginCaller::Link,
     }
 }
 
 /// Whether a person at a window is there to answer for `caller`: the omni bar, a key, or a
 /// canvas, whose page only runs while a window draws it.
 pub(crate) fn person_at_window(caller: Caller) -> bool {
-    matches!(caller, Caller::Omni | Caller::Key | Caller::Canvas)
+    matches!(caller, Caller::Omni | Caller::Key | Caller::Canvas | Caller::Link)
 }
 
 /// Why a canvas's page may not make this call, if it may not. The page chose the action, its
@@ -117,6 +126,43 @@ fn refused_for_a_canvas(shared: &Shared, asked: &Invocation) -> Option<Reply> {
 }
 
 impl Invocation {
+    fn link_click(&self) -> Result<Option<PluginLinkClick>, Reply> {
+        if self.caller != Caller::Link {
+            return if self.link.is_some() {
+                Err(Reply::refused("link input needs a link caller"))
+            } else {
+                Ok(None)
+            };
+        }
+        if self.action.starts_with("core.") {
+            return Err(Reply::refused("terminal link rules run plugin actions only"));
+        }
+        if self.pane.is_some()
+            || self.caller_pane.is_some()
+            || self.tab.is_some()
+            || !self.args_json.is_empty()
+        {
+            return Err(Reply::refused("a link supplies its clicked pane and match as input"));
+        }
+        let Some(link) =
+            self.link.as_ref().filter(|link| !link.pane.is_empty() && !link.daemon.is_empty())
+        else {
+            return Err(Reply::refused("a link action needs the clicked pane and its daemon"));
+        };
+        let Some(matched) = &link.matched else {
+            return Err(Reply::refused("a link action needs its terminal match"));
+        };
+        if matched.encoded_len() > MAX_ACTION_ARGS_BYTES {
+            return Err(Reply::refused("a link action's arguments exceed 64 KiB"));
+        }
+        Ok(Some(PluginLinkClick {
+            pane: PaneId::new(&link.pane),
+            daemon: DaemonId::new(&link.daemon),
+            text: matched.text.clone(),
+            captures: matched.captures.iter().map(|capture| capture.value.clone()).collect(),
+        }))
+    }
+
     pub(crate) fn call(&self) -> Result<Call, Reply> {
         if self.action.is_empty() || self.action.len() > 128 {
             return Err(Reply::refused("an action name must be 1 to 128 bytes"));
@@ -125,6 +171,7 @@ impl Invocation {
             return Err(Reply::refused("action arguments exceed 1 MiB"));
         }
         let mut call = Call::from(self.caller);
+        call.link = self.link_click()?;
         if !self.args_json.is_empty() {
             call.args = serde_json::from_str(&self.args_json).map_err(|error| {
                 Reply::refused(format!("action arguments need a JSON object: {error}"))
@@ -152,7 +199,10 @@ pub(crate) fn control(shared: &Shared, mut asked: Invocation) -> Reply {
             return Reply::not_there(format!("no tab {} on this daemon", tab.id));
         }
     }
-    if let Some(pane) = &asked.pane {
+    // The pane in a link is context for the workstation handler, even if a peer runs it.
+    if let Some(pane) = &asked.pane
+        && asked.caller != Caller::Link
+    {
         // A pane another machine runs is carried there, even where this daemon can name it.
         let name = {
             let session = shared.lock();

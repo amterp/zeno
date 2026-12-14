@@ -213,7 +213,7 @@ macro_rules! answers {
 }
 
 answers! {
-    ActionSource { Chord, Menu, OmniBar, Plugin, Api, CanvasBridge }
+    ActionSource { Chord, Menu, OmniBar, Plugin, Api, CanvasBridge, Link }
     Outcome { Ok, Refused }
     PaneKind { Terminal, Canvas, Conversation }
     /// Who ran a command, as far as its own environment says.

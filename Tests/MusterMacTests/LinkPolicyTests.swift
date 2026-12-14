@@ -10,6 +10,24 @@ import Testing
 
 @Suite("a cmd-clicked link")
 struct LinkPolicyTests {
+  @Test("custom URLs arrive at link policy as hyperlinks", .ownsTheSeam)
+  @MainActor
+  func customURLsAreHyperlinks() throws {
+    seam(
+      RecordingDispatcher { request in
+        guard case .terminalLinkClick(let click) = request.payload else { return nil }
+        var opened = Muster_TerminalLinkUrl()
+        opened.url = click.urlTemplate
+        return .terminalLinkURL(opened)
+      })
+    var request = Muster_Request()
+    request.terminalLinkClick.urlTemplate = "https://tracker.example/issues/PROJ-1234"
+    let expanded = try Core.expandTerminalLink(request).get()
+    let link = try #require(expanded)
+    #expect(link.kind == .hyperlink)
+    #expect(LinkPolicy.decide(link, onThisMachine: false) == .open(URL(string: link.url)!))
+  }
+
   @Test("captured web links recognize the scheme without changing case rules")
   func webSchemes() {
     for scheme in ["http", "https", "HTTP", "HTTPS"] {

@@ -208,9 +208,8 @@ struct Worker {
     /// Set once the daemon has finished bringing back its saved panes, which it never starts
     /// again.
     restored: bool,
-    /// The questions handlers are suspended on, each with the control connection it was shown
-    /// to.
-    prompts: HashMap<u64, u64>,
+    /// The questions handlers are suspended on, with the connection showing each and its use.
+    prompts: HashMap<u64, (u64, Option<Used>)>,
     /// The questions to end once handlers may run again.
     abandoned_while_quiesced: Vec<u64>,
     /// Who asked for each run whose handler waits on an intent, answered once the run goes on.
@@ -1013,7 +1012,7 @@ impl Worker {
                 }
             }
             (Ran::Asks(prompt), Some(connection)) => {
-                self.prompts.insert(prompt.id, connection);
+                self.prompts.insert(prompt.id, (connection, asker.used.take()));
                 proto::answer::Detail::PluginPrompt(super::actions::prompt(prompt))
             }
             (Ran::Asks(prompt), None) => {
@@ -1057,7 +1056,7 @@ impl Worker {
         reply: &Sender<Reply>,
         waits_exec: Arc<AtomicBool>,
     ) -> Option<Reply> {
-        if self.prompts.get(&id) != Some(&connection) {
+        if self.prompts.get(&id).is_none_or(|(over, _)| *over != connection) {
             return Some(Reply::refused(
                 "that question is not open on this connection: it was answered, or its plugin \
                  was reloaded",
@@ -1071,7 +1070,7 @@ impl Worker {
                  answer. Run its action again in a moment.",
             ));
         }
-        self.prompts.remove(&id);
+        let used = self.prompts.remove(&id).and_then(|(_, used)| used);
         let ran = if window_closed {
             muster_lua::runtime::Ran::Done(self.runtime.abandon_prompt(id))
         } else {
@@ -1084,7 +1083,7 @@ impl Worker {
                 waits_exec,
                 connection: Some(connection),
                 ran: Asking::Action,
-                used: None,
+                used,
             },
         )
     }
@@ -1386,7 +1385,7 @@ impl Worker {
         let shown: Vec<u64> = self
             .prompts
             .iter()
-            .filter(|(_, shown_to)| **shown_to == connection)
+            .filter(|(_, (shown_to, _))| *shown_to == connection)
             .map(|(prompt, _)| *prompt)
             .collect();
         for prompt in shown {

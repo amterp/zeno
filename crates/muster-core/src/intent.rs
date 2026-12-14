@@ -784,6 +784,14 @@ pub enum ActionCaller {
     Canvas,
 }
 
+#[derive(Clone, Debug, PartialEq)]
+pub struct PluginLinkClick {
+    pub pane: PaneId,
+    pub daemon: crate::composition::DaemonId,
+    pub text: Vec<u8>,
+    pub captures: Vec<Option<Vec<u8>>>,
+}
+
 /// How a run of a plugin's action stands: finished, or waiting on the person.
 #[derive(Debug)]
 pub enum PluginActionStep {
@@ -833,6 +841,14 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
         _caller_pane: Option<&PaneId>,
         _caller: ActionCaller,
         _tab: Option<&crate::plugin_action::ActionTab>,
+    ) -> Result<PluginActionStep, Refusal> {
+        Err(Refusal::Declined("this backend does not run plugin actions".to_string()))
+    }
+
+    fn run_plugin_link(
+        &self,
+        _action: &str,
+        _click: PluginLinkClick,
     ) -> Result<PluginActionStep, Refusal> {
         Err(Refusal::Declined("this backend does not run plugin actions".to_string()))
     }

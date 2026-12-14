@@ -38,6 +38,7 @@ final class RecordingSurface: PaneSurface {
   var onPointerShape: (@MainActor (PointerShape) -> Void)?
   var onHoverLink: (@MainActor (String?) -> Void)?
   var onCustomLinkHover: (@MainActor (CustomLinkMatch?) -> Void)?
+  var onCustomLinkClick: (@MainActor (CustomLinkMatch) -> Void)?
   var onPointerVisibility: (@MainActor (Bool) -> Void)?
   /// What this surface will not do, for the tests about a renderer that refuses.
   var refuses: [String] = []
@@ -79,9 +80,16 @@ final class RecordingSurface: PaneSurface {
   /// Whether a button is the program's, as it is once the program has asked for the mouse.
   var consumesButtons = false
   var mouseCaptured = false
+  var linkRuleRevision: UInt64 = 0
   var linkAtPoint: (NSPoint) -> OpenedLink? = { _ in nil }
-  func link(at point: NSPoint) -> OpenedLink? { linkAtPoint(point) }
-  func mouseButton(_ number: Int, pressed: Bool, modifiers: NSEvent.ModifierFlags) -> Bool {
+  var customLinkAtPoint: (NSPoint) -> CustomLinkMatch? = { _ in nil }
+  func linkMatch(at point: NSPoint) -> SurfaceLink? {
+    customLinkAtPoint(point).map(SurfaceLink.custom) ?? linkAtPoint(point).map(SurfaceLink.url)
+  }
+  func mouseButton(
+    _ number: Int, pressed: Bool, modifiers: NSEvent.ModifierFlags, at point: NSPoint?
+  ) -> Bool {
+    if let point { mouseMoved(to: point, modifiers: modifiers) }
     buttons.append((number, pressed))
     return consumesButtons
   }

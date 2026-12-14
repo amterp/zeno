@@ -82,6 +82,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   /// Called when somebody cmd-clicks a link in this pane. Held here for the reason `onSearch`
   /// is: whoever sets it may do so before the surface exists.
   public var onOpenLink: (@MainActor (OpenedLink) -> Void)?
+  var onCustomLinkClick: (@MainActor (CustomLinkMatch) -> Void)?
 
   /// Called with the paths of files dropped on this pane from the Finder.
   public var onFilesDropped: (@MainActor ([String]) -> Void)?
@@ -92,18 +93,22 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   private var surfacePointerShape: PointerShape = .text
   private var surfaceHoverLink: String?
   private var hoveringCustomLink = false
-  private var capturedWebLink: OpenedLink? {
+  private struct CapturedLink {
+    let match: SurfaceLink
+    let preview: String?
+    let revision: UInt64?
+  }
+  private var capturedLink: CapturedLink? {
     didSet {
-      pointerShape = capturedWebLink == nil ? surfacePointerShape : .link
-      onHoverLink?(capturedWebLink?.url ?? surfaceHoverLink)
+      showHoveredLink()
     }
   }
   private var pointerPosition: NSPoint?
-  private var pressedWebLink: OpenedLink?
-  private var pressedWebLinkCell: NSPoint?
+  private var pressedLink: CapturedLink?
+  private var pressedLinkCell: NSPoint?
   private var linkPressDragged = false
 
-  /// Web-link hover overrides the renderer's shape while a program has captured the mouse.
+  /// Link hover overrides the renderer's shape while a program has captured the mouse.
   public private(set) var pointerShape: PointerShape = .text {
     didSet {
       guard pointerShape != oldValue else { return }
@@ -183,12 +188,12 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   public var onProcessExited: (@MainActor (Bool) -> Void)?
 
   public func attach(_ surface: any PaneSurface, typeable: Bool) {
-    pressedWebLink = nil
+    pressedLink = nil
     pointerPosition = nil
     surfacePointerShape = .text
     surfaceHoverLink = nil
     hoveringCustomLink = false
-    capturedWebLink = nil
+    capturedLink = nil
     self.surface = surface
     if !seen {
       surface.setOcclusion(visible: false)
@@ -205,21 +210,24 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     surface.onPointerShape = { [weak self] shape in
       guard let self else { return }
       surfacePointerShape = shape
-      if self.surface?.mouseCaptured != true { capturedWebLink = nil }
-      pointerShape = capturedWebLink == nil ? shape : .link
+      if self.surface?.mouseCaptured != true { capturedLink = nil }
+      pointerShape = isCurrent(capturedLink) ? .link : shape
     }
     surface.onHoverLink = { [weak self] url in
       guard let self else { return }
       surfaceHoverLink = url
       hoveringCustomLink = false
-      if self.surface?.mouseCaptured != true { capturedWebLink = nil }
-      onHoverLink?(capturedWebLink?.url ?? url)
+      if self.surface?.mouseCaptured != true { capturedLink = nil }
+      showHoveredLink()
     }
     surface.onCustomLinkHover = { [weak self] match in
-      guard let self, match != nil || hoveringCustomLink else { return }
+      guard let self, match != nil || hoveringCustomLink || capturedLink != nil else { return }
       hoveringCustomLink = match != nil
       surfaceHoverLink = match.flatMap(Core.linkPreview)
-      onHoverLink?(capturedWebLink?.url ?? surfaceHoverLink)
+      showHoveredLink()
+    }
+    surface.onCustomLinkClick = { [weak self] match in
+      self?.onCustomLinkClick?(match)
     }
     surface.onPointerVisibility = { [weak self] visible in
       self?.pointerHidden = !visible
@@ -452,8 +460,8 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   /// again to pick the pane - a papercut on every switch back.
   public override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-  // Web-link clicks belong to the host even while a program has the mouse. Other buttons and
-  // movements reach both the surface and the pane's daemon.
+  // Web and custom link clicks belong to the host even while a program has the mouse. Other
+  // buttons and movements reach both the surface and the pane's daemon.
   //
   // The surface sees the pane's real byte stream, so it knows the program's modes: a drag over
   // a program that asked for the mouse is a report rather than a selection, and what the
@@ -466,10 +474,13 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     takeKeyboard()
     onClick?()
     let point = flipped(event)
+    let stale =
+      event.modifierFlags.contains(.command) && !isCurrent(capturedLink)
+      ? capturedLink : nil
     refreshCapturedLink(at: point, modifiers: event.modifierFlags)
-    if let capturedWebLink {
-      pressedWebLink = capturedWebLink
-      pressedWebLinkCell = pointerCell(at: point)
+    if let captured = stale ?? capturedLink {
+      pressedLink = captured
+      pressedLinkCell = pointerCell(at: point)
       linkPressDragged = false
       return
     }
@@ -477,15 +488,18 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   }
 
   public override func mouseUp(with event: NSEvent) {
-    if let pressedWebLink {
-      self.pressedWebLink = nil
+    if let pressedLink {
+      self.pressedLink = nil
       let point = flipped(event)
       refreshCapturedLink(at: point, modifiers: event.modifierFlags)
       if !linkPressDragged, event.modifierFlags.contains(.command),
         bounds.contains(convert(event.locationInWindow, from: nil)),
-        surface?.link(at: point) == pressedWebLink
+        isCurrent(pressedLink), surface?.linkMatch(at: point) == pressedLink.match
       {
-        onOpenLink?(pressedWebLink)
+        switch pressedLink.match {
+        case .url(let link): onOpenLink?(link)
+        case .custom(let match): onCustomLinkClick?(match)
+        }
       }
       return
     }
@@ -552,7 +566,7 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
   public override func mouseExited(with event: NSEvent) {
     pointerPosition = nil
     surfaceHoverLink = nil
-    capturedWebLink = nil
+    capturedLink = nil
   }
   public override func mouseDragged(with event: NSEvent) { moved(event) }
   public override func rightMouseDragged(with event: NSEvent) { moved(event) }
@@ -578,9 +592,10 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     // The position first, because a button event is about wherever the pointer already is and
     // libghostty holds that separately - a press reported without one starts the selection at
     // the last place the pointer was seen.
-    surface?.mouseMoved(to: flipped(event), modifiers: event.modifierFlags)
     let consumed =
-      surface?.mouseButton(number, pressed: pressed, modifiers: event.modifierFlags) ?? false
+      surface?.mouseButton(
+        number, pressed: pressed, modifiers: event.modifierFlags,
+        at: flipped(event)) ?? false
     report(event, pressed ? .press : .release)
     return consumed
   }
@@ -589,11 +604,11 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
     let point = flipped(event)
     surface?.mouseMoved(to: point, modifiers: event.modifierFlags)
     refreshCapturedLink(at: point, modifiers: event.modifierFlags)
-    if pressedWebLink != nil {
+    if let pressedLink {
       if event.type == .leftMouseDragged {
-        if let pressedWebLinkCell {
-          linkPressDragged = linkPressDragged || pointerCell(at: point) != pressedWebLinkCell
-        } else if surface?.link(at: point) != pressedWebLink {
+        if let pressedLinkCell {
+          linkPressDragged = linkPressDragged || pointerCell(at: point) != pressedLinkCell
+        } else if surface?.linkMatch(at: point) != pressedLink.match {
           linkPressDragged = true
         }
       }
@@ -604,10 +619,33 @@ public final class SurfaceView: NSView, NSMenuItemValidation, PaneContent {
 
   private func refreshCapturedLink(at point: NSPoint, modifiers: NSEvent.ModifierFlags) {
     pointerPosition = point
-    let link =
-      modifiers.contains(.command) && surface?.mouseCaptured == true
-      ? surface?.link(at: point) : nil
-    capturedWebLink = link.flatMap { LinkPolicy.isWebLink($0) ? $0 : nil }
+    guard modifiers.contains(.command), let surface, surface.mouseCaptured,
+      let match = surface.linkMatch(at: point)
+    else {
+      capturedLink = nil
+      return
+    }
+    if capturedLink?.match == match && isCurrent(capturedLink) { return }
+    switch match {
+    case .url(let link) where LinkPolicy.isWebLink(link):
+      capturedLink = CapturedLink(match: match, preview: link.url, revision: nil)
+    case .custom(let custom):
+      capturedLink = CapturedLink(
+        match: match, preview: Core.linkPreview(custom), revision: surface.linkRuleRevision)
+    case .url:
+      capturedLink = nil
+    }
+  }
+
+  private func isCurrent(_ link: CapturedLink?) -> Bool {
+    guard let link else { return false }
+    return link.revision == nil || link.revision == surface?.linkRuleRevision
+  }
+
+  private func showHoveredLink() {
+    let captured = isCurrent(capturedLink)
+    pointerShape = captured ? .link : surfacePointerShape
+    onHoverLink?(captured ? capturedLink?.preview : surfaceHoverLink)
   }
 
   private func pointerCell(at point: NSPoint) -> NSPoint? {

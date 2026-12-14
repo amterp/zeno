@@ -815,6 +815,25 @@ public final class MusterWindow: NSObject {
         + "not show.")
   }
 
+  func openTerminalLink(_ request: Muster_Request, onThisMachine: Bool, pane: PaneKey) {
+    switch request.terminalLinkClick.target {
+    case .urlTemplate:
+      speaking {
+        switch Core.expandTerminalLink(request) {
+        case .success(let link):
+          if let link { open(link, onThisMachine: onThisMachine, pane: pane) }
+        case .failure(let failure):
+          tell("The link could not be opened", failure.reason)
+        }
+      }
+    case .action:
+      let prompts = pluginPrompts
+      Core.runTerminalLinkAction(request) { prompts.follow($0) }
+    case nil:
+      break
+    }
+  }
+
   /// Opens a link in a message, in a banner or a conversation, if `LinkPolicy` allows it.
   func open(messageLink url: URL, daemon: String, group: String) {
     open(
@@ -826,7 +845,7 @@ public final class MusterWindow: NSObject {
   private func open(_ decision: LinkPolicy.Decision, daemon: String, saying why: String) {
     switch decision {
     case .open(let url):
-      NSWorkspace.shared.open(url)
+      _ = openExternalURL(url)
     case .confirm(let url):
       let handler =
         NSWorkspace.shared.urlForApplication(toOpen: url)
@@ -894,6 +913,12 @@ public final class MusterWindow: NSObject {
     let key = PaneKey(daemon: daemonID, pane: paneID)
     terminal.onOpenLink = { [weak self] link in
       self?.open(link, onThisMachine: onThisMachine, pane: key)
+    }
+    terminal.onCustomLinkClick = { [weak self] matched in
+      guard let self,
+        let request = Core.terminalLinkClick(matched, in: key, window: name)
+      else { return }
+      openTerminalLink(request, onThisMachine: onThisMachine, pane: key)
     }
     terminal.onFilesDropped = { [weak self] paths in
       guard let failure = Core.dropFiles(paths, on: key) else { return }

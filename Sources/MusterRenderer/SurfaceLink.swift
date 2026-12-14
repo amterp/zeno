@@ -19,11 +19,17 @@ public struct CustomLinkMatch: Equatable, Sendable {
   }
 
   init(_ match: ghostty_link_match_s) {
-    self.ruleIndex = Int(match.rule_index)
-    self.textBytes = linkBytes(match.text) ?? Data()
-    self.captureBytes = UnsafeBufferPointer(
-      start: match.captures, count: Int(match.capture_count)
-    ).map(linkBytes)
+    self.init(
+      ruleIndex: Int(match.rule_index), textBytes: linkBytes(match.text) ?? Data(),
+      captureBytes: UnsafeBufferPointer(
+        start: match.captures, count: Int(match.capture_count)
+      ).map(linkBytes))
+  }
+
+  init(ruleIndex: Int, textBytes: Data, captureBytes: [Data?]) {
+    self.ruleIndex = ruleIndex
+    self.textBytes = textBytes
+    self.captureBytes = captureBytes
   }
 }
 

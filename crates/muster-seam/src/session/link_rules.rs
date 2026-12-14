@@ -1,10 +1,15 @@
+use std::sync::Arc;
+
 use muster_core::Severity;
-use muster_core::composition::DaemonId;
-use muster_core::link_rules::{self, OrderedRule, Target, Template};
+use muster_core::composition::{DaemonId, PaneKey};
+use muster_core::intent::{PluginActionStep, PluginLinkClick, Refusal};
+use muster_core::link_rules::{self, MAX_ACTION_ARGS_BYTES, OrderedRule, Target, Template};
+use muster_core::mirror::backend::PaneId;
+use prost::Message;
 
-use crate::proto;
+use crate::proto::{self, terminal_link_click::Match};
 
-use super::{Backend, SESSION, SETTINGS, Session, poison, problems, startup};
+use super::{Backend, SESSION, SETTINGS, Session, WindowId, poison, problems, startup};
 
 fn workstation(session: &Session) -> Option<(&DaemonId, &Backend)> {
     let local = |id| {
@@ -126,6 +131,63 @@ pub(crate) fn expand(request: proto::ExpandLinkPreview) -> proto::TerminalLinkPr
         template.expand_preview(&request.text, &captures)
     });
     proto::TerminalLinkPreview { text }
+}
+
+pub(crate) fn clicked_terminal(
+    window: WindowId,
+    daemon: &str,
+    pane: &str,
+) -> Result<PaneKey, String> {
+    let key = PaneKey::new(&DaemonId::new(daemon), &PaneId::new(pane));
+    let session = poison::lock(&SESSION, "session");
+    let backend = session.backends.get(&key.daemon).ok_or("the terminal's daemon has detached")?;
+    let mirror = poison::lock(&backend.mirror, "mirror");
+    let terminal = mirror.pane(&key.pane).ok_or("the clicked terminal has closed")?;
+    terminal.require_terminal()?;
+    if session.window_holding(&terminal.tab) != Some(window) {
+        return Err("the clicked terminal is no longer in this window".into());
+    }
+    Ok(key)
+}
+
+pub(crate) fn expand_click(template: String, matched: &Match) -> Result<Option<String>, String> {
+    if !super::open_urls_allowed() {
+        return Err("open_urls is set to deny in config.toml".into());
+    }
+    Ok(Template::url(template).ok().and_then(|template| {
+        let captures: Vec<_> =
+            matched.captures.iter().take(9).map(|capture| capture.value.as_deref()).collect();
+        template.expand(&matched.text, &captures)
+    }))
+}
+
+pub(crate) fn run_action(
+    clicked: PaneKey,
+    action: &str,
+    matched: Match,
+) -> Result<(DaemonId, PluginActionStep), Refusal> {
+    if action.starts_with("core.") {
+        return Err(Refusal::Declined("terminal link rules run plugin actions only".into()));
+    }
+    if matched.encoded_len() > MAX_ACTION_ARGS_BYTES {
+        return Err(Refusal::Declined("a link action's arguments exceed 64 KiB".into()));
+    }
+    let (workstation, channel) = {
+        let session = poison::lock(&SESSION, "session");
+        let (daemon, backend) = workstation(&session)
+            .ok_or_else(|| Refusal::Declined("the workstation daemon is not attached".into()))?;
+        (daemon.clone(), Arc::clone(&backend.channel))
+    };
+    let step = channel.run_plugin_link(
+        action,
+        PluginLinkClick {
+            pane: clicked.pane,
+            daemon: clicked.daemon,
+            text: matched.text,
+            captures: matched.captures.into_iter().map(|capture| capture.value).collect(),
+        },
+    )?;
+    Ok((workstation, step))
 }
 
 pub(crate) fn report(problem: &str) {

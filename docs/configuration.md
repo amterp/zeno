@@ -496,7 +496,9 @@ a program may set your clipboard, which is how `tmux`, `vim` and an agent over s
 that would hand any process in a pane whatever you copied last. `open_urls` decides whether
 `muster open` (including from an attached SSH machine) may open `http://` or `https://` URLs in
 your browser; it defaults to `"allow"`, and `"deny"` refuses those requests, along with a URL
-given to `muster canvas open` or `write`. `canvas_policy`
+given to `muster canvas open` or `write`. A cmd-click on a custom URL rule also obeys
+`open_urls` because the rule builds its destination from a template. Clicking a URL printed in
+the terminal opens the address you clicked regardless of this setting. `canvas_policy`
 decides what an HTML canvas may do. `"unrestricted"`, the default, runs the document's scripts and
 lets the page use the network like a page in a browser. `"offline"` runs its scripts under WebKit's
 Lockdown Mode and blocks every load from the network. `"no-scripts"` blocks the network and the
@@ -554,6 +556,9 @@ have to know.
 
 `[[links]]` matches terminal text with an Oniguruma regular expression and builds a URL from
 the match. Hold Command over a match to see the preview at the bottom left of the pane.
+Cmd-click to open its URL. Muster applies its hyperlink policy and forwards SSH loopback
+addresses through the clicked pane. Under `open_urls = "deny"`, the window explains why the
+URL could not open.
 
 ```toml
 [[links]]
@@ -572,6 +577,9 @@ slashes. A raw capture must be UTF-8 and cannot contain dot segments, encoded se
 escaped percent signs, or characters that end the path. A preview is plain text. Muster strips
 control and invisible formatting characters from it and truncates long previews. Omit
 `preview` to see the expanded URL.
+
+If a match exceeds the expansion limit or a raw capture would leave the URL path, cmd-click
+has no effect. Muster cannot build a destination it can safely open.
 
 An OSC 8 hyperlink wins first, then `[[links]]` rules in file order, then workstation plugin
 rules, then the built-in URL matcher. An included `[[links]]` list is replaced as a whole by a

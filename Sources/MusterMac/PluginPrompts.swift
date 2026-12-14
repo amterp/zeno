@@ -59,9 +59,9 @@ final class PluginPrompts {
     }
   }
 
-  /// Takes on an action already run, from the first answer to it: asks the person whatever it
-  /// asks, and tells `ended` how it ended, a refusal included, which the person is not shown.
-  func follow(_ step: Core.PluginActionStep, ended: @escaping Ended) {
+  /// Takes on an action already run and draws its questions. A caller that supplies `ended`
+  /// receives the result and handles any refusal.
+  func follow(_ step: Core.PluginActionStep, ended: Ended? = nil) {
     took(step, ended: ended)
   }
 

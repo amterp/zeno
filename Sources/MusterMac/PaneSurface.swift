@@ -62,6 +62,7 @@ public protocol PaneSurface: AnyObject {
   /// Called with the link under the pointer as it arrives over one, and nil as it leaves.
   var onHoverLink: (@MainActor (String?) -> Void)? { get set }
   var onCustomLinkHover: (@MainActor (CustomLinkMatch?) -> Void)? { get set }
+  var onCustomLinkClick: (@MainActor (CustomLinkMatch) -> Void)? { get set }
 
   /// Called with false when the pointer should hide because somebody typed, and true when it
   /// should show again.
@@ -86,12 +87,15 @@ public protocol PaneSurface: AnyObject {
   func mouseMoved(to point: NSPoint, modifiers: NSEvent.ModifierFlags)
 
   /// A raw link at surface points, without mouse capture or modifier policy.
-  func link(at point: NSPoint) -> OpenedLink?
+  func linkMatch(at point: NSPoint) -> SurfaceLink?
+  var linkRuleRevision: UInt64 { get }
 
   /// Presses or releases a button, by AppKit's `buttonNumber` for it, and says whether the
   /// renderer consumed it.
   @discardableResult
-  func mouseButton(_ number: Int, pressed: Bool, modifiers: NSEvent.ModifierFlags) -> Bool
+  func mouseButton(
+    _ number: Int, pressed: Bool, modifiers: NSEvent.ModifierFlags, at point: NSPoint?
+  ) -> Bool
 
   /// Whether the program in this pane has asked for the mouse.
   var mouseCaptured: Bool { get }

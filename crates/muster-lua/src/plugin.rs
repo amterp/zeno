@@ -710,6 +710,7 @@ const AWAIT_BY_DEFAULT: bool = false;
 /// `ui.pick` and `ui.input` suspend it on the person, and a verb called with `await` on its
 /// ending.
 pub(crate) struct Suspending {
+    pub(crate) terminal_link: bool,
     /// The Lua thread the handler runs in, by its address: suspending is a yield of that
     /// thread, so one asked for from a coroutine the plugin made would suspend the wrong one.
     pub(crate) thread: usize,

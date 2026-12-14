@@ -27,6 +27,7 @@ private func rendererWakeup(_ userdata: UnsafeMutableRawPointer?) {
 }
 
 private let linkRulesRevision = OSAllocatedUnfairLock(initialState: UInt64(0))
+private let staleLinkClickToken = OSAllocatedUnfairLock<UInt?>(initialState: nil)
 
 /// Takes the actions Muster's find bar, links and pointer are built on, and declines the rest.
 ///
@@ -54,8 +55,12 @@ private func rendererAction(
   case GHOSTTY_ACTION_OPEN_URL:
     // Copied here, on libghostty's thread: the bytes are only libghostty's until this returns.
     let open = action.action.open_url
+    let targetToken = token(of: target)
+    if let targetToken, staleLinkClickToken.withLock({ $0 == targetToken }) {
+      return true
+    }
     if open.kind == GHOSTTY_ACTION_OPEN_URL_KIND_CUSTOM {
-      if let targetToken = token(of: target), let match = open.custom_link {
+      if let targetToken, let match = open.custom_link {
         reportCustomLink(CustomLinkMatch(match.pointee), hover: false, token: targetToken)
       }
       return true
@@ -63,11 +68,8 @@ private func rendererAction(
     let url = String(
       decoding: UnsafeRawBufferPointer(start: open.url, count: Int(open.len)), as: UTF8.self)
     let kind: OpenedLink.Kind = open.kind == GHOSTTY_ACTION_OPEN_URL_KIND_OSC8 ? .hyperlink : .text
-    guard target.tag == GHOSTTY_TARGET_SURFACE, let surface = target.target.surface else {
-      return false
-    }
-    let token = UInt(bitPattern: ghostty_surface_userdata(surface))
-    Task { @MainActor in Surface.report(OpenedLink(kind: kind, url: url), token: token) }
+    guard let targetToken else { return false }
+    Task { @MainActor in Surface.report(OpenedLink(kind: kind, url: url), token: targetToken) }
     return true
   case GHOSTTY_ACTION_MOUSE_SHAPE:
     guard let shape = PointerShape(action.action.mouse_shape),
@@ -106,9 +108,9 @@ private func reportCustomLink(_ match: CustomLinkMatch, hover: Bool, token: UInt
     // The index refers to the list that was active when Ghostty matched the link.
     guard linkRulesRevision.withLock({ $0 }) == revision else { return }
     if hover {
-      Surface.reportCustomLinkHover(match, token: token)
+      Surface.reportCustomLinkHover(match, revision: revision, token: token)
     } else {
-      Surface.reportCustomLinkClick(match, token: token)
+      Surface.reportCustomLinkClick(match, revision: revision, token: token)
     }
   }
 }
@@ -381,7 +383,10 @@ public final class Renderer {
   /// Returns whether the new config took effect in full. The app can keep its accepted
   /// link rules while updating the rest of the terminal appearance.
   @discardableResult
-  public func apply(appearance: Appearance, keepingLinkRulesOnFailure: Bool = false) -> Bool {
+  public func apply(
+    appearance: Appearance, keepingLinkRulesOnFailure: Bool = false,
+    linkRuleTargetsChanged: Bool = false
+  ) -> Bool {
     let lines = ghosttyConfiguration(appearance)
     linkRegistrationProblem = nil
     guard let updated = ghostty_config_new() else { return false }
@@ -406,7 +411,8 @@ public final class Renderer {
       patterns = customLinkPatterns
     }
 
-    if !customLinkPatterns.isEmpty || !patterns.isEmpty {
+    if customLinkPatterns != patterns || (linkRegistrationProblem == nil && linkRuleTargetsChanged)
+    {
       linkRulesRevision.withLock { $0 &+= 1 }
       Surface.clearCustomLinkHovers()
     }
@@ -498,6 +504,9 @@ public final class Surface {
   public var onCustomLinkClick: (@MainActor (CustomLinkMatch) -> Void)?
   /// Nil when the pointer leaves a custom link.
   public var onCustomLinkHover: (@MainActor (CustomLinkMatch?) -> Void)?
+  private var customLinkHoverRevision: UInt64?
+  private var pressedLinkRevision: UInt64?
+  public var linkRuleRevision: UInt64 { linkRulesRevision.withLock { $0 } }
 
   /// Called when the pointer over this surface should change shape: a hand over a link that a
   /// click would open, an I-beam over text, or what the program asked for.
@@ -570,7 +579,8 @@ public final class Surface {
   }
 
   static func report(_ link: OpenedLink, token: UInt) {
-    living[token]?.surface?.onOpenLink?(link)
+    guard let surface = living[token]?.surface, !surface.hasStaleLinkHover else { return }
+    surface.onOpenLink?(link)
   }
 
   static func report(_ shape: PointerShape, token: UInt) {
@@ -578,23 +588,36 @@ public final class Surface {
   }
 
   static func reportHover(_ url: String?, token: UInt) {
-    living[token]?.surface?.onHoverLink?(url)
-    living[token]?.surface?.onCustomLinkHover?(nil)
+    guard let surface = living[token]?.surface else { return }
+    surface.customLinkHoverRevision = nil
+    surface.onHoverLink?(url)
+    surface.onCustomLinkHover?(nil)
   }
 
-  static func reportCustomLinkHover(_ match: CustomLinkMatch, token: UInt) {
-    living[token]?.surface?.onHoverLink?(nil)
-    living[token]?.surface?.onCustomLinkHover?(match)
+  static func reportCustomLinkHover(_ match: CustomLinkMatch, revision: UInt64, token: UInt) {
+    guard let surface = living[token]?.surface else { return }
+    surface.customLinkHoverRevision = revision
+    surface.onHoverLink?(nil)
+    surface.onCustomLinkHover?(match)
   }
 
   fileprivate static func clearCustomLinkHovers() {
+    // Clear the preview but keep its revision until Ghostty reports a new hover.
     for entry in living.values {
       entry.surface?.onCustomLinkHover?(nil)
     }
   }
 
-  static func reportCustomLinkClick(_ match: CustomLinkMatch, token: UInt) {
-    living[token]?.surface?.onCustomLinkClick?(match)
+  private var hasStaleLinkHover: Bool {
+    guard let customLinkHoverRevision else { return false }
+    return linkRuleRevision != customLinkHoverRevision
+  }
+
+  static func reportCustomLinkClick(_ match: CustomLinkMatch, revision: UInt64, token: UInt) {
+    guard let surface = living[token]?.surface,
+      surface.customLinkHoverRevision == nil || surface.customLinkHoverRevision == revision
+    else { return }
+    surface.onCustomLinkClick?(match)
   }
 
   static func reportPointerVisibility(_ visible: Bool, token: UInt) {
@@ -814,9 +837,23 @@ public final class Surface {
   /// asking for a context menu.
   @discardableResult
   public func mouseButton(
-    _ number: Int, pressed: Bool, modifiers: NSEvent.ModifierFlags
+    _ number: Int, pressed: Bool, modifiers: NSEvent.ModifierFlags, at point: NSPoint? = nil
   ) -> Bool {
-    ghostty_surface_mouse_button(
+    if number == 0 && pressed {
+      // Sending a button's position can refresh the hover even when the pointer did not move.
+      pressedLinkRevision = customLinkHoverRevision
+    }
+    if let point { mouseMoved(to: point, modifiers: modifiers) }
+    let dropLink =
+      number == 0 && !pressed
+      && pressedLinkRevision.map { revision in
+        linkRuleRevision != revision
+      } == true
+    if dropLink { staleLinkClickToken.withLock { $0 = token } }
+    defer {
+      if dropLink { staleLinkClickToken.withLock { $0 = nil } }
+    }
+    return ghostty_surface_mouse_button(
       surface, pressed ? GHOSTTY_MOUSE_PRESS : GHOSTTY_MOUSE_RELEASE, ghosttyButton(number),
       ghosttyMods(modifiers))
   }

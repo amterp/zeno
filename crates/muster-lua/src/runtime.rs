@@ -13,6 +13,7 @@ use mlua::{Function, IntoLuaMulti, Lua, MultiValue, Table, Thread, Value};
 use crate::plugin::Suspending;
 use crate::prompt::{MOST_WAITING, Prompt};
 use muster_core::diagnostics::LogLevel;
+use muster_core::intent::PluginLinkClick;
 use muster_core::plugin_action::ActionTab;
 use muster_msg::GroupDefaults;
 
@@ -311,6 +312,7 @@ pub enum Caller {
     Plugin,
     /// A canvas's page, which the person looking at it can answer for.
     Canvas,
+    Link,
 }
 
 impl Caller {
@@ -322,6 +324,7 @@ impl Caller {
             Caller::Api => "api",
             Caller::Plugin => "plugin",
             Caller::Canvas => "canvas",
+            Caller::Link => "link",
         }
     }
 }
@@ -352,6 +355,7 @@ pub struct Call {
     /// The pane the caller sits in, by its id.
     pub caller_pane: Option<String>,
     pub tab: Option<ActionTab>,
+    pub link: Option<PluginLinkClick>,
     pub interactive: bool,
     pub caller: Caller,
     pub cwd: Option<String>,
@@ -366,6 +370,7 @@ impl Call {
             pane: None,
             caller_pane: None,
             tab: None,
+            link: None,
             interactive: false,
             caller,
             cwd: None,
@@ -2979,6 +2984,7 @@ impl Runtime {
         if interrupts.stops(shared.id(), shared.source.layer) {
             return Err(plugin::TURNED_OFF.to_string());
         }
+        let terminal_link = suspending.as_ref().is_some_and(|run| run.terminal_link);
         self.begin_handler(index, &shared, handler, suspending);
         interrupts.set_running(Some(shared.id()));
         let started_cpu = self.env.clock.thread_cpu();
@@ -3011,15 +3017,11 @@ impl Runtime {
             return Err(plugin::TURNED_OFF.to_string());
         }
 
+        let lua_error = result.as_ref().err().filter(|_| !terminal_link);
         if out_of_memory || result.as_ref().is_err_and(is_memory_error) {
             let mut state = shared.state();
             let label = handler.named(&state).map_or_else(|| handler.kind().to_owned(), |n| n.0);
-            state.counters.error(
-                self.env.clock.now_ms(),
-                &label,
-                "not enough memory",
-                result.as_ref().err(),
-            );
+            state.counters.error(self.env.clock.now_ms(), &label, "not enough memory", lua_error);
             drop(state);
             self.stop_for_memory(index);
             return Err("not enough memory".to_string());
@@ -3038,10 +3040,12 @@ impl Runtime {
                     limits.handler_cpu.as_millis()
                 ),
             )),
+            // A handler can echo its input in an exception or leave it in an error frame.
+            (Err(_), None, _) if terminal_link => Some(("error", "The link action failed.".into())),
             (Err(error), None, _) => Some(("error", describe(error))),
             (Ok(_), None, false) => None,
         };
-        self.settle_breaker(index, handler, failure.as_ref(), result.as_ref().err(), now);
+        self.settle_breaker(index, handler, failure.as_ref(), lua_error, now);
 
         let mut schedule_lost = false;
         if save && let Some(loaded) = &mut self.slots[index].loaded {
@@ -4026,19 +4030,22 @@ impl Runtime {
                 ),
             );
         }
-        match (spec.pane, &call.pane) {
-            (PaneUse::Required, None) => {
+        match (spec.pane, &call.pane, &call.link) {
+            (PaneUse::Required, None, None) => {
                 return Ran::failed(
                     2,
                     format!("The action `{action}` needs a pane. Pass `--pane`."),
                 );
             }
-            (PaneUse::None, Some(_)) => {
+            (PaneUse::None, Some(_), None) => {
                 return Ran::failed(2, format!("The action `{action}` takes no pane."));
             }
             _ => {}
         }
-        let args = match spec.read_args(&call.args, self.env.clock.as_ref()) {
+        let args = match call.link.as_ref().map_or_else(
+            || spec.read_args(&call.args, self.env.clock.as_ref()),
+            |_| Ok(JsonMap::new()),
+        ) {
             Ok(args) => args,
             Err(error) => return Ran::failed(2, error),
         };
@@ -4180,7 +4187,10 @@ impl Runtime {
             thread: running.thread.to_pointer().addr(),
             room,
             may_ask,
-            pane: running.call.command_pane.clone().or_else(|| running.call.pane.clone()),
+            pane: running.call.link.as_ref().map(|link| link.pane.to_string()).or_else(|| {
+                running.call.command_pane.clone().or_else(|| running.call.pane.clone())
+            }),
+            terminal_link: running.call.link.is_some(),
             asked: None,
             awaited: None,
             exec: None,
@@ -4242,9 +4252,15 @@ impl Runtime {
             (Ok(values), None) if matches!(running.handler, Handler::Eval) => {
                 Outcome::of_script(&values)
             }
-            (Ok(values), None) => Outcome::from_lua(&values).unwrap_or_else(|wrong| {
-                Outcome::failed(1, format!("The handler returned {wrong}."))
-            }),
+            (Ok(values), None) => {
+                let mut outcome = Outcome::from_lua(&values).unwrap_or_else(|wrong| {
+                    Outcome::failed(1, format!("The handler returned {wrong}."))
+                });
+                if running.call.link.is_some() {
+                    outcome.stderr.clear();
+                }
+                outcome
+            }
         };
         if let Some(id) = exec
             && let Some(loaded) = &self.slots[index].loaded
@@ -4374,8 +4390,23 @@ impl Runtime {
         let lua = &loaded.lua;
         let build = || -> mlua::Result<Table> {
             let context = lua.create_table()?;
-            context.set("args", map_to_lua(lua, args)?)?;
-            context.set("pane", call.command_pane.as_deref().or(call.pane.as_deref()))?;
+            if let Some(link) = &call.link {
+                let args = lua.create_table()?;
+                let captures = lua.create_table()?;
+                for (index, value) in link.captures.iter().enumerate() {
+                    if let Some(value) = value {
+                        captures.raw_set(index + 1, lua.create_string(value)?)?;
+                    }
+                }
+                args.set("match", lua.create_string(&link.text)?)?;
+                args.set("captures", captures)?;
+                context.set("args", args)?;
+                context.set("pane", link.pane.as_str())?;
+                context.set("daemon", link.daemon.as_str())?;
+            } else {
+                context.set("args", map_to_lua(lua, args)?)?;
+                context.set("pane", call.command_pane.as_deref().or(call.pane.as_deref()))?;
+            }
             context.set("caller_pane", call.caller_pane.as_deref())?;
             if let Some(tab) = &call.tab {
                 context.set("tab", tab.id.as_str())?;

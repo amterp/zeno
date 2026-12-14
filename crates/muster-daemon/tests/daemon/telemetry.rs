@@ -97,6 +97,10 @@ muster.action("broken", {}, function() error("no") end)
 muster.action("waits", {}, function()
   return { json = muster.exec({"/bin/sh", "-c", "exit 0"}) }
 end)
+muster.action("link", {title = "Inspect", interactive = true}, function(ctx)
+  ui.input{title = "Inspect the link"}
+  error(ctx.args.match)
+end)
 muster.command("greet", {
   summary = "Say hello",
   flags = { whom = { type = "string" }, loud = { type = "bool" } },
@@ -262,6 +266,42 @@ fn a_plugins_action_is_recorded_once_when_it_ends_unless_a_window_ran_it() {
             ("fixture.waits", ActionSource::Api, Some(Outcome::Ok)),
         ],
     );
+}
+
+#[test]
+fn a_link_action_records_its_id_after_a_prompt_and_keeps_match_text_out_of_errors() {
+    use proto::plugin_link_click::Match;
+
+    let daemon = recording_with_the_fixture();
+    let mut control = daemon.connect();
+    let private_text = "private terminal match";
+    let asked = control.ask(session(S::RunPluginAction(proto::RunPluginAction {
+        action: "fixture.link".into(),
+        caller: proto::PluginCaller::Link.into(),
+        link: Some(proto::PluginLinkClick {
+            pane: "p1".into(),
+            daemon: "local".into(),
+            matched: Some(Match { text: private_text.as_bytes().to_vec(), captures: Vec::new() }),
+        }),
+        ..proto::RunPluginAction::default()
+    })));
+    let Some(proto::answer::Detail::PluginPrompt(prompt)) = asked.answer.detail else {
+        panic!("expected the link action's prompt, got {asked:?}");
+    };
+    assert!(actions(&daemon).is_empty());
+    let answered = control.ask(session(S::AnswerPluginPrompt(proto::AnswerPluginPrompt {
+        id: prompt.id,
+        answer: Some("Inspect".into()),
+        window_closed: false,
+    })));
+    assert!(
+        matches!(answered.answer.detail, Some(proto::answer::Detail::PluginActionOutcome(ended))
+        if ended.exit == 1 && ended.stderr == "The link action failed.")
+    );
+
+    expect_actions(&daemon, &[("fixture.link", ActionSource::Link, Some(Outcome::Refused))]);
+    let recorded = fs::read_to_string(file(&daemon).unwrap()).unwrap();
+    assert!(!recorded.contains(private_text));
 }
 
 #[test]
