@@ -717,6 +717,47 @@ pub struct PluginActionOutcome {
     pub exit: i32,
 }
 
+/// Lua a program gave to run once on a backend.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LuaScript {
+    pub source: String,
+    /// What an error calls the code.
+    pub chunk_name: String,
+    /// The pane the script calls its own, by id or callsign.
+    pub pane: Option<String>,
+    /// Zero leaves the time to the backend.
+    pub timeout_ms: u64,
+    pub json: bool,
+}
+
+/// What a [`LuaScript`] printed and returned.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LuaRan {
+    pub stdout: String,
+    pub stderr: String,
+    pub exit: i32,
+    /// What it returned, as JSON.
+    pub json: Option<String>,
+}
+
+/// Lua a program gave to load on a backend as an ephemeral plugin.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LuaWatch {
+    pub name: String,
+    pub source: String,
+    /// The pane whose closing for good ends it.
+    pub owner_pane: Option<String>,
+    pub ttl_ms: Option<u64>,
+}
+
+/// An ephemeral plugin a backend loaded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LuaWatched {
+    pub name: String,
+    pub owner_pane: String,
+    pub expires_at_ms: Option<u64>,
+}
+
 /// Who runs a plugin's action. Its handler may ask the person only when they ran it themselves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ActionCaller {
@@ -785,6 +826,16 @@ pub trait BackendChannel: Send + Sync + std::fmt::Debug {
         _answer: PluginAnswer,
     ) -> Result<PluginActionStep, Refusal> {
         Err(Refusal::Declined("this backend does not run plugin actions".to_string()))
+    }
+
+    /// Runs Lua once, waiting for as long as the script may take.
+    fn run_lua(&self, _script: &LuaScript) -> Result<LuaRan, Refusal> {
+        Err(Refusal::Declined("this backend does not run Lua it is given".to_string()))
+    }
+
+    /// Loads Lua as an ephemeral plugin.
+    fn watch_lua(&self, _watch: &LuaWatch) -> Result<LuaWatched, Refusal> {
+        Err(Refusal::Declined("this backend does not run Lua it is given".to_string()))
     }
 
     /// Reads a pane's history back, and changes nothing: its last `rows` rows, or as far back as

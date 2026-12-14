@@ -533,7 +533,7 @@ pub fn daemon_window(window: &Window, socket: &str, json: bool, local: &Local) -
 }
 
 /// What a payload is called, for the one message that says a build disagrees with itself.
-fn named(payload: &response::Payload) -> &'static str {
+pub(crate) fn named(payload: &response::Payload) -> &'static str {
     match payload {
         response::Payload::Ok(_) => "an ok",
         response::Payload::Failure(_) => "a refusal",
@@ -576,6 +576,8 @@ fn named(payload: &response::Payload) -> &'static str {
         response::Payload::PluginPrompt(_) => "a plugin's question",
         response::Payload::PluginPromptMatches(_) => "the options of a plugin's question",
         response::Payload::Adopted(_) => "helpers handed to another pane",
+        response::Payload::LuaRan(_) => "what a Lua script ran to",
+        response::Payload::LuaWatched(_) => "an ephemeral plugin loaded",
     }
 }
 

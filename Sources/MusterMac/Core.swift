@@ -2672,6 +2672,7 @@ public enum Core {
     case .clearAgent_p: return "clear_agent"
     case .markUnread: return "mark_unread"
     case .markSeen: return "mark_seen"
+    case .runLua: return "run_lua"
     case .restartAgent: return "restart_agent"
     case .reopenPane: return "reopen_pane"
     case .readClosedPanes: return "read_closed_panes"

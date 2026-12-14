@@ -493,6 +493,31 @@ pub(crate) fn run_plugin_action(
     Ok((daemon, step))
 }
 
+/// The daemon Lua is run on for a program that names `daemon_id`, or for one that names none
+/// the first on the window's own machine, with the way to ask it.
+pub(crate) fn lua_backend(
+    window: WindowId,
+    daemon_id: &str,
+) -> Result<(DaemonId, Arc<dyn muster_core::intent::BackendChannel>), Refusal> {
+    let daemon = if daemon_id.is_empty() {
+        first_local_daemon(window).ok_or_else(|| {
+            Refusal::Declined(
+                "this window is attached to no daemon on its own machine to run the Lua on"
+                    .to_string(),
+            )
+        })?
+    } else {
+        DaemonId::new(daemon_id)
+    };
+    let session = poison::lock(&SESSION, "session");
+    let Some(backend) = session.backends.get(&daemon) else {
+        return Err(Refusal::Declined(format!(
+            "this window is attached to no daemon called {daemon}; `muster window` lists them"
+        )));
+    };
+    Ok((daemon, Arc::clone(&backend.channel)))
+}
+
 /// Gives a plugin's action on `daemon` the person's answer to what it asked.
 pub(crate) fn answer_plugin_prompt(
     daemon: &DaemonId,

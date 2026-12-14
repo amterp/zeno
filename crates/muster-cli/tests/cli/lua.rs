@@ -127,3 +127,109 @@ fn a_watcher_is_tied_to_its_pane_listed_and_stopped() {
     let missing = muster(&daemon, None, &["plugin", "stop", "mine"]);
     assert_eq!(missing.status.code(), Some(1), "{}", complained(&missing));
 }
+
+/// A window whose pane `far` sits on the SSH machine `devenv`, answering every RunLua with
+/// what it was asked, as JSON in a script's result or in a watcher's name.
+fn window_with_a_far_pane(root: &std::path::Path) -> std::path::PathBuf {
+    use muster_proto::{
+        LuaRan, LuaWatched, Machine, Request, Response, RosterChanged, RosterPane, RosterTab,
+        Window, frame, request, response,
+    };
+    use prost::Message;
+
+    let app = root.join("app.sock");
+    let listener = std::os::unix::net::UnixListener::bind(&app).expect("the test root is writable");
+    let window = Window {
+        name: "window-1".to_string(),
+        install: muster_daemon_proto::install::INSTALL.to_string(),
+        daemons: vec![
+            Machine { daemon_id: "local".to_string(), ..Machine::default() },
+            Machine {
+                host: "devenv".to_string(),
+                daemon_id: "devenv".to_string(),
+                ..Machine::default()
+            },
+        ],
+        roster: Some(RosterChanged {
+            tabs: vec![RosterTab {
+                panes: vec![RosterPane {
+                    pane_id: "far".to_string(),
+                    daemon_id: "devenv".to_string(),
+                    ..RosterPane::default()
+                }],
+                ..RosterTab::default()
+            }],
+            ..RosterChanged::default()
+        }),
+        ..Window::default()
+    };
+    std::thread::spawn(move || {
+        for stream in listener.incoming() {
+            let Ok(mut stream) = stream else { continue };
+            let Ok(asked) = frame::read_frame(&mut stream, frame::LARGEST_MESSAGE) else {
+                continue;
+            };
+            let payload = match Request::decode(asked.as_slice()).ok().and_then(|r| r.payload) {
+                Some(request::Payload::RunLua(run)) => {
+                    let heard = serde_json::json!({
+                        "daemon": run.daemon_id, "chunk": run.chunk_name, "pane": run.pane,
+                        "timeout_ms": run.timeout_ms, "source": run.source,
+                    });
+                    match run.watch {
+                        Some(watch) => response::Payload::LuaWatched(LuaWatched {
+                            name: watch.name,
+                            daemon_id: "local".to_string(),
+                            owner_pane: watch.owner_pane.unwrap_or_default(),
+                            expires_at_ms: None,
+                        }),
+                        None => response::Payload::LuaRan(LuaRan {
+                            stdout: "printed\n".to_string(),
+                            json: Some(heard.to_string()),
+                            ..LuaRan::default()
+                        }),
+                    }
+                }
+                _ => response::Payload::Window(window.clone()),
+            };
+            let answer = Response { payload: Some(payload) };
+            let _ = frame::write_frame(&mut stream, &answer.encode_to_vec());
+        }
+    });
+    app
+}
+
+#[test]
+fn a_pane_on_an_ssh_machine_reaches_the_workstations_daemon_through_the_window() {
+    let daemon = daemon();
+    let app = window_with_a_far_pane(daemon.root());
+    let far = |arguments: &[&str]| {
+        cli(&daemon, Some("far"), arguments).env("MUSTER_SOCKET", &app).output().unwrap()
+    };
+
+    let relayed = ok(&far(&["lua", "-e", "return 1", "--timeout", "2s", "--json"]));
+    let relayed: Value = serde_json::from_str(&relayed).unwrap();
+    assert_eq!(relayed["output"], "printed\n");
+    assert_eq!(
+        relayed["result"],
+        serde_json::json!({
+            "daemon": "", "chunk": "(command line)", "pane": null, "timeout_ms": 2000,
+            "source": "return 1",
+        })
+    );
+    // Its own daemon, named, is asked through the window too, and there the pane is its own.
+    let own = ok(&far(&["lua", "-e", "return 1", "--daemon", "devenv", "--json"]));
+    let own: Value = serde_json::from_str(&own).unwrap();
+    assert_eq!(
+        (&own["result"]["daemon"], &own["result"]["pane"]),
+        (&"devenv".into(), &"far".into())
+    );
+
+    let watching = far(&["lua", "--watch", "--name", "mine", "-e", "muster.on('x', print)"]);
+    let watching = ok(&watching);
+    assert!(watching.contains("Loaded `mine` on the daemon local"), "{watching}");
+    assert!(watching.contains("until pane far closes for good"), "{watching}");
+
+    // With --here the pane's own daemon is dialed, and the window is asked nothing but where
+    // the pane is.
+    assert_eq!(ok(&far(&["lua", "--here", "-e", "return 'here'"])), "here");
+}

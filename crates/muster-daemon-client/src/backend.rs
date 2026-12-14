@@ -15,9 +15,9 @@ use muster_core::canvas::CanvasRead;
 use muster_core::input::{InputEvent, InputSink, NotSent};
 use muster_core::intent::{
     ActionCaller, BackendChannel, BackendIntent, CompactionGuards, Directory, ExpectedSession,
-    Grid, InTree, MoveDestination, NewPane, NewPaneBody, Outcome, PanePlacement,
-    PluginActionOutcome, PluginActionStep, PluginAnswer, PluginAsks, PluginPrompt, Refusal,
-    Reopened, Restarted, Side,
+    Grid, InTree, LuaRan, LuaScript, LuaWatch, LuaWatched, MoveDestination, NewPane, NewPaneBody,
+    Outcome, PanePlacement, PluginActionOutcome, PluginActionStep, PluginAnswer, PluginAsks,
+    PluginPrompt, Refusal, Reopened, Restarted, Side,
 };
 use muster_core::mirror::Mirror;
 use muster_core::mirror::backend::{PaneId, TabId};
@@ -834,6 +834,63 @@ impl BackendChannel for DaemonBackend {
         self.step_plugin_action(session_request::Request::AnswerPluginPrompt(
             proto::AnswerPluginPrompt { id, answer, window_closed },
         ))
+    }
+
+    fn run_lua(&self, script: &LuaScript) -> Result<LuaRan, Refusal> {
+        self.speaks_since(proto::version::LUA_SCRIPTS, "run Lua it is given")?;
+        let timeout_ms = match script.timeout_ms {
+            0 => proto::LUA_TIMEOUT_DEFAULT_MS,
+            asked => asked.min(proto::LUA_TIMEOUT_MOST_MS),
+        };
+        // The daemon ends the script at its timeout and then has to say so.
+        let margin = proto::PLUGIN_RUN_PATIENCE
+            .saturating_sub(Duration::from_millis(proto::LUA_TIMEOUT_MOST_MS));
+        let request = session_request::Request::RunLua(session_request::RunLua {
+            source: script.source.clone(),
+            chunk_name: script.chunk_name.clone(),
+            pane: script.pane.clone(),
+            timeout_ms,
+            json: script.json,
+        });
+        let answer = self.ask_within(
+            Service::Session(proto::SessionRequest { request: Some(request) }),
+            Duration::from_millis(timeout_ms).saturating_add(margin),
+        )?;
+        match answer.detail {
+            Some(answer::Detail::LuaRan(outcome)) => Ok(LuaRan {
+                stdout: outcome.stdout,
+                stderr: outcome.stderr,
+                exit: outcome.exit,
+                json: outcome.json,
+            }),
+            _ => Err(Refusal::Unanswered {
+                detail: "the daemon did not send what the script ran to".into(),
+                made: None,
+            }),
+        }
+    }
+
+    fn watch_lua(&self, watch: &LuaWatch) -> Result<LuaWatched, Refusal> {
+        self.speaks_since(proto::version::LUA_SCRIPTS, "run Lua it is given")?;
+        let request = session_request::Request::WatchLua(session_request::WatchLua {
+            name: watch.name.clone(),
+            source: watch.source.clone(),
+            owner_pane: watch.owner_pane.clone(),
+            ttl_ms: watch.ttl_ms,
+        });
+        let answer =
+            self.ask(Service::Session(proto::SessionRequest { request: Some(request) }))?;
+        match answer.detail {
+            Some(answer::Detail::PluginStatus(report)) => Ok(LuaWatched {
+                name: report.name,
+                owner_pane: report.owner_pane,
+                expires_at_ms: report.expires_at_ms,
+            }),
+            _ => Err(Refusal::Unanswered {
+                detail: "the daemon did not send the plugin it loaded".into(),
+                made: None,
+            }),
+        }
     }
 
     fn read_canvas(&self, pane: &PaneId) -> Result<CanvasRead, Refusal> {

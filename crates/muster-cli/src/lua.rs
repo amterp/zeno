@@ -24,6 +24,9 @@ pub(crate) struct Asked<'a> {
 /// at its timeout and then has to say so.
 const ANSWER_MARGIN: Duration = Duration::from_secs(40);
 
+/// How long past the window's own wait on a daemon its answer is waited for.
+const RELAY_MARGIN: Duration = Duration::from_secs(10);
+
 /// Exits 0 when the script ran or the watcher loaded, 5 when the script timed out, and 1 when
 /// it failed or was refused.
 pub(crate) fn run(
@@ -34,10 +37,10 @@ pub(crate) fn run(
     errors: &mut impl Write,
 ) -> i32 {
     let done = read(&task.code, input).and_then(|(source, chunk_name)| {
-        let target = target(task, asked)?;
+        let route = route(task, asked)?;
         match &task.watch {
-            Some(watch) => watched(&target, watch, &source, &chunk_name, asked, out),
-            None => ran(&target, task, source, chunk_name, asked, out),
+            Some(watch) => watched(&route, watch, &source, &chunk_name, asked, out),
+            None => ran(&route, task, source, chunk_name, asked, out),
         }
     });
     match done {
@@ -70,8 +73,18 @@ fn own_pane(asked: &Asked) -> Option<String> {
     asked.environment.get(environment::PANE_NAME).filter(|name| !name.is_empty()).cloned()
 }
 
-/// The SSH machine this runs on, when the pane it runs in is one the window reaches over SSH.
-fn far_host(asked: &Asked) -> Option<String> {
+/// How the code gets to its daemon.
+enum Route {
+    /// Over the daemon's own socket.
+    Direct(Target),
+    /// Through the window, to a daemon the pane this runs in cannot dial: `daemon` names it, or
+    /// is empty for the first on the window's own machine.
+    Window { daemon: String, own_daemon: String },
+}
+
+/// The daemon of the pane this runs in and the SSH machine it is on, when that pane is one the
+/// window reaches over SSH.
+fn far_pane(asked: &Asked) -> Option<(String, String)> {
     use muster_proto::response::Payload;
     let own = own_pane(asked)?;
     if asked.no_window {
@@ -86,23 +99,38 @@ fn far_host(asked: &Asked) -> Option<String> {
     let held = dial::panes_held(&window);
     let pane = held.iter().find(|candidate| candidate.pane == own)?;
     let machine = window.daemons.iter().find(|machine| machine.daemon_id == pane.machine)?;
-    (!machine.host.is_empty()).then(|| machine.host.clone())
+    (!machine.host.is_empty()).then(|| (machine.daemon_id.clone(), machine.host.clone()))
 }
 
-/// The daemon the code goes to: the one named, this pane's own with `--here`, and otherwise
-/// the workstation's.
-fn target(task: &LuaTask, asked: &Asked) -> Result<Target, Trouble> {
-    if task.daemon.is_none()
-        && !task.here
-        && let Some(host) = far_host(asked)
+/// Where the code goes: the daemon named, this pane's own with `--here`, and otherwise the
+/// workstation's. A pane on an SSH machine can dial only its own daemon, so any other is asked
+/// through the window.
+fn route(task: &LuaTask, asked: &Asked) -> Result<Route, Trouble> {
+    if !task.here
+        && let Some((own_daemon, _)) = far_pane(asked)
     {
-        return Err(Trouble::Refused(format!(
-            "`muster lua` runs on the workstation's daemon unless told otherwise, and a pane on \
-             {host} cannot reach that daemon. Add --here to run it on {host}'s own daemon, or run \
-             it in a pane on the workstation."
-        )));
+        return Ok(Route::Window { daemon: task.daemon.clone().unwrap_or_default(), own_daemon });
     }
     resolve_daemon(task.daemon.as_deref(), asked.socket, asked.no_window, asked.environment)
+        .map(Route::Direct)
+}
+
+/// Asks the window to run the code on a daemon it is attached to.
+fn relayed(
+    run: muster_proto::RunLua,
+    asked: &Asked,
+    patience: Duration,
+) -> Result<muster_proto::response::Payload, Trouble> {
+    use muster_proto::response::Payload;
+    let request = muster_proto::Request::new(muster_proto::request::Payload::RunLua(run));
+    match dial::ask_within(&request, asked.socket, asked.environment, patience)?.payload {
+        Some(Payload::Failure(failure)) => Err(Trouble::Refused(failure.reason)),
+        Some(Payload::Unanswered(unanswered)) => Err(Trouble::Unanswered(unanswered.reason)),
+        Some(payload) => Ok(payload),
+        None => Err(Trouble::Refused(
+            "the window answered with nothing. That is a bug in Muster.".to_string(),
+        )),
+    }
 }
 
 fn connect(target: &Target) -> Result<std::os::unix::net::UnixStream, Trouble> {
@@ -125,7 +153,7 @@ fn session(request: daemon_proto::session_request::Request) -> daemon_proto::req
 }
 
 fn ran(
-    target: &Target,
+    route: &Route,
     task: &LuaTask,
     source: String,
     chunk_name: String,
@@ -133,7 +161,11 @@ fn ran(
     out: &mut impl Write,
 ) -> Result<(), Trouble> {
     // The pane this runs in is the script's own only on the daemon that holds it.
-    let own = if task.daemon.is_none() { own_pane(asked) } else { None };
+    let on_own_daemon = match route {
+        Route::Direct(_) => task.daemon.is_none(),
+        Route::Window { daemon, own_daemon } => daemon == own_daemon,
+    };
+    let own = if on_own_daemon { own_pane(asked) } else { None };
     let timeout_ms = task.timeout_ms.unwrap_or(daemon_proto::LUA_TIMEOUT_DEFAULT_MS);
     if timeout_ms > daemon_proto::LUA_TIMEOUT_MOST_MS {
         return Err(Trouble::Refused(format!(
@@ -142,28 +174,41 @@ fn ran(
             daemon_proto::LUA_TIMEOUT_MOST_MS / 1000
         )));
     }
-    let request =
-        daemon_proto::session_request::Request::RunLua(daemon_proto::session_request::RunLua {
-            source,
-            chunk_name,
-            pane: task.pane.clone().or(own),
-            timeout_ms,
-            json: asked.json,
-        });
+    let pane = task.pane.clone().or(own);
     let patience = Duration::from_millis(timeout_ms).saturating_add(ANSWER_MARGIN);
-    let answer =
-        windowless::answered_within(connect(target)?, &target.socket, session(request), patience)?;
-    let outcome = match (answer.outcome(), answer.detail) {
-        (daemon_proto::Outcome::Done, Some(daemon_proto::answer::Detail::LuaRan(outcome))) => {
-            outcome
+    let outcome = match route {
+        Route::Direct(target) => ran_at(
+            target,
+            daemon_proto::session_request::RunLua {
+                source,
+                chunk_name,
+                pane,
+                timeout_ms,
+                json: asked.json,
+            },
+            patience,
+        )?,
+        Route::Window { daemon, .. } => {
+            let run = muster_proto::RunLua {
+                daemon_id: daemon.clone(),
+                source,
+                chunk_name,
+                pane,
+                timeout_ms,
+                json: asked.json,
+                watch: None,
+            };
+            // The window waits on the daemon as this would, and then has to say so.
+            match relayed(run, asked, patience.saturating_add(RELAY_MARGIN))? {
+                muster_proto::response::Payload::LuaRan(ran) => daemon_proto::PluginActionOutcome {
+                    stdout: ran.stdout,
+                    stderr: ran.stderr,
+                    exit: ran.exit,
+                    json: ran.json,
+                },
+                other => return Err(unexpected(&other)),
+            }
         }
-        (daemon_proto::Outcome::Done, other) => {
-            return Err(Trouble::Refused(format!(
-                "the daemon answered with {other:?} rather than what the script ran to. That is \
-                 a bug in the daemon."
-            )));
-        }
-        _ => return Err(Trouble::Refused(answer.reason)),
     };
     let result: Option<Value> =
         outcome.json.as_deref().and_then(|json| serde_json::from_str(json).ok());
@@ -190,6 +235,33 @@ fn ran(
         ))),
         _ => Err(Trouble::Refused(why)),
     }
+}
+
+fn ran_at(
+    target: &Target,
+    run: daemon_proto::session_request::RunLua,
+    patience: Duration,
+) -> Result<daemon_proto::PluginActionOutcome, Trouble> {
+    let request = daemon_proto::session_request::Request::RunLua(run);
+    let answer =
+        windowless::answered_within(connect(target)?, &target.socket, session(request), patience)?;
+    match (answer.outcome(), answer.detail) {
+        (daemon_proto::Outcome::Done, Some(daemon_proto::answer::Detail::LuaRan(outcome))) => {
+            Ok(outcome)
+        }
+        (daemon_proto::Outcome::Done, other) => Err(Trouble::Refused(format!(
+            "the daemon answered with {other:?} rather than what the script ran to. That is a \
+             bug in the daemon."
+        ))),
+        _ => Err(Trouble::Refused(answer.reason)),
+    }
+}
+
+fn unexpected(payload: &muster_proto::response::Payload) -> Trouble {
+    Trouble::Refused(format!(
+        "the window answered with {} rather than what the Lua came to. That is a bug in Muster.",
+        crate::render::named(payload)
+    ))
 }
 
 fn spoken(time_ms: u64) -> String {
@@ -246,8 +318,15 @@ fn minted() -> String {
     name
 }
 
+/// A watcher that loaded, and where.
+struct Loaded {
+    report: daemon_proto::PluginReport,
+    machine: String,
+    daemon: String,
+}
+
 fn watched(
-    target: &Target,
+    route: &Route,
     watch: &LuaWatch,
     source: &str,
     chunk_name: &str,
@@ -256,30 +335,51 @@ fn watched(
 ) -> Result<(), Trouble> {
     let (owner_pane, ttl_ms) = lifetime(watch, asked)?;
     let name = watch.name.clone().unwrap_or_else(minted);
-    let request =
-        daemon_proto::session_request::Request::WatchLua(daemon_proto::session_request::WatchLua {
-            name: name.clone(),
-            source: source.to_string(),
-            owner_pane,
-            ttl_ms,
-        });
-    let answer = windowless::answered(connect(target)?, &target.socket, session(request))?;
-    let report = match (answer.outcome(), answer.detail) {
-        (daemon_proto::Outcome::Done, Some(daemon_proto::answer::Detail::PluginStatus(report))) => {
-            report
-        }
-        // The daemon loaded the code as the plugin's init.lua, and names it so in an error.
-        _ => {
-            return Err(Trouble::Refused(
-                answer.reason.replace("init.lua:", &format!("{chunk_name}:")),
-            ));
+    let loaded = match route {
+        Route::Direct(target) => watched_at(
+            target,
+            daemon_proto::session_request::WatchLua {
+                name,
+                source: source.to_string(),
+                owner_pane,
+                ttl_ms,
+            },
+        ),
+        Route::Window { daemon, .. } => {
+            let run = muster_proto::RunLua {
+                daemon_id: daemon.clone(),
+                source: source.to_string(),
+                watch: Some(muster_proto::LuaWatch { name, owner_pane, ttl_ms }),
+                ..muster_proto::RunLua::default()
+            };
+            match relayed(run, asked, ANSWER_MARGIN.saturating_add(RELAY_MARGIN)) {
+                Ok(muster_proto::response::Payload::LuaWatched(watched)) => Ok(Loaded {
+                    report: daemon_proto::PluginReport {
+                        name: watched.name,
+                        owner_pane: watched.owner_pane,
+                        expires_at_ms: watched.expires_at_ms,
+                        ..daemon_proto::PluginReport::default()
+                    },
+                    machine: format!("the daemon {}", watched.daemon_id),
+                    daemon: watched.daemon_id,
+                }),
+                Ok(other) => Err(unexpected(&other)),
+                Err(trouble) => Err(trouble),
+            }
         }
     };
+    let Loaded { report, machine, daemon } = loaded.map_err(|trouble| match trouble {
+        // The daemon loaded the code as the plugin's init.lua, and names it so in an error.
+        Trouble::Refused(why) => {
+            Trouble::Refused(why.replace("init.lua:", &format!("{chunk_name}:")))
+        }
+        other => other,
+    })?;
     if asked.json {
         let document = json!({
             "name": report.name,
-            "machine": target.machine,
-            "daemon": target.socket.display().to_string(),
+            "machine": machine,
+            "daemon": daemon,
             "owner_pane": (!report.owner_pane.is_empty()).then_some(&report.owner_pane),
             "expires_at_ms": report.expires_at_ms,
         });
@@ -292,9 +392,27 @@ fn watched(
     } else {
         ends.join(" and ")
     };
-    let _ = writeln!(out, "Loaded `{}` on {}. It runs {ends}.", report.name, target.machine);
+    let _ = writeln!(out, "Loaded `{}` on {machine}. It runs {ends}.", report.name);
     let _ = writeln!(out, "Stop it with `muster plugin stop {}`.", report.name);
     Ok(())
+}
+
+fn watched_at(
+    target: &Target,
+    watch: daemon_proto::session_request::WatchLua,
+) -> Result<Loaded, Trouble> {
+    let request = daemon_proto::session_request::Request::WatchLua(watch);
+    let answer = windowless::answered(connect(target)?, &target.socket, session(request))?;
+    match (answer.outcome(), answer.detail) {
+        (daemon_proto::Outcome::Done, Some(daemon_proto::answer::Detail::PluginStatus(report))) => {
+            Ok(Loaded {
+                report,
+                machine: target.machine.clone(),
+                daemon: target.socket.display().to_string(),
+            })
+        }
+        _ => Err(Trouble::Refused(answer.reason)),
+    }
 }
 
 #[cfg(test)]

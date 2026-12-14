@@ -549,6 +549,7 @@ fn route(window: WindowId, payload: request::Payload, from_pane: &str) -> Respon
         request::Payload::ListActions(_) => list_actions(window),
         request::Payload::RunAction(asked) => run_action(window, &asked),
         request::Payload::AnswerPluginPrompt(answered) => answer_plugin_prompt(answered),
+        request::Payload::RunLua(run) => run_lua(window, run),
         request::Payload::SearchPluginPrompt(search) => {
             crate::omni_bar::search_plugin_prompt(&search)
         }
@@ -3104,6 +3105,54 @@ fn answer_plugin_prompt(answered: proto::AnswerPluginPrompt) -> Response {
     };
     match session::answer_plugin_prompt(&daemon, answered.id, answer) {
         Ok(step) => plugin_action_stepped(&daemon, step).unwrap_or_else(Response::failure),
+        Err(refusal) => plugin_action_refused(refusal),
+    }
+}
+
+/// Runs Lua a program gave on a daemon this window is attached to, once or as an ephemeral
+/// plugin.
+fn run_lua(window: WindowId, run: proto::RunLua) -> Response {
+    use muster_core::intent::{LuaScript, LuaWatch};
+
+    let (daemon, channel) = match session::lua_backend(window, &run.daemon_id) {
+        Ok(found) => found,
+        Err(refusal) => return plugin_action_refused(refusal),
+    };
+    let answered = match run.watch {
+        Some(watch) => channel
+            .watch_lua(&LuaWatch {
+                name: watch.name,
+                source: run.source,
+                owner_pane: watch.owner_pane,
+                ttl_ms: watch.ttl_ms,
+            })
+            .map(|watched| {
+                response::Payload::LuaWatched(proto::LuaWatched {
+                    name: watched.name,
+                    daemon_id: daemon.to_string(),
+                    owner_pane: watched.owner_pane,
+                    expires_at_ms: watched.expires_at_ms,
+                })
+            }),
+        None => channel
+            .run_lua(&LuaScript {
+                source: run.source,
+                chunk_name: run.chunk_name,
+                pane: run.pane,
+                timeout_ms: run.timeout_ms,
+                json: run.json,
+            })
+            .map(|ran| {
+                response::Payload::LuaRan(proto::LuaRan {
+                    stdout: ran.stdout,
+                    stderr: ran.stderr,
+                    exit: ran.exit,
+                    json: ran.json,
+                })
+            }),
+    };
+    match answered {
+        Ok(payload) => Response { payload: Some(payload) },
         Err(refusal) => plugin_action_refused(refusal),
     }
 }

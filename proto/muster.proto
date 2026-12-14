@@ -146,6 +146,7 @@ message Request {
     ReadContextMenuActions read_context_menu_actions = 185;
     MarkSeen mark_seen = 186;
     ActionUsed action_used = 187;
+    RunLua run_lua = 188;
   }
 
   // The window this request is for, by its name: `window-2`. Empty leaves it to the core, which
@@ -592,6 +593,64 @@ message OmniBarPluginAction {
   string title = 2;
   string daemon_id = 3;
   string source_title = 4;
+}
+
+// Runs Lua on a daemon this window is attached to, for a program that cannot dial that daemon
+// itself: `muster lua` in a pane on an SSH machine, whose only way to this machine's daemon is
+// the window. Run once and answered with LuaRan, or with `watch` loaded there as an ephemeral
+// plugin and answered with LuaWatched. Refused, saying why, as the daemon refuses it.
+message RunLua {
+  // Empty means the first daemon on the window's own machine.
+  string daemon_id = 1;
+
+  string source = 2;
+
+  // What an error calls the code: a file's path, `stdin`, `(command line)`.
+  string chunk_name = 3;
+
+  // The pane a script run once calls its own, by id or callsign. A daemon knows only its own.
+  optional string pane = 4;
+
+  // How long a script run once may take before its daemon ends it. Zero means the daemon's own.
+  uint64 timeout_ms = 5;
+
+  bool json = 6;
+
+  LuaWatch watch = 7;
+}
+
+message LuaWatch {
+  string name = 1;
+
+  // The pane whose closing for good ends the watcher, on any machine the window shows.
+  optional string owner_pane = 2;
+
+  optional uint64 ttl_ms = 3;
+}
+
+// What a script run once printed and returned. `exit` is nonzero when it failed, with why in
+// `stderr`, and 5 when its daemon ended it at its timeout.
+message LuaRan {
+  string stdout = 1;
+  string stderr = 2;
+  int32 exit = 3;
+
+  // What the script returned, as JSON. Absent when it returned nothing.
+  optional string json = 4;
+}
+
+// An ephemeral plugin a RunLua loaded.
+message LuaWatched {
+  string name = 1;
+
+  // The daemon that runs it.
+  string daemon_id = 2;
+
+  // Empty when no pane's closing ends it.
+  string owner_pane = 3;
+
+  // When its daemon unloads it, in milliseconds since the Unix epoch.
+  optional uint64 expires_at_ms = 4;
 }
 
 // Reads matching plugin actions from the window's mirror.
@@ -2476,6 +2535,8 @@ message Response {
     PaneLinkOpening pane_link_opening = 94;
     Adopted adopted = 95;
     ContextMenuActions context_menu_actions = 96;
+    LuaRan lua_ran = 97;
+    LuaWatched lua_watched = 98;
   }
 
   // What a find and a viewport read answered, which the renderer now answers for itself.
