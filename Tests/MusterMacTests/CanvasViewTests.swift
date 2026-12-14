@@ -1144,6 +1144,38 @@ struct CanvasViewTests {
     #expect(asked.last == "http://localhost:3000/app")
   }
 
+  @Test("a page forwarded to its own port here is forwarded again once its forward was given back")
+  func returnsToAPageForwardedToItsOwnPort() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser)
+    defer { canvas.tearDown() }
+    var asked: [String] = []
+    canvas.forward = { url, answered in
+      asked.append(url.absoluteString)
+      answered(.forwarding)
+    }
+    let page = "http://localhost:3000/app"
+    await until("the page request") { source.requested == [1] }
+    try source.answer(1, with: webPage(1, page))
+    await until("the page") { browser.loads.count == 1 }
+    canvas.forwarded(asked: page, reached: page, error: "")
+    #expect(browser.opened.map(\.absoluteString) == [page])
+
+    source.notify(2)
+    await until("the next request") { source.requested == [1, 2] }
+    try source.answer(2, with: webPage(2, "https://example.invalid/"))
+    await until("the next page") { browser.loads.count == 2 }
+    #expect(asked == [page, "https://example.invalid/"])
+
+    browser.open(try address(page))
+    #expect(asked == [page, "https://example.invalid/", page])
+    #expect(browser.opened.count == 2, "the page waits for a forward of its own")
+    // Another canvas may hold that port here by now, so the new forward can end elsewhere.
+    canvas.forwarded(asked: page, reached: "http://localhost:51234/app", error: "")
+    #expect(browser.opened.last?.absoluteString == "http://localhost:51234/app")
+  }
+
   @Test("a forwarded page's links open at the address its machine knows them by")
   func opensOutsideByTheAddressThePageMeans() async throws {
     let source = TestCanvasSource()
@@ -1331,11 +1363,15 @@ private final class TestCanvasBrowser: CanvasBrowser {
 
   /// As the web view does: a page goes where it is sent unless the view redirects it.
   func open(_ url: URL, inPlaceOf waited: URL?) {
-    switch redirect?(url) ?? .go {
-    case .go: opened.append(url)
-    case .to(let elsewhere): open(elsewhere)
-    case .wait: break
+    var url = url
+    for _ in 0..<10 {
+      switch redirect?(url) ?? .go {
+      case .go: return opened.append(url)
+      case .to(let elsewhere): url = elsewhere
+      case .wait: return
+      }
     }
+    Issue.record("the view redirected \(url) in a loop")
   }
 
   func step(_ step: CanvasStep) { steps.append(step) }

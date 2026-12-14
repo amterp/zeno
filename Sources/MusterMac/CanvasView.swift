@@ -930,7 +930,9 @@ final class CanvasView: NSView, PaneContent {
   }
 
   private func forgetForwards() {
-    for (meant, here) in forwards { released[here] = meant }
+    // An end here with the number of the port it stood for needs no translating back, and after
+    // this the port may be another canvas's forward, so going there has to ask again.
+    for (meant, here) in forwards where meant != here { released[here] = meant }
     forwards = [:]
   }
 
