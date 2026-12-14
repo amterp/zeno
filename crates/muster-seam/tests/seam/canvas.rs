@@ -93,8 +93,8 @@ fn each_canvas_policy_reaches_the_shell_whole_and_decides_the_authors_note() {
         let written = write_html(&html.pane_id);
         assert_eq!(written.contains("https://cdn.example/a.js"), noted, "{mode}: {written:?}");
         assert_eq!(written.contains(&format!("\"{mode}\"")), noted, "{mode}: {written:?}");
-        let opened = made(answer(open_html(&opener, linked), &opener)).note;
-        assert_eq!(opened, written, "opening says what writing says under {mode}");
+        let on_open = made(answer(open_html(&opener, linked), &opener)).note;
+        assert_eq!(on_open, written, "opening says what writing says under {mode}");
         let request::Payload::WriteCanvas(markdown_write) = write(&markdown, linked) else {
             unreachable!()
         };
@@ -105,6 +105,32 @@ fn each_canvas_policy_reaches_the_shell_whole_and_decides_the_authors_note() {
         };
         assert_eq!(plain.note, "", "a Markdown document is shown, not run, under {mode}");
     }
+}
+
+/// A config file that is refused at launch may have asked for pages that run nothing, as one
+/// still carrying `canvas_scripts = false` did, so its HTML canvases get nothing until it reads.
+#[test]
+fn a_config_refused_at_launch_leaves_an_html_canvas_nothing() {
+    let _turn = muster::testing::fresh_session();
+    let daemon = Daemon::start_built();
+    let config = daemon.muster_config();
+    let base = std::fs::read_to_string(&config).unwrap();
+    let opener = start(&config);
+    let html = made(answer(open_html(&opener, b"<p>Static</p>"), &opener)).pane_id;
+    assert!(page(&html).allow_network, "the file that read asked for the default");
+
+    // Launching again in the same session, because a window whose file is refused follows no
+    // daemon and so has no pane to open a canvas beside.
+    std::fs::write(&config, format!("canvas_scripts = false\n{base}")).unwrap();
+    let launched = answer(
+        request::Payload::Startup(Startup {
+            config_path: config.to_string_lossy().into_owned(),
+            ..Startup::default()
+        }),
+        "",
+    );
+    assert!(matches!(launched, response::Payload::Ok(_)), "{launched:?}");
+    assert_eq!(permissions(&page(&html)), [false; 6], "the refused file decides nothing");
 }
 
 static RESETS: Mutex<Vec<CanvasChanged>> = Mutex::new(Vec::new());

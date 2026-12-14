@@ -496,7 +496,9 @@ Lockdown Mode and blocks every load from the network. `"no-scripts"` blocks the 
 scripts too. Saving a change reloads the HTML canvases already open. Markdown and image canvases
 never run scripts and never load from the network, whatever the setting (`muster docs canvas`).
 `canvas_policy` replaced `canvas_scripts`, and a file that still has `canvas_scripts` is refused:
-write `"no-scripts"` where it said `false`, and `"offline"` to keep what `true` did.
+write `"no-scripts"` where it said `false`, and `"offline"` to keep what `true` did. While the
+file Muster launched with is refused, for this or any other reason, an HTML canvas gets
+`"no-scripts"`: nobody can say what a file that did not read asked for.
 `hide_pointer_while_typing` hides the pointer as soon as you type into a pane and shows it again
 when the mouse moves. It is Ghostty's `mouse-hide-while-typing` under Muster's word for the
 mouse's arrow, since `[cursor]` is the text cursor, and it is off unless you turn it on, as it
