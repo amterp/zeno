@@ -2,17 +2,33 @@
   "_v": 4,
   "alias": "a-stale-working",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3HJps6TiN",
+      "body": "2026-12-14: agent-approved. First test: it fixes a defect (a pane reads working for good after its turn ended). It overturns no owner decision and stays inside the manifests' existing keys. If it needs a new manifest key or a new report field, stop: those are public formats and need the owner.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797268838387
+    },
+    {
+      "id": "c_3HKSYVc4t",
+      "body": "2026-12-14: Fixed the manual Codex compaction case in `5d15e1f1a` and `64273cca6`. Codex 0.177.4 reported `trigger: manual` on both compaction hooks, and the daemon tests preserve the next turn's working state when its prompt or working report arrives first. A virtual-time replay with a changing footer kept the prior working report live for 84 seconds on both Codex and Claude Code. The original warnings do not establish which hook was missing or which rule won. Keep open for the generic problem. At the next occurrence, save a scrubbed `muster pane capture --pane \u003cpane\u003e \u003cfile\u003e`, the daemon log from before the turn ended through the warning, and the harness and Muster versions. Include the last matched rule and report age if the daemon logs them. ",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797270325391
+    }
+  ],
   "created_at_millis": 1797194201130,
   "creator": "Alexander Terp",
   "description": "Found building a_3GewmsyF9. A working hook report expires after a quiet screen, but a status line that repaints every second (a clock, a 'last call Nm ago' counter) counts as output, so a turn that ends with no hook leaves the pane working for good. a_3GewmsyF9 fixed only the Codex content-filter refusal. A general fix: track changes to the harness's working indicator and turn content apart from footer-only redraws, using the manifest's regions; footer-only changes let a stale report expire at a ready composer.",
   "id": "a_3GoWD6W9u",
-  "position": "b3r",
-  "provenance": "ai-proposed",
+  "position": "ZZ",
+  "provenance": "agent-approved",
   "title": "A stale working report never expires while a harness's status line repaints",
   "type": "bug",
-  "updated_at_millis": 1797194201130,
+  "updated_at_millis": 1797270325905,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797194201130}
+    {"field":"column","value":"backlog-hi","at":1797194201130},
+    {"field":"column","value":"in-progress","at":1797268838641},
+    {"field":"column","value":"backlog-lo","at":1797270325905}
   ]
 }

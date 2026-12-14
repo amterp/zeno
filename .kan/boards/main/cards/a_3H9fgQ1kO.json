@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "handle-safe-symlinks",
+  "alias_explicit": false,
+  "column": "ideas",
+  "created_at_millis": 1797244614059,
+  "creator": "Alexander Terp",
+  "description": "Dropping a folder containing symlinks onto a local pane pastes its path, while dropping the same folder onto an SSH pane refuses the entire transfer under `remote-file-drops@r4`. Decide whether SSH folder drops should skip inner symlinks with a notice or dereference symlinks whose targets stay inside the dropped folder. From the remote pane parity spike (a_3E2PJ4jwf, gap card 14; /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Needs the owner: Yes (updates `remote-file-drops` inner-symlink policy)",
+  "id": "a_3H9fgQ1kO",
+  "position": "b0o",
+  "provenance": "ai-proposed",
+  "title": "Handle safe symlinks inside folders dropped onto SSH panes",
+  "type": "enhancement",
+  "updated_at_millis": 1797244614059,
+  "history": [
+    {"field":"column","value":"ideas","at":1797244614059}
+  ]
+}

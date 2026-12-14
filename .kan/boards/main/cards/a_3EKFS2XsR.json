@@ -5,26 +5,33 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3H7ELaUDN",
       "body": "2026-12-14: promoted to agent-approved: it fixes a defect (a failed fetch is never retried at the same revision), adds no interface, format or dependency, and overturns no decision. Being built with the other canvas defects.",
       "author": "Alexander Terp",
       "created_at_millis": 1797238796588
+    },
+    {
+      "id": "c_3H9393iBL",
+      "body": "2026-12-14: landed on main (under tip 6571095ba): a canvas whose last read failed fetches again when its daemon is connected again; a canvas showing its page is not reloaded. Changed-files check green, no flaky test. Not tested: the window calling it on a health change.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797243132539
     }
   ],
   "created_at_millis": 1796826531682,
   "creator": "Alexander Terp",
   "description": "Spotted during code review of a_3B9icfZxm on 2026-12-09 (unverified, pre-existing): if a canvas page fetch fails (for example while an SSH daemon is unreachable), and the connection returns with the same daemon and page revision, the mirror may not emit CanvasChanged, leaving the canvas pane showing its error until the next write.",
   "id": "a_3EKFS2XsR",
-  "position": "Ze",
+  "position": "ZA",
   "provenance": "agent-approved",
   "title": "Canvas pane whose fetch failed may keep its error after reconnect at the same revision",
   "type": "bug",
-  "updated_at_millis": 1797238798153,
+  "updated_at_millis": 1797243133727,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796826531682},
-    {"field":"column","value":"in-progress","at":1797238798153}
+    {"field":"column","value":"in-progress","at":1797238798153},
+    {"field":"column","value":"review","at":1797243133727}
   ]
 }

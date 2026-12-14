@@ -1,0 +1,28 @@
+{
+  "_v": 4,
+  "alias": "refuse-or-resolve",
+  "alias_explicit": false,
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3HBGZlxpt",
+      "body": "2026-12-14: landed on main: pane new refuses a relative --cwd when the target pane, helper parent or focused pane is on another machine, and says to pass an absolute path; same-machine relative paths are unchanged. Built by Codex sol at high effort; reviewed by Gemini Neon at medium, two P1s, both real and fixed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797248415376
+    }
+  ],
+  "created_at_millis": 1797244612875,
+  "creator": "Alexander Terp",
+  "description": "Passing a relative `--cwd` with `--pane \u003cremote\u003e` resolves against the caller's local directory and sends a broken path to the remote daemon, unlike `--daemon` which refuses relative paths while keeping caller-cwd resolution for same-machine panes. Keep caller-cwd resolution when `--pane` is on the caller's machine, and refuse cross-machine relative `--cwd` with a clear error (or ask the owner if cross-machine relative `--cwd` should instead resolve against the target pane's directory). From the remote pane parity spike (a_3E2PJ4jwf, gap card 11; /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Agent-approved: it closes a gap in work the owner asked for (remote panes that feel local) and adds no setting or public interface. Only the refusal; resolving against the target pane's directory is the owner's.",
+  "id": "a_3H9feWEZe",
+  "position": "Yzu",
+  "provenance": "agent-approved",
+  "title": "Refuse or resolve relative `--cwd` safely when `--pane` targets another machine",
+  "type": "bug",
+  "updated_at_millis": 1797248416742,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797244612875},
+    {"field":"column","value":"in-progress","at":1797244646336},
+    {"field":"column","value":"review","at":1797248416742}
+  ]
+}

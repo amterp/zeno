@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "a-guarded-window-new",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797263116197,
+  "creator": "Alexander Terp",
+  "description": "Minor. window.close, window.focus and window.set_frame now check the floating pane that has the keyboard (found by the review of the round that built window floats). window.new, tab.new and a placed pane.new still check the active tab's selected pane. tab.new also uses that pane to choose the daemon and the directory, so changing the guard alone could check a different pane than the one the creation uses. Decide both together.",
+  "id": "a_3HHR0aSWE",
+  "position": "b6c",
+  "provenance": "agent-approved",
+  "title": "A guarded window.new, tab.new or placed pane.new checks the tab's selected pane, not the float with the keyboard",
+  "type": "bug",
+  "updated_at_millis": 1797263116197,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797263116197}
+  ]
+}

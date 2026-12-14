@@ -2,17 +2,26 @@
   "_v": 4,
   "alias": "a-canvas-s-script",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3H939J1nF",
+      "body": "2026-12-14: landed on main with a_3EKFS2XsR: the page's script errors are sent again when the daemon returns.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797243132697
+    }
+  ],
   "created_at_millis": 1797238798851,
   "creator": "Alexander Terp",
   "description": "A report of an HTML canvas page's script errors sent while the daemon was unreachable is lost, so muster canvas read --json keeps saying null for a page that failed. Found in the review of a_3GeyK6y4H. A defect in work the owner asked for.",
   "id": "a_3H7EP4G3o",
-  "position": "Zp",
+  "position": "Z9",
   "provenance": "agent-approved",
   "title": "A canvas's script-error report is not sent again after its daemon reconnects",
   "type": "bug",
-  "updated_at_millis": 1797238798851,
+  "updated_at_millis": 1797243133993,
   "history": [
-    {"field":"column","value":"in-progress","at":1797238798851}
+    {"field":"column","value":"in-progress","at":1797238798851},
+    {"field":"column","value":"review","at":1797243133993}
   ]
 }

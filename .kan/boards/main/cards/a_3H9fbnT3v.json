@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "open-safe-remote",
+  "alias_explicit": false,
+  "column": "ideas",
+  "created_at_millis": 1797244611188,
+  "creator": "Alexander Terp",
+  "description": "Cmd-clicking a file path or `file://` link in an SSH pane or remote group message currently beeps and refuses, while `[[links]]` URL templates allow only `http://` and `https://` per `programmable-link-rules@r1`. Decide whether to fetch bounded non-executable remote files over SFTP into a local read-only cache or canvas, ship a built-in Lua link-rule action, or extend `programmable-link-rules` for remote-editor URIs. From the remote pane parity spike (a_3E2PJ4jwf, gap card 7; /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Needs the owner: Yes (UX, security boundary, and potential revision to `programmable-link-rules`)",
+  "id": "a_3H9fbnT3v",
+  "position": "b0j",
+  "provenance": "ai-proposed",
+  "title": "Open safe remote files when Cmd-clicking paths and `file://` links in SSH panes and messages",
+  "type": "feature",
+  "updated_at_millis": 1797244611188,
+  "history": [
+    {"field":"column","value":"ideas","at":1797244611188}
+  ]
+}

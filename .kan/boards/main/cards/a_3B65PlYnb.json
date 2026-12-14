@@ -5,27 +5,35 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3GpfefE67",
       "body": "2026-12-13 design session: also explicitly compare laptop-as-hub star relay vs direct peer-to-peer daemon connections (e.g. Tailscale/QUIC mesh) for multi-devenv messaging (a_2YXDyGQIi) - pros, cons, auth/trust, and offline behavior - so we decide a_2YXDyGQIi with the transport architecture in hand.",
       "author": "Alexander Terp",
       "created_at_millis": 1797196947255
+    },
+    {
+      "id": "c_3H9403PqT",
+      "body": "2026-12-14: spike written, 674 lines. Recommendation: keep hardened SSH as the baseline and land one card now (sleep and wake detection with an SSH-layer probe, Linux route parity; no new dependency). Build no new transport until two short checks: a 2-minute UDP probe by the owner against his real remote machines, and a throwaway benchmark of typing latency beside a flood under packet loss, QUIC against one TCP SSH connection. If a regularly used machine passes UDP and QUIC wins, build SSH-bootstrapped opportunistic QUIC (quinn, rustls, ring) behind a local socket the coordinator owns, falling back to SSH silently. Tailscale stays out of the daemon; phone access stays on MIP-10's boundary. Second-hop messaging (a_2YXDyGQIi) as a relay through the coordinator. One-way doors listed for the owner: a non-loopback UDP listener (amends MIP-10 section 6), the coordinator in every remote pane's byte path, an enrollment wire format, config keys, about 54 crates and 2 MB per Linux daemon. Written by Gemini Neon at high effort; reviewed by Claude opus at medium: not ready, 7 P1 and 6 P2 and 1 P3, all accepted and worked in. Measured locally: OpenSSH master on loopback, a two-process QUIC port rebind, musl binary sizes. Not measured: real roaming, loss, UDP on real hosts.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797243165399
     }
   ],
   "created_at_millis": 1796349489844,
   "creator": "Alexander Terp",
   "description": "Approved as a design and research spike by the owner on 2026-12-03. Writes no production code.\n\nMuster currently reaches each remote daemon over one long-lived TCP SSH ControlMaster, which stalls on wifi-to-ethernet switches (a_2qVkK9qfJ) and cannot be dialed directly from a phone.\n\n## Research and design questions to answer\n\n1. Compare three approaches against Muster's constraints (Rust daemon, zero extra remote port/firewall hassle on firewalled devenvs, fast reconnect on IP change, potential direct phone/client access):\n   - (a) SSH bootstrap + key exchange, then native Rust QUIC (e.g. quinn) for roaming multiplexed streams.\n   - (b) Listening on a Tailscale interface or integrating Tailscale identity.\n   - (c) Hardening SSH master roaming/failover alone (a_2qVkK9qfJ).\n2. Measure or assess NAT and firewall constraints (UDP blocked vs allowed) and fallback to SSH.\n3. Produce a concise design recommendation (reviewed) before committing to a build card.",
   "id": "a_3B65PlYnb",
-  "position": "Yzm",
+  "position": "Z4",
   "provenance": "approved",
   "title": "Spike: design a roaming daemon transport beyond one long-lived SSH master (QUIC vs. Tailscale vs. SSH)",
   "type": "chore",
-  "updated_at_millis": 1797196947255,
+  "updated_at_millis": 1797243165734,
   "history": [
     {"field":"column","value":"uncommitted","at":1796349489844},
     {"field":"column","value":"backlog-lo","at":1796358243462},
-    {"field":"column","value":"backlog-hi","at":1797189667048}
+    {"field":"column","value":"backlog-hi","at":1797189667048},
+    {"field":"column","value":"in-progress","at":1797243135454},
+    {"field":"column","value":"review","at":1797243165734}
   ]
 }

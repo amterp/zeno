@@ -1,0 +1,28 @@
+{
+  "_v": 4,
+  "alias": "preserve-browser",
+  "alias_explicit": false,
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3HBGYopx7",
+      "body": "2026-12-14: landed on main: the remote daemon supplies BROWSER=muster-open on every pane launch (windowless create, reopen, replacement, restart); a BROWSER set in the remote login wins. A daemon handed off from an older build keeps its old environment until it next starts over SSH.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797248414785
+    }
+  ],
+  "created_at_millis": 1797244608513,
+  "creator": "Alexander Terp",
+  "description": "`BROWSER=muster-open` is currently injected only when the Mac window creates a remote pane, so reopening a closed pane, restarting the remote daemon, or running `muster pane new` without a window strips it. Set or persist `BROWSER=muster-open` on the remote daemon's own pane launch paths so `$BROWSER` keeps opening links on the Mac across pane lifecycles. From the remote pane parity spike (a_3E2PJ4jwf, gap card 2; /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Agent-approved: it closes a gap in work the owner asked for (remote panes that feel local) and adds no setting or public interface.",
+  "id": "a_3H9fXRSQE",
+  "position": "Yzw",
+  "provenance": "agent-approved",
+  "title": "Preserve `BROWSER=muster-open` on reopened, restored, windowless, and plugin-created SSH panes",
+  "type": "bug",
+  "updated_at_millis": 1797248416071,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797244608513},
+    {"field":"column","value":"in-progress","at":1797244642900},
+    {"field":"column","value":"review","at":1797248416071}
+  ]
+}

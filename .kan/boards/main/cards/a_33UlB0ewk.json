@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "backlog-lo",
   "comments": [
     {
       "id": "c_33UlpzeNW",
@@ -24,25 +24,33 @@
       "body": "Not built, 2026-12-13: a key pressed after the ring (declining the dialog) leaves the daemon unable to prove the composer holds only the ring, and fixing that needs the harness to report its composer's contents, a new interface. Fails agent-approval test 3. Recommend a card for that report; see the card raised beside this one.",
       "author": "Alexander Terp",
       "created_at_millis": 1797194199769
+    },
+    {
+      "id": "c_3HJafAqRQ",
+      "body": "2026-12-14: On `f8ff00859`, focused daemon tests verified that a wake posted at a dialog waits, then rings after the dialog closes. They also verified that a dialog covering an in-flight ring gets no Return, and that a closure without keyboard input allows the ring to submit. A later keypress suppresses Return even while the screen still shows only the ring. These tests establish the safety behavior. The original remote incident does not establish when the decline key reached the pane relative to the ring, or whether Claude Code swallowed a Return. Keep open. At the next sighting, save the pane daemon's run log from before the post through the decline and stall. Before submitting or clearing the line, save `muster pane capture --pane \u003cpane\u003e \u003cfile\u003e` and `muster msg who --group \u003cgroup\u003e`. Record the decline key, its approximate time, and the Muster and Claude Code versions. Capture the dialog before declining if practical. Scrub real commands, paths, project names, and session names before sharing either capture. ",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797268253763
     }
   ],
   "created_at_millis": 1795226187049,
   "creator": "Alexander Terp",
   "description": "On 0.28.0 with Claude Code 2.1.329 in a remote Linux pane, an urgent post reached a Claude Code pane while it waited at a Bash permission dialog. Once the person declined the command, Muster typed its wake line into the prompt and never pressed Return, so the pane sat idle. The sender's `msg who` said the wake was held because the prompt held typed, unsent text, and that text was Muster's own wake. One `muster pane send --enter` submitted it and the agent read the message.\n\nThis is the case a_2vgam6tPd fixed for a notice cleared by hand (cf8e5c31 looks at an at-work ring's prompt again after each Return), reached by a different path: the ring follows a dialog closing rather than a turn ending. When the idle prompt holds exactly the wake text Muster typed, Muster should submit it; when anything else is in the prompt, it should keep holding. From tooling feedback a_33FVFKUiK.",
   "id": "a_33UlB0ewk",
-  "position": "Yzv",
+  "position": "Za",
   "provenance": "agent-approved",
   "related": [
     "a_2vgam6tPd"
   ],
   "title": "A wake typed into a Claude Code prompt after a declined permission dialog is left unsent",
   "type": "bug",
-  "updated_at_millis": 1797194199769,
+  "updated_at_millis": 1797268254063,
   "history": [
     {"field":"column","value":"backlog-hi","at":1795226187049},
     {"field":"column","value":"next","at":1795227096972},
     {"field":"column","value":"in-progress","at":1795507330894},
     {"field":"column","value":"next","at":1795528552617},
-    {"field":"column","value":"backlog-hi","at":1797171510650}
+    {"field":"column","value":"backlog-hi","at":1797171510650},
+    {"field":"column","value":"in-progress","at":1797267515605},
+    {"field":"column","value":"backlog-lo","at":1797268254063}
   ]
 }

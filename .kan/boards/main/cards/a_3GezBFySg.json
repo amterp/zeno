@@ -6,7 +6,7 @@
     "shell",
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3GezBqHGD",
@@ -25,13 +25,19 @@
       "body": "Approved as capability verification test (do NOT ship hardcoded scratchpad code in core). Verified end-to-end by M2.4 using user Lua primitives.",
       "author": "Alexander Terp",
       "created_at_millis": 1797191981169
+    },
+    {
+      "id": "c_3HGvmDLaW",
+      "body": "2026-12-14: verified by M2.4: docs/cli/plugins.md holds a toggleable scratchpad in user Lua, and two end-to-end tests load that text as it is. Nothing is hardcoded in Muster.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797261915537
     }
   ],
   "created_at_millis": 1797171481851,
   "creator": "Alexander Terp",
   "description": "Workflow goal: bind one shortcut that opens a floating pane mirroring a local file (type into it, save on write) and dismisses it with the same shortcut from any tab.\n\nToday pure Muster cannot express this natively: floating panes belong to a single tab (so `toggle_floating_pane` does not follow across tabs), HTML canvas panes cannot persist edits back to disk, and `[keymap]` / Lua plugins cannot create, move, float, hide, or show panes or run shell commands.\n\nExplore native support: window-scoped (cross-tab) floating/scratchpad panes, keybindable custom pane/layout actions (building on Lua workspace primitives), and/or an editable file-backed pane or clean way to host an auto-saving editor in a toggleable float. From tooling feedback a_3Fi2VqRSS.",
   "id": "a_3GezBFySg",
-  "position": "Yzf",
+  "position": "Yzj",
   "provenance": "approved",
   "related": [
     "a_3Geyn6iew",
@@ -39,9 +45,10 @@
   ],
   "title": "Support custom toggleable scratchpad / file-mirror panes across tabs",
   "type": "feature",
-  "updated_at_millis": 1797191981169,
+  "updated_at_millis": 1797261916166,
   "history": [
     {"field":"column","value":"ideas","at":1797171481851},
-    {"field":"column","value":"backlog-hi","at":1797191980533}
+    {"field":"column","value":"backlog-hi","at":1797191980533},
+    {"field":"column","value":"review","at":1797261916166}
   ]
 }

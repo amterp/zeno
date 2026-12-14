@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "next",
   "comments": [
     {
       "id": "c_3Gez1oPNI",
@@ -18,21 +18,36 @@
       "body": "2026-12-13: cause not found; no misread screen could be captured. Landed a932857db so the warning now logs which case fired (no_matching_rule or idle_against_working_report), the last matched rule and the standing report's state and age. Next occurrence on a build with that commit should identify the cause.",
       "author": "Alexander Terp",
       "created_at_millis": 1797194200528
+    },
+    {
+      "id": "c_3HKSa3Vrr",
+      "body": "2026-12-14: The installed 0.33.1-dev daemon logged 15 Antigravity unreadable warnings from 18:00 Dec 13 through 11:40 Dec 14 local time. It predates `a932857db`, so none includes the reason or last matched rule. The log cannot identify either cause, and the manifest has no evidence of a specific missed screen. Keep open for a warning on a daemon that includes `a932857db`. Record its reason, last matched rule, and report state and age. If the pane is still in that state, save a scrubbed `muster pane capture --pane \u003cpane\u003e \u003cfile\u003e` with the Antigravity and Muster versions. ",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797270326355
+    },
+    {
+      "id": "c_3HKi9U1SM",
+      "body": "2026-12-14: cause found on a live pane (Antigravity CLI 1.5.30, daemon 0.33.1-dev). While Antigravity works through a task list it draws the spinner line as a step count, and the list under it:\n\n    ⣯  1/8 steps · Running command...\n      ⎿  ✓ First step\n         ● Second step\n         ○ Third step\n         ⋮ 2 more\n    ────────\n    \u003e\n\nspinner_working wants a word ending in -ing straight after the spinner, and spinner_above_composer allows only lines that start with `└ ` between the spinner and the composer. Neither matches, so the composer rule reads idle in the middle of a turn. The hook still reports working, the two disagree for a minute, and the pane is logged as unreadable. Fix: let both rules read a step count after the spinner, and the list drawn with ⎿. Test a list longer and shorter than the 12 lines spinner_working reads, a finished list left on the screen of an idle pane, and the list's wording in a reply's own text. Captures hold private text: scrub them before they go into the corpus. This explains panes with a task list; the older warnings gave no reason, so whether it explains all of them is not known.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797270924923
     }
   ],
   "created_at_millis": 1797171475671,
   "creator": "Alexander Terp",
   "description": "`daemon.detection.unreadable` fired 367 times for `agy` in Dec 4 - 11 (out of 371 total; 4 `codex`, 0 `claude`), including 11 times in 4.7h on v0.33.0: `why: \"for a minute the screen kept changing while no rule read it, or the rules read idle while the agent reported working\"`. Muster falls back to hooks-only state for those panes.\n\nInspect current Antigravity CLI TUI working/spinner/status-line screens (capture with `muster pane capture`) and update `extras/harnesses/agy/manifest.toml` so active screens match a rule cleanly. Where: extras/harnesses/agy/manifest.toml, crates/muster-daemon/src/session/reports.rs:107. From tooling feedback a_3Fhbyfob3.",
   "id": "a_3Gez1H1Ys",
-  "position": "b3q",
+  "position": "Zy",
   "provenance": "agent-approved",
   "related": [
     "a_3CdKrDxCC"
   ],
   "title": "Antigravity panes still trigger daemon.detection.unreadable hundreds of times on v0.33.0",
   "type": "bug",
-  "updated_at_millis": 1797194200529,
+  "updated_at_millis": 1797270925232,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797171475671}
+    {"field":"column","value":"backlog-hi","at":1797171475671},
+    {"field":"column","value":"in-progress","at":1797268838898},
+    {"field":"column","value":"backlog-lo","at":1797270326739},
+    {"field":"column","value":"next","at":1797270925232}
   ]
 }

@@ -1,0 +1,33 @@
+{
+  "_v": 4,
+  "alias": "a-claude-code-pane-listing",
+  "alias_explicit": false,
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3HGBDtwtI",
+      "body": "2026-12-14: agent-approved as a defect fix (first test: it fixes a defect). Assigned.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797260126015
+    },
+    {
+      "id": "c_3HGvjgaKy",
+      "body": "2026-12-14: landed on main as efef776ce. The task list is drawn by the owner's running-shells mod, which wraps Claude Code's status line and ends in a rule; any status line that prints a rule did the same. A prompt border is now a rule that starts at column 0. Takes effect in a pane once a build holding it is installed. Built by Claude opus at high; reviewed by Gemini Neon at medium, no findings.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797261913963
+    }
+  ],
+  "created_at_millis": 1797260124433,
+  "creator": "Alexander Terp",
+  "description": "While Claude Code lists running background tasks under its prompt, that list ends in a horizontal line of its own. Detection takes the rows between the last two lines as the composer, so it reads the task list instead of the prompt row. muster pane detect then says 'prompt not read: no rule finds it on this screen', and Muster holds every wake and any queued compaction for that pane, though its prompt is empty. Seen all through 2026-12-14 on an integrator's pane with two long-lived background shells: each worker's report waited for the next scheduled prompt. Fix the composer region in muster-detect, with a cropped recording of such a screen as the test. Check whether a_3Gox7LWYL (the same message on a pane about 24 columns wide) has the same cause.",
+  "id": "a_3HGBAzsyk",
+  "position": "Yzl",
+  "provenance": "agent-approved",
+  "title": "A Claude Code pane listing background tasks under its prompt misses its wakes",
+  "type": "bug",
+  "updated_at_millis": 1797261914396,
+  "history": [
+    {"field":"column","value":"in-progress","at":1797260124433},
+    {"field":"column","value":"review","at":1797261914396}
+  ]
+}

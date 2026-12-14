@@ -6,20 +6,26 @@
     "shell",
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3GmcHWMUk",
       "body": "Approved as research/exploration spike in 2026-12-13 triage: explore remaining local-vs-remote parity gaps and output concrete follow-up cards.",
       "author": "Alexander Terp",
       "created_at_millis": 1797189667748
+    },
+    {
+      "id": "c_3H9flQBIg",
+      "body": "2026-12-14: spike written at /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md (607 lines): 25 gaps ordered by daily cost against how cheap each is to close, with file and line, read from code and not seen running. 20 cards raised from it: ten agent-approved defects and small gaps in the backlog, ten in ideas that need the owner. Written by Gemini Neon at high effort; reviewed by Claude opus at medium, 3 P1 and 6 P2 and 2 P3, all accepted. Also found: docs/configuration.md still says a pane dropped onto another machine's pane is refused.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797244617049
     }
   ],
   "created_at_millis": 1796784011507,
   "creator": "Alexander Terp",
   "description": "Owner note (WGBqjrXH9Ex): umbrella idea for identifying and closing UX gaps between local panes and remote SSH panes (alongside Cmd-click localhost auto-forwarding and Finder drag-and-drop file copy).",
   "id": "a_3E2PJ4jwf",
-  "position": "Yzk",
+  "position": "Z3",
   "provenance": "approved",
   "related": [
     "a_3E2PG5GH3",
@@ -27,9 +33,11 @@
   ],
   "title": "Explore remaining local-vs-remote pane parity gaps so remote panes feel local",
   "type": "enhancement",
-  "updated_at_millis": 1797189667748,
+  "updated_at_millis": 1797244617368,
   "history": [
     {"field":"column","value":"uncommitted","at":1796784011507},
-    {"field":"column","value":"backlog-hi","at":1797189667578}
+    {"field":"column","value":"backlog-hi","at":1797189667578},
+    {"field":"column","value":"in-progress","at":1797243221605},
+    {"field":"column","value":"review","at":1797244617368}
   ]
 }

@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "hint-when-local",
+  "alias_explicit": false,
+  "column": "ideas",
+  "created_at_millis": 1797244613665,
+  "creator": "Alexander Terp",
+  "description": "Custom harnesses in `~/.muster/harnesses/` are detected on the Mac but go unrecognized in SSH panes unless the user enables `sync_harnesses = true` (off by default so local files are not copied unasked) or copies them manually. Decide whether `muster window` or `muster harness list` should hint about `sync_harnesses = true` when custom harnesses exist locally and an SSH daemon is attached. From the remote pane parity spike (a_3E2PJ4jwf, gap card 13; /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Needs the owner: Yes (whether to keep `sync_harnesses` off by default and where to show a hint)",
+  "id": "a_3H9ffmpID",
+  "position": "b0n",
+  "provenance": "ai-proposed",
+  "title": "Hint when local `~/.muster/harnesses/` definitions are unsynced on attached SSH machines",
+  "type": "enhancement",
+  "updated_at_millis": 1797244613665,
+  "history": [
+    {"field":"column","value":"ideas","at":1797244613665}
+  ]
+}

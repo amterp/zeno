@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "claude-code",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797261915008,
+  "creator": "Alexander Terp",
+  "description": "Minor where Claude Code's hooks are installed, since they report the state. With a draft in the prompt, the footer drops 'esc to interrupt', and the title recorded had no spinner, so no screen rule reads the agent as working while it streams text with no spinner row showing. The terminal's progress report said 4;3 throughout, which no rule uses. Recorded in docs/observations/claude-code-2.1.346.md.",
+  "id": "a_3HGvlAoqW",
+  "position": "b6b",
+  "provenance": "agent-approved",
+  "title": "Claude Code streaming text reads as idle from its screen while a draft is in the prompt",
+  "type": "bug",
+  "updated_at_millis": 1797261915008,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797261915008}
+  ]
+}

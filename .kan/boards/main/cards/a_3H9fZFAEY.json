@@ -1,0 +1,28 @@
+{
+  "_v": 4,
+  "alias": "abbreviate-each",
+  "alias_explicit": false,
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3HDuTc4xd",
+      "body": "2026-12-14: landed on main: each daemon reports its home directory (Snapshot field 21, protocol 1.23 unbumped) and a pane's path is shortened to ~ against its own machine's home in the side panel, header, tooltips, omni bar and Reopen Closed Pane menu. A daemon that sends none shows the full path.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797254715722
+    }
+  ],
+  "created_at_millis": 1797244609638,
+  "creator": "Alexander Terp",
+  "description": "The Mac shell shortens every pane's directory against macOS `NSHomeDirectory()`, so a Linux SSH pane in `/home/\u003cuser\u003e` displays `\u003cuser\u003e` instead of `~` and full paths in tooltips, the omni bar, and the Reopen Closed Pane menu. Report each daemon's home directory over the protocol and abbreviate each pane's path against its own machine's home. From the remote pane parity spike (a_3E2PJ4jwf, gap card 4; /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Agent-approved: it closes a gap in work the owner asked for (remote panes that feel local) and adds no setting or public interface. Adds one field to the unreleased daemon protocol.",
+  "id": "a_3H9fZFAEY",
+  "position": "Yzn",
+  "provenance": "agent-approved",
+  "title": "Abbreviate each remote daemon's home directory to `~` in the sidebar, headers, omni bar, and Reopen Closed Pane menu",
+  "type": "enhancement",
+  "updated_at_millis": 1797254716454,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797244609638},
+    {"field":"column","value":"in-progress","at":1797246928256},
+    {"field":"column","value":"review","at":1797254716454}
+  ]
+}

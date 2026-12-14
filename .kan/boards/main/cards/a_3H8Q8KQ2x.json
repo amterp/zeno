@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "two-landings-can",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797241633059,
+  "creator": "Alexander Terp",
+  "description": "Three changed-files checks on main failed at lint after M2.2 and the quick terminal landed together: two #[expect(clippy::too_many_lines)] that an earlier landing had made unnecessary, and a handler that three slots had each lengthened past 100 lines. The integrator's compile check between landings does not run clippy. Upkeep: say in the parallel-work notes or docs/testing.md to run ./dev -l after cherry-picking more than one slot, before the changed-files check.",
+  "id": "a_3H8Q8KQ2x",
+  "position": "b6T",
+  "provenance": "agent-approved",
+  "title": "Two landings can each pass lint and fail it together",
+  "type": "chore",
+  "updated_at_millis": 1797241633059,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797241633059}
+  ]
+}

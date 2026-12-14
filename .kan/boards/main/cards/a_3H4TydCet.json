@@ -2,18 +2,27 @@
   "_v": 4,
   "alias": "a-page-looping-on",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3H93AGBId",
+      "body": "2026-12-14: landed on main: a dialog raised within 10 seconds of the last one being answered carries a Stop dialogs from this page checkbox; once ticked, alert, confirm and prompt answer without a sheet for the rest of that document. No setting. The checkbox and a click on it are untested (they need a key window).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797243133281
+    }
+  ],
   "created_at_millis": 1797232247675,
   "creator": "Alexander Terp",
   "description": "A URL canvas's site, or an unrestricted HTML canvas, can call alert in a loop; each is a sheet on the window and nothing caps them or offers to stop them. Cap repeats per document or offer to suppress further dialogs, as browsers do. Found in the review of C2 (a_3GonLOYYW). A defect.",
   "id": "a_3H4TydCet",
-  "position": "Zh",
+  "position": "Z6",
   "provenance": "agent-approved",
   "title": "A page looping on alert holds a canvas's window behind sheets",
   "type": "bug",
-  "updated_at_millis": 1797238797274,
+  "updated_at_millis": 1797243134776,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797232247675},
-    {"field":"column","value":"in-progress","at":1797238797274}
+    {"field":"column","value":"in-progress","at":1797238797274},
+    {"field":"column","value":"review","at":1797243134776}
   ]
 }

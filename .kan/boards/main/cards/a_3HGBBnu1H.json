@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "run-the-contract",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797260124887,
+  "creator": "Alexander Terp",
+  "description": "./dev --contract had not run for about 420 commits when it was run on 2026-12-14. Five of its 20 launch checks failed, and those failures kept SurfaceGUITests from running at all, where more tests were out of date. One failure was a real defect: a window reopened in the app was shut again at once. Three launch checks and one surface test had landed without ever being run in that form. ./dev --changed could say when a change touches what only this tier covers, or the docs could say when to run it. It needs a logged-in GUI session, so it cannot join the gate.",
+  "id": "a_3HGBBnu1H",
+  "position": "b6Z",
+  "provenance": "ai-proposed",
+  "title": "Run the contract tier before a round of work lands on main",
+  "type": "chore",
+  "updated_at_millis": 1797260124887,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797260124887}
+  ]
+}

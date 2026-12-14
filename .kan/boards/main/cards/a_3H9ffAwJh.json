@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "surface-stale",
+  "alias_explicit": false,
+  "column": "ideas",
+  "created_at_millis": 1797244613269,
+  "creator": "Alexander Terp",
+  "description": "`muster window` checks adapter-copy staleness only on the machine running the CLI, and `refresh_adapters_at_launch` runs only on the Mac, so outdated Codex or Antigravity adapters on SSH hosts go unnoticed after an upgrade. Report stale adapter copies from remote daemons into `muster window` and decide whether an opt-in setting should refresh granted remote copies on attach. From the remote pane parity spike (a_3E2PJ4jwf, gap card 12; /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Needs the owner: Yes (whether Muster may refresh remote harness files automatically)",
+  "id": "a_3H9ffAwJh",
+  "position": "b0m",
+  "provenance": "ai-proposed",
+  "title": "Surface stale harness adapter copies on SSH machines in `muster window` and consider remote refresh",
+  "type": "enhancement",
+  "updated_at_millis": 1797244613269,
+  "history": [
+    {"field":"column","value":"ideas","at":1797244613269}
+  ]
+}

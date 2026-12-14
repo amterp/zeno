@@ -2,17 +2,27 @@
   "_v": 4,
   "alias": "rust-incremental",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3H9tALU07",
+      "body": "2026-12-14: landed on main: ./dev --doctor reports each checkout's target/debug/incremental in bytes and how to clear this checkout's after builds finish. Incremental compilation stays on, measured on the seam: an edit rebuilds in about 1.2 s with it and 5 s without; a cold debug build is 1.42 GiB with it (0.68 GiB of that cache) and 0.76 GiB without. Nothing clears a cache unasked.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797245132211
+    }
+  ],
   "created_at_millis": 1797225460399,
   "creator": "Alexander Terp",
   "description": "On 2026-12-14, with five worktrees building, the internal disk fell from 146 GB to 94 GB free in under four hours, below the job scheduler's automatic-clearing level. In each worktree target/debug/incremental was about three quarters of target/: 18 GB of 25.5 GB in the main checkout, 25 GB of 43 GB in another. Cargo never prunes old incremental sessions, and sccache cannot cache a crate compiled incrementally, so the workspace crates are also rebuilt per worktree. Measure a gate and a typical edit-rebuild with CARGO_INCREMENTAL=0 (set by ./dev) against today, and if the edit-rebuild cost is acceptable turn incremental off for ./dev, or prune target/debug/incremental at the start of a run when it passes a size. Upkeep that changes nothing a user sees.",
   "id": "a_3H1dPQxZC",
-  "position": "b4E",
+  "position": "Z0",
   "provenance": "agent-approved",
   "title": "Rust incremental caches fill the disk across worktrees",
   "type": "chore",
-  "updated_at_millis": 1797225460399,
+  "updated_at_millis": 1797245133436,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797225460399}
+    {"field":"column","value":"backlog-hi","at":1797225460399},
+    {"field":"column","value":"in-progress","at":1797243136271},
+    {"field":"column","value":"review","at":1797245133436}
   ]
 }

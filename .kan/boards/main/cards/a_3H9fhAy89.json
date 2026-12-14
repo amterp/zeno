@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "allow-quick-terminal",
+  "alias_explicit": false,
+  "column": "ideas",
+  "created_at_millis": 1797244614538,
+  "creator": "Alexander Terp",
+  "description": "The Quick Terminal currently hardcodes the local workstation daemon and `onThisMachine: true`, so users who live on a remote SSH devenv cannot make the global hotkey open a shell there. Add an optional `daemon` key under `[quick_terminal]` and wire remote link forwarding into `QuickTerminalController`. From the remote pane parity spike (a_3E2PJ4jwf, gap card 15; /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Needs the owner: Yes (adds a `config.toml` key and updates `quick-terminal-slot`)",
+  "id": "a_3H9fhAy89",
+  "position": "b0p",
+  "provenance": "ai-proposed",
+  "title": "Allow `[quick_terminal]` to target a configured SSH daemon",
+  "type": "feature",
+  "updated_at_millis": 1797244614538,
+  "history": [
+    {"field":"column","value":"ideas","at":1797244614538}
+  ]
+}

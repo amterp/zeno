@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "a-typed-compact-in",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1797270327294,
+  "creator": "Alexander Terp",
+  "description": "Claude Code runs PreCompact, SessionStart and PostCompact for a /compact the person types, and no Stop. The shipped PreCompact wiring covers automatic compactions only, and PostCompact reports context, so a working report from before can stay live while the status line repaints. Codex had the same gap; its adapter now reports both ends of a manual compaction and the daemon ends the work (fix(codex): end working after manual compaction). Found by reading the hooks; not reproduced live in Claude Code. First test: it fixes a defect.",
+  "id": "a_3HKSbKu92",
+  "position": "b4H",
+  "provenance": "agent-approved",
+  "title": "A typed /compact in Claude Code can leave the pane reading working",
+  "type": "bug",
+  "updated_at_millis": 1797270327294,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797270327294}
+  ]
+}

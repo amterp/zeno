@@ -2,17 +2,27 @@
   "_v": 4,
   "alias": "a-canvas-whose",
   "alias_explicit": false,
-  "column": "backlog-lo",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3HDHM3L40",
+      "body": "2026-12-14: landed on main (under tip f56ef38ae); changed-files check green. An HTML canvas can post to its opener and run a plugin action when the opener is on another machine. The receiving daemon checks the canvas, its HTML kind, its owning peer and its recorded opener against its own linked records; a forged call naming another live pane reaches nothing. Crossing machines adds no reach. SSH-tier test compiled, unrun.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797253211878
+    }
+  ],
   "created_at_millis": 1797224581858,
   "creator": "Alexander Terp",
   "description": "The window.muster bridge (C1, a_3GonKH4fD) refuses when the opening pane is not on the canvas's own daemon: it reads as closed. A window normally places a canvas on its opener's daemon, so this is the rare case; reaching another daemon needs the carried-post path. Follows from work the owner asked for.",
   "id": "a_3H1GYQZHZ",
-  "position": "b6P",
+  "position": "Yzs",
   "provenance": "agent-approved",
   "title": "A canvas whose opener is on another machine cannot post to it or act on it",
   "type": "bug",
-  "updated_at_millis": 1797224581858,
+  "updated_at_millis": 1797253212748,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797224581858}
+    {"field":"column","value":"backlog-lo","at":1797224581858},
+    {"field":"column","value":"in-progress","at":1797247675193},
+    {"field":"column","value":"review","at":1797253212748}
   ]
 }

@@ -1,0 +1,19 @@
+{
+  "_v": 4,
+  "alias": "drop-the-find-bar-s",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "created_at_millis": 1797266117385,
+  "creator": "Alexander Terp",
+  "description": "FindBar.makeFirstResponder and the stand-in view in FindTests exist only so that a test never gives a real text field the keyboard. That crashed the test process until the bundle claimed the main event loop (a_2YAdjxmgM). Their comments now give a reason that no longer holds. Remove them, and move the find bar's check from SurfaceGUITests back to the default suite if it passes there.",
+  "id": "a_3HIh5DA24",
+  "position": "ZR",
+  "provenance": "agent-approved",
+  "title": "Drop the find bar's keyboard stand-in, which only avoided the ViewBridge test crash",
+  "type": "chore",
+  "updated_at_millis": 1797270135263,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797266117385},
+    {"field":"column","value":"in-progress","at":1797270135263}
+  ]
+}

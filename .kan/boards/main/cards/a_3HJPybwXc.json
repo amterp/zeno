@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "muster-daemons-json",
+  "alias_explicit": false,
+  "column": "ideas",
+  "created_at_millis": 1797267843096,
+  "creator": "Alexander Terp",
+  "description": "a_3GeyN15km adds a line to the plain output of muster daemons when macOS charges a daemon to an app that is no longer on disk, so its panes are refused protected files without a prompt. The JSON output says nothing, so an agent reading it misses the warning. Add a field. It is a public interface, so it needs the owner.",
+  "id": "a_3HJPybwXc",
+  "position": "b0s",
+  "provenance": "ai-proposed",
+  "title": "muster daemons --json does not say that a daemon's app is gone from disk",
+  "type": "feature",
+  "updated_at_millis": 1797267843096,
+  "history": [
+    {"field":"column","value":"ideas","at":1797267843096}
+  ]
+}

@@ -2,17 +2,27 @@
   "_v": 4,
   "alias": "a-plugin-named-core",
   "alias_explicit": false,
-  "column": "backlog-lo",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3H9tAhvan",
+      "body": "2026-12-14: landed on main: shared plugin id validation refuses exactly core; core_tools stays valid.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797245132430
+    }
+  ],
   "created_at_millis": 1797224582265,
   "creator": "Alexander Terp",
   "description": "Core actions are told from plugin actions by the core. prefix, and the canvas bridge refuses core. ids by that prefix, but nothing stops a plugin being named core. Reserve the name at load. Found while building C1 (a_3GonKH4fD); a defect.",
   "id": "a_3H1GZ5phM",
-  "position": "b6Q",
+  "position": "Yzz",
   "provenance": "agent-approved",
   "title": "A plugin named core is not reserved",
   "type": "bug",
-  "updated_at_millis": 1797224582265,
+  "updated_at_millis": 1797245133772,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797224582265}
+    {"field":"column","value":"backlog-lo","at":1797224582265},
+    {"field":"column","value":"in-progress","at":1797243136548},
+    {"field":"column","value":"review","at":1797245133772}
   ]
 }

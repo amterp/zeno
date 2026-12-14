@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "support-xdg-open",
+  "alias_explicit": false,
+  "column": "ideas",
+  "created_at_millis": 1797244612019,
+  "creator": "Alexander Terp",
+  "description": "Linux tools that invoke `xdg-open` directly without checking `$BROWSER` fail on headless SSH machines even though `BROWSER=muster-open` is set. Decide whether Muster should stage a guarded `xdg-open` shim in the remote daemon's `bin/` directory when no X11 or Wayland display is active, forwarding `http://` and `https://` URLs through `muster-open`. From the remote pane parity spike (a_3E2PJ4jwf, gap card 9; /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Needs the owner: Yes (placing an `xdg-open` shim on remote `PATH`)",
+  "id": "a_3H9fd8hbG",
+  "position": "b0k",
+  "provenance": "ai-proposed",
+  "title": "Support `xdg-open` fallback on headless SSH panes for tools that ignore `$BROWSER`",
+  "type": "enhancement",
+  "updated_at_millis": 1797244612019,
+  "history": [
+    {"field":"column","value":"ideas","at":1797244612019}
+  ]
+}

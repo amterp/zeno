@@ -2,17 +2,27 @@
   "_v": 4,
   "alias": "small-messaging-gaps",
   "alias_explicit": false,
-  "column": "backlog-lo",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3HDHMLXiv",
+      "body": "2026-12-14: landed on main: a post to a linked canvas says it is a canvas; posting as a canvas creates no participant; a post between callsigns uses the real panes, also over a link.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797253212050
+    }
+  ],
   "created_at_millis": 1797224582677,
   "creator": "Alexander Terp",
   "description": "Three small defects found while building C1 (a_3GonKH4fD): (1) muster msg post --to name@machine for a canvas on another machine is refused as no such participant, not as a canvas, because the other machine's AddressedCanvas refusal is dropped; (2) a canvas's participant shows in muster msg who; (3) older than this work: the between request takes a participant's name or a pane's id and not a callsign, so a callsign there makes a participant of that name with no pane behind it.",
   "id": "a_3H1GZj6zU",
-  "position": "b6R",
+  "position": "Yzr",
   "provenance": "agent-approved",
   "title": "Small messaging gaps found with the canvas bridge",
   "type": "bug",
-  "updated_at_millis": 1797224582677,
+  "updated_at_millis": 1797253213007,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797224582677}
+    {"field":"column","value":"backlog-lo","at":1797224582677},
+    {"field":"column","value":"in-progress","at":1797247674797},
+    {"field":"column","value":"review","at":1797253213007}
   ]
 }

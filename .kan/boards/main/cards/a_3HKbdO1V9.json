@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "two-more-tests-kill",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797270674496,
+  "creator": "Alexander Terp",
+  "description": "crates/muster-seam/tests/seam/unreachable.rs:43 and agent_states.rs kill a daemon whose saved panes they rely on, as the test fixed for a_3HD7GCt9u did. Neither has been seen to fail.",
+  "id": "a_3HKbdO1V9",
+  "position": "b6g",
+  "provenance": "agent-approved",
+  "title": "Two more tests kill a daemon without waiting for it to save",
+  "type": "chore",
+  "updated_at_millis": 1797270674496,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797270674496}
+  ]
+}

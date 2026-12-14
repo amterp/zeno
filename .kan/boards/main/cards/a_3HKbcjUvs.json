@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "floating-panes-may",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797270674102,
+  "creator": "Alexander Terp",
+  "description": "mine() in the app's window_float_verdicts compares the local daemon's socket path exactly, while the daemon's own_name falls back to any daemon on this machine. A config that reaches the socket through a symlink may hide local floats. Read from the code, not tested. First test: it fixes a defect.",
+  "id": "a_3HKbcjUvs",
+  "position": "b6f",
+  "provenance": "agent-approved",
+  "title": "Floating panes may be hidden when the config names the daemon's socket by another path",
+  "type": "bug",
+  "updated_at_millis": 1797270674102,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797270674102}
+  ]
+}

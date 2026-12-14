@@ -1,0 +1,19 @@
+{
+  "_v": 4,
+  "alias": "two-rare-ways-a-web",
+  "alias_explicit": false,
+  "column": "in-progress",
+  "created_at_millis": 1797263869139,
+  "creator": "Alexander Terp",
+  "description": "Both minor. (1) A plugin that rewrites a URL canvas as Markdown through the daemon (muster.canvas.write) does not pass through the window's write, so the page's forwards stay open until the canvas closes. (2) Turning canvas_policy off and on again within milliseconds, before the canvas has fetched its page again, can leave the page pointing at a closed forward until it is loaded again from another address.",
+  "id": "a_3HHkb149T",
+  "position": "ZT",
+  "provenance": "agent-approved",
+  "title": "Two rare ways a web canvas's port forward outlives or loses its page",
+  "type": "bug",
+  "updated_at_millis": 1797270134377,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797263869139},
+    {"field":"column","value":"in-progress","at":1797270134377}
+  ]
+}

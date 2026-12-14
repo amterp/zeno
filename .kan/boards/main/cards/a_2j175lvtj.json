@@ -9,7 +9,7 @@
     "a_2hIfvJdL0",
     "a_3GnaY5vJF"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3GmcFUQ0C",
@@ -22,19 +22,33 @@
       "body": "2026-12-13: deferred behind M2.2 (a_3GnaY5vJF). MoveTab carries only a window destination, so a same-window reorder needs a relative placement, and local-daemon-workspace-state moves durable tab order from core composition into the local daemon. Building the drag on the current path would be redone by that work.",
       "author": "Alexander Terp",
       "created_at_millis": 1797199083081
+    },
+    {
+      "id": "c_3HBnBxTLS",
+      "body": "2026-12-14: the verb half landed with M2.4's first part: muster tab reorder REF --before TAB | --after TAB [--window W], and tab.reorder in Lua and the API; tab order is kept by the workstation's daemon. The drag in the side panel is being built on it now.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797249669132
+    },
+    {
+      "id": "c_3HDHN16QU",
+      "body": "2026-12-14: the drag landed on main (tip f56ef38ae); changed-files check green. A tab's caption row in the side panel drags before or after another tab, in the same window or another, through the same request muster tab reorder sends; a test holds that both give the same order. A refused move puts the tab back and says why in Muster's own sheet. Hidden captions, machine rows and the quick terminal row refuse the pickup. VoiceOver gets no reorder action; muster tab reorder is the way without a mouse. Built by Gemini Neon at medium; reviewed by Claude opus at medium over two rounds. Not seen with a real mouse.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797253212479
     }
   ],
   "created_at_millis": 1792200263804,
   "creator": "Alexander Terp",
   "description": "amterp, notes 2026-10-13: \"drag tab ordering in side panel\".\n\nPane rows can be dragged: onto a row in the same tab to trade places, onto another tab's row to move there. A tab's caption row cannot be dragged. Tab order belongs to the window's composition (`docs/architecture.md`, \"The order of tabs is the window's\"), so a reorder is the window's to apply, not a daemon request.\n\nNo verb reorders tabs either: `muster tab move` hands a tab to another window. A verb that places a tab before or after another would give the drag an intent on the one action path, and would fix a_2hIfvJdL0, a tab that jumps to first place with no way to move it back.",
   "id": "a_2j175lvtj",
-  "position": "Yzo",
+  "position": "Yzp",
   "provenance": "approved",
   "title": "Drag a tab in the sidebar to reorder tabs",
   "type": "feature",
-  "updated_at_millis": 1797199083081,
+  "updated_at_millis": 1797253213548,
   "history": [
     {"field":"column","value":"backlog-lo","at":1792200263804},
-    {"field":"column","value":"backlog-hi","at":1797189666285}
+    {"field":"column","value":"backlog-hi","at":1797189666285},
+    {"field":"column","value":"in-progress","at":1797249159385},
+    {"field":"column","value":"review","at":1797253213548}
   ]
 }

@@ -1,0 +1,28 @@
+{
+  "_v": 4,
+  "alias": "the-swift-suite-passes",
+  "alias_explicit": false,
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3H9t9XK8O",
+      "body": "2026-12-14: landed on main (under tip ad621ea49); changed-files check green. tools/run-swift-tests.py fails any run or retry whose output reports a caught core panic and records the Rust panic and its place. Proved by restoring the reserved field: 995 tests passed and the runner returned 1. A test that panics the core on purpose must do so in a child process whose stderr it reads itself.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797245131716
+    }
+  ],
+  "created_at_millis": 1797241632588,
+  "creator": "Alexander Terp",
+  "description": "A canvas logged each script error report with a field named truncated, a key every run log line carries, so the core panicked on every report. Two changed-files checks passed with twelve such panics each in their output, because the shell's tests go on when a request goes unanswered. Fixed for that field in bed8517b3; the gap is that nothing fails a Swift test run in which the core panicked. Upkeep that changes nothing a user sees: have the Swift test runner fail a run whose output holds 'the core panicked answering a request', or have the test build's panic hook record an issue.",
+  "id": "a_3H8Q7OEBF",
+  "position": "Z2",
+  "provenance": "agent-approved",
+  "title": "The Swift suite passes while the core panics answering a request",
+  "type": "chore",
+  "updated_at_millis": 1797245132757,
+  "history": [
+    {"field":"column","value":"next","at":1797241632588},
+    {"field":"column","value":"in-progress","at":1797243135720},
+    {"field":"column","value":"review","at":1797245132757}
+  ]
+}

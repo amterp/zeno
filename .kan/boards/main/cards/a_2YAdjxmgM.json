@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "the-swift-suite",
   "alias_explicit": false,
-  "column": "done",
+  "column": "review",
   "comments": [
     {
       "id": "c_2m2XE59JP",
@@ -15,20 +15,48 @@
       "body": "2026-10-22: fixed again in 63305b8a. The find bar's tests now ask for the keyboard through a seam that hands it to a plain view, so no NSTextField takes it in a real window; the one check that needs a real field (reopening selects the last needle) moved to SurfaceGUITests under ./dev --contract. Full Swift suite, niced: 7 of 20 runs crashed before, 0 of 60 after (40 of them beside 8 busy loops). Lesson for the next test: never make a real text field first responder in the default suite.",
       "author": "Alexander Terp",
       "created_at_millis": 1792648273214
+    },
+    {
+      "id": "c_3H8Q6cXbD",
+      "body": "2026-12-14: seen twice today in changed-files checks on main (load 23 and 24.8): the Swift test process ended with 'already on an AppKit thread' from ViewBridge's NSRemoteView, no test failed, and the next run passed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797241631868
+    },
+    {
+      "id": "c_3HDqdPzzO",
+      "body": "2026-12-14: four Swift process crashes in ViewBridge today on main, two of them in the two full gates that got as far as Swift (load 23 to 27 each time). Two shapes: 'already on an AppKit thread' from NSRemoteView's connection handler, and 'unexpected thread' from IMKClient allocated inside NSRemoteView's config phase. No test failed in any of them and the suite passed when rerun. The rate is well above the 3 in 16 this card recorded; today added many canvas web view tests, each of which makes a remote view. Worth checking whether the web view tests can run in fewer processes or serially.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797254568034
+    },
+    {
+      "id": "c_3HGJuZOPL",
+      "body": "2026-12-14: agent-approved (first test: it fixes a defect, in the test suite; it changes nothing a user sees). Assigned.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797260459991
+    },
+    {
+      "id": "c_3HIh426sp",
+      "body": "2026-12-14: cause found and fixed on main (f8ff00859). Carbon gives the main event loop to the first thread that asks for it. In swift test that was a worker, and ViewBridge, which compares loops to find AppKit's thread, took that worker for AppKit's and raised. The test bundle now claims the loop on the main thread as it loads, as the app does at launch, so the shipped app cannot hit this. Full Swift suite beside 4 busy loops: 3 crashes in 18 before, 0 in 30 after. The regression test fails every time without the fix. Built by Claude opus at high; reviewed by Gemini Neon at medium, no findings.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797266116545
     }
   ],
   "created_at_millis": 1790597571361,
   "creator": "Alexander Terp",
   "description": "About 3 runs in 16 of ./dev, on sources before and after 2026-09-28's rounds, the Swift test run crashes with an unexpected thread in ViewBridge. It is not tied to one change. Worth a symbolized crash log and a look at which test touches a view off the main thread.",
   "id": "a_2YAdjxmgM",
-  "position": "Yw5",
+  "position": "Yzi",
+  "provenance": "agent-approved",
   "title": "The Swift suite sometimes crashes in AppKit's ViewBridge",
   "type": "bug",
-  "updated_at_millis": 1792648273311,
+  "updated_at_millis": 1797266116946,
   "history": [
     {"field":"column","value":"backlog-lo","at":1790597571361},
     {"field":"column","value":"done","at":1790620413482},
     {"field":"column","value":"in-progress","at":1792646941832},
-    {"field":"column","value":"done","at":1792648273311}
+    {"field":"column","value":"done","at":1792648273311},
+    {"field":"column","value":"next","at":1797254568384},
+    {"field":"column","value":"in-progress","at":1797260460576},
+    {"field":"column","value":"review","at":1797266116946}
   ]
 }

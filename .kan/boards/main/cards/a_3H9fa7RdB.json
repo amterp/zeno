@@ -1,0 +1,28 @@
+{
+  "_v": 4,
+  "alias": "forward-localhost",
+  "alias_explicit": false,
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3HDuTLUI0",
+      "body": "2026-12-14: landed on main (under tip 0608101a1). A localhost link opened from a canvas owned by an SSH machine's daemon is forwarded and opened, under the same LinkPolicy as a terminal link; a URL canvas's forwarded address is turned back to the one the page means first; a clicked link's forward lives until the canvas closes. Fencil pane-link-forwarding r4 (level none). Unrun: SurfaceGUITests.canvasLinkOnAnotherMachine and the devenv URL canvas addition.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797254715559
+    }
+  ],
+  "created_at_millis": 1797244610170,
+  "creator": "Alexander Terp",
+  "description": "Clicking an `http://localhost:\u003cport\u003e` link in a Markdown or HTML canvas owned by an SSH daemon, or Cmd-clicking a link to a second loopback port in an SSH URL canvas, opens the Mac's loopback port instead of forwarding from the remote machine. Accept canvas panes in the link-forward handler and wire `CanvasView`'s `openLink` closure through `forward_link_port`. From the remote pane parity spike (a_3E2PJ4jwf, gap card 5; /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Agent-approved: it closes a gap in work the owner asked for (remote panes that feel local) and adds no setting or public interface.",
+  "id": "a_3H9fa7RdB",
+  "position": "Yzo",
+  "provenance": "agent-approved",
+  "title": "Forward `localhost` links clicked in remote Markdown, HTML, and URL canvases",
+  "type": "enhancement",
+  "updated_at_millis": 1797254716202,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797244610170},
+    {"field":"column","value":"in-progress","at":1797246926436},
+    {"field":"column","value":"review","at":1797254716202}
+  ]
+}

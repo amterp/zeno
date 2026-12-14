@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "the-scratchpad",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797270674900,
+  "creator": "Alexander Terp",
+  "description": "The example in docs/cli/plugins.md ignores the outcome of muster.pane.focus. Minor. The test window_floats::scratchpad_docs_example_toggles_from_local_and_remote_panes_across_tabs_and_close runs the example verbatim.",
+  "id": "a_3HKbe36Tf",
+  "position": "b6h",
+  "provenance": "agent-approved",
+  "title": "The scratchpad example in the plugin docs says shown when the focus was refused",
+  "type": "docs",
+  "updated_at_millis": 1797270674900,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797270674900}
+  ]
+}

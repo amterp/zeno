@@ -1,0 +1,28 @@
+{
+  "_v": 4,
+  "alias": "enable-ctrl-v-remote",
+  "alias_explicit": false,
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3HDuTvosb",
+      "body": "2026-12-14: landed on main: image_paste enabled for Antigravity and OpenCode, each checked by pasting a path into the composer without submitting (docs/observations/antigravity-1.5.30.md, opencode-1.19.6.md). Antigravity draws the attachment above an empty composer, so its manifest now reads an attachment as prompt content. A path with a backslash escape stays text in Antigravity. Not seen: an image pasted through Muster over SSH. Built by Claude opus at medium; reviewed by Gemini Neon at medium, two P2s fixed; the last two commits were not reviewed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797254715919
+    }
+  ],
+  "created_at_millis": 1797244611622,
+  "creator": "Alexander Terp",
+  "description": "Remote `Ctrl+V` clipboard image upload only triggers for harnesses whose manifest sets `[session] image_paste = true`, which currently covers Claude Code and Codex but leaves Antigravity and OpenCode falling through to Linux where no clipboard image exists. Verify that Antigravity and OpenCode accept pasted image paths in their composers and enable `image_paste` in their manifests. From the remote pane parity spike (a_3E2PJ4jwf, gap card 8; /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Agent-approved: it closes a gap in work the owner asked for (remote panes that feel local) and adds no setting or public interface.",
+  "id": "a_3H9fcUo4d",
+  "position": "Yzm",
+  "provenance": "agent-approved",
+  "title": "Enable `Ctrl+V` remote image paste for Antigravity and OpenCode",
+  "type": "enhancement",
+  "updated_at_millis": 1797254716705,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797244611622},
+    {"field":"column","value":"in-progress","at":1797246929954},
+    {"field":"column","value":"review","at":1797254716705}
+  ]
+}

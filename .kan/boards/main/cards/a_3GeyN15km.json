@@ -6,20 +6,26 @@
     "shell",
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3GeyNYyAz",
       "body": "2026-12-13 re-triage: agent-approved - fixes a macOS TCC attribution defect across helper bundle renames; overturns no decision, adds no public interface, persisted format or dependency, and changes nothing outside this repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1797171450920
+    },
+    {
+      "id": "c_3HIsfN1hU",
+      "body": "2026-12-14: this also made an external drive look broken for 15 hours. The running daemon was still charged as dev.amterp.muster.sessions, whose app is gone from disk, so a pane's program was asked about by its own path (a prompt for eza) and diskutil and mkdir were refused with no prompt ('Operation not permitted', 'restricted by Sandbox'). A removable-volumes prompt for Xcode had been waiting behind the locked screen; writes to the volume and a forced unmount hung until the screen was unlocked and it was answered, and then all finished within seconds. The drive reported no I/O errors. Worth doing before the other permission work: an unattended agent cannot tell this from a failing disk.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797266562534
     }
   ],
   "created_at_millis": 1797171450720,
   "creator": "Alexander Terp",
   "description": "After upgrading Muster to 0.33.0 (which renamed `MusterSessions.app` to `MusterDaemon.app`), local panes hit macOS 'Data Access Blocked' auto-denials (`kTCCServiceSystemPolicyAppDataDetailed`) with no prompt. `tccd` logged `Failed to fetch responsible file descriptor: [2: No such file or directory]` because the handed-off `muster-daemon` (`--handoff 3`) still carried the old Launch Services responsible identity `dev.amterp.muster.sessions` (`MusterSessions.app`), which no longer existed on disk. `tccd` fell back to attributing every child process (`claude`, `gh`, `rg`, `sh`) to its bare binary path (`identifier_type=Path`), which TCC refuses to prompt.\n\nFix: detect when the running daemon's responsible bundle path/identifier no longer matches the new app's helper bundle (or no longer exists on disk) and warn/schedule a fresh Launch Services launch of `MusterDaemon.app` instead of silently carrying a broken responsible identity through handoff. Where: docs/observations/macos-26.4.1.md section 9, daemon handoff/startup. From tooling feedback a_3FXvzmMH1.",
   "id": "a_3GeyN15km",
-  "position": "b3W",
+  "position": "ZY",
   "provenance": "agent-approved",
   "related": [
     "a_3B9uCEcFn",
@@ -27,8 +33,9 @@
   ],
   "title": "Daemon handoff across a helper bundle rename breaks macOS TCC attribution",
   "type": "bug",
-  "updated_at_millis": 1797171451542,
+  "updated_at_millis": 1797267510644,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797171450720}
+    {"field":"column","value":"backlog-hi","at":1797171450720},
+    {"field":"column","value":"in-progress","at":1797267510644}
   ]
 }

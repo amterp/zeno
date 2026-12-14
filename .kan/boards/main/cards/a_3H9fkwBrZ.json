@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "expand-ssh-test-tier",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797244616873,
+  "creator": "Alexander Terp",
+  "description": "The 10 `--ssh` devenv test files already exercise `window`, `pane new/rename/read`, and `open` from inside an SSH pane plus daemon-level forwards, but do not run `plugin`, `action`, `cp`, `forward`, `daemons`, or `schedule` from inside a remote pane, nor test reopened `BROWSER=muster-open`, `[shell]` push, or OSC 52/9/777 over SSH. Add `--ssh` integration tests for those gaps and fix the stale cross-machine drag prose in `docs/configuration.md:455-467`. From the remote pane parity spike (a_3E2PJ4jwf, gap card 20; /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Agent-approved: it closes a gap in work the owner asked for (remote panes that feel local) and adds no setting or public interface.",
+  "id": "a_3H9fkwBrZ",
+  "position": "b6Y",
+  "provenance": "agent-approved",
+  "title": "Expand `--ssh` test tier to cover remote `plugin`/`cp`/`forward`/`schedule`, reopen env, and OSC effects",
+  "type": "enhancement",
+  "updated_at_millis": 1797244616873,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797244616873}
+  ]
+}

@@ -2,18 +2,27 @@
   "_v": 4,
   "alias": "canvas-link-clicks",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3H939bRpN",
+      "body": "2026-12-14: already closed by ea003a88b; a test now holds it, with WebKit observations sections 9 and 11.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797243132871
+    }
+  ],
   "created_at_millis": 1797216395706,
   "creator": "Alexander Terp",
   "description": "A page that takes an untouched document.open from a new frame loses Muster's click handling: no connection results, but a person's click on a link afterwards is refused instead of opening the browser. Minor defect in C1 (a_3GonKH4fD), recorded in docs/observations/webkit-22625.2.8.11.9.md.",
   "id": "a_3GxpauteF",
-  "position": "Zf",
+  "position": "Z8",
   "provenance": "agent-approved",
   "title": "Canvas link clicks are refused after a page reopens its document through a frame",
   "type": "bug",
-  "updated_at_millis": 1797238797871,
+  "updated_at_millis": 1797243134261,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797216395706},
-    {"field":"column","value":"in-progress","at":1797238797871}
+    {"field":"column","value":"in-progress","at":1797238797871},
+    {"field":"column","value":"review","at":1797243134261}
   ]
 }

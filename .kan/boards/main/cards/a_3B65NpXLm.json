@@ -5,20 +5,29 @@
   "area": [
     "shell"
   ],
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3H8Q4U7UF",
+      "body": "2026-12-14: landed on main (three commits, under tip bed8517b3); changed-files check green. A [quick_terminal] table (global_hotkey unset, height_fraction 0.5, hide_on_focus_loss true, show_in_agent_list false), a Carbon hotkey, one hidden workstation pane marked quick_terminal, saved state format 8 written only while it exists: a format 7 daemon rejects that file on cold start, starts with no tabs and stops writing over it, and refuses a live handoff. Fencil quick-terminal-slot is marked for review. Built by Codex sol at high effort; reviewed by Gemini Neon at medium (two P1 and one P2, all fixed). Six manual checks of the real panel, hotkey, Spaces and full screen are in the worker's report and are not done.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797241630542
+    }
+  ],
   "created_at_millis": 1796349488641,
   "creator": "Alexander Terp",
   "description": "Approved (backlog-lo) on 2026-12-03 under the one-terminal test for Ghostty/iTerm2 users who rely on a drop-down terminal.\n\n## Build\n\n- One configurable global macOS hotkey slides a quick terminal over whatever app is in front and hides it again.\n- Backed by a dedicated daemon-owned hidden pane slot (so it survives app quits, uses Muster's theme/font/shell, and stays out of the main agent list unless the user opts in).",
   "id": "a_3B65NpXLm",
-  "position": "Zj",
+  "position": "ZB",
   "provenance": "approved",
   "title": "Quick terminal: one global hotkey drops a dedicated daemon-owned pane over the current app",
   "type": "feature",
-  "updated_at_millis": 1797235812114,
+  "updated_at_millis": 1797241630828,
   "history": [
     {"field":"column","value":"uncommitted","at":1796349488641},
     {"field":"column","value":"backlog-lo","at":1796358244350},
     {"field":"column","value":"backlog-hi","at":1797189666771},
-    {"field":"column","value":"in-progress","at":1797235812114}
+    {"field":"column","value":"in-progress","at":1797235812114},
+    {"field":"column","value":"review","at":1797241630828}
   ]
 }

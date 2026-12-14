@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "a-wake-is-held-as",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "in-progress",
   "comments": [
     {
       "id": "c_3GpFzWdwb",
@@ -27,18 +27,31 @@
       "body": "2026-12-13 ~17:00: the same halt hit the integrator's own full-width pane (pepper, Claude Code): a wake line for pecan+pepper-2 #22 sat typed in its prompt without its Return until the owner pressed Enter by hand. Workaround in force: a schedule (pepper-flush-prompt) presses Return in that pane every three minutes.",
       "author": "Alexander Terp",
       "created_at_millis": 1797202939979
+    },
+    {
+      "id": "c_3HGvkgFp0",
+      "body": "2026-12-14: a different cause from a_3HGBAzsyk, not fixed. In a pane about 24 columns wide a long session name fills the prompt box's top border and leaves a single rule character after it. The border pattern wants three together, or a row of only one or two, so no box is found. The Codex case (a clipped placeholder) is a third cause.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797261914587
+    },
+    {
+      "id": "c_3HJHJxynL",
+      "body": "2026-12-14: agent-approved (first test: it fixes a defect). Assigned with the two other Claude Code wake defects.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797267510251
     }
   ],
   "created_at_millis": 1797195235357,
   "creator": "Alexander Terp",
   "description": "2026-12-13, 0.33.0. Four helpers and their reviewers shared the helpers tab once it was brought on screen, leaving each pane about 24 columns wide. Claude Code's empty prompt row was visible in pane read, but msg post answered 'rung once its prompt is empty ... its prompt is not on its screen' and the wake sat for minutes, with the stalls notice following. Typing into the pane with pane send worked. Either the prompt rule misses the clipped prompt box at that width, or a helper pane should keep a readable size (see a_2izzXwq3v, a full-size terminal for reads whatever the window shows).",
   "id": "a_3Gox7LWYL",
-  "position": "b42",
-  "provenance": "ai-proposed",
+  "position": "ZX",
+  "provenance": "agent-approved",
   "title": "A wake is held as 'its prompt is not on its screen' for a Claude Code pane about 24 columns wide, though its empty prompt is drawn",
   "type": "bug",
-  "updated_at_millis": 1797202939980,
+  "updated_at_millis": 1797267512806,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797195235357}
+    {"field":"column","value":"backlog-hi","at":1797195235357},
+    {"field":"column","value":"in-progress","at":1797267512806}
   ]
 }

@@ -2,17 +2,18 @@
   "_v": 4,
   "alias": "an-unrestricted",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "in-progress",
   "created_at_millis": 1797216395179,
   "creator": "Alexander Terp",
   "description": "A canvas load counts as finished only at didFinish, so one resource that never answers keeps an unrestricted HTML canvas hidden and holds back later writes. The fix decides when a page counts as shown (at commit, at DOMContentLoaded, or a newer revision cancels the load). Defect in C1 (a_3GonKH4fD), found in its review; the page is late, not wrong.",
   "id": "a_3Gxpa4xaW",
-  "position": "b49",
+  "position": "ZU",
   "provenance": "agent-approved",
   "title": "An unrestricted canvas stays hidden until every resource answers",
   "type": "bug",
-  "updated_at_millis": 1797216395179,
+  "updated_at_millis": 1797270133922,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797216395179}
+    {"field":"column","value":"backlog-hi","at":1797216395179},
+    {"field":"column","value":"in-progress","at":1797270133922}
   ]
 }

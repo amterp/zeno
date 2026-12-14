@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "forward-localhost-links",
+  "alias_explicit": false,
+  "column": "ideas",
+  "created_at_millis": 1797244610755,
+  "creator": "Alexander Terp",
+  "description": "Clicking an `http://localhost:\u003cport\u003e` link posted by an SSH agent in a message banner or conversation pane calls `openExternalURL` directly and hits the Mac's port instead of the sender's machine. Design sender-machine attribution (since a group's daemon may differ from the author's machine) and a forward lifetime policy so message loopback links forward cleanly. From the remote pane parity spike (a_3E2PJ4jwf, gap card 6; /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Needs the owner: Yes (sender-machine lookup and forward lifetime when no pane owns the forward)",
+  "id": "a_3H9fasLSj",
+  "position": "b0i",
+  "provenance": "ai-proposed",
+  "title": "Forward `localhost` links clicked in message banners and conversation panes from remote agents",
+  "type": "enhancement",
+  "updated_at_millis": 1797244610755,
+  "history": [
+    {"field":"column","value":"ideas","at":1797244610755}
+  ]
+}

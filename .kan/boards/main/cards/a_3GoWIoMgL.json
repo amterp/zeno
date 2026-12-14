@@ -75,6 +75,30 @@
       "body": "2026-12-14: also seen once and passing alone: muster-daemon canvas::a_post_addressed_to_a_canvas_is_refused.",
       "author": "Alexander Terp",
       "created_at_millis": 1797238799845
+    },
+    {
+      "id": "c_3H8Q6uJ7l",
+      "body": "2026-12-14: more single failures that passed alone, all on main under four workers' load: remote::tests::a_remote_daemon_that_finds_the_lock_held_by_an_exiting_daemon_retries (muster-daemon-client), api_acting::a_request_whose_connection_ends_before_its_answer_is_unknown_to_the_client, telemetry::a_plugin_that_cannot_load_is_one_failure_however_often_plugins_are_looked_at, program_resume::handoff_carries_a_partial_report_and_reopen_rechecks_the_current_rules, agent_states::focusing_the_window_clears_a_finished_shell_command_without_typing, and conversation::a_draft_in_a_tab_moved_to_a_closed_window_survives_app_relaunch (suspected: the 1 s quit flush added with M2.2).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797241632042
+    },
+    {
+      "id": "c_3H93DLpPA",
+      "body": "2026-12-14: eight fixes landed on main (under tip 6571095ba), each diagnosed from a saved failure: WebKit's dialog delegate methods now use the async requirements (the alert selector was missing from some builds), the shell focus test's threshold, the journal test, the remote lock test, three API handoff tests, the telemetry plugin-load test, the canvas callsign collision and the SSH login refusal test. Reviewed by Gemini Neon at medium, no findings. Card stays open for the remaining single sightings: terminal clear, shell-process detection, handoff, waits, plugin replacement, workspace staging, conversation delivery.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797243135198
+    },
+    {
+      "id": "c_3HAwGQyl5",
+      "body": "2026-12-14: two more single failures that passed alone: api_panes::a_restarted_daemon_keeps_when_the_resumed_agent_came_to_rest and api_panes::rest_spans_done_and_idle_and_is_kept_through_handoff.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797247634584
+    },
+    {
+      "id": "c_3HBnCRBvV",
+      "body": "2026-12-14: one more single failure that passed alone: app_lock::tests::one_claim_per_install_per_home (muster-seam unit tests).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797249669437
     }
   ],
   "created_at_millis": 1797194204754,
@@ -85,7 +109,7 @@
   "provenance": "agent-approved",
   "title": "🎲 Four daemon tests failed once under four workers' load and passed alone",
   "type": "bug",
-  "updated_at_millis": 1797238799845,
+  "updated_at_millis": 1797249669437,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797194204754}
   ]

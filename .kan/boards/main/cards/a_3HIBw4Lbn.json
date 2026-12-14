@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "a-guard-on-a-pane",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797264920067,
+  "creator": "Alexander Terp",
+  "description": "Minor. pane.new's tab takes a pane's id, meaning the tab that pane is in. A guard (expect or unless) on such a request is refused with 'the requested workspace target has no pane to guard', because Job::perform in verbs/workspace.rs reads tab as a tab's id only. It refuses rather than guarding the wrong pane. The CLI sends no guards; a Lua plugin can. Related: a_3HHR0aSWE.",
+  "id": "a_3HIBw4Lbn",
+  "position": "b6e",
+  "provenance": "agent-approved",
+  "title": "A guard on a pane.new placed by a pane's id is refused",
+  "type": "bug",
+  "updated_at_millis": 1797264920067,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797264920067}
+  ]
+}

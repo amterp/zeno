@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "forward-secondary",
+  "alias_explicit": false,
+  "column": "ideas",
+  "created_at_millis": 1797244615506,
+  "creator": "Alexander Terp",
+  "description": "An SSH URL canvas forwards only its main navigated loopback port (requiring a manual `muster forward` for secondary ports) and an SSH HTML canvas forwards none, while `a_3EIkJWG9a` covers HTML canvas networking without addressing SSH forwarding or URL canvases. Design SSH loopback forwarding for secondary ports in URL and HTML canvases, such as explicit `--forward-port` flags or a per-machine local proxy, coordinated with `a_3EIkJWG9a`. From the remote pane parity spike (a_3E2PJ4jwf, gap card 17; /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Needs the owner: Yes (new CLI/canvas networking design, coordinated with `a_3EIkJWG9a`)",
+  "id": "a_3H9fiiRyC",
+  "position": "b0r",
+  "provenance": "ai-proposed",
+  "title": "Forward secondary `localhost` ports fetched by SSH URL canvases and HTML canvases",
+  "type": "feature",
+  "updated_at_millis": 1797244615506,
+  "history": [
+    {"field":"column","value":"ideas","at":1797244615506}
+  ]
+}

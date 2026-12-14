@@ -1,0 +1,28 @@
+{
+  "_v": 4,
+  "alias": "relay-muster-plugin",
+  "alias_explicit": false,
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3HBGYUfpJ",
+      "body": "2026-12-14: landed on main (under tip 0725ed6a4); changed-files check green. From an SSH pane, muster plugin commands and muster action run --daemon are relayed through the window to its attached daemons, and muster window shows plugin warnings and SSH forwards. With no window, the caller's own daemon answers what it can and the refusal names what is missing. SSH tier unrun.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797248414583
+    }
+  ],
+  "created_at_millis": 1797244607899,
+  "creator": "Alexander Terp",
+  "description": "From an SSH pane, `muster plugin` subcommands and `muster action run --daemon` try to dial Mac socket paths on the remote filesystem and fail, while `muster window` silently drops troubled-plugin warnings and `SSH forwards`. Detect a remote caller as `muster lua` does and relay these queries through the attached window (falling back to the remote daemon when no window answers). From the remote pane parity spike (a_3E2PJ4jwf, gap card 1; /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Agent-approved: it closes a gap in work the owner asked for (remote panes that feel local) and adds no setting or public interface.",
+  "id": "a_3H9fWSLl0",
+  "position": "Yzx",
+  "provenance": "agent-approved",
+  "title": "Relay `muster plugin`, `muster action`, and `muster window` status sections from SSH panes",
+  "type": "bug",
+  "updated_at_millis": 1797248415739,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797244607899},
+    {"field":"column","value":"in-progress","at":1797244641395},
+    {"field":"column","value":"review","at":1797248415739}
+  ]
+}

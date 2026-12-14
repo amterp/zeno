@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "add-opt-in-stable",
+  "alias_explicit": false,
+  "column": "ideas",
+  "created_at_millis": 1797244615019,
+  "creator": "Alexander Terp",
+  "description": "`for_far_daemon` strips `SSH_AUTH_SOCK` so remote panes cannot use the Mac's SSH agent for `git push` or nested `ssh` without keeping private keys on the remote machine. Add an opt-in `forward_agent = true` option on `[[daemon]]` that reverse-forwards the Mac's SSH agent onto a stable private socket beside the remote daemon and updates it on reconnect. From the remote pane parity spike (a_3E2PJ4jwf, gap card 16; /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Needs the owner: Yes (security boundary and new `[[daemon]]` config key)",
+  "id": "a_3H9fhxEUF",
+  "position": "b0q",
+  "provenance": "ai-proposed",
+  "title": "Add opt-in stable `SSH_AUTH_SOCK` forwarding for remote SSH panes",
+  "type": "feature",
+  "updated_at_millis": 1797244615019,
+  "history": [
+    {"field":"column","value":"ideas","at":1797244615019}
+  ]
+}

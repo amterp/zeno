@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "backlog-lo",
   "comments": [
     {
       "id": "c_3B5svPqFO",
@@ -24,13 +24,19 @@
       "body": "Not built, 2026-12-13: not reproduced. Its two remaining explanations are a prompt holding more than the ring (fixed by a_3Gewfh4Ep) and a key pressed after the ring (a_33UlB0ewk's blocker). Keep open for a capture.",
       "author": "Alexander Terp",
       "created_at_millis": 1797194200007
+    },
+    {
+      "id": "c_3HJaeHSJ9",
+      "body": "2026-12-14: On `f8ff00859`, the daemon test replayed the recorded Claude Code 2.1.301 Heads up screen during a turn and discarded every Return. Muster retried Return and `muster msg who` reported the ring as unsent. The original 0.29.2-dev incident remains unexplained. The test covers the notice itself, and the incident report does not establish what the pane received after Muster typed the wake. Keep open for another sighting. Before pressing Return, dismissing the notice, or clearing the prompt, save `muster pane capture --pane \u003cpane\u003e \u003cfile\u003e` and `muster msg who --group \u003cgroup\u003e`. Keep the pane daemon's run log from the post through the stall, the Muster and Claude Code versions, and the time of any keypress or dismissal. ",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797268253212
     }
   ],
   "created_at_millis": 1796349008987,
   "creator": "Alexander Terp",
   "description": "Seen 2026-11-27 on a laptop, Muster 0.29.2-dev, Claude Code worker in a 54-minute turn. An `--urgent` post at about 11:10 was typed into the worker's prompt and not submitted. 30 minutes later @muster told the sender the worker \"has read as working for 30 minutes without a break, so it is rung only once it stops; an urgent post reaches it at work\". `muster pane read` showed the notice text still in the prompt, under a Claude Code \"✦ Heads up\" suggestion card (\"1: Learn more  2: Knew this already  0: Dismiss\"). Clearing the prompt, dismissing the card with `--key 0` and reposting got the post queued (\"Press up to edit queued messages\"), and it surfaced in the running turn at its next tool result.\n\nA second pane the same day had an urgent post sitting under the same card. After the prompt was cleared and the card dismissed, Muster retyped a ring at once but again did not press Return; `muster pane send --enter` submitted it. So the missing step is the Return, while a suggestion card shows or has just been dismissed.\n\nan-urgent-post-typed (done, 0.26.0) fixed this symptom, so this is a regression or a case its fix misses. put-a-claude-code is about the same Heads up notice, which Muster has not detected since dismiss-a-claude. Expected: after typing an urgent notice, Muster checks that the prompt emptied and retries Return, and the 30-minute notice says when the text is still in the prompt. Minor: `pane send` caps a send at 32 keys, so clearing the prompt took five sends.\n\nFrom tooling feedback a_37O4yWCyP.",
   "id": "a_3B5suBRUw",
-  "position": "Yzx",
+  "position": "Zb",
   "provenance": "agent-approved",
   "related": [
     "a_2xf7BCQW3",
@@ -38,10 +44,12 @@
   ],
   "title": "An urgent post is left unsubmitted in a Claude Code prompt while a Heads up notice shows",
   "type": "bug",
-  "updated_at_millis": 1797194200007,
+  "updated_at_millis": 1797268253581,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796349008987},
     {"field":"column","value":"in-progress","at":1796803002642},
-    {"field":"column","value":"backlog-hi","at":1796805862890}
+    {"field":"column","value":"backlog-hi","at":1796805862890},
+    {"field":"column","value":"in-progress","at":1797267514172},
+    {"field":"column","value":"backlog-lo","at":1797268253581}
   ]
 }

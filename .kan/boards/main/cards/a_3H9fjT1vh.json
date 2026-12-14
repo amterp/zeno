@@ -1,0 +1,28 @@
+{
+  "_v": 4,
+  "alias": "reopen-a-pane-closed",
+  "alias_explicit": false,
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3HDHMlMXe",
+      "body": "2026-12-14: landed on main: a pane closed from a tab that spans machines reopens into that tab, where it was, when every part answers; with a part unreachable it reopens in a tab of its own and the notice names the machine. Built by Codex sol at high effort; reviewed by Gemini Neon at medium, one P2, fixed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797253212312
+    }
+  ],
+  "created_at_millis": 1797244615964,
+  "creator": "Alexander Terp",
+  "description": "Reopening a pane that was closed from a multi-machine spanning tab opens it in a new solo tab because the owning daemon only knows its own part of the tree. Have the window coordinate reopening into the still-open spanning tab when its other machine parts remain attached. From the remote pane parity spike (a_3E2PJ4jwf, gap card 18; /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Agent-approved: it closes a gap in work the owner asked for (remote panes that feel local) and adds no setting or public interface.",
+  "id": "a_3H9fjT1vh",
+  "position": "Yzq",
+  "provenance": "agent-approved",
+  "title": "Reopen a pane closed from a spanning tab back into its spanning tab",
+  "type": "enhancement",
+  "updated_at_millis": 1797253213278,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797244615964},
+    {"field":"column","value":"in-progress","at":1797247674009},
+    {"field":"column","value":"review","at":1797253213278}
+  ]
+}

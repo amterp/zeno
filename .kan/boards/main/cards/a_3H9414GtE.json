@@ -1,0 +1,27 @@
+{
+  "_v": 4,
+  "alias": "recover-an-ssh",
+  "alias_explicit": false,
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3HAwFPTnN",
+      "body": "2026-12-14: landed on main (dad67f744); changed-files check green, and the Linux tier passed on the branch (2,547 tests). After a sleep or a route change the daemon runs one SSH-layer probe over the master and reopens it only when the probe fails; a route that disappears holds the probe until one returns; a proxied host is probed on wake only. muster-ssh now runs in the Linux tier (+19 s). Built by Gemini Neon at high effort; reviewed by Claude opus at medium, three P2s, all fixed. Not seen on a real lid close.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797247633953
+    }
+  ],
+  "created_at_millis": 1797243166139,
+  "creator": "Alexander Terp",
+  "description": "Card 1 of the roaming transport spike (a_3B65PlYnb, /Users/amterp/Documents/muster-spikes/roaming-transport-2026-12-14.md). After a lid close or a network change the SSH master can stay stalled until OpenSSH's own keepalive gives up. Keep ServerAliveInterval=15 and ServerAliveCountMax=3. Add sleep and wake detection in the daemon's tunnel supervision (a sleep-inclusive clock against a sleep-exclusive one, behind a clock a test can fake) that runs one bounded SSH-layer probe over the master on wake or route change, covering ProxyJump and ProxyCommand hosts, and recycles the master only when that probe fails, so a slow remote daemon never causes a recycle. Implement the Linux half of route.rs's first_connection. No new dependency, setting or wire format. Follows from work the owner asked for (the spike and a_2qVkK9qfJ) and fixes a defect.",
+  "id": "a_3H9414GtE",
+  "position": "Yzy",
+  "provenance": "agent-approved",
+  "title": "Recover an SSH machine's connection on wake, and read routes on Linux",
+  "type": "bug",
+  "updated_at_millis": 1797247634337,
+  "history": [
+    {"field":"column","value":"in-progress","at":1797243166139},
+    {"field":"column","value":"review","at":1797247634337}
+  ]
+}

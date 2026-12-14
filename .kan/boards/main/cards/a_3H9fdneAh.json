@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "relay-muster-forward",
+  "alias_explicit": false,
+  "column": "ideas",
+  "created_at_millis": 1797244612440,
+  "creator": "Alexander Terp",
+  "description": "Running `muster forward add/list/remove`, `muster daemons reconnect`, or `muster cp` inside an SSH pane fails because those commands dial the remote daemon instead of the Mac's SSH coordinator, and `muster daemons` omits its `SSH machines` section. Relay `forward` and `daemons` commands through the attached window, decide operand syntax for `muster cp` from an SSH pane, and decide whether to lift `pane_io.rs:778-779`'s intentional limit blocking `forward open --pane` on sibling panes of the same SSH host. From the remote pane parity spike (a_3E2PJ4jwf, gap card 10; /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Needs the owner: Yes (operand naming for `muster cp` and whether to lift `forward open --pane`)",
+  "id": "a_3H9fdneAh",
+  "position": "b0l",
+  "provenance": "ai-proposed",
+  "title": "Relay `muster forward`, `muster daemons`, and `muster cp` from inside SSH panes",
+  "type": "feature",
+  "updated_at_millis": 1797244612440,
+  "history": [
+    {"field":"column","value":"ideas","at":1797244612440}
+  ]
+}

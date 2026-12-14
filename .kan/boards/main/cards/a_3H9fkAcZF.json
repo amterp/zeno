@@ -1,0 +1,20 @@
+{
+  "_v": 4,
+  "alias": "attach-linux-crash",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "created_at_millis": 1797244616395,
+  "creator": "Alexander Terp",
+  "description": "macOS daemons look up `.ips` crash reports in `~/Library/Logs/DiagnosticReports` for crashed agents, while Linux daemons return `None` from `reports_directory()` and attach no diagnostic info. Check `coredumpctl` (or `/proc/sys/kernel/core_pattern` artifacts) on Linux so crashed remote agents include a crash summary or dump reference when available. From the remote pane parity spike (a_3E2PJ4jwf, gap card 19; /Users/amterp/Documents/muster-spikes/remote-pane-parity-2026-12-14.md). Inferred from code, not seen running. Agent-approved: it closes a gap in work the owner asked for (remote panes that feel local) and adds no setting or public interface.",
+  "id": "a_3H9fkAcZF",
+  "position": "Zc",
+  "provenance": "agent-approved",
+  "title": "Attach Linux crash diagnostics to remote `crashed` pane notices",
+  "type": "enhancement",
+  "updated_at_millis": 1797252824269,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797244616395},
+    {"field":"column","value":"in-progress","at":1797247674459},
+    {"field":"column","value":"backlog-lo","at":1797252824269}
+  ]
+}
