@@ -404,7 +404,7 @@ fn run_command<W: Write>(
                 errors,
             );
         }
-        args::Asking::WorkspaceNewPane { request, focus } => {
+        args::Asking::WorkspaceNewPane { request, focus, from_pane, explicit_pane } => {
             if named.is_some() {
                 let trouble = Trouble::Refused(
                     "pane.new placement asks the workstation daemon. Use MUSTER_DAEMON_SOCKET to \
@@ -413,7 +413,13 @@ fn run_command<W: Write>(
                 );
                 return report(&trouble, json, errors);
             }
-            let answer = workspace::new_pane(environment, *request, focus);
+            let answer = workspace::new_pane(
+                environment,
+                *request,
+                focus,
+                from_pane.as_deref(),
+                explicit_pane,
+            );
             return finish(
                 answer.and_then(|response| answer_here(&response, json, environment)),
                 json,

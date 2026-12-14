@@ -68,6 +68,8 @@ pub enum Asking {
     WorkspaceNewPane {
         request: Box<muster_api::NewPane>,
         focus: bool,
+        from_pane: Option<String>,
+        explicit_pane: bool,
     },
     /// A send, or a new pane's first prompt, whose text is not on the command line, so this CLI
     /// reads it before dialing.
@@ -2956,6 +2958,20 @@ fn closing(name: Option<&str>, window: Option<&str>) -> Result<Option<String>, F
     }
 }
 
+fn workspace_verb_for_window(
+    name: &'static str,
+    verb: &mut muster_api::workspace_request::change::Request,
+    window: &str,
+) -> Option<&'static str> {
+    if let muster_api::workspace_request::change::Request::PaneMove(moved) = verb
+        && moved.floating == Some(true)
+    {
+        moved.window.get_or_insert_with(|| window.to_string());
+        return Some(name);
+    }
+    None
+}
+
 /// The request, for one window by name.
 ///
 /// Refused for a command that is not about one window - listing them, opening one, a message for
@@ -2968,14 +2984,18 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
     let instead = match asking {
         Asking::Send(request) => return Ok(Asking::Send(Box::new(request.for_window(window)))),
         Asking::WorkspaceVerb { name, mut verb, .. } => {
-            if let muster_api::workspace_request::change::Request::PaneMove(moved) = verb.as_mut() {
-                moved.window.get_or_insert_with(|| window.to_string());
+            if let Some(placed) = workspace_verb_for_window(name, verb.as_mut(), window) {
+                return Ok(Asking::WorkspaceVerb {
+                    name: placed,
+                    verb,
+                    window: window.to_string(),
+                });
             }
-            return Ok(Asking::WorkspaceVerb { name, verb, window: window.to_string() });
+            "this command acts on the pane where it already floats".to_string()
         }
-        Asking::WorkspaceNewPane { mut request, focus } => {
+        Asking::WorkspaceNewPane { mut request, focus, from_pane, explicit_pane } => {
             request.window = Some(window.to_string());
-            return Ok(Asking::WorkspaceNewPane { request, focus });
+            return Ok(Asking::WorkspaceNewPane { request, focus, from_pane, explicit_pane });
         }
         Asking::ReorderTab(mut change) => {
             change.window = Some(window.to_string());
@@ -3021,6 +3041,15 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
                 read: Box::new(read.for_window(window)),
             });
         }
+        other => for_window_refusal(&other, window),
+    };
+    Err(Failure::Refused(format!(
+        "--window {window} names the window a command is about, so nothing was done: {instead}."
+    )))
+}
+
+fn for_window_refusal(asking: &Asking, window: &str) -> String {
+    match asking {
         Asking::ReopenWindow(_) => format!(
             "`muster window reopen` takes the window as its argument: `muster window reopen \
              {window}`"
@@ -3037,33 +3066,12 @@ fn for_window(asking: Asking, window: &str) -> Result<Asking, Failure> {
         Asking::MakeWindow(_) => {
             "`muster window new` opens a window rather than acting in one".to_string()
         }
-        Asking::Print(_)
-        | Asking::Plugin(_)
-        | Asking::Lua(_)
-        | Asking::Package(_)
-        | Asking::ListThemes
-        | Asking::Action(_)
-        | Asking::Schedule(_)
-        | Asking::Telemetry(_)
-        | Asking::PluginCommand(_)
-        | Asking::Forward(_)
-        | Asking::Links(_)
-        | Asking::Copy { .. }
-        | Asking::CloseWindow(_)
-        | Asking::ChangeWindow { .. }
-        | Asking::Install { .. }
-        | Asking::RefreshAdapter { .. }
-        | Asking::CopyReminders
-        | Asking::CheckManifest(_)
-        | Asking::CheckConfig(_) => "this command is not about a window".to_string(),
         Asking::ListHarnesses => {
             "`muster harness list` asks the daemon this pane runs on, whichever window shows it"
                 .to_string()
         }
-    };
-    Err(Failure::Refused(format!(
-        "--window {window} names the window a command is about, so nothing was done: {instead}."
-    )))
+        _ => "this command is not about a window".to_string(),
+    }
 }
 
 #[expect(clippy::too_many_lines, reason = "one arm per pane verb, each a request")]
@@ -3105,6 +3113,8 @@ fn pane(
                     width_fraction: r[2],
                     height_fraction: r[3],
                 });
+                let explicit_pane = placement.pane.is_some();
+                let from_pane = placement.pane.clone().or_else(|| running_in(environment));
                 return Ok(Asking::WorkspaceNewPane {
                     request: Box::new(muster_api::NewPane {
                         operation: String::new(),
@@ -3125,6 +3135,8 @@ fn pane(
                         minimized: (*minimized).then_some(true),
                     }),
                     focus: *focus,
+                    from_pane,
+                    explicit_pane,
                 });
             }
             let side = placement.side().unwrap_or("right");

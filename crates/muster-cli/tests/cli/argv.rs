@@ -796,10 +796,11 @@ fn pane_float_move_set_rect_and_new_parse_window_float_flags() {
         "--minimized",
         "--quiet",
     ]);
-    let Asking::WorkspaceNewPane { request, focus } = made.asking else {
+    let Asking::WorkspaceNewPane { request, focus, from_pane, explicit_pane } = made.asking else {
         panic!("expected WorkspaceNewPane");
     };
     assert!(!focus);
+    assert!(from_pane.is_none() && !explicit_pane);
     assert_eq!(request.window.as_deref(), Some("window-2"));
     assert_eq!(request.floating, Some(true));
     assert_eq!(request.scope.as_deref(), Some("window"));
@@ -886,4 +887,38 @@ fn pane_float_move_set_rect_and_new_parse_window_float_flags() {
     assert_eq!(mv.floating, Some(true));
     assert_eq!(mv.scope.as_deref(), Some("window"));
     assert!(mv.rect.is_some());
+
+    // `--pane` is preserved on placed `pane new`, and `--window` is refused on in-place edits.
+    let from_otter = parse(&[
+        "pane",
+        "new",
+        "--floating",
+        "--rect",
+        "0.1",
+        "0.1",
+        "0.5",
+        "0.5",
+        "--pane",
+        "otter",
+    ]);
+    let Asking::WorkspaceNewPane { from_pane, explicit_pane, .. } = from_otter.asking else {
+        panic!("expected WorkspaceNewPane");
+    };
+    assert_eq!(from_pane.as_deref(), Some("otter"));
+    assert!(explicit_pane);
+
+    for bad in [
+        &["--window", "window-1", "pane", "move", "otter", "--minimized"][..],
+        &["--window", "window-1", "pane", "move", "otter", "--tiled"][..],
+        &[
+            "--window", "window-1", "pane", "set-rect", "otter", "--x", "0.1", "--y", "0.1",
+            "--width", "0.5", "--height", "0.5",
+        ][..],
+    ] {
+        let argv: Vec<String> = bad.iter().map(|word| (*word).to_string()).collect();
+        assert!(
+            matches!(args::parse(&argv, &BTreeMap::new(), None), Err(args::Failure::Refused(_))),
+            "expected refusal for {bad:?}"
+        );
+    }
 }

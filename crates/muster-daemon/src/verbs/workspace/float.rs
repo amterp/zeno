@@ -224,7 +224,10 @@ pub(super) fn focus_pane(
     pane: &PaneTarget,
 ) -> Result<Ending, Ending> {
     let pane_id = PaneId::new(id);
-    if state.float(Some(&pane.owner.id), &pane_id).is_some() {
+    if state
+        .float(Some(&pane.owner.id), &pane_id)
+        .is_some_and(|(_, e)| e.rev >= pane.window_float_rev)
+    {
         return update(shared, |_, state| state.focus_float(&pane.owner.id, &pane_id, now_ms()));
     }
     if pane.part.hidden {
@@ -268,7 +271,10 @@ pub(super) fn set_rect(
         return Err(refused(Reason::Cannot, "the quick terminal has its own panel"));
     }
     let pane_id = PaneId::new(id);
-    if state.float(Some(&source.owner.id), &pane_id).is_some() {
+    if state
+        .float(Some(&source.owner.id), &pane_id)
+        .is_some_and(|(_, e)| e.rev >= source.window_float_rev)
+    {
         return update(shared, |_, state| {
             state.set_float(&source.owner.id, &pane_id, FloatChange::Bounds(state_bounds(bounds)))
         });
@@ -304,6 +310,7 @@ pub(super) fn move_pane_with_float(
     let bounds = rect.map(|rect| validate_bounds(id, rect)).transpose()?;
     let ws_float = state
         .float(Some(&source.owner.id), &pane_id)
+        .filter(|(_, e)| e.rev >= source.window_float_rev)
         .map(|(w, e)| (w.window_id.clone(), e.bounds, e.minimized, e.rev));
 
     match floating {
@@ -419,6 +426,15 @@ fn move_without_floating_flag(
                 ws_float.as_ref(),
             );
         }
+        if ws_float.is_some() {
+            return Err(refused(
+                Reason::Invalid,
+                format!(
+                    "pane {pane_id} floats over a window; pass floating = true with scope = \
+                     \"tab\" to float it over a tab"
+                ),
+            ));
+        }
         return Err(refused(
             Reason::Invalid,
             format!("pane {pane_id} is not floating; pass floating = true to float it"),
@@ -497,36 +513,27 @@ fn float_over_window(
         if same_window { ws_float.as_ref().is_some_and(|(_, _, m, _)| *m) } else { false }
     });
     let source_tab = TabId::new(&source.part.tab);
-    let from_visible = !source.part.hidden && state.tab(&source_tab).is_some();
-    let source_copies =
-        if from_visible && state.tab(&source_tab).is_some_and(|tab| tab.regions.len() > 1) {
-            tab_parts(shared, state, source_tab.as_str())?
-        } else {
-            Vec::new()
-        };
-    let replacement = from_visible.then(|| pane_after_move(&source.part, pane_id)).flatten();
-
-    let mut rev = 0u64;
-    let ws_changed = session_workspace::change(shared, |_, state| {
-        let entry = WindowFloatingEntry {
-            pane_id: pane_id.clone(),
-            daemon: source.owner.id.clone(),
-            bounds: state_bounds(bounds),
-            minimized,
-            z_order: 0,
-            rev: 0,
-        };
-        let changed = state.put_float(&win, entry, source.window_float_rev)?;
-        rev = state.float(Some(&source.owner.id), pane_id).map_or(0, |(_, e)| e.rev);
-        Ok(changed)
-    })
-    .map_err(|error| match error {
-        crate::workspace::NotChanged::Refused(why) => state_refusal(&why),
-        crate::workspace::NotChanged::HandingOver => refused(Reason::Cannot, session::HANDING_OVER),
-        crate::workspace::NotChanged::Off(why) | crate::workspace::NotChanged::Malformed(why) => {
-            refused(Reason::Cannot, why)
+    let stale_tab = if !source.part.hidden && state.tab(&source_tab).is_some() {
+        Some((source_tab, pane_after_move(&source.part, pane_id)))
+    } else {
+        stale_region_tab(state, &source.owner.id, pane_id).map(|tab| (tab, None))
+    };
+    let source_copies = match &stale_tab {
+        Some((tab, _)) if state.tab(tab).is_some_and(|saved| saved.regions.len() > 1) => {
+            tab_parts(shared, state, tab.as_str())?
         }
-    })?;
+        _ => Vec::new(),
+    };
+
+    let (ws_changed, rev) = put_window_float_entry(
+        shared,
+        &win,
+        &source.owner.id,
+        pane_id,
+        bounds,
+        minimized,
+        source.window_float_rev,
+    )?;
 
     let ask = proto::WindowFloatRequest {
         ask: Some(FloatAsk::Float(window_float_request::Float {
@@ -555,15 +562,70 @@ fn float_over_window(
         }
     };
 
-    if from_visible {
+    let mut cleaned = false;
+    if let Some((tab, replacement)) = stale_tab {
+        let after_float = |ending: Ending| {
+            uncertain(format!(
+                "pane {pane_id} floated over {win}, then tab {tab} could not be updated: {}",
+                explanation(&ending)
+            ))
+        };
         if !source_copies.is_empty() {
-            let _ = repair_departure(shared, source_copies, &source_tab, pane_id, &source.owner.id);
+            repair_departure(shared, source_copies, &tab, pane_id, &source.owner.id)
+                .map_err(after_float)?;
         }
-        let _ = session_workspace::change(shared, |_, state| {
-            state.remove_pane_from_tab(&source_tab, &source.owner.id, pane_id, replacement.clone())
-        });
+        update(shared, |_, state| {
+            state.remove_pane_from_tab(&tab, &source.owner.id, pane_id, replacement.clone())
+        })
+        .map_err(after_float)?;
+        cleaned = true;
     }
-    Ok(if ws_changed || owner_done { Ending::done() } else { Ending::done().again() })
+    Ok(if ws_changed || owner_done || cleaned { Ending::done() } else { Ending::done().again() })
+}
+
+fn put_window_float_entry(
+    shared: &Shared,
+    win: &WindowName,
+    owner: &DaemonId,
+    pane_id: &PaneId,
+    bounds: Bounds,
+    minimized: bool,
+    above_rev: u64,
+) -> Result<(bool, u64), Ending> {
+    let mut rev = 0u64;
+    let changed = session_workspace::change(shared, |_, state| {
+        if state.float(Some(owner), pane_id).is_some_and(|(_, held)| held.rev < above_rev) {
+            state.drop_float(owner, pane_id, above_rev)?;
+        }
+        let entry = WindowFloatingEntry {
+            pane_id: pane_id.clone(),
+            daemon: owner.clone(),
+            bounds: state_bounds(bounds),
+            minimized,
+            z_order: 0,
+            rev: 0,
+        };
+        let changed = state.put_float(win, entry, above_rev)?;
+        rev = state.float(Some(owner), pane_id).map_or(0, |(_, e)| e.rev);
+        Ok(changed)
+    })
+    .map_err(|error| match error {
+        crate::workspace::NotChanged::Refused(why) => state_refusal(&why),
+        crate::workspace::NotChanged::HandingOver => refused(Reason::Cannot, session::HANDING_OVER),
+        crate::workspace::NotChanged::Off(why) | crate::workspace::NotChanged::Malformed(why) => {
+            refused(Reason::Cannot, why)
+        }
+    })?;
+    Ok((changed, rev))
+}
+
+fn stale_region_tab(state: &WorkspaceState, owner: &DaemonId, pane_id: &PaneId) -> Option<TabId> {
+    state.parts().windows.iter().flat_map(|w| &w.tabs).find_map(|tab| {
+        tab.regions
+            .iter()
+            .any(|region| &region.daemon == owner && region.pane.as_ref() == Some(pane_id))
+            .then(|| tab.id.clone())
+    })
 }
 
 fn ask_window_float(
@@ -759,40 +821,7 @@ fn unfloat_pane(
             )?;
             return Ok(Ending::done());
         }
-        let release_rev = source.window_float_rev.max(rev);
-        let ask = proto::WindowFloatRequest {
-            ask: Some(FloatAsk::Release(window_float_request::Release {
-                pane: pane_id.to_string(),
-                rev: release_rev,
-                then: Then::ShowBack.into(),
-            })),
-        };
-        let reply = ask_window_float(shared, &source.owner, ask)
-            .map_err(|why| refused(Reason::Unreachable, why))?;
-        if !matches!(reply.outcome(), proto::Outcome::Done | proto::Outcome::AlreadySo) {
-            return Err(refused(Reason::Cannot, reply.reason));
-        }
-        let saved = SavedTab {
-            id: TabId::new(&source.part.tab),
-            regions: vec![SavedRegion {
-                daemon: source.owner.id.clone(),
-                pane: Some(pane_id.clone()),
-                keyboard: true,
-                weight: None,
-            }],
-        };
-        update(shared, |_, state| {
-            let dropped = drop_float_if_present(state, &source.owner.id, pane_id, rev)?;
-            let added = state.add_tab(&wf_win, saved.clone(), false, now_ms())?;
-            Ok(dropped || added)
-        })
-        .map_err(|ending| {
-            uncertain(format!(
-                "pane {pane_id} returned to its tab, then workspace could not be updated: {}",
-                explanation(&ending)
-            ))
-        })?;
-        return Ok(Ending::done());
+        return release_window_float_to_tile(shared, pane_id, source, &wf_win, rev);
     }
 
     if has_dest {
@@ -802,6 +831,81 @@ fn unfloat_pane(
         return Ok(Ending::done().again());
     }
     apply_tab_float_edits(shared, state, &source, pane_id, &[FloatEdit::Tile])
+}
+
+fn release_window_float_to_tile(
+    shared: &Shared,
+    pane_id: &PaneId,
+    source: PaneTarget,
+    wf_win: &WindowName,
+    rev: u64,
+) -> Result<Ending, Ending> {
+    let release_rev = source.window_float_rev.max(rev);
+    let ask = proto::WindowFloatRequest {
+        ask: Some(FloatAsk::Release(window_float_request::Release {
+            pane: pane_id.to_string(),
+            rev: release_rev,
+            then: Then::ShowBack.into(),
+        })),
+    };
+    let reply = ask_window_float(shared, &source.owner, ask)
+        .map_err(|why| refused(Reason::Unreachable, why))?;
+    if !matches!(reply.outcome(), proto::Outcome::Done | proto::Outcome::AlreadySo) {
+        return Err(refused(Reason::Cannot, reply.reason));
+    }
+    let landed_reply =
+        source.owner.ask(shared, Request::Pane(pane_id.to_string()), None).map_err(|ending| {
+            uncertain(format!(
+                "pane {pane_id} returned from floating, then its tab could not be read: {}",
+                explanation(&ending)
+            ))
+        })?;
+    let landed_part = landed_reply.tab.ok_or_else(|| {
+        uncertain(format!("pane {pane_id} returned from floating, then named no tab"))
+    })?;
+    let landed_tab = TabId::new(&landed_part.tab);
+    let saved = SavedTab {
+        id: landed_tab.clone(),
+        regions: vec![SavedRegion {
+            daemon: source.owner.id.clone(),
+            pane: Some(pane_id.clone()),
+            keyboard: true,
+            weight: None,
+        }],
+    };
+    update(shared, |_, state| {
+        let dropped = drop_float_if_present(state, &source.owner.id, pane_id, rev)?;
+        let placed = if state.holder(&landed_tab).is_none() {
+            state.add_tab(wf_win, saved.clone(), false, now_ms())?
+        } else {
+            state.add_region(&landed_tab, &source.owner.id, pane_id)?
+        };
+        Ok(dropped || placed)
+    })
+    .map_err(|ending| {
+        uncertain(format!(
+            "pane {pane_id} returned to its tab, then workspace could not be updated: {}",
+            explanation(&ending)
+        ))
+    })?;
+    if is_tab_float(&landed_part, pane_id.as_str()) {
+        let fresh_state =
+            shared.workspace.now().map_err(|why| uncertain(format!("workspace read: {why}")))?;
+        let landed_target = PaneTarget {
+            owner: source.owner,
+            part: landed_part,
+            quick_terminal: source.quick_terminal,
+            window_float_rev: landed_reply.window_float_rev,
+        };
+        apply_tab_float_edits(shared, &fresh_state, &landed_target, pane_id, &[FloatEdit::Tile])
+            .map_err(|ending| {
+                uncertain(format!(
+                    "pane {pane_id} returned to tab {landed_tab}, then could not be tiled: {}",
+                    explanation(&ending)
+                ))
+            })?;
+    }
+    Ok(Ending::done())
 }
 
 /// Drops a window-float entry if reconcile has not already removed it after the pane moved or

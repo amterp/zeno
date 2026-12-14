@@ -1762,6 +1762,54 @@ return { outcome = r.outcome, pane = r.pane }
         "expected lua-created remote window float {lua_pane_id} in {:?}",
         snap.windows[0].floating
     );
+
+    // 6. If a remote window float leaves its float directly on its own daemon while no app runs,
+    //    the workstation's entry goes stale (lower rev). Re-floating over the same window must
+    //    replace that stale entry with a higher rev instead of failing on the remote daemon.
+    let stale_rev = snap.windows[0]
+        .floating
+        .iter()
+        .find(|f| f.pane_id == far_pane.pane)
+        .expect("remote float entry before release")
+        .rev;
+    expect(
+        &mut far,
+        session(proto::session_request::Request::WindowFloat(proto::WindowFloatRequest {
+            ask: Some(proto::window_float_request::Ask::Release(
+                proto::window_float_request::Release {
+                    pane: far_pane.pane.clone(),
+                    rev: stale_rev,
+                    then: proto::window_float_request::Then::Hide as i32,
+                },
+            )),
+        })),
+        proto::Outcome::Done,
+    );
+    let refloated = workspace_verb(
+        &mut client,
+        "refloat-after-stale-remote-release",
+        api::workspace_request::change::Request::PaneMove(api::workspace_request::PaneMove {
+            pane: far_pane.pane.clone(),
+            floating: Some(true),
+            scope: Some("window".into()),
+            window: Some("window-1".into()),
+            rect: Some(rect),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(refloated.outcome(), api::Outcome::Done, "{:?}", refloated.answer);
+    let snap = get(&mut control);
+    let updated = snap.windows[0]
+        .floating
+        .iter()
+        .find(|f| f.pane_id == far_pane.pane)
+        .expect("re-floated remote pane in window-1");
+    assert!(
+        updated.rev > stale_rev + 1,
+        "expected rev above remote release rev {}, got {}",
+        stale_rev + 1,
+        updated.rev
+    );
 }
 
 #[test]
@@ -2156,4 +2204,138 @@ fn scratchpad_docs_example_toggles_headlessly_across_local_and_remote_daemons() 
     assert_ne!(scratch_2, scratch_1);
     assert!(!snap.windows[0].floating[0].minimized);
     assert_eq!(snap.windows[0].focused_float.as_deref(), Some(scratch_2.as_str()));
+}
+
+#[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "verifies unfloat without destination, guards, and error messages"
+)]
+fn unfloating_without_destination_restores_original_tab_and_guards_and_messages_hold() {
+    use api::workspace_request::{self as request, change::Request as Verb};
+    use api::workspace_snapshot::Bounds;
+
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    make(&mut control, create("local-a", in_new_tab("t1")));
+    make(&mut control, create("local-b", beside("local-a", proto::Side::Right)));
+    put(&mut control, "window-1", &["t1"]);
+    expect(
+        &mut control,
+        asking(Ask::FocusWindow(workspace_request::FocusWindow { window_id: "window-1".into() })),
+        proto::Outcome::Done,
+    );
+    let mut client = daemon.api();
+    let rect =
+        Bounds { x_fraction: 0.125, y_fraction: 0.125, width_fraction: 0.5, height_fraction: 0.5 };
+
+    // 1. Float one of two tiles over window-1, then unfloat with NO destination: must return to t1
+    //    without adding a ghost hidden tab to window-1.
+    let floated = workspace_verb(
+        &mut client,
+        "float-tile",
+        Verb::PaneMove(request::PaneMove {
+            pane: "local-b".into(),
+            floating: Some(true),
+            scope: Some("window".into()),
+            rect: Some(rect),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(floated.outcome(), api::Outcome::Done, "{:?}", floated.answer);
+
+    // Moving a window float with tab + rect but without floating = true explains scope = "tab".
+    let scope_msg = workspace_verb(
+        &mut client,
+        "window-to-tab-no-flag",
+        Verb::PaneMove(request::PaneMove {
+            pane: "local-b".into(),
+            tab: Some("t1".into()),
+            rect: Some(rect),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(scope_msg.outcome(), api::Outcome::Refused, "{:?}", scope_msg.answer);
+    assert!(
+        scope_msg.answer.reason.contains("floats over a window")
+            && scope_msg.answer.reason.contains("scope = \"tab\""),
+        "{:?}",
+        scope_msg.answer
+    );
+
+    let tiled = workspace_verb(
+        &mut client,
+        "unfloat-no-dest",
+        Verb::PaneMove(request::PaneMove {
+            pane: "local-b".into(),
+            floating: Some(false),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(tiled.outcome(), api::Outcome::Done, "{:?}", tiled.answer);
+    let ws = get(&mut control);
+    assert!(ws.windows[0].floating.is_empty());
+    assert_eq!(tabs_of(&ws, "window-1"), ["t1"], "must not add a closed hidden tab to window-1");
+    assert_eq!(tiled_tab_of(&snapshot(&mut control), "local-b"), Some("t1"));
+
+    // 2. Float local-b over t1 (tab float), then promote to window float, then unfloat with NO
+    //    destination: floating = false must leave it tiled in t1, not a tab float.
+    let tab_float = workspace_verb(
+        &mut client,
+        "float-over-t1",
+        Verb::PaneMove(request::PaneMove {
+            pane: "local-b".into(),
+            floating: Some(true),
+            scope: Some("tab".into()),
+            rect: Some(rect),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(tab_float.outcome(), api::Outcome::Done, "{:?}", tab_float.answer);
+    let promote = workspace_verb(
+        &mut client,
+        "promote-to-win",
+        Verb::PaneMove(request::PaneMove {
+            pane: "local-b".into(),
+            floating: Some(true),
+            scope: Some("window".into()),
+            rect: Some(rect),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(promote.outcome(), api::Outcome::Done, "{:?}", promote.answer);
+    let unfloat = workspace_verb(
+        &mut client,
+        "unfloat-promoted-no-dest",
+        Verb::PaneMove(request::PaneMove {
+            pane: "local-b".into(),
+            floating: Some(false),
+            ..Default::default()
+        }),
+    );
+    assert_eq!(unfloat.outcome(), api::Outcome::Done, "{:?}", unfloat.answer);
+    let snap = snapshot(&mut control);
+    let t1 = snap.tabs.iter().find(|t| t.tab == "t1").unwrap();
+    assert!(t1.floating.as_ref().is_none_or(|f| f.panes.is_empty()));
+    assert_eq!(tiled_tab_of(&snap, "local-b"), Some("t1"));
+
+    // 3. Guards on placed pane.new are enforced rather than ignored.
+    let before_panes = snapshot(&mut control).panes.len();
+    let guarded = eval(
+        &mut control,
+        r"
+local r = muster.pane.new{
+  operation = 'guarded-new',
+  helper_of = 'local-a',
+  floating = true,
+  scope = 'window',
+  expect = { session = 'not-this-session' },
+  await = true,
+}
+return { outcome = r.outcome, reason = r.reason, guard = r.guard }
+",
+    );
+    assert_eq!(guarded["outcome"], "refused", "{guarded}");
+    assert_eq!(guarded["guard"], "session", "{guarded}");
+    assert_eq!(snapshot(&mut control).panes.len(), before_panes);
 }

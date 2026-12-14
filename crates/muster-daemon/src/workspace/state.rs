@@ -1069,7 +1069,6 @@ impl WorkspaceState {
     }
 
     /// Brings a window-scoped float to the front, unminimized, and puts the keyboard on it.
-    #[cfg_attr(not(test), allow(dead_code, reason = "wired by workspace pane.focus in part B"))]
     pub(crate) fn focus_float(
         &mut self,
         daemon: &DaemonId,

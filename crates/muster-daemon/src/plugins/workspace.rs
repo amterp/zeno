@@ -135,18 +135,37 @@ pub(crate) fn collect_tab_floats(
 }
 
 fn merged_tab_floats(parts: &[TabPartMetadata]) -> Vec<(String, Option<FloatingBounds>, bool)> {
-    let mut owned: BTreeMap<String, (u64, Option<FloatingBounds>, bool)> = BTreeMap::new();
+    // Per-pane latest local edit: `Some((bounds, minimized))` if still floating on its owner, or
+    // `None` if the owner tiled it locally.
+    type LocalEdit = (u64, Option<(Option<FloatingBounds>, bool)>);
+    let mut local_edits: BTreeMap<String, LocalEdit> = BTreeMap::new();
     for part in parts {
         let Some(floating) = &part.floating else { continue };
-        for entry in &floating.panes {
-            if let Some(floating_pane::Member::Pane(pane_id)) = &entry.member {
-                owned.insert(
-                    pane_id.clone(),
-                    (part.local_float_revision, entry.bounds, entry.minimized),
-                );
+        let owned_entries: BTreeMap<&str, (Option<FloatingBounds>, bool)> = floating
+            .panes
+            .iter()
+            .filter_map(|entry| match &entry.member {
+                Some(floating_pane::Member::Pane(pane_id)) => {
+                    Some((pane_id.as_str(), (entry.bounds, entry.minimized)))
+                }
+                _ => None,
+            })
+            .collect();
+        for (pane_id, &rev) in &floating.local_edits {
+            let state = owned_entries.get(pane_id.as_str()).copied();
+            match local_edits.get(pane_id) {
+                Some(&(seen_rev, _)) if seen_rev >= rev => {}
+                _ => {
+                    local_edits.insert(pane_id.clone(), (rev, state));
+                }
             }
         }
+        for (pane_id, state) in owned_entries {
+            let rev = floating.local_edits.get(pane_id).copied().unwrap_or(0);
+            local_edits.entry(pane_id.to_string()).or_insert((rev, Some(state)));
+        }
     }
+
     let Some(base) = parts.iter().max_by_key(|part| part.layout_generation) else {
         return Vec::new();
     };
@@ -165,20 +184,28 @@ fn merged_tab_floats(parts: &[TabPartMetadata]) -> Vec<(String, Option<FloatingB
                 continue;
             }
             let base_edit = floating.local_edits.get(&pane_id).copied().unwrap_or(0);
-            let (bounds, minimized) = match owned.get(&pane_id) {
-                Some(&(rev, bounds, minimized)) if rev > base_edit => (bounds, minimized),
-                _ => (entry.bounds, entry.minimized),
-            };
-            result.push((pane_id, bounds, minimized));
+            match local_edits.get(&pane_id) {
+                Some(&(rev, Some((bounds, minimized)))) if rev > base_edit => {
+                    result.push((pane_id, bounds, minimized));
+                }
+                Some(&(rev, None)) if rev > base_edit => {
+                    // Owner tiled this pane locally after the replicated layout was written.
+                }
+                _ => result.push((pane_id, entry.bounds, entry.minimized)),
+            }
         }
     }
     for part in parts {
         let Some(floating) = &part.floating else { continue };
         for entry in &floating.panes {
             let Some(floating_pane::Member::Pane(pane_id)) = &entry.member else { continue };
-            if seen.insert(pane_id.clone()) {
-                result.push((pane_id.clone(), entry.bounds, entry.minimized));
+            if !seen.insert(pane_id.clone()) {
+                continue;
             }
+            if matches!(local_edits.get(pane_id), Some(&(_, None))) {
+                continue;
+            }
+            result.push((pane_id.clone(), entry.bounds, entry.minimized));
         }
     }
     result

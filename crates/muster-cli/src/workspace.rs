@@ -198,9 +198,14 @@ pub(crate) fn new_pane(
     environment: &BTreeMap<String, String>,
     mut request: api::NewPane,
     focus: bool,
+    from_pane: Option<&str>,
+    explicit_pane: bool,
 ) -> Result<Response, Trouble> {
     let (mut stream, welcome) =
         daemon::socket_or_refusal(environment).and_then(|socket| events::connect(&socket))?;
+    if let Some(reference) = from_pane {
+        resolve_new_pane_context(&mut stream, &mut request, reference, explicit_pane)?;
+    }
     let options = welcome
         .machine
         .and_then(|machine| machine.features)
@@ -258,6 +263,99 @@ pub(crate) fn new_pane(
         api::Outcome::Unknown => Err(Trouble::Unanswered(reply.reason)),
         _ => Err(Trouble::Refused(reply.reason)),
     }
+}
+
+fn resolve_new_pane_context(
+    stream: &mut UnixStream,
+    request: &mut api::NewPane,
+    reference: &str,
+    explicit_pane: bool,
+) -> Result<(), Trouble> {
+    let asked = api::request::Request::Api(api::ApiRequest {
+        request: Some(api::api_request::Request::Subscribe(api::Subscribe {
+            topics: vec![
+                api::Topic::Panes.into(),
+                api::Topic::Machines.into(),
+                api::Topic::Workspace.into(),
+            ],
+        })),
+    });
+    let got = exchange(stream, "workspace-new-pane-context", asked, false)?;
+    let Some(api::answer::Detail::Snapshot(snapshot)) = got.detail else {
+        return Err(Trouble::Refused(got.reason));
+    };
+    let candidates: Vec<_> = snapshot
+        .panes
+        .iter()
+        .map(|pane| {
+            let source = pane.source.as_ref();
+            let machine =
+                snapshot.machines.iter().find(|machine| machine.source.as_ref() == source);
+            Candidate {
+                pane: &pane.pane,
+                name: pane.name.as_deref(),
+                callsign: pane.callsign.as_deref(),
+                machine: machine.map_or("", |machine| machine.name.as_str()),
+                former: &[],
+            }
+        })
+        .collect();
+    let pane_id = match pane_address::resolve(reference, &candidates) {
+        Address::Pane(id) => id,
+        Address::AsTyped => reference.to_string(),
+        Address::Ambiguous(why) | Address::Renamed(why) => {
+            if explicit_pane {
+                return Err(Trouble::Refused(why));
+            }
+            return Ok(());
+        }
+    };
+    let Some(pane) = snapshot.panes.iter().find(|pane| pane.pane == pane_id) else {
+        if explicit_pane {
+            return Err(Trouble::Refused(format!("no pane called {reference}")));
+        }
+        return Ok(());
+    };
+    if request.machine.is_empty()
+        && let Some(daemon) = pane.source.as_ref().map(|source| source.daemon.as_str())
+        && !daemon.is_empty()
+    {
+        request.machine = daemon.to_string();
+    }
+    if request.directory.is_empty() && std::path::Path::new(&pane.directory).is_absolute() {
+        request.directory.clone_from(&pane.directory);
+    }
+    let Some(workspace) = snapshot.workspace.as_ref() else {
+        return Ok(());
+    };
+    let found_window_float = workspace
+        .windows
+        .iter()
+        .find(|w| w.floating.iter().any(|f| f.pane_id == pane.pane))
+        .map(|w| w.window_id.clone());
+    let found_tab = workspace.windows.iter().find_map(|w| {
+        w.tabs.iter().find_map(|tab| {
+            tab.regions
+                .iter()
+                .any(|region| region.pane.as_deref() == Some(pane.pane.as_str()))
+                .then(|| (w.window_id.clone(), tab.id.clone()))
+        })
+    });
+    if request.scope.as_deref() == Some("window") {
+        if request.window.is_none() {
+            request.window = found_tab.map(|(w, _)| w).or(found_window_float);
+        }
+    } else if request.tab.is_none() && request.window.is_none() {
+        if let Some((_, tab)) = found_tab {
+            request.tab = Some(tab);
+        } else if explicit_pane {
+            return Err(Trouble::Refused(format!(
+                "pane {reference} is not the active pane of a tab; pass --scope window or omit \
+                 --rect/--minimized"
+            )));
+        }
+    }
+    Ok(())
 }
 
 fn named_window(name: String) -> Response {

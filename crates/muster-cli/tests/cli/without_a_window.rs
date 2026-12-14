@@ -2104,6 +2104,10 @@ fn window_new_focus_and_close_work_with_the_app_absent() {
 }
 
 #[test]
+#[expect(
+    clippy::too_many_lines,
+    reason = "walks headless pane new/set-rect/move/float/tile and --pane context resolution"
+)]
 fn floating_pane_verbs_work_with_the_app_absent() {
     let here = Here::new(Daemon::start_built());
     let mut control = here.daemon.connect();
@@ -2195,4 +2199,62 @@ fn floating_pane_verbs_work_with_the_app_absent() {
 
     ok(&here.muster(&["pane", "move", &scratch, "--tiled"]));
     assert!(workspace(&mut control).windows[0].floating.is_empty());
+
+    // 5. `pane new --floating --rect ... --pane REF` targets REF's tab and directory rather than
+    //    the active tab, and refuses an unknown `--pane`.
+    let first_tab = workspace(&mut control).windows[0].active_tab.clone().expect("active tab");
+    let bg_dir = here.home.join("bg-dir");
+    std::fs::create_dir_all(&bg_dir).unwrap();
+    let bg_pane =
+        ok(&here.muster(&["tab", "new", "--cwd", bg_dir.to_str().unwrap()])).trim().to_string();
+    let bg_tab =
+        workspace(&mut control).windows[0].tabs.last().expect("new tab for bg_pane").id.clone();
+    assert_ne!(bg_tab, first_tab);
+    ok(&here.muster(&["tab", "focus", &first_tab]));
+    assert_eq!(workspace(&mut control).windows[0].active_tab.as_deref(), Some(first_tab.as_str()));
+    let tab_float = ok(&here.muster(&[
+        "pane",
+        "new",
+        "--floating",
+        "--rect",
+        "0.125",
+        "0.125",
+        "0.5",
+        "0.5",
+        "--pane",
+        &bg_pane,
+    ]))
+    .trim()
+    .to_string();
+    let snap = snapshot(&mut control);
+    let made_record = snap
+        .panes
+        .iter()
+        .find(|p| p.callsign.as_deref() == Some(tab_float.as_str()))
+        .expect("tab float pane in snapshot");
+    let expected_dir = std::fs::canonicalize(&bg_dir).unwrap_or(bg_dir);
+    assert_eq!(made_record.directory, expected_dir.to_string_lossy());
+    let tab_record = snap.tabs.iter().find(|t| t.tab == bg_tab).expect("background tab in daemon");
+    assert!(
+        tab_record.floating.as_ref().is_some_and(|f| f.panes.iter().any(|entry| {
+            matches!(&entry.member, Some(proto::floating_pane::Member::Pane(id)) if id == &made_record.pane)
+        })),
+        "expected {tab_float} ({}) to float in background tab {bg_tab}, got {:?}",
+        made_record.pane,
+        tab_record.floating
+    );
+
+    let missing = here.muster(&[
+        "pane",
+        "new",
+        "--floating",
+        "--rect",
+        "0.125",
+        "0.125",
+        "0.5",
+        "0.5",
+        "--pane",
+        "no-such-pane",
+    ]);
+    assert!(refused_with(&missing, 1).contains("no pane called no-such-pane"));
 }

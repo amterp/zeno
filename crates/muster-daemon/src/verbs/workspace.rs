@@ -107,6 +107,38 @@ impl Job {
             Work::Change(change) => perform(shared, change, &self.guards, self.deadline),
             Work::New(work) => {
                 let state = shared.workspace.now().map_err(|why| refused(Reason::Cannot, why))?;
+                if !self.guards.expect.is_empty() || !self.guards.unless.is_empty() {
+                    let id = work
+                        .helper_of
+                        .clone()
+                        .or_else(|| {
+                            let target_tab =
+                                work.placement.tab.as_deref().map(TabId::new).or_else(|| {
+                                    work.placement
+                                        .window
+                                        .as_deref()
+                                        .map(WindowName::new)
+                                        .or_else(|| state.parts().focused_window.clone())
+                                        .and_then(|win| state.window(&win))
+                                        .and_then(|record| record.active_tab.clone())
+                                });
+                            target_tab
+                                .as_ref()
+                                .and_then(|tab| state.tab(tab))
+                                .and_then(selected_pane)
+                                .map(ToString::to_string)
+                        })
+                        .ok_or_else(|| {
+                            refused(
+                                Reason::Invalid,
+                                "the requested workspace target has no pane to guard",
+                            )
+                        })?;
+                    check_guards(shared, &id, &self.guards)?;
+                }
+                if crate::clock::machine_now() >= self.deadline {
+                    return Err(Ending::gave_up(Reason::Late));
+                }
                 float::new_pane(shared, &state, self.from.as_deref(), work)
             }
         }
