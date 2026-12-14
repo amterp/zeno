@@ -582,10 +582,14 @@ impl Session {
         &mut self,
         restart: &pane_request::Restart,
     ) -> Result<Restarting, Reply> {
-        let restarting = self.restart(restart)?;
+        if self.replacing != super::Replacing::No {
+            return Err(Reply::refused(super::HANDING_OVER));
+        }
+        let mut restarting = self.restart(restart)?;
         if restarting.target.group.is_none() {
             self.crash_restarting(&restarting.pane);
         }
+        restarting._guard = Some(self.restarts.enter());
         Ok(restarting)
     }
 
@@ -656,6 +660,7 @@ impl Session {
             line,
             env,
             target: restart::Live { io: Arc::clone(&terminal.io), group, shell },
+            _guard: None,
         })
     }
 

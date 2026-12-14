@@ -176,6 +176,37 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
         return failed(shared, replacement, why.into());
     }
     faults.pause("after-launch", &shared.socket.path);
+    // Wait for any in-flight agent restart to finish typing its resume line before freezing the
+    // session. During draining only new restarts and a second handoff are refused; unrelated
+    // panes, hook reports, plugins, and SSH links continue normally.
+    if let Err(why) = shared.lock().begin_draining() {
+        log::info(
+            "daemon.handoff.refused",
+            fields! {
+                "program" => replacement.program.display(),
+                "why" => why,
+                "impact" => "this request changes nothing; a handoff under way, or a stop, goes \
+                             on",
+            },
+        );
+        return Reply::refused(why);
+    }
+    let drain_limit = crate::restart::Timing::daemon().drain_limit();
+    if let crate::restart::Drain::TimedOut(remaining) = shared.restarts.drain(drain_limit) {
+        log::warn(
+            "daemon.handoff.restart_wait_timed_out",
+            fields! {
+                "in_flight" => remaining,
+                "waited_ms" => drain_limit.as_millis(),
+                "what" => "a handoff waited for an in-flight agent restart past its time limit \
+                           and is going on with the handoff anyway",
+                "impact" => "an agent whose restart was still running may be left at its shell \
+                             without its resume typed under the new daemon",
+                "check" => "the pane's scrollback and `daemon.pane.restart_failed` in the log; \
+                            resume or restart the agent by hand if it did not come back",
+            },
+        );
+    }
     // Refused as the request would have been had it come now: nothing failed, and whatever the
     // daemon is doing instead goes on.
     if let Err(why) = shared.lock().begin_replacing() {

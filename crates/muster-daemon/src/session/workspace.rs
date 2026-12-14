@@ -151,7 +151,7 @@ impl Session {
         if self.workspace.is_none()
             || self.settling_window_floats
             || self.stopping
-            || self.replacing != super::Replacing::No
+            || self.replacing.is_frozen()
         {
             return false;
         }

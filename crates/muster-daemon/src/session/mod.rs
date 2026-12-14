@@ -152,6 +152,8 @@ pub(crate) struct Shared {
     pub(crate) session: Mutex<Session>,
     pub(crate) images: crate::images::Images,
     pub(crate) canvases: Store,
+    /// In-flight agent restarts, drained before a daemon handoff freezes the session.
+    pub(crate) restarts: Arc<crate::restart::Restarts>,
     /// Writes panes' scrollback to disk, and reads it back for a pane restored or reopened.
     pub(crate) scrollback: Arc<Saver>,
     /// Messages between agents, under a lock of their own (see [`crate::messages`]).
@@ -202,6 +204,7 @@ impl Shared {
         let schedules = crate::schedules::Schedules::new(&socket.path);
         let workspace = Arc::new(crate::workspace::Workspace::new(&socket.path));
         let identity = crate::api::identity::of(&socket.path);
+        let restarts = Arc::new(crate::restart::Restarts::default());
         let built = Arc::new_cyclic(|shared: &Weak<Shared>| {
             let (reports, received) = Reports::channel();
             let publishing = shared.clone();
@@ -250,6 +253,7 @@ impl Shared {
             Shared {
                 images: crate::images::Images::beside(&socket.path),
                 canvases: Store::beside(&socket.path),
+                restarts: Arc::clone(&restarts),
                 scrollback: Arc::clone(&scrollback),
                 messages: Mutex::new(messages),
                 applying_prompt_reports: Mutex::new(()),
@@ -318,6 +322,7 @@ impl Shared {
                     restoring,
                     restored_from_file: false,
                     replacing: Replacing::No,
+                    restarts,
                     stop_deferred: false,
                     deferred_verb_endings: Vec::new(),
                     deferred_closes: Vec::new(),
@@ -613,6 +618,8 @@ pub(crate) struct Session {
     /// every process in it was started by this run ([`proto::Snapshot::restored_from_file`]).
     restored_from_file: bool,
     replacing: Replacing,
+    /// In-flight agent restarts shared with [`Shared::restarts`].
+    restarts: Arc<crate::restart::Restarts>,
     /// Set when a stop was asked for while a handoff ran, to be carried out if it fails.
     stop_deferred: bool,
     /// Verb endings from panes that exited while a handoff was under way: flushed if the handoff
@@ -833,7 +840,7 @@ impl Session {
 
     pub(crate) fn handle(&mut self, service: Service, asker: &Outbox) -> Handled {
         use session_request::Request as S;
-        if self.replacing != Replacing::No && changes_anything(&service) {
+        if self.replacing.is_frozen() && changes_anything(&service) {
             return Handled::Reply(Reply::refused(HANDING_OVER));
         }
         if asker.protocol_minor < FLOATING_PANES && self.requires_floating_layout(&service) {
@@ -1172,7 +1179,7 @@ impl Session {
     pub(crate) fn unavailable(&self) -> Option<&'static str> {
         if self.stopping {
             Some("the daemon is stopping")
-        } else if self.replacing != Replacing::No {
+        } else if self.replacing.is_frozen() {
             Some(HANDING_OVER)
         } else {
             None

@@ -9,7 +9,7 @@ use proto::{Outcome, pane_request};
 
 use crate::pty;
 
-use super::{HANDING_OVER, Replacing, Reply, Session};
+use super::{HANDING_OVER, Reply, Session};
 
 impl Session {
     /// A refusal for a report whose sender's nearest agent is not the pane's own: one running
@@ -262,7 +262,7 @@ impl Session {
         request: &pane_request::Delegate,
         sender: Option<&crate::attribution::Sender>,
     ) -> (Reply, Vec<u64>) {
-        if self.replacing != Replacing::No {
+        if self.replacing.is_frozen() {
             return (Reply::refused(HANDING_OVER), Vec::new());
         }
         let (pane, agent, client_pid, client_process_start_stamp) =
@@ -299,7 +299,7 @@ impl Session {
         sender: Option<&crate::attribution::Sender>,
         peer_ancestors: &[u32],
     ) -> (Reply, Vec<u64>) {
-        if self.replacing != Replacing::No {
+        if self.replacing.is_frozen() {
             return (Reply::refused(HANDING_OVER), Vec::new());
         }
         if let Some(token) = request.token.as_deref() {

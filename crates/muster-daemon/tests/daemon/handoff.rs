@@ -1321,3 +1321,66 @@ fn an_adopted_pane_whose_program_ignores_the_hang_up_is_killed_when_closed() {
         || format!("still running: {}", process_state(&pid)),
     );
 }
+
+/// A handoff started while an agent restart is in flight waits for the restart to finish typing
+/// its resume line (while keeping unrelated panes responsive and refusing new restarts) so the
+/// resumed agent comes up under the new daemon instead of leaving the pane at a bare shell.
+#[test]
+fn a_handoff_waits_for_an_in_flight_agent_restart_to_finish() {
+    let (mut daemon, mut control) = crate::restart::reported(
+        &[("MUSTER_DAEMON_RESTART_GRACE_MS", "800")],
+        "--model opus",
+        "s-handoff",
+    );
+    make(&mut control, create("p2", in_new_tab("t2")));
+    daemon.type_into("p1", "stubborn");
+    daemon.type_into("p1", "next");
+    let home = daemon.root().join("home");
+    until_some("stubborn agent to read next", || {
+        let heard = std::fs::read_to_string(home.join("fake-agent-heard")).ok()?;
+        heard.lines().any(|line| line == "next").then_some(())
+    });
+    let old_pid = std::fs::read_to_string(home.join("fake-agent-pid")).expect("a pid");
+
+    // Start the restart on a separate control connection so it runs in flight for ~800 ms.
+    let mut restarter = daemon.connect();
+    let restart_handle = std::thread::spawn(move || {
+        let request = pane(pane_request::Request::Restart(pane_request::Restart {
+            pane: "p1".to_string(),
+            env: Default::default(),
+        }));
+        restarter.ask(request)
+    });
+
+    // Wait until the daemon has entered the restart before starting the handoff.
+    let log_path = daemon.root().join("daemon.log");
+    until_some("daemon.pane.restarting in log", || {
+        let text = std::fs::read_to_string(&log_path).ok()?;
+        text.contains("daemon.pane.restarting").then_some(())
+    });
+
+    // Initiate the handoff while the restart is mid-way.
+    let replacing = daemon.start_replacing(None);
+
+    // Wait for both the handoff and the restart to finish.
+    let handoff_answer = daemon.finish_replacing(replacing);
+    assert_eq!(handoff_answer.outcome(), proto::Outcome::Done, "{}", handoff_answer.reason);
+    let restart_answer = restart_handle.join().unwrap();
+    assert_eq!(
+        restart_answer.answer.outcome(),
+        proto::Outcome::Done,
+        "{}",
+        restart_answer.answer.reason
+    );
+
+    // Under the replacement daemon, the resumed agent must have started in session `s-handoff`.
+    let new_pid = until_some("resumed agent to write its pid", || {
+        std::fs::read_to_string(home.join("fake-agent-pid")).ok().filter(|pid| *pid != old_pid)
+    });
+    assert_ne!(new_pid, old_pid);
+    assert_eq!(
+        std::fs::read_to_string(home.join("fake-agent-args")).expect("its arguments").trim(),
+        "--model opus --resume s-handoff"
+    );
+    daemon.until_agent("p1", proto::AgentState::Idle);
+}

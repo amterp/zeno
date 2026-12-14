@@ -11,7 +11,7 @@ use crate::messages::AGENT_TO_COME;
 use crate::pane::Pane;
 
 use super::layout::{Target, valid_name};
-use super::{HANDING_OVER, Replacing, Reply, Session, close_facts, is_waiting};
+use super::{HANDING_OVER, Reply, Session, close_facts, is_waiting};
 
 /// Helpers whose parent has closed, each with its orphan episode's number.
 pub(crate) type Orphans = BTreeSet<(String, u64)>;
@@ -175,7 +175,7 @@ impl Session {
         last_reopen: Option<u64>,
         now_ms: u64,
     ) -> Reply {
-        if self.replacing != Replacing::No {
+        if self.replacing.is_frozen() {
             return Reply::refused(HANDING_OVER);
         }
         if self.pane_index(&closed.parent).is_some() {
@@ -364,7 +364,7 @@ impl Session {
         expect: &Expect,
         expected: Option<crate::messages::RestWitness>,
     ) -> Result<(), Result<GuardWord, &'static str>> {
-        if self.stopping || self.replacing != Replacing::No {
+        if self.stopping || self.replacing.is_frozen() {
             return Err(Err("not_at_rest"));
         }
         let Some(index) = self.pane_index(pane) else { return Err(Err("no_pane")) };

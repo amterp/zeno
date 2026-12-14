@@ -21,9 +21,8 @@ use crate::spawn;
 use crate::tab_layout::Layout;
 
 use super::{
-    Handled, Launched, ProgramLaunch, Replacing, Reply, Session, Starting, Target, flag_names,
-    given_name, place_in, put_back, saved_canvas_record, saved_conversation_record, saved_pane,
-    valid_name,
+    Handled, Launched, ProgramLaunch, Reply, Session, Starting, Target, flag_names, given_name,
+    place_in, put_back, saved_canvas_record, saved_conversation_record, saved_pane, valid_name,
 };
 
 /// How long a closed pane is remembered for a reopen when no setting says, in minutes.
@@ -560,7 +559,7 @@ impl Session {
     /// it for its closed parent, rather than somebody asking.
     pub(super) fn remember_closing(&mut self, pane: &str, with_parent: bool) {
         let minutes = self.settings.reopen_closed_minutes.unwrap_or(REOPEN_CLOSED_MINUTES);
-        if minutes == 0 || self.stopping || self.replacing != Replacing::No {
+        if minutes == 0 || self.stopping || self.replacing.is_frozen() {
             return;
         }
         let (Some(index), Some(tab)) = (self.pane_index(pane), self.tab_of(pane)) else { return };

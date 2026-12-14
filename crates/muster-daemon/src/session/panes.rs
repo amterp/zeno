@@ -666,7 +666,7 @@ impl Session {
     pub(super) fn starting_refusal(&self, pane: &str, target: &Target) -> Option<Reply> {
         match target {
             _ if self.stopping => Some(Reply::refused("the daemon stopped while the pane started")),
-            _ if self.replacing != Replacing::No => Some(Reply::refused(
+            _ if self.replacing.is_frozen() => Some(Reply::refused(
                 "the daemon began handing its panes to a new one while the pane started; ask again",
             )),
             _ => self.placement_refusal(pane, target),
@@ -1040,7 +1040,7 @@ impl Session {
         let mut removed = self.panes.remove(index);
         self.plugin_placements.remove(pane);
         // A pane closed by a daemon that stops or hands over comes back, to the place it had.
-        if !self.stopping && self.replacing == Replacing::No {
+        if !self.stopping && !self.replacing.is_frozen() {
             self.window_float_closed(&removed.record);
         }
         // A pane closed by a daemon that stops or hands over comes back, so what it has queued
@@ -1055,7 +1055,7 @@ impl Session {
             terminal.ready.pane_closed();
             let events = terminal.compaction.take_events();
             let ready = terminal.ready.take_ended();
-            if self.replacing == Replacing::No {
+            if !self.replacing.is_frozen() {
                 self.verb_events(pane, events);
                 self.ready_lines_ended(pane, ready);
             } else if !events.is_empty() || !ready.is_empty() {
@@ -1065,7 +1065,7 @@ impl Session {
         self.delegations.remove_pane(pane);
         // A daemon that stops or hands over closes its panes without ending anything: they come
         // back, with their waits, from what it wrote or hands on.
-        if !self.stopping && self.replacing == Replacing::No {
+        if !self.stopping && !self.replacing.is_frozen() {
             self.end_waits_on_unavailable_sender(pane, crate::messages::Over::SenderClosed);
         }
         if let Some(callsign) = removed.record.callsign.clone() {
@@ -1074,7 +1074,7 @@ impl Session {
                 self.released.pop_front();
             }
         }
-        let ending = !self.stopping && self.replacing == Replacing::No;
+        let ending = !self.stopping && !self.replacing.is_frozen();
         let at_ms = clock::now_ms();
         let closing = ending.then(|| removed.episodes.closing());
         if ending {

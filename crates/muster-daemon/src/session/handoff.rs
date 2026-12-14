@@ -28,10 +28,21 @@ use super::{Handled, Reply, Session, Stopping, given_name, harness_has_resume, l
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum Replacing {
     No,
+    /// Waiting for in-flight agent restarts to finish before freezing the session: new restarts
+    /// and a second handoff are refused, while all other requests continue normally.
+    Draining,
     /// Only a request that changes nothing is served.
     Underway,
     /// The new daemon serves: nothing here acts on a pane again.
     HandedOff,
+}
+
+impl Replacing {
+    /// Whether the session is frozen for handoff (`Underway` or `HandedOff`): mutating requests
+    /// are refused. False while draining in-flight restarts.
+    pub(super) fn is_frozen(self) -> bool {
+        matches!(self, Replacing::Underway | Replacing::HandedOff)
+    }
 }
 
 /// A `replace` that has been checked: the daemon to hand every pane to.
@@ -174,12 +185,30 @@ impl Session {
         Handled::Replace(Box::new(Replacement { program, data: replace.data.map(PathBuf::from) }))
     }
 
-    /// Checks again that the daemon can be replaced, since the session was unlocked while the
-    /// program was asked its version, and marks it as being replaced: from here a request that
-    /// changes anything is refused, so what is handed over is what the session holds.
-    pub(crate) fn begin_replacing(&mut self) -> Result<(), &'static str> {
+    /// Marks the session as draining in-flight agent restarts ahead of a handoff: new restarts
+    /// and a second handoff are refused, while all other requests continue normally.
+    pub(crate) fn begin_draining(&mut self) -> Result<(), &'static str> {
         if let Some(why) = self.cannot_replace() {
             return Err(why);
+        }
+        self.restarts.prepare_drain();
+        self.replacing = Replacing::Draining;
+        Ok(())
+    }
+
+    /// Checks again that the daemon can be replaced, since the session was unlocked while the
+    /// program was asked its version or in-flight restarts drained, and marks it as being
+    /// replaced: from here a request that changes anything is refused, so what is handed over is
+    /// what the session holds.
+    pub(crate) fn begin_replacing(&mut self) -> Result<(), &'static str> {
+        if self.stopping {
+            return Err("the daemon is stopping");
+        }
+        if self.restoring {
+            return Err("the daemon is still bringing back its saved tabs; ask again once it has");
+        }
+        if self.replacing.is_frozen() {
+            return Err("the daemon is already being replaced");
         }
         self.replacing = Replacing::Underway;
         Ok(())
@@ -309,6 +338,12 @@ impl Session {
     pub(crate) fn stop_unless_replacing(&mut self) -> Stopping {
         match self.replacing {
             Replacing::No => {
+                self.close_everything();
+                Stopping::Now
+            }
+            Replacing::Draining => {
+                self.replacing = Replacing::No;
+                self.restarts.abort_drain();
                 self.close_everything();
                 Stopping::Now
             }
@@ -736,6 +771,61 @@ mod tests {
         let _ = session.replaced(99, "0.30.0".into());
         assert!(session.deferred_verb_endings.is_empty());
         assert!(session.verbs.drain_ended_for_test().is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn draining_refuses_new_restarts_and_second_handoff_while_serving_other_requests() {
+        let dir = scratch("ho-drain");
+        let (shared, _events) = session(&dir.join("daemon.state.json"));
+        let mut session = shared.lock();
+        session.restoring = false;
+        let _slave = adopt_test_pane(&mut session, "p1", "t1");
+        let (stream, _peer) = std::os::unix::net::UnixStream::pair().unwrap();
+        let outbox = Outbox::open(&stream).unwrap();
+
+        assert_eq!(session.begin_draining(), Ok(()));
+        assert_eq!(session.replacing, Replacing::Draining);
+
+        // A second Replace is refused during draining.
+        let second = session.handle(replace_request(), &outbox);
+        assert_eq!(outcome(second), Outcome::Refused);
+
+        // A new Restart is refused with HANDING_OVER during draining.
+        let restart_req = Service::Pane(proto::PaneRequest {
+            request: Some(pane_request::Request::Restart(pane_request::Restart {
+                pane: "p1".to_string(),
+                env: Default::default(),
+            })),
+        });
+        let restart_handled = session.handle(restart_req, &outbox);
+        match &restart_handled {
+            Handled::Reply(reply) => {
+                assert_eq!(reply.outcome, Outcome::Refused);
+                assert_eq!(reply.reason, HANDING_OVER);
+            }
+            other => panic!("expected refused restart during draining, got {other:?}"),
+        }
+
+        // Ordinary mutating requests (e.g. Rename) still succeed during draining.
+        let rename_req = Service::Pane(proto::PaneRequest {
+            request: Some(pane_request::Request::Rename(pane_request::Rename {
+                pane: "p1".to_string(),
+                name: Some("builder".to_string()),
+            })),
+        });
+        assert_eq!(outcome(session.handle(rename_req, &outbox)), Outcome::Done);
+
+        // Stopping during draining aborts draining and stops immediately rather than deferring.
+        let _in_flight = shared.restarts.enter();
+        assert_eq!(session.stop_unless_replacing(), Stopping::Now);
+        assert_eq!(
+            shared.restarts.drain(std::time::Duration::from_secs(1)),
+            crate::restart::Drain::Aborted
+        );
+        assert!(session.begin_replacing().is_err());
+
+        drop(session);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

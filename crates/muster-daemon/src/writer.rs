@@ -86,7 +86,10 @@ pub(crate) enum Input {
         text: String,
         enter: bool,
     },
-    RestartLine(String),
+    RestartLine {
+        text: String,
+        written: Option<SyncSender<()>>,
+    },
     Focus(bool),
     /// A full reset of the terminal, as Ghostty's `reset` does: the surface and the daemon's
     /// copy are reset, and the program is not told.
@@ -128,7 +131,7 @@ impl Input {
                 | Input::BracketedPrompt(_)
                 | Input::TakeBack { .. }
                 | Input::Chore { .. }
-                | Input::RestartLine(_)
+                | Input::RestartLine { .. }
         )
     }
 
@@ -136,7 +139,7 @@ impl Input {
     fn typed_by(&self) -> Option<TypedBy> {
         match self {
             _ if self.is_pointer() => None,
-            Input::Chore { .. } | Input::RestartLine(_) => Some(TypedBy::Chore),
+            Input::Chore { .. } | Input::RestartLine { .. } => Some(TypedBy::Chore),
             Input::Ring { .. } | Input::BracketedPrompt(_) | Input::TakeBack { .. } => {
                 Some(TypedBy::Doorbell)
             }
@@ -638,6 +641,14 @@ impl Writer {
 
     /// Encodes one input and writes it. False once the pane can take no more.
     fn write_one(&mut self, seq: u64, input: Input, master: &OwnedFd, wake: &OwnedFd) -> bool {
+        let mut notify_written = None;
+        let input = match input {
+            Input::RestartLine { text, written } => {
+                notify_written = written;
+                Input::RestartLine { text, written: None }
+            }
+            other => other,
+        };
         let typed = input.is_typed();
         let counts_unread = typed && !input.is_pointer();
         let counts_accepted = input.counts_as_accepted_input();
@@ -708,6 +719,9 @@ impl Writer {
                 );
             }
             return false;
+        }
+        if let Some(written) = notify_written {
+            let _ = written.try_send(());
         }
         self.last_write = Some(clock::machine_now());
         true
@@ -803,7 +817,7 @@ impl Writer {
             Input::Send { text, enter, .. }
             | Input::Ring { text, enter }
             | Input::Chore { text, enter } => self.text_and_return(&mut encoding, text, enter),
-            Input::RestartLine(text) => {
+            Input::RestartLine { text, .. } => {
                 // Readline may already have read bytes that the terminal flush cannot remove.
                 // End of line and kill line go outside the command's bracketed paste.
                 let mut bytes = b"\x05\x15".to_vec();

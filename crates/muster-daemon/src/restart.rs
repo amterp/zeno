@@ -9,10 +9,10 @@
 //! ahead of the resume.
 
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use muster_core::diagnostics::log;
+use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
 use muster_core::telemetry::event::PaneEvent;
 
@@ -71,6 +71,100 @@ impl Timing {
             prompt_within: PROMPT_WITHIN,
             quiet: QUIET,
             look_every: LOOK_EVERY,
+        }
+    }
+
+    /// Upper bound a handoff waits for in-flight agent restarts to finish typing their resume
+    /// line and updating session state before proceeding anyway.
+    pub(crate) fn drain_limit(&self) -> Duration {
+        self.grace + self.killed_within + self.prompt_within + Duration::from_secs(2)
+    }
+}
+
+/// Tracks in-flight agent restarts so a daemon handoff can wait for them to finish typing their
+/// resume line without freezing unrelated panes.
+#[derive(Debug, Default)]
+pub(crate) struct Restarts {
+    state: Mutex<RestartGate>,
+    done: Condvar,
+}
+
+#[derive(Debug, Default)]
+struct RestartGate {
+    in_flight: usize,
+    aborted: bool,
+}
+
+/// Outcome of waiting for in-flight agent restarts before a handoff.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Drain {
+    /// Every in-flight restart finished.
+    Drained,
+    /// The daemon started stopping while waiting.
+    Aborted,
+    /// `remaining` restart(s) were still running past the time limit.
+    TimedOut(usize),
+}
+
+/// RAII token held by a [`Restarting`] from the moment [`crate::session::Session::restarting`]
+/// accepts it until its resume line is written and session state updated (or it is dropped).
+#[derive(Debug)]
+pub(crate) struct Guard {
+    gate: Arc<Restarts>,
+}
+
+impl Drop for Guard {
+    fn drop(&mut self) {
+        let mut state = poison::lock(&self.gate.state, "daemon.restarts.gate");
+        state.in_flight = state.in_flight.saturating_sub(1);
+        if state.in_flight == 0 {
+            self.gate.done.notify_all();
+        }
+    }
+}
+
+impl Restarts {
+    pub(crate) fn enter(self: &Arc<Self>) -> Guard {
+        let mut state = poison::lock(&self.state, "daemon.restarts.gate");
+        state.in_flight += 1;
+        Guard { gate: Arc::clone(self) }
+    }
+
+    /// Resets any prior abort flag as a handoff enters draining, under the session lock.
+    pub(crate) fn prepare_drain(&self) {
+        poison::lock(&self.state, "daemon.restarts.gate").aborted = false;
+    }
+
+    /// Wakes a handoff waiting in [`Self::drain`] because the daemon is stopping.
+    pub(crate) fn abort_drain(&self) {
+        let mut state = poison::lock(&self.state, "daemon.restarts.gate");
+        state.aborted = true;
+        self.done.notify_all();
+    }
+
+    /// Waits up to `limit` for every in-flight restart to finish, or returns early if aborted.
+    pub(crate) fn drain(&self, limit: Duration) -> Drain {
+        let deadline = clock::machine_now() + limit;
+        let mut state = poison::lock(&self.state, "daemon.restarts.gate");
+        loop {
+            if state.aborted {
+                return Drain::Aborted;
+            }
+            if state.in_flight == 0 {
+                return Drain::Drained;
+            }
+            let remaining = deadline.saturating_duration_since(clock::machine_now());
+            if remaining.is_zero() {
+                return Drain::TimedOut(state.in_flight);
+            }
+            let (guard, wait) = self
+                .done
+                .wait_timeout(state, remaining)
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            state = guard;
+            if wait.timed_out() && state.in_flight > 0 && !state.aborted {
+                return Drain::TimedOut(state.in_flight);
+            }
         }
     }
 }
@@ -173,6 +267,7 @@ pub(crate) struct Restarting {
     /// The variables the line sets, which the pane's resume keeps once the agent is ended.
     pub(crate) env: crate::persist::Environment,
     pub(crate) target: Live,
+    pub(crate) _guard: Option<Guard>,
 }
 
 /// Without its line, which can hold a variable's value.
@@ -241,7 +336,17 @@ impl Target for Live {
     }
 
     fn type_line(&self, line: &str) -> bool {
-        self.io.queue_restart_line(Input::RestartLine(line.to_string()))
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        if !self
+            .io
+            .queue_restart_line(Input::RestartLine { text: line.to_string(), written: Some(tx) })
+        {
+            return false;
+        }
+        // Wait for the pane's writer thread to flush the resume line to the PTY master fd so a
+        // handoff proceeding right after this restart finishes never drops it in the queue.
+        let _ = rx.recv_timeout(Duration::from_secs(2));
+        true
     }
 }
 
@@ -271,7 +376,7 @@ impl Restarting {
     /// an agent goes through here, so none of them forgets them.
     pub(crate) fn carried_out_for(self, shared: &crate::session::Shared) -> (Reply, bool) {
         let (pane, env) = (self.pane.clone(), self.env.clone());
-        let Restarting { program, session, line, target, .. } = self;
+        let Restarting { program, session, line, target, _guard, .. } = self;
         // Taken while the pane still holds the agent, so that it says which harness.
         let restarted = shared.lock().pane_event(&pane, PaneEvent::Restarted);
         let outcome = restart(&target, &line, Timing::daemon());
@@ -291,6 +396,7 @@ impl Restarting {
             Coming::StillRunning => target.io.discards().set_ended_by_restart(false),
             Coming::NothingEnded => {}
         }
+        drop(_guard);
         (said(&pane, &program, &session, &line, &outcome), changed_the_pane(&outcome))
     }
 }
@@ -643,5 +749,31 @@ mod tests {
         assert!(changed_the_pane(&Err(Failed::ShellAway)));
         assert!(changed_the_pane(&Err(Failed::NotTyped("full".to_string()))));
         assert!(changed_the_pane(&Ok(Ended::Asked)));
+    }
+
+    #[test]
+    fn restarts_gate_drains_aborts_and_times_out() {
+        let gate = Arc::new(Restarts::default());
+        assert_eq!(gate.drain(Duration::from_millis(20)), Drain::Drained);
+
+        let guard = gate.enter();
+        assert_eq!(gate.drain(Duration::from_millis(15)), Drain::TimedOut(1));
+
+        let dropping = Arc::clone(&gate);
+        let worker = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            drop(guard);
+        });
+        assert_eq!(dropping.drain(Duration::from_secs(2)), Drain::Drained);
+        worker.join().unwrap();
+
+        let _stuck = gate.enter();
+        let aborting = Arc::clone(&gate);
+        let stopper = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(20));
+            aborting.abort_drain();
+        });
+        assert_eq!(gate.drain(Duration::from_secs(2)), Drain::Aborted);
+        stopper.join().unwrap();
     }
 }
