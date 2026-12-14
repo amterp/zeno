@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "check-that-no-test",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "created_at_millis": 1797219103096,
+  "creator": "Alexander Terp",
+  "description": "The seam's main test binary used ~/.muster of whoever ran the suite: a telemetry test reloading a config with a [[schedule]] block left \u003cinstall\u003e.schedule-source in ~/.muster/state, and a later test then failed on every run. Fixed for that binary (1f9dee48d gives it a scratch MUSTER_HOME). Audit the others (muster-cli's tests, the daemon's, the Swift suite) for the same, and consider having the gate fail when a run changes ~/.muster. Upkeep that changes nothing a user sees.",
+  "id": "a_3Gyy1fwBS",
+  "position": "b4A",
+  "provenance": "agent-approved",
+  "title": "Check that no test binary reads or writes the real Muster home",
+  "type": "chore",
+  "updated_at_millis": 1797219103096,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797219103096}
+  ]
+}

@@ -5,13 +5,19 @@
   "area": [
     "backend"
   ],
-  "column": "in-progress",
+  "column": "review",
   "comments": [
     {
       "id": "c_3GvCfM0ce",
       "body": "2026-12-13: first half landed on main (nine commits, refactor(lua): define host operations for plugin I/O ... fix(plugins): keep exec waits from blocking linked requests). muster.exec(argv, opts) with on_exit or a parked handler, eight pool workers, per-plugin exec_concurrency and exec_timeout_ms settings, the login-shell environment, kill on unload, reload and handoff; muster.fs read, write, stat with 4 MiB caps and atomic writes. Reply deadlines grew for plugin runs that reach an exec: windowless CLI 60 s to 340 s, the window client's plugin action 10 s to 340 s, carried replies 60 s to 335 s. The bundle --contract assertion for the login PATH was written and not run. Still to build: PluginStatus counters, plugin status --sort, the plugin check warning, run-log events.",
       "author": "Alexander Terp",
       "created_at_millis": 1797210132600
+    },
+    {
+      "id": "c_3GyxznWE8",
+      "body": "2026-12-13: the second half landed on main (nine commits, tip ff14400fa): muster plugin status reports invocations, errors, breaker trips, slow handlers, CPU, sampled peak memory, exec counts and the last ten errors (PluginReport 50-64); status --sort cpu|errors|memory; muster plugin check warns when a listener calls muster.exec with no on_exit; run-log events plugin.slow_handler and plugin.exec.started/ended/timeout; slow_handler_ms per plugin. Counters live in memory only: a reload from changed code, a restart or a handoff resets them. Reviewed by Claude opus, two findings fixed. Changed-files check green on main. Not run: the full gate, --contract (the login-PATH assertion from the first half is still unrun).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797219101791
     }
   ],
   "created_at_millis": 1797191982887,
@@ -19,13 +25,14 @@
   "description": "Implement non-blocking `muster.exec`, bounded `muster.fs`, and rich offline `PluginStatus` telemetry (`lua-agent-plugins@t3mq7se3`).\n\n## Scope\n- Keep `crates/muster-lua/src/sandbox.rs` free of blocking `os.execute` and `io.popen`; expose `muster.exec` and `muster.fs` through `muster_lua::host::Host` so `muster plugin test` mocks both deterministically offline.\n- **Login-shell env for Launch Services bundles:** On daemon startup (refreshed on reload), resolve the user's login-shell environment once with a 2 s timeout (falling back to inherited env on failure) so `muster.exec({ \"gh\", ... })` works in the installed macOS bundle where launchd provides a bare PATH.\n- **`muster.exec(argv, opts?)`:** Non-empty `argv` array (no implicit shell interpolation); opts: `cwd?`, `env?`, `stdin?` (1 MiB cap), `timeout_ms?` (default 30_000, hard max 300_000, kills process group on timeout), `max_output_bytes?` (default 1 MiB, max 4 MiB per stream with `stdout_truncated`/`stderr_truncated`), `on_exit?`.\n  - Runs on a bounded daemon worker pool (8 threads); per-plugin cap of 8 concurrent active execs (`reason = \"exec_limit\"`).\n  - In yieldable contexts (actions, CLI commands, `muster lua`), omitting `on_exit` yields the coroutine and returns `{ ok, exit_code, signal, stdout, stderr, stdout_truncated, stderr_truncated, timed_out, duration_ms }`. In non-yielding listeners/timers, omitting `on_exit` raises a clear immediate error.\n  - Parked coroutines share `MOST_WAITING` with a per-resume 250 ms CPU slice and 1,000 ms cumulative CPU cap per call.\n  - On plugin disable, reload, unload, ephemeral expiry, or daemon handoff/quiesce, terminate in-flight exec process groups (`SIGTERM`, then `SIGKILL` after 2 s) and resume/fail parked coroutines with `{ ok = false, reason = \"handoff\" | \"cancelled\" }`.\n- **`muster.fs`:** `read(path, opts?)` (4 MiB cap, `reason = \"too_large\"`), `write(path, content, opts?)` (atomic temp+rename default, `append`, `create_parents`, 4 MiB cap), `stat(path)` (`exists`, `kind`, `size_bytes`, `modified_at_ms`). Expand leading `~`, reject NUL bytes. (No `fs.list`.)\n- **Offline telemetry delta on `PluginStatus`:** Extend `PluginStatus` (in `runtime.rs`, proto, and `muster plugin status [--json]`) with `invocations_total`, `errors_total`, `breaker_trips_total`, `slow_handlers_total` (exceeding `slow_handler_ms`, default 25 ms CPU), `cpu_us_total`, `cpu_us_max`, `memory_peak_bytes`, `exec_active`, `exec_total`, `exec_failed`, `exec_timed_out`, `exec_slowest_ms`, `intents_called`, `intents_refused`, and `recent_errors` (last 10 `{ at_ms, handler, message, traceback }`). Add `--sort cpu|errors|memory` to `muster plugin status`. Extend `muster plugin check` to flag calling `muster.exec` without `on_exit` inside `muster.on`. Emit structured run-log events (`plugin.slow_handler`, `plugin.exec.started/ended/timeout`).\n\n## Verification \u0026 Docs\n- Unit tests in `crates/muster-lua` with mock `Host` + `FakeClock`; daemon integration tests for real subprocess exec, timeout, truncation, concurrency cap, kill-on-unload/handoff, atomic fs write, and telemetry counters; bundle `--contract` test proving login-shell PATH in `muster.exec`.\n- Update `docs/lua-plugins.md` (section 7.1), `docs/contracts.md`, and `crates/muster-lua/src/reference.rs`.",
   "id": "a_3GnaVMjvx",
   "parent": "a_3GeyQDRsK",
-  "position": "Zw",
+  "position": "ZR",
   "provenance": "approved",
   "title": "M1.3: Async muster.exec, bounded muster.fs, and offline plugin telemetry",
   "type": "feature",
-  "updated_at_millis": 1797210132726,
+  "updated_at_millis": 1797219102313,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797191982887},
-    {"field":"column","value":"in-progress","at":1797207052623}
+    {"field":"column","value":"in-progress","at":1797207052623},
+    {"field":"column","value":"review","at":1797219102313}
   ]
 }
