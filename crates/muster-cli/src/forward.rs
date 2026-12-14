@@ -149,14 +149,14 @@ pub(crate) fn ask(
     let _ = stream.set_write_timeout(Some(timeout));
     let welcome = connection::open(&mut stream, ConnectionKind::Control, "muster SSH")
         .map_err(|error| Trouble::Unreachable(error.to_string()))?;
-    ask_at(asked, &socket, stream, welcome, timeout, since)
+    ask_at(asked, &socket, stream, &welcome, timeout, since)
 }
 
 fn ask_at(
     asked: proto::session_request::Request,
     socket: &Path,
     stream: UnixStream,
-    welcome: proto::Welcome,
+    welcome: &proto::Welcome,
     timeout: Duration,
     since: u32,
 ) -> Result<proto::Answer, Trouble> {
@@ -297,7 +297,7 @@ fn window_forwards(window: &relay::Window) -> Result<Vec<proto::ForwardEntry>, T
         }),
         Path::new("SSH coordinator"),
         stream,
-        welcome,
+        &welcome,
         WINDOW_TIMEOUT,
         version::SSH_FORWARDS,
     )?;

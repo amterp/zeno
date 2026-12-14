@@ -332,6 +332,7 @@ fn list_asks_every_daemon_the_window_is_attached_to() {
 }
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "one SSH link serves both plugin and window assertions")]
 fn a_plugin_command_from_ssh_reaches_the_daemons_the_window_holds() {
     use muster_daemon_proto::{self as daemon_proto, forward_endpoint::Address, forward_request};
     use muster_harness::requests::{create, expect, in_new_tab, machine_link, make, session};

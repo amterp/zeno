@@ -431,20 +431,20 @@ fn relay_daemon_control(
         return;
     }
 
-    let mut reads = [
+    let mut channels: [libc::pollfd; 2] = [
         libc::pollfd { fd: cli.as_raw_fd(), events: libc::POLLIN, revents: 0 },
         libc::pollfd { fd: backend.as_raw_fd(), events: libc::POLLIN, revents: 0 },
     ];
     loop {
         // SAFETY: both streams and the poll array stay alive for the duration of the call.
-        let ready = unsafe { libc::poll(reads.as_mut_ptr(), reads.len() as libc::nfds_t, -1) };
+        let ready = unsafe { libc::poll(channels.as_mut_ptr(), 2, -1) };
         if ready < 0 {
             if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted {
                 continue;
             }
             return;
         }
-        if reads[0].revents != 0 {
+        if channels[0].revents != 0 {
             let Ok(Some(request)) = connection::receive::<daemon::Request>(&mut cli) else {
                 return;
             };
@@ -453,7 +453,7 @@ fn relay_daemon_control(
                 return;
             }
         }
-        if reads[1].revents != 0 {
+        if channels[1].revents != 0 {
             let Ok(Some(message)) = connection::receive::<daemon::ControlMessage>(&mut backend)
             else {
                 return;
