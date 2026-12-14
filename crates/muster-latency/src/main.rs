@@ -20,6 +20,7 @@
 mod burners;
 mod daemon;
 mod glyph;
+mod navigation;
 mod stats;
 mod surface;
 mod throughput;
@@ -48,6 +49,9 @@ flow control: how a remote window is judged.
 
 Then pane reads and an echo, idle and beside nice-10 burners, two to a core, the load of a
 build running beside Muster.
+
+Then, with --daemon, a tab switch and a pane focus in the core, with a daemon answering and
+with every request that changes its workspace held: neither may wait for the daemon.
 
 --daemon starts that muster-daemon for the run. --socket measures one already running,
 such as a devenv's through a forwarded socket; the bare PTY is still this machine's.
@@ -269,29 +273,16 @@ fn main() {
         report.push(("beside a build", loaded));
     }
 
+    // With a daemon of its own, so only for a run that was given a daemon to start.
+    if let Target::Spawn(binary) = &options.daemon {
+        println!("navigation in the core ({})", load());
+        let (navigated, judged) = navigation::run(binary, options.samples);
+        verdicts.extend(judged);
+        report.push(("navigation in the core", navigated));
+    }
+
     if options.json {
-        let sections: Vec<_> = report
-            .iter()
-            .map(|(title, rows)| {
-                serde_json::json!({
-                    "section": title,
-                    "rows": rows.iter().map(|row| serde_json::json!({
-                        "name": row.name, "samples": row.samples, "min_ms": row.min,
-                        "median_ms": row.median, "p95_ms": row.p95, "max_ms": row.max,
-                    })).collect::<Vec<_>>(),
-                })
-            })
-            .collect();
-        let json = serde_json::json!({
-            "sections": sections,
-            "surface_bytes_per_echo": bytes.surface,
-            "stream_bytes_per_echo": bytes.stream,
-            "flood": { "behind": flooded.behind, "seconds": flooded.seconds },
-            "verdicts": verdicts.iter().map(|verdict| serde_json::json!({
-                "target": verdict.target, "measured": verdict.measured, "met": verdict.met,
-            })).collect::<Vec<_>>(),
-        });
-        println!("{json}");
+        println!("{}", as_json(&report, &bytes, &flooded, &verdicts));
         return;
     }
     for (title, rows) in &report {
@@ -311,10 +302,42 @@ fn main() {
         "the flood took {:.1} s through {surface}; its bridge fell behind {} times.\n",
         flooded.seconds, flooded.behind
     );
-    println!("against MIP-3 section 13's targets:");
+    println!(
+        "against MIP-3 section 13's targets, and the rule that navigation waits for no daemon:"
+    );
     for verdict in &verdicts {
         println!("  {}", verdict.line());
     }
+}
+
+/// The whole report as one JSON document, for a caller that keeps the numbers.
+fn as_json(
+    report: &[(&str, Vec<Row>)],
+    bytes: &Bytes,
+    flooded: &Flood,
+    verdicts: &[Verdict],
+) -> serde_json::Value {
+    let sections: Vec<_> = report
+        .iter()
+        .map(|(title, rows)| {
+            serde_json::json!({
+                "section": title,
+                "rows": rows.iter().map(|row| serde_json::json!({
+                    "name": row.name, "samples": row.samples, "min_ms": row.min,
+                    "median_ms": row.median, "p95_ms": row.p95, "max_ms": row.max,
+                })).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    serde_json::json!({
+        "sections": sections,
+        "surface_bytes_per_echo": bytes.surface,
+        "stream_bytes_per_echo": bytes.stream,
+        "flood": { "behind": flooded.behind, "seconds": flooded.seconds },
+        "verdicts": verdicts.iter().map(|verdict| serde_json::json!({
+            "target": verdict.target, "measured": verdict.measured, "met": verdict.met,
+        })).collect::<Vec<_>>(),
+    })
 }
 
 struct Bytes {

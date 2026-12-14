@@ -29,6 +29,8 @@ use muster_daemon_client::launch;
 use muster_daemon_proto::connection;
 use muster_daemon_proto::msg_request;
 use muster_daemon_proto::request::Service;
+use muster_daemon_proto::workspace_request::{self as ask, Ask};
+use muster_daemon_proto::workspace_snapshot as wire;
 use muster_daemon_proto::{self as proto, ConnectionKind, input_event};
 use muster_harness::requests::{beside, create, expect, in_new_tab, make, snapshot};
 use muster_harness::{Daemon, Input, until, until_file, until_within};
@@ -1044,6 +1046,160 @@ fn a_window_closed_by_name_reopens_on_its_own_tabs() {
     expect_event(&records, "window.closed", "the core never heard window-2 close");
     let pids = values(&records, "window.opened", "pid");
     assert_eq!(pids.len(), 1, "a window opened in another process: {pids:?}");
+}
+
+#[test]
+#[ignore = "needs a logged-in GUI session: ./dev --contract"]
+fn the_daemons_workspace_and_the_real_windows_follow_each_other() {
+    // The workstation's daemon keeps which windows there are, what each shows and where each
+    // sits. A window opened in the app appears there, and a change made there by anything else
+    // moves the real window, changes its tab, or opens a window.
+    let scratch = Scratch::new("workspace");
+    let daemon = holding_one_pane();
+    scratch.point_at(&daemon);
+
+    let mut app = Running::start(&built_app(), &scratch, &[], &[]);
+    app.until_settled();
+    muster(&scratch, &["window", "new"]);
+    app.until_windows_opened(2);
+    app.until_settled();
+    let mut control = daemon.connect();
+    until_workspace(&mut control, "both windows to be open in the daemon's workspace", |held| {
+        ["window-1", "window-2"]
+            .iter()
+            .all(|name| held.windows.iter().any(|window| window.window_id == *name && window.open))
+    });
+
+    // Something other than the app shows window-1's first tab again.
+    muster(&scratch, &["--window", "window-1", "tab", "new"]);
+    until("window-1 to hold two tabs", || tabs_of(&scratch, "window-1").len() == 2, String::new);
+    let first = tabs_of(&scratch, "window-1").remove(0);
+    until_workspace(&mut control, "the daemon to hold both of window-1's tabs", |held| {
+        held.windows.iter().any(|window| window.window_id == "window-1" && window.tabs.len() == 2)
+    });
+    change_workspace(
+        &mut control,
+        Ask::ShowTab(ask::ShowTab { window_id: "window-1".to_string(), tab: first.clone() }),
+    );
+    until(
+        "window-1 to show the tab the daemon named",
+        || tab_on_screen(&scratch, "window-1").as_deref() == Some(first.as_str()),
+        || format!("it shows {:?}", tab_on_screen(&scratch, "window-1")),
+    );
+
+    // Something else moves window-1, to a place on the primary display.
+    change_workspace(&mut control, Ask::SetFrame(set_frame("window-1", 120.0, 140.0)));
+    let log = scratch.log();
+    let applied = |window: &str| {
+        of(&read_log(&log), "window.frame.applied")
+            .filter(|record| field(record, "window").as_deref() == Some(window))
+            .filter_map(|record| field(record, "frame"))
+            .next_back()
+    };
+    until("the real window-1 to be moved", || applied("window-1").is_some(), String::new);
+
+    // And window-2 to a place on no display. The real window is put on a display that is
+    // there, and the daemon keeps the frame it was given.
+    change_workspace(&mut control, Ask::SetFrame(set_frame("window-2", 90_000.0, 90_000.0)));
+    until("the real window-2 to be moved", || applied("window-2").is_some(), String::new);
+    let fitted = applied("window-2").expect("just waited for it");
+    assert!(!fitted.starts_with("90000,"), "window-2 was put off every display: {fitted}");
+    let held = workspace(&mut control);
+    let recorded = held
+        .windows
+        .iter()
+        .find(|window| window.window_id == "window-2")
+        .and_then(|window| window.presentation.as_ref())
+        .and_then(|presentation| presentation.frame);
+    assert_eq!(
+        recorded.map(|frame| (frame.x_points, frame.y_points)),
+        Some((90_000.0, 90_000.0)),
+        "the fit replaced the frame the daemon was given"
+    );
+
+    // A window made at the daemon is a window the app opens.
+    change_workspace(
+        &mut control,
+        Ask::PutWindow(ask::PutWindow {
+            window: Some(wire::Window {
+                window_id: "studio".to_string(),
+                presentation: Some(wire::Presentation {
+                    sidebar: true,
+                    sidebar_width_points: 260.0,
+                    ..wire::Presentation::default()
+                }),
+                open: true,
+                ..wire::Window::default()
+            }),
+        }),
+    );
+    app.until_windows_opened(3);
+    app.until_settled();
+    let listed = muster(&scratch, &["window", "list"]);
+    let records = app.stop();
+
+    assert!(listed.contains("studio"), "the window made at the daemon is not listed: {listed}");
+    expect_nothing_wrong(&records, &[]);
+}
+
+/// The workspace the daemon holds, or an empty one while it keeps none.
+fn workspace(control: &mut muster_harness::Control) -> proto::WorkspaceSnapshot {
+    let asked = control.ask(Service::Session(proto::SessionRequest {
+        request: Some(proto::session_request::Request::Workspace(proto::WorkspaceRequest {
+            base_rev: None,
+            ask: Some(Ask::Get(ask::Get {})),
+        })),
+    }));
+    match asked.answer.detail {
+        Some(proto::answer::Detail::Workspace(held)) => held,
+        _ => proto::WorkspaceSnapshot::default(),
+    }
+}
+
+fn until_workspace(
+    control: &mut muster_harness::Control,
+    what: &str,
+    reached: impl Fn(&proto::WorkspaceSnapshot) -> bool,
+) {
+    until(what, || reached(&workspace(control)), String::new);
+}
+
+/// Changes the workspace as something other than the app does.
+fn change_workspace(control: &mut muster_harness::Control, ask: Ask) {
+    let asked = control.ask(Service::Session(proto::SessionRequest {
+        request: Some(proto::session_request::Request::Workspace(proto::WorkspaceRequest {
+            base_rev: None,
+            ask: Some(ask),
+        })),
+    }));
+    assert_eq!(asked.outcome(), proto::Outcome::Done, "{}", asked.answer.reason);
+}
+
+fn set_frame(window: &str, x: f64, y: f64) -> ask::SetFrame {
+    ask::SetFrame {
+        window_id: window.to_string(),
+        frame: Some(wire::Frame {
+            x_points: x,
+            y_points: y,
+            width_points: 900.0,
+            height_points: 600.0,
+        }),
+        full_screen: false,
+        display_id: None,
+    }
+}
+
+/// The tab a window has on screen, as `muster window --json` says.
+fn tab_on_screen(scratch: &Scratch, window: &str) -> Option<String> {
+    let answer: Value =
+        serde_json::from_str(&muster(scratch, &["--window", window, "window", "--json"]))
+            .expect("`muster window --json` answers JSON");
+    answer["tabs"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .find(|tab| tab["on_screen"].as_bool() == Some(true))
+        .and_then(|tab| tab["tab"].as_str().map(str::to_string))
 }
 
 /// The tabs a window holds, by name, as `muster window --json` lists them.

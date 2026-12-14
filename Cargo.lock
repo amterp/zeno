@@ -908,6 +908,7 @@ dependencies = [
  "muster-daemon-proto",
  "muster-frame",
  "muster-harness",
+ "muster-seam",
  "muster-vt",
  "prost",
  "serde_json",
