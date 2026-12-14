@@ -32,7 +32,7 @@ class Popen(subprocess.Popen):
     def __init__(self, command, *arguments, **options):
         super().__init__(command, *arguments, **options)
         if any(str(word).endswith("run-tests.py") for word in command):
-            while not list(Path(".").glob("*.hanging")):
+            while self.poll() is None and not list(Path(".").glob("*.hanging")):
                 time.sleep(0.05)
             os.kill(os.getpid(), signal.SIGTERM)
 
