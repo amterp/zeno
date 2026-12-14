@@ -38,7 +38,12 @@ public final class WindowFrameSender {
   /// a full-screen window's frame as the whole display, and writing that down would leave
   /// somebody who leaves full-screen with a window the size of their monitor and no way back to
   /// the size they had.
-  public func send(rect: NSRect?, fullScreen: Bool) {
-    sender.send(Core.setWindowFrame(rect: rect, fullScreen: fullScreen))
+  ///
+  /// `bySystem` says nobody moved it: the core put it there, or the platform rearranged windows
+  /// around a change of displays.
+  public func send(rect: NSRect?, fullScreen: Bool, bySystem: Bool = false) {
+    sender.send(
+      Core.setWindowFrame(
+        rect: rect, fullScreen: fullScreen, displays: Displays.current, bySystem: bySystem))
   }
 }

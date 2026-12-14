@@ -1,0 +1,213 @@
+import AppKit
+import Testing
+
+@testable import MusterMac
+
+// Where a window is, as the shell says it to the core and the core says it back. AppKit measures
+// from the primary display's bottom left and the workstation's daemon keeps frames from its top
+// left, so every rectangle crossing the seam for the daemon is converted here, and a frame the
+// core sends is applied without being reported back as a person's move.
+
+/// A laptop's built-in display with a larger one above it and to its left, which puts part of
+/// the desktop at negative x in both spaces and above the primary display's top.
+@MainActor private let laptop = Display(
+  id: "laptop", name: "Built-in", frame: NSRect(x: 0, y: 0, width: 1512, height: 982),
+  visibleFrame: NSRect(x: 0, y: 70, width: 1512, height: 880), scale: 2, primary: true)
+@MainActor private let desk = Display(
+  id: "desk", name: "Studio", frame: NSRect(x: -2560, y: 982, width: 2560, height: 1440),
+  visibleFrame: NSRect(x: -2560, y: 982, width: 2560, height: 1415), scale: 1, primary: false)
+
+@Suite("where a window is, across the seam", .ownsTheSeam)
+@MainActor
+struct DisplaysTests {
+  @Test("a rectangle converts to the top-left space and back to itself")
+  func aRectangleConvertsBothWays() {
+    let space = ScreenSpace(primaryHeight: 982)
+    let low = NSRect(x: 100, y: 82, width: 800, height: 600)
+    // Its top edge is 300 below the primary display's top: 982 - (82 + 600).
+    #expect(space.topLeft(low) == NSRect(x: 100, y: 300, width: 800, height: 600))
+    #expect(space.platform(space.topLeft(low)) == low)
+
+    let above = NSRect(x: -2000, y: 1200, width: 1000, height: 700)
+    // Above the primary display, so its top is at a negative y from that display's top.
+    #expect(space.topLeft(above) == NSRect(x: -2000, y: -918, width: 1000, height: 700))
+    #expect(space.platform(space.topLeft(above)) == above)
+  }
+
+  @Test("displays are reported from the primary display's top left")
+  func displaysAreReportedFromTheTopLeft() {
+    let request = Core.reportDisplaysRequest([laptop, desk])
+    let sent = request.reportDisplays.displays
+
+    #expect(sent.map(\.id) == ["laptop", "desk"])
+    #expect(sent.map(\.primary) == [true, false])
+    #expect(sent.map(\.scale) == [2, 1])
+    #expect(read(sent[0].frame) == NSRect(x: 0, y: 0, width: 1512, height: 982))
+    // The menu bar's 32 points are at the top in this space, not the bottom.
+    #expect(read(sent[0].visibleFrame) == NSRect(x: 0, y: 32, width: 1512, height: 880))
+    #expect(read(sent[1].frame) == NSRect(x: -2560, y: -1440, width: 2560, height: 1440))
+  }
+
+  @Test("a frame report carries the platform's rectangle, the top-left one and its display")
+  func aFrameReportCarriesBothRectangles() {
+    let rect = NSRect(x: -2000, y: 1200, width: 1000, height: 700)
+    let set = Core.setWindowFrame(rect: rect, fullScreen: false, displays: [laptop, desk])
+      .setWindowFrame
+
+    #expect(read(set.frame.rect) == rect)
+    #expect(read(set.topLeft) == NSRect(x: -2000, y: -918, width: 1000, height: 700))
+    #expect(set.displayID == "desk")
+    #expect(!set.bySystem)
+  }
+
+  @Test("a window across two displays is on the one holding most of it")
+  func aWindowIsOnTheDisplayHoldingMostOfIt() {
+    let mostlyLaptop = NSRect(x: 100, y: 500, width: 800, height: 600)
+    #expect(Displays.holding(mostlyLaptop, among: [laptop, desk])?.id == "laptop")
+    let nowhere = NSRect(x: 9000, y: 9000, width: 100, height: 100)
+    #expect(Displays.holding(nowhere, among: [laptop, desk]) == nil)
+  }
+
+  @Test("with no display known a frame report gives the daemon no rectangle")
+  func noDisplaysNoTopLeft() {
+    let set = Core.setWindowFrame(
+      rect: NSRect(x: 0, y: 0, width: 10, height: 10), fullScreen: false, displays: []
+    ).setWindowFrame
+    #expect(!set.hasTopLeft)
+    #expect(!set.hasDisplayID)
+  }
+
+  @Test("a frame the core sends moves the window it names, in the platform's coordinates")
+  func aFrameFromTheCoreMovesItsWindow() {
+    Windows.forgetAll()
+    let recorder = recorder()
+    Displays.take([laptop, desk], at: nil)
+    defer {
+      Displays.take([], at: nil)
+      Windows.forgetAll()
+    }
+    let first = Placeable("window-1")
+    let second = Placeable("window-2")
+    Windows.register(first)
+    Windows.register(second)
+    let mark = recorder.requests.count
+
+    var changed = Muster_WindowFrameChanged()
+    changed.frame = wire(NSRect(x: 100, y: 300, width: 800, height: 600))
+    changed.fullScreen = true
+    var event = Muster_Event()
+    event.window = "window-2"
+    event.windowFrameChanged = changed
+    Core.deliver(event)
+
+    #expect(first.placed.isEmpty)
+    #expect(
+      second.placed == [
+        Placement(rect: NSRect(x: 100, y: 82, width: 800, height: 600), fullScreen: true)
+      ])
+    // Applying a frame is the window's to report, marked as nobody's move. Nothing here says
+    // the window moved on the core's behalf.
+    let frames = recorder.sent(since: mark) {
+      if case .setWindowFrame = $0.payload { true } else { false }
+    }
+    #expect(frames.isEmpty)
+  }
+
+  @Test("a window's report of being where the core put it is nobody's move")
+  func beingWhereTheCorePutItIsNobodysMove() {
+    let rect = NSRect(x: 100, y: 82, width: 800, height: 600)
+    let placed = Placement(rect: rect, fullScreen: false)
+
+    #expect(Placement.bySystem(rect: rect, fullScreen: false, placed: placed, rearranging: false))
+    // Dragged somewhere else, or taken full-screen from where it was put: a person did that.
+    let dragged = rect.offsetBy(dx: 40, dy: 0)
+    #expect(
+      !Placement.bySystem(rect: dragged, fullScreen: false, placed: placed, rearranging: false))
+    #expect(!Placement.bySystem(rect: rect, fullScreen: true, placed: placed, rearranging: false))
+    #expect(!Placement.bySystem(rect: rect, fullScreen: false, placed: nil, rearranging: false))
+  }
+
+  @Test("a move just after the displays change is the platform's, and later ones a person's")
+  func aMoveAroundADisplayChangeIsThePlatforms() {
+    _ = recorder()
+    let changed = Date(timeIntervalSince1970: 1_000)
+    Displays.take([laptop], at: changed)
+    defer { Displays.take([], at: nil) }
+
+    #expect(Displays.rearranging(at: changed.addingTimeInterval(0.5)))
+    #expect(!Displays.rearranging(at: changed.addingTimeInterval(Displays.rearrangingFor + 1)))
+    #expect(
+      Placement.bySystem(
+        rect: NSRect(x: 0, y: 0, width: 10, height: 10), fullScreen: false, placed: nil,
+        rearranging: true))
+
+    // The displays as they are when the app starts are no change.
+    Displays.take([laptop], at: nil)
+    #expect(!Displays.rearranging(at: changed.addingTimeInterval(0.5)))
+  }
+
+  @Test("the displays the shell takes are sent to the core")
+  func takingDisplaysReportsThem() {
+    let recorder = recorder()
+    defer { Displays.take([], at: nil) }
+    let mark = recorder.requests.count
+
+    Displays.take([laptop, desk], at: nil)
+
+    let reports = recorder.sent(since: mark) {
+      if case .reportDisplays = $0.payload { true } else { false }
+    }
+    #expect(reports.map { $0.reportDisplays.displays.map(\.id) } == [["laptop", "desk"]])
+    #expect(Displays.current == [laptop, desk])
+  }
+}
+
+private func read(_ rect: Muster_WindowRect) -> NSRect {
+  NSRect(x: rect.x, y: rect.y, width: rect.width, height: rect.height)
+}
+
+private func wire(_ rect: NSRect) -> Muster_WindowRect {
+  var wire = Muster_WindowRect()
+  wire.x = Double(rect.origin.x)
+  wire.y = Double(rect.origin.y)
+  wire.width = Double(rect.width)
+  wire.height = Double(rect.height)
+  return wire
+}
+
+/// A window that records where it was told to go.
+@MainActor
+private final class Placeable: ShellWindow, PlacedWindow {
+  let name: String
+  let platformWindow = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 10, height: 10), styleMask: [.titled],
+    backing: .buffered, defer: true)
+  var placed: [Placement] = []
+
+  init(_ name: String) {
+    self.name = name
+  }
+
+  func place(at rect: NSRect, fullScreen: Bool) {
+    placed.append(Placement(rect: rect, fullScreen: fullScreen))
+  }
+
+  func apply(_ contents: WindowContents) {}
+  func apply(_ roster: Roster) {}
+  func apply(presentation: Presentation) {}
+  func apply(pane: PaneKey, agent: PaneAgent) {}
+  func apply(daemon: String, health: String, detail: String) {}
+  func apply(appearance: Core.Appearance) {}
+  func apply(bindings: [Core.Binding]) {}
+  func apply(problems: [Problem]) {}
+  func apply(groups: [SidebarModel.MessageGroup]) {}
+  func apply(asking: [AskingEntry]) {}
+  func hold(_ held: HeldPaste) {}
+  func apply(pane: PaneKey, imagePasting: Bool, error: String) {}
+  func apply(pane: PaneKey, fileCopying: Bool, error: String) {}
+  func openForwarded(link url: String, error: String) {}
+  var drawsBanners: Bool { false }
+  func lists(_ pane: PaneKey) -> Bool { false }
+  func raise() {}
+  func close() {}
+}

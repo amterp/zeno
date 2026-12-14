@@ -162,6 +162,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
       windows.adopt(muster, arrangement: arrangement)
       AppMenu.install(target: KeyWindowActions.shared, bindings: Core.bindings())
       Core.openWindowAsked = { [weak windows] asked in windows?.open(asked) }
+      // Before the first window says where it is, since that report is measured against these.
+      Displays.watch()
       muster.show()
 
       // After the window is up, because nothing about it is needed to draw one and asking

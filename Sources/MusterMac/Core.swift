@@ -1860,14 +1860,52 @@ public enum Core {
     send(request)
   }
 
-  static func setWindowFrame(rect: NSRect?, fullScreen: Bool) -> Muster_Request {
+  /// `displays` are what the rectangle is measured against for the workstation's daemon, which
+  /// keeps it from the primary display's top left. `bySystem` marks a move nobody made, which
+  /// the daemon is not told (`SetWindowFrame.by_system`).
+  static func setWindowFrame(
+    rect: NSRect?, fullScreen: Bool, displays: [Display], bySystem: Bool = false
+  ) -> Muster_Request {
     var frame = Muster_WindowFrame()
     if let rect { frame.rect = self.rect(rect) }
     frame.fullScreen = fullScreen
     var set = Muster_SetWindowFrame()
     set.frame = frame
+    // With no display to measure from there is no top left to give, and the daemon keeps the
+    // frame it has.
+    if let rect, !displays.isEmpty {
+      set.topLeft = self.rect(Displays.space(of: displays).topLeft(rect))
+      if let display = Displays.holding(rect, among: displays) {
+        set.displayID = display.id
+      }
+    }
+    set.bySystem = bySystem
     var request = Muster_Request()
     request.setWindowFrame = set
+    return request
+  }
+
+  /// Tells the core which displays this machine has, each measured from the primary display's
+  /// top left.
+  @MainActor static func reportDisplays(_ displays: [Display]) {
+    send(reportDisplaysRequest(displays))
+  }
+
+  static func reportDisplaysRequest(_ displays: [Display]) -> Muster_Request {
+    let space = Displays.space(of: displays)
+    var report = Muster_ReportDisplays()
+    report.displays = displays.map { display in
+      var wire = Muster_ReportDisplays.Display()
+      wire.id = display.id
+      wire.name = display.name
+      wire.frame = rect(space.topLeft(display.frame))
+      wire.visibleFrame = rect(space.topLeft(display.visibleFrame))
+      wire.scale = Double(display.scale)
+      wire.primary = display.primary
+      return wire
+    }
+    var request = Muster_Request()
+    request.reportDisplays = report
     return request
   }
 
@@ -2573,8 +2611,8 @@ public enum Core {
 
   /// Says where the window is, and waits for the core to have it: what a window closing says
   /// last, where the coalescing sender could still be holding a report.
-  static func setWindowFrameNow(rect: NSRect?, fullScreen: Bool) {
-    send(setWindowFrame(rect: rect, fullScreen: fullScreen))
+  @MainActor static func setWindowFrameNow(rect: NSRect?, fullScreen: Bool) {
+    send(setWindowFrame(rect: rect, fullScreen: fullScreen, displays: Displays.current))
   }
 
   /// Tells the daemon holding what asked that the person was shown it: Muster's own banner or the
@@ -3286,6 +3324,23 @@ public enum Core {
       debug(
         "clipboard.written",
         ["daemon": write.daemonID, "pane": write.paneID, "bytes": String(write.text.utf8.count)])
+    case .windowFrameChanged(let changed):
+      guard changed.hasFrame, let window = window(for: event) as? PlacedWindow else { break }
+      let rect = Displays.space.platform(
+        NSRect(
+          x: changed.frame.x, y: changed.frame.y, width: changed.frame.width,
+          height: changed.frame.height))
+      // A window that moved with nobody touching it is a thing people report, and this line
+      // is the only record that the core asked for it.
+      info(
+        "window.frame.applied",
+        [
+          "window": event.window,
+          "frame":
+            "\(Int(rect.origin.x)),\(Int(rect.origin.y)) \(Int(rect.width))x\(Int(rect.height))",
+          "full_screen": String(changed.fullScreen),
+        ])
+      window.place(at: rect, fullScreen: changed.fullScreen)
     case .reopenWindow(let reopen):
       // Going to a tab a closed window holds is going to that window, and opening one is
       // starting an app.

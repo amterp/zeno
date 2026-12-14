@@ -183,6 +183,10 @@ public final class MusterWindow: NSObject {
   /// Reports where the window has settled, one request at a time.
   private lazy var frames = WindowFrameSender()
 
+  /// Where the core last put the window, which is how its own report of being there is told
+  /// from a person moving it.
+  private var placed: Placement?
+
   /// Asks for the agent list's width while its edge is dragged, one request at a time: a drag
   /// reports a width per frame of motion, and each one ends in a file write.
   private lazy var sidebarWidths = LatestRequestSender<Void>(
@@ -1426,7 +1430,32 @@ extension MusterWindow {
     if !fullScreen {
       settledFrame = window.frame
     }
-    speaking { frames.send(rect: settledFrame, fullScreen: fullScreen) }
+    let bySystem = Placement.bySystem(
+      rect: settledFrame, fullScreen: fullScreen, placed: placed,
+      rearranging: Displays.rearranging())
+    speaking { frames.send(rect: settledFrame, fullScreen: fullScreen, bySystem: bySystem) }
+  }
+}
+
+extension MusterWindow: PlacedWindow {
+  /// Puts the window where the workstation's daemon has it, already fitted to the displays.
+  ///
+  /// The moves this causes are reported like any other, and `reportFrame` marks them as nobody's
+  /// doing because the window is where `placed` says. One report is sent here all the same: a
+  /// window already at that rectangle moves nowhere and would say nothing, and the core would
+  /// go on holding an older one for the arrangement file.
+  func place(at rect: NSRect, fullScreen wanted: Bool) {
+    placed = Placement(rect: rect, fullScreen: wanted)
+    if !fullScreen {
+      window.setFrame(rect, display: true)
+    }
+    settledFrame = rect
+    if wanted != fullScreen {
+      // The delegate reports the change of space once it has happened.
+      window.toggleFullScreen(nil)
+    } else {
+      reportFrame()
+    }
   }
 }
 
