@@ -37,6 +37,7 @@ const FUNCTIONS: &[Item] = items![
     V02 "muster.on" "(kind, [opts], fn)" "Register an event handler. Pass a name, a list of names or a prefix ending in .*.";
     V01 "muster.every" "(duration, fn)" "Run a handler at an interval. Returns a cancellable timer.";
     V05 "muster.exec" "(argv, [opts])" "Run a command on this daemon. Pass `on_exit` for a callback, or omit it in an action or command to await the result.";
+    V05 "muster.spawn" "(argv, [opts])" "Start a subprocess on this daemon. Deliver output to `on_lines` and the exit to `on_exit`. Returns a handle with `:stop()`, or nil and an error.";
     V05 "muster.fs" "" "Read, write and inspect local files on the daemon running this plugin.";
     V05 "muster.fs.read" "(path, [opts])" "Read a regular file, up to 4 MiB. Returns a result with bytes and content.";
     V05 "muster.fs.write" "(path, content, [opts])" "Write up to 4 MiB, atomically by default. Options are atomic, append and create_parents.";
@@ -145,6 +146,7 @@ const TEST_FUNCTIONS: &[Item] = items![
     V02 "t.answer_prompt" "(answer, [asked])" "The person answers a prompt with the option they picked or the text they typed, which resumes the handler. Returns what `t.run_action` does. `asked` is the table that returned the prompt; the default is the newest prompt.";
     V02 "t.dismiss_prompt" "([asked])" "The person dismisses a prompt, and the handler gets nil. Returns what `t.run_action` does.";
     V05 "t.resumed" "()" "How the handler that has waited longest on an intent went on after `t.finish` ended it: what `t.run_action` returns, or nil while every waiting handler still waits.";
+    V05 "t.spawn_fixture" "(events)" "Give the next spawn scripted output and exit on the fake clock. Each event has an optional duration `at` from launch and one of `stdout`, `stderr`, or `exit_code`.";
     V01 "t.run_command" "(argv, [{ pane, cwd }])" "Run a command as typed after `muster`: a string, or a list of words. Returns `{ waits = true }` when the handler waits on an intent.";
     V01 "t.fail_saves" "(failing)" "Make saving the store fail, as a full disk does.";
     V01 "t.now_ms" "()" "The fake clock's time.";

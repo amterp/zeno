@@ -21,8 +21,8 @@ use crate::command::{ActionSpec, CommandSpec, PaneUse, Parsed};
 use crate::convert::{lua_to_json, map_to_lua};
 use crate::host::{
     BannerAnswer, Clock, ExecId, ExecResult, Host, Json, JsonMap, Kind, Observation, Pane,
-    PanePlacement, PluginId, PluginIdentity, PluginStore, Publication, Settings, Subject, Wanted,
-    World, ending_of,
+    PanePlacement, PluginId, PluginIdentity, PluginStore, ProcessEvent, ProcessId, Publication,
+    Settings, Subject, Wanted, World, ending_of,
 };
 use crate::loader::{Layer, PluginSource};
 use crate::operations::{HeldEnding, Operation, WatchRun};
@@ -30,6 +30,7 @@ use crate::plugin::{
     self, Captured, Env, HandlerWorld, Interrupts, Limits, Phase, Settled, Shared,
 };
 use crate::plugin_io;
+use crate::plugin_process::{self, ProcessCallback, ProcessCallbackKind};
 use crate::store::{Kept, StoreError, Stored};
 use crate::watch::Watch;
 use crate::{ApiVersion, PLUGIN_API, PLUGIN_API_MINIMUM};
@@ -425,10 +426,11 @@ impl Slot {
 /// Which of a plugin's handlers a call is, to find its breaker and to name it in the log.
 #[derive(Clone)]
 enum Handler {
-    Listener(usize, Option<Arc<muster_api::Pane>>),
+    Listener(usize, Option<Arc<muster_api::Pane>>, Option<String>),
     Watch(usize),
     Ticker { label: String, at: String },
     Exec { at: String },
+    Process { kind: ProcessCallbackKind, at: String, pane: Option<String> },
     Action(usize),
     Command(usize),
 }
@@ -436,11 +438,12 @@ enum Handler {
 impl Handler {
     fn kind(&self) -> &'static str {
         match self {
-            Self::Listener(_, _) | Self::Watch(_) => "a listener",
+            Self::Listener(..) | Self::Watch(_) => "a listener",
             Self::Action(_) => "an action",
             Self::Command(_) => "a command",
             Self::Ticker { .. } => "a timer",
             Self::Exec { .. } => "an exec callback",
+            Self::Process { .. } => "a process callback",
         }
     }
 
@@ -1321,17 +1324,24 @@ impl Runtime {
     fn cancel_for_panes_turned_off(&mut self, index: usize) {
         let Some(loaded) = &self.slots[index].loaded else { return };
         let id = loaded.shared.identity().clone();
-        let cancelled: Vec<String> = {
+        let (cancelled, spawns): (Vec<_>, Vec<_>) = {
             let state = loaded.shared.state();
             let off = |pane: Option<&str>| pane.is_some() && !state.settings.enabled_for(pane);
             let in_flight =
                 state.kept.operations().iter().filter(|(_, operation)| {
                     operation.in_flight() && off(operation.pane.as_deref())
                 });
-            in_flight.map(|(name, _)| name.to_string()).collect()
+            let spawns = state
+                .spawns
+                .iter()
+                .filter_map(|(id, spawn)| off(spawn.pane.as_deref()).then_some(*id));
+            (in_flight.map(|(name, _)| name.to_string()).collect(), spawns.collect())
         };
         for operation in cancelled {
             self.env.host().cancel(&id, &operation);
+        }
+        for spawn in spawns {
+            loaded.shared.stop_spawn(spawn, "disabled");
         }
     }
 
@@ -1565,11 +1575,13 @@ impl Runtime {
         };
         if let Err(error) = &ran {
             shared.cancel_execs();
+            shared.cancel_spawns("load_failed");
             self.env.host().remove_plugin_records(id);
             return Err(failed(describe(error)));
         }
         if spent.is_some() || out_of_memory {
             shared.cancel_execs();
+            shared.cancel_spawns("load_failed");
             self.env.host().remove_plugin_records(id);
             return Err(failed("init.lua ran past its budget".to_string()));
         }
@@ -1988,7 +2000,11 @@ impl Runtime {
                 };
                 total.ran += 1;
                 self.reconfiguring = observation.kind == Kind::ConfigChanged;
-                let handler = Handler::Listener(at, observation.pane_after.clone());
+                let handler = Handler::Listener(
+                    at,
+                    observation.pane_after.clone(),
+                    subject_pane.map(str::to_owned),
+                );
                 let failed = self.run(index, &handler, &func, event).is_err();
                 self.reconfiguring = false;
                 if failed {
@@ -2359,10 +2375,10 @@ impl Runtime {
             Some((batch.pane.record.pane.clone(), Arc::clone(batch.settings_for(index)?)))
         });
         let world = match handler {
-            Handler::Listener(_, _) if self.linked_batch.is_some() => {
+            Handler::Listener(..) if self.linked_batch.is_some() => {
                 HandlerWorld::Read(Arc::clone(self.world_now()))
             }
-            Handler::Listener(_, Some(report)) => HandlerWorld::Report(Arc::clone(report)),
+            Handler::Listener(_, Some(report), _) => HandlerWorld::Report(Arc::clone(report)),
             Handler::Watch(_) => {
                 self.world.get().cloned().map_or(HandlerWorld::Unread, HandlerWorld::Read)
             }
@@ -2377,7 +2393,15 @@ impl Runtime {
             world,
             linked_settings,
         );
-        shared.state().suspending = suspending;
+        {
+            let mut state = shared.state();
+            state.process_pane = match handler {
+                Handler::Listener(_, _, pane) | Handler::Process { pane, .. } => pane.clone(),
+                Handler::Watch(_) => state.running_watch.as_ref().and_then(|run| run.pane.clone()),
+                _ => suspending.as_ref().and_then(|call| call.pane.clone()),
+            };
+            state.suspending = suspending;
+        }
         let started_cpu = self.env.clock.thread_cpu();
         interrupts.set_running(Some(shared.id()));
         let result = step();
@@ -2387,6 +2411,7 @@ impl Runtime {
         let (spent, out_of_memory, save, emitted, declared) = {
             let mut state = shared.state();
             state.phase = Phase::Idle;
+            state.process_pane = None;
             (
                 state.budget.spent,
                 std::mem::take(&mut state.out_of_memory),
@@ -2457,7 +2482,7 @@ impl Runtime {
         let Some(loaded) = &slot.loaded else { return };
         let mut state = loaded.shared.state();
         let (label, at, breaker): (String, String, &mut Breaker) = match handler {
-            Handler::Listener(at, _) => match state.listeners.get_mut(*at) {
+            Handler::Listener(at, ..) => match state.listeners.get_mut(*at) {
                 Some(listener) => {
                     (listener.label.clone(), listener.at.clone(), &mut listener.breaker)
                 }
@@ -2490,6 +2515,11 @@ impl Runtime {
                 "muster.exec on_exit".to_string(),
                 at.clone(),
                 state.exec_breakers.entry(at.clone()).or_default(),
+            ),
+            Handler::Process { kind, at, .. } => (
+                kind.label().to_string(),
+                at.clone(),
+                state.process_breakers.entry((*kind, at.clone())).or_default(),
             ),
         };
         let Some((limit, error)) = failure else {
@@ -2803,7 +2833,7 @@ impl Runtime {
         self.flush();
     }
 
-    /// Cancels execs before the runtime's host is shut down.
+    /// Cancels subprocesses before the runtime's host is shut down.
     pub fn stop_execs(&mut self) {
         for index in 0..self.slots.len() {
             self.cancel_execs(index, "cancelled");
@@ -2813,6 +2843,7 @@ impl Runtime {
     fn cancel_execs(&mut self, index: usize, reason: &'static str) {
         let Some(loaded) = self.slots[index].loaded.as_mut() else { return };
         loaded.shared.cancel_execs();
+        loaded.shared.cancel_spawns(reason);
         loaded.parked.retain(|parked| {
             if !matches!(parked.waits, Waits::Exec(_)) {
                 return true;
@@ -2944,6 +2975,70 @@ impl Runtime {
             self.resume_waiting(index, running, result.map_err(|error| describe(&error)));
         }
         self.settle();
+    }
+
+    pub fn process_event(&mut self, event: ProcessEvent) {
+        if self.quiesced {
+            return;
+        }
+        match event {
+            ProcessEvent::Lines(id, batches) => {
+                for batch in batches {
+                    let Some((index, callback)) = self.spawn_callback(id, false) else { break };
+                    self.call_process(index, callback, |lua| {
+                        plugin_process::batch_table(lua, &batch)
+                    });
+                }
+            }
+            ProcessEvent::SpawnExited(id, exit) => {
+                if let Some((index, callback)) = self.spawn_callback(id, true) {
+                    self.call_process(index, callback, |lua| plugin_process::exit_table(lua, exit));
+                }
+            }
+            ProcessEvent::PidExited(..) => {}
+        }
+        self.settle();
+    }
+
+    fn spawn_callback(&self, id: ProcessId, finished: bool) -> Option<(usize, ProcessCallback)> {
+        self.slots.iter().enumerate().find_map(|(index, slot)| {
+            let loaded = slot.loaded.as_ref().filter(|loaded| loaded.stopped.is_none())?;
+            let mut state = loaded.shared.state();
+            let callback = if finished {
+                state.spawns.remove(&id)?.exit
+            } else {
+                state.spawns.get(&id)?.lines.clone()
+            }?;
+            Some((index, callback))
+        })
+    }
+
+    fn call_process(
+        &mut self,
+        index: usize,
+        callback: ProcessCallback,
+        table: impl FnOnce(&Lua) -> mlua::Result<Table>,
+    ) {
+        let Some(loaded) = &self.slots[index].loaded else { return };
+        {
+            let state = loaded.shared.state();
+            if !state.settings.enabled_for(callback.pane.as_deref())
+                || state
+                    .process_breakers
+                    .get(&(callback.kind, callback.at.clone()))
+                    .is_some_and(Breaker::is_disabled)
+            {
+                return;
+            }
+        }
+        match table(&loaded.lua) {
+            Ok(args) => {
+                let handler =
+                    Handler::Process { kind: callback.kind, at: callback.at, pane: callback.pane };
+                let _ = self.run(index, &handler, &callback.function, args);
+            }
+            Err(error) => self.failed_outside_a_handler(index, &error),
+        }
     }
 
     fn resume_waiting(&mut self, index: usize, running: Running, result: Result<Table, String>) {
@@ -3362,6 +3457,7 @@ impl Runtime {
             thread: running.thread.to_pointer().addr(),
             room,
             may_ask,
+            pane: running.call.command_pane.clone().or_else(|| running.call.pane.clone()),
             asked: None,
             awaited: None,
             exec: None,

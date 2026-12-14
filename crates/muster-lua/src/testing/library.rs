@@ -7,11 +7,11 @@ use mlua::chunk::ChunkMode;
 use mlua::{Function, HookTriggers, Lua, Table, Value, Variadic, VmState};
 use muster_core::diagnostics::poison;
 
-use super::CaseReport;
 use super::harness::{Finishing, Harness, ending};
+use super::{CaseReport, SpawnFixtureEvent};
 use crate::convert::{json_to_lua, lua_to_json, map_to_lua};
 use crate::duration;
-use crate::host::{Clock, FakeClock, Json, JsonMap};
+use crate::host::{Clock, FakeClock, Json, JsonMap, OutputStream, SpawnExit};
 use crate::loader::PluginSource;
 use crate::plugin::caller;
 use crate::prompt::Kind as PromptKind;
@@ -608,6 +608,50 @@ fn library(lua: &Lua, shared: &Shared) -> mlua::Result<Table> {
             };
             with(lua, &this, |harness| {
                 harness.refuse(reason);
+                Ok(())
+            })
+        })?,
+    )?;
+
+    let this = Arc::clone(shared);
+    t.set(
+        "spawn_fixture",
+        lua.create_function(move |lua, events: Table| {
+            let events = events
+                .sequence_values::<Table>()
+                .map(|row| {
+                    let row = row?;
+                    let at = row.raw_get::<Option<String>>("at")?.unwrap_or_else(|| "0s".into());
+                    let delay = duration::parse(&at)
+                        .map_err(|error| failed(lua, format!("t.spawn_fixture: {error}")))?;
+                    let stdout = row.raw_get::<Option<mlua::LuaString>>("stdout")?;
+                    let stderr = row.raw_get::<Option<mlua::LuaString>>("stderr")?;
+                    let exit = row.raw_get::<Option<i32>>("exit_code")?;
+                    let event = match (stdout, stderr, exit) {
+                        (Some(bytes), None, None) => SpawnFixtureEvent::Output(
+                            OutputStream::Stdout,
+                            bytes.as_bytes().to_vec(),
+                        ),
+                        (None, Some(bytes), None) => SpawnFixtureEvent::Output(
+                            OutputStream::Stderr,
+                            bytes.as_bytes().to_vec(),
+                        ),
+                        (None, None, Some(exit_code)) => SpawnFixtureEvent::Exit(SpawnExit {
+                            exit_code: Some(exit_code),
+                            ..SpawnExit::default()
+                        }),
+                        _ => {
+                            return Err(failed(
+                                lua,
+                                "t.spawn_fixture: give stdout, stderr or exit_code",
+                            ));
+                        }
+                    };
+                    Ok((delay, event))
+                })
+                .collect::<mlua::Result<_>>()?;
+            with(lua, &this, |harness| {
+                harness.expect_spawn(events);
                 Ok(())
             })
         })?,

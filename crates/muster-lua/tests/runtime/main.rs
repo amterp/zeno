@@ -17,6 +17,7 @@ mod pane_verbs;
 mod prompts;
 mod sandbox;
 mod shipped;
+mod spawn;
 mod stores;
 mod timers;
 mod toy;

@@ -26,7 +26,7 @@ pub(crate) fn register_exec(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
     raw.set(
         "exec",
         located(lua, move |lua, (argv, opts): (Value, Option<Table>)| {
-            let argv = argv_of(argv)?;
+            let argv = argv_of(EXEC, argv)?;
             let opts = match opts {
                 Some(opts) => opts,
                 None => lua.create_table()?,
@@ -78,11 +78,15 @@ pub(crate) fn register_exec(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
 }
 
 fn exec_error(message: impl std::fmt::Display) -> mlua::Error {
-    mlua::Error::runtime(format!("{EXEC}: {message}"))
+    io_error(EXEC, message)
 }
 
-fn argv_of(argv: Value) -> mlua::Result<Vec<String>> {
-    let invalid = || exec_error("argv must be a non-empty list of strings");
+pub(crate) fn io_error(what: &str, message: impl std::fmt::Display) -> mlua::Error {
+    mlua::Error::runtime(format!("{what}: {message}"))
+}
+
+pub(crate) fn argv_of(what: &str, argv: Value) -> mlua::Result<Vec<String>> {
+    let invalid = || io_error(what, "argv must be a non-empty list of strings");
     let Value::Table(argv) = argv else { return Err(invalid()) };
     let len = argv.raw_len();
     if len == 0 {
@@ -100,21 +104,21 @@ fn argv_of(argv: Value) -> mlua::Result<Vec<String>> {
             let Value::String(value) = argv.raw_get::<Value>(index)? else {
                 return Err(invalid());
             };
-            text_of(&value, "argv")
+            text_of(what, &value, "argv")
         })
         .collect::<mlua::Result<_>>()?;
     if argv[0].is_empty() {
-        return Err(exec_error("argv[1] must name a program"));
+        return Err(io_error(what, "argv[1] must name a program"));
     }
     Ok(argv)
 }
 
-fn text_of(value: &mlua::LuaString, field: &str) -> mlua::Result<String> {
+pub(crate) fn text_of(what: &str, value: &mlua::LuaString, field: &str) -> mlua::Result<String> {
     let bytes = value.as_bytes();
     if bytes.contains(&0) {
-        return Err(exec_error(format!("{field} contains a NUL byte")));
+        return Err(io_error(what, format!("{field} contains a NUL byte")));
     }
-    String::from_utf8(bytes.to_vec()).map_err(|_| exec_error(format!("{field} must be UTF-8")))
+    String::from_utf8(bytes.to_vec()).map_err(|_| io_error(what, format!("{field} must be UTF-8")))
 }
 
 fn exec_settings(config: &crate::host::JsonMap) -> (Duration, usize) {
@@ -137,7 +141,7 @@ fn exec_timeout(timeout_ms: u64) -> Option<Duration> {
     (!timeout.is_zero() && timeout <= MAX_EXEC_TIMEOUT).then_some(timeout)
 }
 
-fn byte_limit(value: &Value, max_bytes: usize) -> Option<usize> {
+pub(crate) fn byte_limit(value: &Value, max_bytes: usize) -> Option<usize> {
     let Value::Integer(bytes) = value else { return None };
     usize::try_from(*bytes).ok().filter(|bytes| *bytes <= max_bytes)
 }
@@ -165,9 +169,9 @@ fn exec_of(
         };
         let key = key.to_str()?;
         match (&*key, value) {
-            ("cwd", Value::String(value)) => exec.cwd = Some(text_of(&value, "cwd")?),
+            ("cwd", Value::String(value)) => exec.cwd = Some(text_of(EXEC, &value, "cwd")?),
             ("cwd", _) => return Err(exec_error("cwd must be a string")),
-            ("env", Value::Table(value)) => exec.env = env_of(&value)?,
+            ("env", Value::Table(value)) => exec.env = env_of(EXEC, &value)?,
             ("env", _) => return Err(exec_error("env must be a table of strings")),
             ("stdin", Value::String(value)) if value.as_bytes().len() <= MAX_EXEC_STDIN_BYTES => {
                 exec.stdin = value.as_bytes().to_vec();
@@ -201,18 +205,18 @@ fn exec_of(
     Ok((exec, callback))
 }
 
-fn env_of(env: &Table) -> mlua::Result<BTreeMap<String, String>> {
+pub(crate) fn env_of(what: &str, env: &Table) -> mlua::Result<BTreeMap<String, String>> {
     let mut result = BTreeMap::new();
     for entry in env.pairs::<Value, Value>() {
         let (key, value) = entry?;
         let (Value::String(key), Value::String(value)) = (key, value) else {
-            return Err(exec_error("env must be a table of strings"));
+            return Err(io_error(what, "env must be a table of strings"));
         };
-        let key = text_of(&key, "env key")?;
+        let key = text_of(what, &key, "env key")?;
         if key.is_empty() || key.contains('=') {
-            return Err(exec_error("env keys must be non-empty and contain no '='"));
+            return Err(io_error(what, "env keys must be non-empty and contain no '='"));
         }
-        result.insert(key, text_of(&value, "env value")?);
+        result.insert(key, text_of(what, &value, "env value")?);
     }
     Ok(result)
 }

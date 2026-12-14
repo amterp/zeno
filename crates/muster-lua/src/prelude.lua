@@ -399,6 +399,7 @@ muster = setmetatable_({
     if waits then return yield_() end
     return result
   end,
+  spawn = raw.spawn,
 
   post = function(opts)
     opts = copied(opts, "muster.post")

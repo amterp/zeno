@@ -16,6 +16,7 @@ pub mod pane_events;
 mod pattern;
 mod plugin;
 mod plugin_io;
+mod plugin_process;
 pub mod prompt;
 mod records;
 pub mod reference;

@@ -26,11 +26,12 @@ use crate::filter::Filter;
 use crate::host::{
     Beside, CanvasDocument, CanvasText, Clock, Decoration, DecorationKind, Delivery, ExecId,
     Guards, Host, Intent, Json, JsonMap, Kind, Observation, PanePlacement, PluginId,
-    PluginIdentity, Publication, Raise, Refused, Side, Subject, Tone, TurnBy, World, caps,
-    pane_facts,
+    PluginIdentity, ProcessId, Publication, Raise, Refused, Side, Subject, Tone, TurnBy, World,
+    caps, pane_facts,
 };
 use crate::loader::PluginSource;
 use crate::operations::{self, Calling, Operation, Retry, WatchRun};
+use crate::plugin_process::{ProcessCallbackKind, SpawnHandlers};
 use crate::prompt::{Asks, MOST_WAITING};
 use crate::sandbox;
 use crate::store::{Kept, StoredTimer};
@@ -430,6 +431,9 @@ pub(crate) struct State {
     pub(crate) after_breakers: HashMap<String, Breaker>,
     pub(crate) exec_breakers: HashMap<String, Breaker>,
     pub(crate) execs: HashMap<ExecId, Option<crate::plugin_io::ExecCallback>>,
+    pub(crate) process_pane: Option<String>,
+    pub(crate) process_breakers: HashMap<(ProcessCallbackKind, String), Breaker>,
+    pub(crate) spawns: HashMap<ProcessId, SpawnHandlers>,
     next_ticker: u64,
     pub(crate) kept: Kept,
     /// What every other plugin's store holds, for the limit on all of them together.
@@ -484,6 +488,9 @@ impl Shared {
             after_breakers: HashMap::new(),
             exec_breakers: HashMap::new(),
             execs: HashMap::new(),
+            process_pane: None,
+            process_breakers: HashMap::new(),
+            spawns: HashMap::new(),
             next_ticker: 0,
             kept,
             others_bytes: 0,
@@ -532,6 +539,19 @@ impl Shared {
         let jobs = std::mem::take(&mut self.state().execs);
         for id in jobs.into_keys() {
             self.env.host().cancel_exec(id);
+        }
+    }
+
+    pub(crate) fn stop_spawn(&self, id: ProcessId, reason: &'static str) {
+        if self.state().spawns.remove(&id).is_some() {
+            self.env.host().stop_spawn(id, reason);
+        }
+    }
+
+    pub(crate) fn cancel_spawns(&self, reason: &'static str) {
+        let spawns = std::mem::take(&mut self.state().spawns);
+        for id in spawns.into_keys() {
+            self.env.host().stop_spawn(id, reason);
         }
     }
 
@@ -592,6 +612,7 @@ pub(crate) struct Suspending {
     pub(crate) room: bool,
     /// Whether a window is there to show the person a question.
     pub(crate) may_ask: bool,
+    pub(crate) pane: Option<String>,
     pub(crate) asked: Option<Asks>,
     /// The operation and the submission whose ending the handler waits for.
     pub(crate) awaited: Option<(String, u64)>,
@@ -1623,6 +1644,7 @@ fn raw_table(lua: &Lua, shared: &Arc<Shared>) -> mlua::Result<Table> {
     raw.set("plugin", plugin)?;
     crate::plugin_io::register_exec(lua, &raw, shared)?;
     crate::plugin_io::register_fs(lua, &raw, shared)?;
+    crate::plugin_process::register_spawn(lua, &raw, shared)?;
 
     let this = Arc::clone(shared);
     raw.set("spent", lua.create_function(move |_, ()| Ok(this.state().budget.message()))?)?;

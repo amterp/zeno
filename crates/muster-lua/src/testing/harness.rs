@@ -11,11 +11,11 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 use super::host::RecordingHost;
-use super::{FixtureGroup as Group, FixturePane as Pane};
+use super::{FixtureGroup as Group, FixturePane as Pane, SpawnFixtureEvent};
 use crate::host::{
     Activity, BannerAnswer, Busy, Clock, Episode, Exec, ExecId, ExecResult, FakeClock, Holding,
-    Intent, Json, JsonMap, Kind, Machine, Observation, Orphan, PaneState, Person, Settings,
-    StateSource, Subject, Turn, Work, banner_answered,
+    Intent, Json, JsonMap, Kind, Machine, Observation, Orphan, PaneState, Person, ProcessId,
+    Settings, Spawn, StateSource, Subject, Turn, Work, banner_answered,
 };
 use crate::loader::PluginSource;
 use crate::plugin::{Captured, Limits, Logged};
@@ -307,6 +307,8 @@ impl Harness {
                 self.runtime.deliver(done);
             } else if let Some((id, result)) = self.host.take_exec() {
                 self.runtime.exec_finished(id, &result);
+            } else if let Some(event) = self.host.take_process() {
+                self.runtime.process_event(event);
             } else {
                 break;
             }
@@ -320,6 +322,18 @@ impl Harness {
 
     pub fn exec_requests(&self) -> Vec<(ExecId, Exec)> {
         self.host.exec_requests()
+    }
+
+    pub fn expect_spawn(&self, events: Vec<(Duration, SpawnFixtureEvent)>) {
+        self.host.expect_spawn(events);
+    }
+
+    pub fn spawn_requests(&self) -> Vec<(ProcessId, Spawn)> {
+        self.host.spawn_requests()
+    }
+
+    pub fn spawn_stops(&self) -> Vec<(ProcessId, &'static str)> {
+        self.host.spawn_stops()
     }
 
     /// How the handler that has waited longest went on, once it has.
@@ -883,7 +897,8 @@ impl Harness {
                 .next_deadline_at_ms()
                 .map(|at_ms| Duration::from_millis(at_ms.saturating_sub(self.clock.now_ms())));
             let exec = self.host.next_exec();
-            let next = [timer, deadline, exec].into_iter().flatten().min();
+            let next =
+                [timer, deadline, exec, self.host.next_process()].into_iter().flatten().min();
             match next {
                 Some(wait) if wait <= remaining => {
                     self.clock.advance(wait);
