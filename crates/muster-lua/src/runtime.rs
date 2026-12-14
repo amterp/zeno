@@ -2536,6 +2536,9 @@ impl Runtime {
             self.mark_banner_answer(to, group, entry, &total);
         }
         self.finish_pane_event(observation.kind, subject_pane);
+        if observation.forgetting_unreported {
+            self.end_ephemeral_of(|owner| Some(owner) == subject_pane);
+        }
         self.mark_dirty_stores();
         total
     }

@@ -345,23 +345,13 @@ impl Known {
             if let Some(feed) = hub.plugin_feed()
                 && feed.wants(Kind::PaneClosed)
             {
-                feed.push(crate::plugins::pane_deltas::linked_close(
+                let closed = crate::plugins::pane_deltas::linked_close(
                     crate::plugins::mirrored_pane(&gone, &self.peer.name),
                     crate::clock::now_ms(),
                     None,
                     None,
-                ));
-            }
-            if !self.reports_lifecycle
-                && let Some(feed) = hub.plugin_feed()
-                && feed.wants(Kind::PaneForgotten)
-            {
-                let observation = Observation::new(
-                    Kind::PaneForgotten,
-                    Subject::Pane(pane.to_string()),
-                    crate::clock::now_ms(),
                 );
-                feed.push(Observation { owned: false, ..observation });
+                feed.push(Observation { forgetting_unreported: !self.reports_lifecycle, ..closed });
             }
             if reopenable != Some(false) {
                 if self.closed.len() == CLOSED_REMEMBERED {
@@ -1689,10 +1679,13 @@ mod tests {
     }
 
     #[test]
-    fn closing_a_pane_on_an_older_daemon_without_lifecycle_tells_plugins_it_is_forgotten() {
+    fn a_close_on_an_older_daemon_says_no_forgetting_will_follow_and_forgets_nothing() {
         use api::event::Event;
         use muster_lua::host::{Kind, Wanted};
 
+        let told = |events: &[Observation]| -> Vec<(Kind, bool)> {
+            events.iter().map(|event| (event.kind, event.forgetting_unreported)).collect()
+        };
         let (hub, linked) = (hub(), Linked::default());
         let feed = Arc::new(crate::plugins::Feed::new());
         let mut wanted = Wanted::NONE;
@@ -1727,13 +1720,10 @@ mod tests {
             7,
         );
         let events = feed.take(8);
-        assert!(
-            events.iter().any(|ev| ev.kind == Kind::PaneForgotten),
-            "older daemon close should tell plugins the pane is forgotten: {events:?}"
-        );
+        assert_eq!(told(&events), [(Kind::PaneClosed, true)], "0.33 can still reopen the pane");
 
         // Current daemon (API 0.11+): snapshot has `reopenable_panes`, so `reopenable: None`
-        // (e.g. daemon stopping) must not emit `PaneForgotten`.
+        // (e.g. daemon stopping) leaves the pane to be forgotten later.
         linked.caught_up(
             &hub,
             &feeding,
@@ -1761,10 +1751,7 @@ mod tests {
             9,
         );
         let events = feed.take(8);
-        assert!(
-            events.iter().all(|ev| ev.kind != Kind::PaneForgotten),
-            "current daemon close with reopenable: None must not emit PaneForgotten: {events:?}"
-        );
+        assert_eq!(told(&events), [(Kind::PaneClosed, false)]);
     }
 
     #[test]

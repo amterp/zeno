@@ -182,6 +182,32 @@ fn tied_to_a_pane_another_machine_runs_it_survives_close_and_ends_when_forgotten
 }
 
 #[test]
+fn a_close_whose_forgetting_goes_unreported_ends_the_watcher_and_keeps_what_plugins_saved() {
+    let mut bench = Bench::running(
+        "muster.on('pane.facts', { scope = 'all' }, function(ev) \
+           muster.pane(ev.pane):store():set('seen', true) end)",
+    );
+    let far = FixturePane {
+        callsign: "heron".into(),
+        owned: false,
+        machine: "devenv".into(),
+        ..FixturePane::default()
+    };
+    let heron = bench.pane_like(far.clone());
+    bench.facts(&heron, serde_json::json!({ "subagents": 1 }));
+    let tied = Ephemeral { owner_pane: Some(heron.id.clone()), ..watcher("watch") };
+    bench.runtime.load_ephemeral(tied).unwrap();
+
+    bench.close_reporting(&heron, false);
+    assert!(!bench.loaded("watch"), "nothing will say when the pane is forgotten");
+
+    bench.host.recorded().world.closed.clear();
+    bench.pane_like(far);
+    let kept = bench.stored("subject")["panes"][&heron.id].clone();
+    assert_eq!(kept, serde_json::json!({ "seen": true }), "the pane was only closed");
+}
+
+#[test]
 fn nothing_given_runs_while_plugins_that_are_not_built_in_are_off() {
     let mut bench = Bench::new();
     bench.runtime.disable_all_user();

@@ -767,6 +767,9 @@ pub struct Observation {
     pub pane_after: Option<Arc<muster_api::Pane>>,
     /// The linked pane and its machine as accepted by the mirror.
     pub linked_pane: Option<Arc<Pane>>,
+    /// On a close: the pane's daemon is too old to say when it can no longer be reopened, so no
+    /// `pane.forgotten` follows. The pane may still be reopened.
+    pub forgetting_unreported: bool,
     pub at_ms: u64,
     /// The event's own fields.
     pub body: JsonMap,
@@ -784,6 +787,7 @@ impl Observation {
             batch_id: 0,
             pane_after: None,
             linked_pane: None,
+            forgetting_unreported: false,
             at_ms,
             body: JsonMap::new(),
         }

@@ -163,6 +163,11 @@ impl Bench {
     }
 
     pub(crate) fn close(&mut self, pane: &Pane) {
+        self.close_reporting(pane, true);
+    }
+
+    /// Closes a pane on a machine whose daemon reports its forgetting later, or is too old to.
+    pub(crate) fn close_reporting(&mut self, pane: &Pane, forgetting: bool) {
         let closed = {
             let mut recorded = self.host.recorded();
             let index = recorded.world.panes.iter().position(|open| open.id == pane.id).unwrap();
@@ -175,7 +180,7 @@ impl Bench {
         } else {
             muster_lua::pane_events::linked_close(closed, self.now_ms(), None, None)
         };
-        self.runtime.deliver(event);
+        self.runtime.deliver(Observation { forgetting_unreported: !forgetting, ..event });
     }
 
     pub(crate) fn facts(&mut self, pane: &Pane, facts: Json) {
