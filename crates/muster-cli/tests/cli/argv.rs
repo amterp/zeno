@@ -335,6 +335,7 @@ fn described_split(split: &muster_proto::SplitPane) -> Value {
             ("new_pane_daemon_id", said(&split.new_pane_daemon_id)),
             ("side", Some(json!(split.side))),
             ("cwd", said(&split.cwd)),
+            ("relative_cwd", said(&split.relative_cwd)),
             ("run", said(&split.run)),
             ("name", said(&split.name)),
             ("take_focus", split.take_focus.then_some(json!(true))),
