@@ -1696,6 +1696,58 @@ fn a_compaction_the_daemon_typed_reads_working_until_the_context_is_compacted() 
     assert!(!p1.record().finished_unseen, "a compaction is no turn worth telling of");
 }
 
+#[test]
+fn a_manual_compaction_ends_its_own_work_but_not_a_queued_prompts_turn() {
+    use proto::AgentState::{Idle, Working};
+
+    for prompt_first in [false, true] {
+        let mut p1 = Pane::with_an_agent();
+        p1.hook_reports(Working, None);
+        p1.daemon.until_agent("p1", Working);
+        p1.reports_compacting();
+
+        let mut prompt = proto::pane_request::Report {
+            pane: "p1".into(),
+            harness: "claude".into(),
+            submitted_prompt: Some("Continue after compacting".into()),
+            submitted_prompt_id: Some("queued-turn".into()),
+            ..Default::default()
+        };
+        prompt.set_state(Working);
+        let prompt = pane(proto::pane_request::Request::Report(prompt));
+        if prompt_first {
+            expect(&mut p1.control, prompt.clone(), proto::Outcome::Done);
+        }
+
+        let mut finished = proto::pane_request::Report {
+            pane: "p1".into(),
+            harness: "claude".into(),
+            context_change_id: Some("manual-compact".into()),
+            facts: [("compacting".into(), "false".into())].into(),
+            ..Default::default()
+        };
+        finished.set_context_change(proto::ContextChangeKind::Compacted);
+        finished.set_state(Idle);
+        expect(
+            &mut p1.control,
+            pane(proto::pane_request::Request::Report(finished)),
+            proto::Outcome::Done,
+        );
+        if !prompt_first {
+            p1.daemon.until_agent("p1", Idle);
+            expect(&mut p1.control, prompt, proto::Outcome::Done);
+            p1.daemon.until_agent("p1", Working);
+        }
+        p1.daemon.settle();
+        let recorded = p1.record();
+        assert_eq!(recorded.agent_state(), Working, "prompt reported first: {prompt_first}");
+        assert_eq!(
+            recorded.context_change.and_then(|change| change.id).as_deref(),
+            Some("manual-compact")
+        );
+    }
+}
+
 /// A harness can report one compaction twice. A copy that arrives once the next compaction has
 /// begun names a change already heard, and leaves that compaction reading working.
 #[test]

@@ -303,6 +303,27 @@ fn a_hook_leaves_out_a_sub_agents_event_and_never_the_sessions_own() {
     }
 }
 
+#[test]
+fn codex_reports_idle_only_after_its_own_manual_compaction() {
+    let scratch = Scratch::new("codex-manual-compact");
+    let command = &commands(&CODEX, "PostCompact")[0];
+    for (index, trigger) in [Some("manual"), Some("auto"), None].into_iter().enumerate() {
+        let socket = scratch.0.join(format!("event-{index}.sock"));
+        let report = legacy_report(&socket);
+        let hook = serde_json::json!({ "trigger": trigger, "turn_id": "compaction-turn" });
+        run_hook(command, &hook.to_string(), &socket);
+        let report = report.join().unwrap();
+        assert_eq!(report.context_change(), proto::ContextChangeKind::Compacted);
+        if trigger == Some("manual") {
+            assert_eq!(report.state, Some(proto::AgentState::Idle.into()));
+            assert_eq!(report.facts.get("compacting").map(String::as_str), Some("false"));
+            assert_eq!(report.context_change_id.as_deref(), Some("compaction-turn"));
+        } else {
+            assert_eq!(report.state, None, "{trigger:?}");
+        }
+    }
+}
+
 /// Runs a hook command as its harness does, with `input` on stdin and the real `report` behind
 /// `$MUSTER_DAEMON`, reporting to whatever listens at `socket`.
 fn run_hook(command: &str, input: &str, socket: &Path) {
