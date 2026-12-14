@@ -1633,15 +1633,20 @@ extension SurfaceGUITests {
     }
 
     let info = try #require(surface.copyGridInfo())
-    let (cps, flags) = surface.readRowCells(historyRow: 0, maxCols: Int(info.cols))
-    #expect(!cps.isEmpty)
-    #expect(cps[0] == UInt32(UnicodeScalar("r").value))
+    let wanted = "row-01".unicodeScalars.map(\.value)
+    // Not always the first row: the command runs under `login`, which can print a line of its own.
+    let row = try #require(
+      (0..<info.totalRows).first { row in
+        surface.readRowCells(historyRow: row, maxCols: Int(info.cols)).0.starts(with: wanted)
+      })
+    let (_, flags) = surface.readRowCells(historyRow: row, maxCols: Int(info.cols))
     #expect((flags[0] & 1) != 0)
 
-    // Select "row-01" on row 0 even while mouse reporting is captured.
-    #expect(surface.setSelection(startRow: 0, startCol: 0, endRow: 0, endCol: 5, rectangle: false))
+    // Selects even while mouse reporting is captured.
+    #expect(
+      surface.setSelection(startRow: row, startCol: 0, endRow: row, endCol: 5, rectangle: false))
     #expect(surface.selectedText == "row-01")
-    surface.scrollToRow(0)
+    surface.scrollToRow(row)
     surface.clearSelection()
     #expect(surface.selectedText == nil)
   }
