@@ -217,6 +217,36 @@ fn a_floating_pane_stays_when_the_config_renames_its_machine() {
     assert_eq!(floats_over(&mut control, &pane), Some("window-1".to_string()));
 }
 
+#[test]
+fn a_floating_pane_stays_when_config_reaches_its_daemon_through_a_symlink() {
+    use daemon_proto::workspace_snapshot::daemon::Endpoint::Local;
+
+    let turn = quiet_session();
+    let daemon = Daemon::start_built();
+    one_window(&daemon, &daemon.muster_config());
+    let mut control = daemon.connect();
+    let pane = a_floating_pane("window-1");
+    assert_eq!(kept_on(&quiet(&mut control), "window-1"), [("local".to_string(), pane.clone())]);
+
+    turn.relaunch();
+    muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
+    let alias = daemon.root().join("alias.sock");
+    std::os::unix::fs::symlink(daemon.socket_path(), &alias).expect("socket symlink");
+    let config = daemon.root().join("alias.toml");
+    std::fs::write(&config, format!("[[daemon]]\nid = 'local'\nsocket = '{}'\n", alias.display()))
+        .expect("aliased config");
+    one_window(&daemon, &config);
+
+    until_workspace(&mut control, "workspace to name the socket symlink", |workspace| {
+        workspace.daemons.iter().any(|daemon| {
+            matches!(&daemon.endpoint, Some(Local(local))
+                if local.socket_path.as_deref() == alias.to_str())
+        })
+    });
+    assert_eq!(floats_over(&mut control, &pane).as_deref(), Some("window-1"));
+    until("the pane to be drawn floating", || floats("window-1") == [pane.clone()], String::new);
+}
+
 /// Whether `window` takes a click on a custom link in `pane`, and what it opens.
 fn click_link(window: &str, pane: &str) -> Result<String, String> {
     let click = TerminalLinkClick {
