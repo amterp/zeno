@@ -22,21 +22,21 @@ fn regular(metadata: &Metadata) -> Result<(), IoFailure> {
 
 pub(super) fn read(path: &str, home: &str, max_bytes: usize) -> Result<Vec<u8>, IoFailure> {
     let path = checked_path(path, home)?;
-    regular(&fs::metadata(&path).map_err(IoFailure::from_io)?)?;
+    regular(&fs::metadata(&path).map_err(IoFailure::from)?)?;
     let file = OpenOptions::new()
         .read(true)
         .custom_flags(libc::O_NONBLOCK)
         .open(path)
-        .map_err(IoFailure::from_io)?;
-    let metadata = file.metadata().map_err(IoFailure::from_io)?;
+        .map_err(IoFailure::from)?;
+    let metadata = file.metadata().map_err(IoFailure::from)?;
     regular(&metadata)?;
     let max_bytes = max_bytes.min(MAX_FILE_BYTES);
-    let size_bytes = metadata.len();
-    if size_bytes > max_bytes as u64 {
-        return Err(IoFailure::new("too_large"));
-    }
-    let mut content = Vec::with_capacity(size_bytes as usize);
-    file.take((max_bytes + 1) as u64).read_to_end(&mut content).map_err(IoFailure::from_io)?;
+    let size_bytes = usize::try_from(metadata.len())
+        .ok()
+        .filter(|bytes| *bytes <= max_bytes)
+        .ok_or_else(|| IoFailure::new("too_large"))?;
+    let mut content = Vec::with_capacity(size_bytes);
+    file.take((max_bytes + 1) as u64).read_to_end(&mut content).map_err(IoFailure::from)?;
     if content.len() > max_bytes {
         return Err(IoFailure::new("too_large"));
     }
@@ -61,27 +61,28 @@ pub(super) fn write(
             Some(metadata.permissions().mode() & 0o777)
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => None,
-        Err(error) => return Err(IoFailure::from_io(error)),
+        Err(error) => return Err(IoFailure::from(error)),
     };
     if options.create_parents {
-        fs::create_dir_all(directory).map_err(IoFailure::from_io)?;
+        fs::create_dir_all(directory).map_err(IoFailure::from)?;
     }
     if options.atomic && !options.append {
-        return replace(&path, directory, content, mode).map_err(IoFailure::from_io);
+        return replace(&path, directory, content, mode).map_err(IoFailure::from);
     }
     let mut file = OpenOptions::new()
         .write(true)
         .append(options.append)
         .create(true)
+        .truncate(false)
         .mode(0o600)
         .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW)
         .open(path)
-        .map_err(IoFailure::from_io)?;
-    regular(&file.metadata().map_err(IoFailure::from_io)?)?;
+        .map_err(IoFailure::from)?;
+    regular(&file.metadata().map_err(IoFailure::from)?)?;
     if !options.append {
-        file.set_len(0).map_err(IoFailure::from_io)?;
+        file.set_len(0).map_err(IoFailure::from)?;
     }
-    file.write_all(content).map_err(IoFailure::from_io)
+    file.write_all(content).map_err(IoFailure::from)
 }
 
 fn replace(path: &Path, directory: &Path, content: &[u8], mode: Option<u32>) -> io::Result<()> {
@@ -107,7 +108,7 @@ pub(super) fn stat(path: &str, home: &str) -> Result<Option<FileStat>, IoFailure
     let metadata = match path.symlink_metadata() {
         Ok(metadata) => metadata,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(error) => return Err(IoFailure::from_io(error)),
+        Err(error) => return Err(IoFailure::from(error)),
     };
     let file_type = metadata.file_type();
     let kind = if file_type.is_file() {

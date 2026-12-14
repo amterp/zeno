@@ -269,22 +269,8 @@ fn mark_loading(runtime: &mut Runtime, mark: &Path) {
     }));
 }
 
-pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
-    let Starting {
-        shared,
-        sender,
-        feed,
-        state,
-        builtin,
-        code,
-        no_scripts,
-        how,
-        carried,
-        verbs,
-        interrupts,
-        round,
-    } = starting;
-    let store = FilePluginStore::in_directory(state.clone());
+fn recover_store(state: &Path, carried: Vec<(PluginIdentity, Vec<u8>)>) -> FilePluginStore {
+    let store = FilePluginStore::in_directory(state.to_owned());
     if !carried.is_empty() {
         let plugins = carried.len();
         if let Err(error) = store.import(carried) {
@@ -302,9 +288,28 @@ pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
             );
         }
     }
+    store
+}
+
+pub(super) fn run(receiver: &Receiver<ToWorker>, starting: Starting) {
+    let Starting {
+        shared,
+        sender,
+        feed,
+        state,
+        builtin,
+        code,
+        no_scripts,
+        how,
+        carried,
+        verbs,
+        interrupts,
+        round,
+    } = starting;
+    let store = recover_store(&state, carried);
     let clock = Arc::new(PluginClock::new());
     let cause = Arc::new(std::sync::Mutex::new(None));
-    let exec = Arc::new(super::exec::Pool::start(sender));
+    let exec = Arc::new(super::exec::Pool::start(&sender));
     let host = DaemonHost {
         exec: Arc::clone(&exec),
         shared: shared.clone(),
@@ -838,7 +843,7 @@ impl Worker {
                     exec.finished(id);
                 }
                 if self.phase == Phase::Serving {
-                    self.runtime.exec_finished(id, result);
+                    self.runtime.exec_finished(id, &result);
                     self.publish();
                 }
             }

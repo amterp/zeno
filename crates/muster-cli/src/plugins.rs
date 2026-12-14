@@ -199,6 +199,8 @@ fn ask_since(
     since: u32,
     what: &str,
 ) -> Result<daemon_proto::Answer, Trouble> {
+    use daemon_proto::session_request::Request as S;
+
     let (stream, welcome) = daemon::connect_welcomed(&target.socket, ConnectionKind::Control)?;
     let named = format!("the muster-daemon on {}", target.machine);
     if let Some(refused) =
@@ -206,7 +208,6 @@ fn ask_since(
     {
         return Err(Trouble::Refused(refused));
     }
-    use daemon_proto::session_request::Request as S;
     let runs_handler = matches!(request, S::RunPluginAction(_) | S::RunPluginCommand(_));
     let service = daemon_proto::request::Service::Session(daemon_proto::SessionRequest {
         request: Some(request),

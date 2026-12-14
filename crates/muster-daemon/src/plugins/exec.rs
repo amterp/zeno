@@ -1,4 +1,4 @@
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::ffi::OsString;
 use std::io::{self, Read, Write};
 use std::os::fd::AsRawFd;
@@ -15,6 +15,7 @@ use muster_core::fields;
 use muster_lua::host::{EXEC_WORKERS, Exec, ExecId, ExecResult, IoFailure, PluginIdentity};
 
 use super::{ToWorker, WorkerSender};
+use crate::clock;
 
 const POLL_INTERVAL: Duration = Duration::from_millis(25);
 const TERM_GRACE: Duration = Duration::from_secs(2);
@@ -58,7 +59,7 @@ struct Job {
 }
 
 impl Pool {
-    pub(super) fn start(sender: WorkerSender) -> Self {
+    pub(super) fn start(sender: &WorkerSender) -> Self {
         let shared = Arc::new(Shared::default());
         let mut workers = Vec::with_capacity(EXEC_WORKERS);
         for worker in 0..EXEC_WORKERS {
@@ -107,7 +108,7 @@ impl Pool {
             id,
             request,
             environment,
-            accepted: Instant::now(),
+            accepted: clock::machine_now(),
             cancelled,
         });
         self.shared.ready.notify_one();
@@ -155,29 +156,29 @@ impl Drop for Pool {
 }
 
 pub(super) fn login_environment() -> Environment {
-    let inherited = std::env::vars_os().collect();
+    let inherited: Environment = std::env::vars_os().collect();
     resolve_login(&inherited).unwrap_or(inherited)
 }
 
-fn resolve_login(inherited: &Environment) -> Option<Environment> {
+fn resolve_login(inherited: &[(OsString, OsString)]) -> Option<Environment> {
     let shell = crate::pty::default_shell(inherited);
     let capture = Job {
         id: 0,
         request: Exec {
             argv: vec![shell, "-l".to_owned(), "-c".to_owned(), LOGIN_CAPTURE.to_owned()],
             cwd: None,
-            env: Default::default(),
+            env: BTreeMap::new(),
             stdin: Vec::new(),
             timeout: LOGIN_TIMEOUT,
             max_output_bytes: LOGIN_CAPTURE_BYTES,
             concurrency: 1,
         },
-        environment: Arc::new(inherited.clone()),
-        accepted: Instant::now(),
+        environment: Arc::new(inherited.to_vec()),
+        accepted: clock::machine_now(),
         cancelled: Arc::new(AtomicBool::new(false)),
     };
     let result = execute(&capture);
-    if !result.ok || result.stdout_truncated {
+    if !result.ok() || result.stdout_truncated {
         return None;
     }
     parse_environment(&result.stdout)
@@ -204,10 +205,9 @@ fn execute(job: &Job) -> ExecResult {
         Ok(Some(status)) => {
             result.exit_code = status.code();
             result.signal = status.signal();
-            result.ok = status.success() && !result.timed_out && result.failure.is_none();
         }
         Ok(None) => {}
-        Err(error) => result.failure = Some(IoFailure::from_io(error)),
+        Err(error) => result.failure = Some(IoFailure::from(error)),
     }
     result.duration_ms = u64::try_from(job.accepted.elapsed().as_millis()).unwrap_or(u64::MAX);
     result
@@ -219,7 +219,7 @@ fn run(job: &Job, result: &mut ExecResult) -> io::Result<Option<ExitStatus>> {
         return Ok(None);
     }
     let deadline = job.accepted + job.request.timeout;
-    if Instant::now() >= deadline {
+    if clock::machine_now() >= deadline {
         result.timed_out = true;
         return Ok(None);
     }
@@ -242,7 +242,10 @@ fn run(job: &Job, result: &mut ExecResult) -> io::Result<Option<ExitStatus>> {
     let mut stdin = group.child.stdin.take();
     let mut stdout = group.child.stdout.take();
     let mut stderr = group.child.stderr.take();
-    for fd in [fd_of(&stdin), fd_of(&stdout), fd_of(&stderr)].into_iter().filter(|fd| *fd >= 0) {
+    for fd in [fd_of(stdin.as_ref()), fd_of(stdout.as_ref()), fd_of(stderr.as_ref())]
+        .into_iter()
+        .filter(|fd| *fd >= 0)
+    {
         nonblocking(fd)?;
     }
     let mut input = request.stdin.as_slice();
@@ -255,7 +258,7 @@ fn run(job: &Job, result: &mut ExecResult) -> io::Result<Option<ExitStatus>> {
             result.failure = Some(IoFailure::new("cancelled"));
             break;
         }
-        if Instant::now() >= deadline {
+        if clock::machine_now() >= deadline {
             group.signal(libc::SIGKILL);
             result.timed_out = true;
             break;
@@ -283,36 +286,40 @@ fn run(job: &Job, result: &mut ExecResult) -> io::Result<Option<ExitStatus>> {
             return Ok(Some(status));
         }
         let mut pipes = [
-            libc::pollfd { fd: fd_of(&stdin), events: libc::POLLOUT, revents: 0 },
-            libc::pollfd { fd: fd_of(&stdout), events: libc::POLLIN, revents: 0 },
-            libc::pollfd { fd: fd_of(&stderr), events: libc::POLLIN, revents: 0 },
+            libc::pollfd { fd: fd_of(stdin.as_ref()), events: libc::POLLOUT, revents: 0 },
+            libc::pollfd { fd: fd_of(stdout.as_ref()), events: libc::POLLIN, revents: 0 },
+            libc::pollfd { fd: fd_of(stderr.as_ref()), events: libc::POLLIN, revents: 0 },
         ];
         wait_pipes(
             &mut pipes,
-            POLL_INTERVAL.min(deadline.saturating_duration_since(Instant::now())),
+            POLL_INTERVAL.min(deadline.saturating_duration_since(clock::machine_now())),
         )?;
     }
     drop((stdin, stdout, stderr));
     group.wait().map(Some)
 }
 
-fn fd_of(pipe: &Option<impl AsRawFd>) -> libc::c_int {
-    pipe.as_ref().map_or(-1, AsRawFd::as_raw_fd)
+fn fd_of(pipe: Option<&impl AsRawFd>) -> libc::c_int {
+    pipe.map_or(-1, AsRawFd::as_raw_fd)
 }
 
 fn nonblocking(fd: libc::c_int) -> io::Result<()> {
     // SAFETY: the caller holds the pipe descriptor open.
     let flags = unsafe { libc::fcntl(fd, libc::F_GETFL) };
-    if flags < 0 || unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
+    if flags < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    // SAFETY: the descriptor is still open and the flags came from F_GETFL.
+    if unsafe { libc::fcntl(fd, libc::F_SETFL, flags | libc::O_NONBLOCK) } < 0 {
         return Err(io::Error::last_os_error());
     }
     Ok(())
 }
 
 fn wait_pipes(pipes: &mut [libc::pollfd; 3], wait: Duration) -> io::Result<()> {
+    let wait_ms = libc::c_int::try_from(wait.as_millis().max(1)).unwrap_or(libc::c_int::MAX);
     // SAFETY: poll receives the whole array, and -1 entries are ignored.
-    let result =
-        unsafe { libc::poll(pipes.as_mut_ptr(), 3, wait.as_millis().max(1) as libc::c_int) };
+    let result = unsafe { libc::poll(pipes.as_mut_ptr(), 3, wait_ms) };
     if result < 0 {
         let error = io::Error::last_os_error();
         if error.kind() != io::ErrorKind::Interrupted {
@@ -369,8 +376,9 @@ impl Group {
     }
 
     fn signal(&self, signal: libc::c_int) {
+        let group = libc::pid_t::try_from(self.child.id()).expect("the OS supplied the PID");
         // SAFETY: process_group(0) made this group. Its leader is held until the last signal.
-        unsafe { libc::killpg(self.child.id() as libc::pid_t, signal) };
+        unsafe { libc::killpg(group, signal) };
     }
 
     fn wait(&mut self) -> io::Result<ExitStatus> {

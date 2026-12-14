@@ -167,7 +167,8 @@ mod tests {
         let plugin =
             PluginIdentity { name: PluginId::new("test").unwrap(), source: "local".into() };
         let delay = Duration::from_millis(10);
-        let result = ExecResult { ok: true, stdout: vec![0, 255], ..ExecResult::default() };
+        let result =
+            ExecResult { exit_code: Some(0), stdout: vec![0, 255], ..ExecResult::default() };
         let request = Exec {
             argv: vec!["fixture".into()],
             cwd: None,

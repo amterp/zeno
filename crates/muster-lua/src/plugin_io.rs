@@ -32,7 +32,7 @@ pub(crate) fn register_exec(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlu
                 None => lua.create_table()?,
             };
             let (timeout, concurrency) = exec_settings(shared.state().settings.for_pane(None));
-            let (exec, callback) = exec_of(argv, opts, timeout, concurrency)?;
+            let (exec, callback) = exec_of(argv, &opts, timeout, concurrency)?;
             let waits = callback.is_none();
             let callback =
                 callback.map(|function| ExecCallback { function, at: crate::plugin::caller(lua) });
@@ -85,9 +85,10 @@ fn argv_of(argv: Value) -> mlua::Result<Vec<String>> {
     if len == 0 {
         return Err(invalid());
     }
-    for pair in argv.clone().pairs::<Value, Value>() {
+    for pair in argv.pairs::<Value, Value>() {
         let (key, _) = pair?;
-        if !matches!(key, Value::Integer(i) if i > 0 && i as u64 <= len as u64) {
+        if !matches!(key, Value::Integer(i) if usize::try_from(i).is_ok_and(|index| (1..=len).contains(&index)))
+        {
             return Err(invalid());
         }
     }
@@ -114,28 +115,36 @@ fn text_of(value: &mlua::LuaString, field: &str) -> mlua::Result<String> {
 }
 
 fn exec_settings(config: &crate::host::JsonMap) -> (Duration, usize) {
-    let max_timeout_ms = MAX_EXEC_TIMEOUT.as_millis() as u64;
-    let default_timeout_ms = config
+    let timeout = config
         .get("exec_timeout_ms")
         .and_then(crate::host::Json::as_u64)
-        .filter(|value| (1..=max_timeout_ms).contains(value))
-        .unwrap_or(DEFAULT_EXEC_TIMEOUT.as_millis() as u64);
+        .and_then(exec_timeout)
+        .unwrap_or(DEFAULT_EXEC_TIMEOUT);
     let concurrency = config
         .get("exec_concurrency")
         .and_then(crate::host::Json::as_u64)
         .and_then(|value| usize::try_from(value).ok())
         .filter(|value| (1..=DEFAULT_EXEC_CONCURRENCY).contains(value))
         .unwrap_or(DEFAULT_EXEC_CONCURRENCY);
-    (Duration::from_millis(default_timeout_ms), concurrency)
+    (timeout, concurrency)
+}
+
+fn exec_timeout(timeout_ms: u64) -> Option<Duration> {
+    let timeout = Duration::from_millis(timeout_ms);
+    (!timeout.is_zero() && timeout <= MAX_EXEC_TIMEOUT).then_some(timeout)
+}
+
+fn byte_limit(value: &Value, max_bytes: usize) -> Option<usize> {
+    let Value::Integer(bytes) = value else { return None };
+    usize::try_from(*bytes).ok().filter(|bytes| *bytes <= max_bytes)
 }
 
 fn exec_of(
     argv: Vec<String>,
-    opts: Table,
+    opts: &Table,
     timeout: Duration,
     concurrency: usize,
 ) -> mlua::Result<(Exec, Option<Function>)> {
-    let max_timeout_ms = MAX_EXEC_TIMEOUT.as_millis() as u64;
     let mut exec = Exec {
         argv,
         cwd: None,
@@ -155,31 +164,31 @@ fn exec_of(
         match (&*key, value) {
             ("cwd", Value::String(value)) => exec.cwd = Some(text_of(&value, "cwd")?),
             ("cwd", _) => return Err(exec_error("cwd must be a string")),
-            ("env", Value::Table(value)) => exec.env = env_of(value)?,
+            ("env", Value::Table(value)) => exec.env = env_of(&value)?,
             ("env", _) => return Err(exec_error("env must be a table of strings")),
             ("stdin", Value::String(value)) if value.as_bytes().len() <= MAX_EXEC_STDIN_BYTES => {
                 exec.stdin = value.as_bytes().to_vec();
             }
             ("stdin", _) => return Err(exec_error("stdin must be a string of at most 1 MiB")),
-            ("timeout_ms", Value::Integer(value))
-                if value > 0 && value as u64 <= max_timeout_ms =>
-            {
-                exec.timeout = Duration::from_millis(value as u64);
+            ("timeout_ms", value) => {
+                let timeout = match value {
+                    Value::Integer(value) => u64::try_from(value).ok().and_then(exec_timeout),
+                    _ => None,
+                };
+                exec.timeout = timeout.ok_or_else(|| {
+                    exec_error(format!(
+                        "timeout_ms must be an integer from 1 to {}",
+                        MAX_EXEC_TIMEOUT.as_millis()
+                    ))
+                })?;
             }
-            ("timeout_ms", _) => {
-                return Err(exec_error(format!(
-                    "timeout_ms must be an integer from 1 to {max_timeout_ms}"
-                )));
-            }
-            ("max_output_bytes", Value::Integer(value))
-                if value >= 0 && value as u64 <= MAX_EXEC_OUTPUT_BYTES as u64 =>
-            {
-                exec.max_output_bytes = value as usize;
-            }
-            ("max_output_bytes", _) => {
-                return Err(exec_error(format!(
-                    "max_output_bytes must be an integer from 0 to {MAX_EXEC_OUTPUT_BYTES}"
-                )));
+            ("max_output_bytes", value) => {
+                exec.max_output_bytes =
+                    byte_limit(&value, MAX_EXEC_OUTPUT_BYTES).ok_or_else(|| {
+                        exec_error(format!(
+                            "max_output_bytes must be an integer from 0 to {MAX_EXEC_OUTPUT_BYTES}"
+                        ))
+                    })?;
             }
             ("on_exit", Value::Function(value)) => callback = Some(value),
             ("on_exit", _) => return Err(exec_error("on_exit must be a function")),
@@ -189,7 +198,7 @@ fn exec_of(
     Ok((exec, callback))
 }
 
-fn env_of(env: Table) -> mlua::Result<BTreeMap<String, String>> {
+fn env_of(env: &Table) -> mlua::Result<BTreeMap<String, String>> {
     let mut result = BTreeMap::new();
     for entry in env.pairs::<Value, Value>() {
         let (key, value) = entry?;
@@ -219,7 +228,7 @@ fn set_failure(table: &Table, failure: &IoFailure) -> mlua::Result<()> {
 
 pub(crate) fn exec_table(lua: &Lua, result: &ExecResult) -> mlua::Result<Table> {
     let table = lua.create_table_with_capacity(0, 11)?;
-    table.raw_set("ok", result.ok)?;
+    table.raw_set("ok", result.ok())?;
     table.raw_set("exit_code", result.exit_code)?;
     table.raw_set("signal", result.signal)?;
     table.raw_set("stdout", lua.create_string(&result.stdout)?)?;
@@ -248,15 +257,12 @@ pub(crate) fn register_fs(lua: &Lua, raw: &Table, shared: &Arc<Shared>) -> mlua:
                 for entry in opts.pairs::<Value, Value>() {
                     let (key, value) = entry?;
                     match (option_name(key)?.as_str(), value) {
-                        ("max_bytes", Value::Integer(value))
-                            if value >= 0 && value as u64 <= MAX_FILE_BYTES as u64 =>
-                        {
-                            max_bytes = value as usize;
-                        }
-                        ("max_bytes", _) => {
-                            return Err(fs_error(format!(
-                                "max_bytes must be an integer from 0 to {MAX_FILE_BYTES}"
-                            )));
+                        ("max_bytes", value) => {
+                            max_bytes = byte_limit(&value, MAX_FILE_BYTES).ok_or_else(|| {
+                                fs_error(format!(
+                                    "max_bytes must be an integer from 0 to {MAX_FILE_BYTES}"
+                                ))
+                            })?;
                         }
                         (unknown, _) => {
                             return Err(fs_error(format!("unknown read option {unknown}")));

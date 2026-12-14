@@ -6,7 +6,7 @@ use std::time::Duration;
 pub const EXEC_WORKERS: usize = 8;
 pub const DEFAULT_EXEC_CONCURRENCY: usize = 8;
 pub const DEFAULT_EXEC_TIMEOUT: Duration = Duration::from_secs(30);
-pub const MAX_EXEC_TIMEOUT: Duration = Duration::from_secs(300);
+pub const MAX_EXEC_TIMEOUT: Duration = Duration::from_mins(5);
 pub const MAX_EXEC_STDIN_BYTES: usize = 1024 * 1024;
 pub const DEFAULT_EXEC_OUTPUT_BYTES: usize = 1024 * 1024;
 pub const MAX_EXEC_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
@@ -27,7 +27,6 @@ pub struct Exec {
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct ExecResult {
-    pub ok: bool,
     pub exit_code: Option<i32>,
     pub signal: Option<i32>,
     pub stdout: Vec<u8>,
@@ -40,8 +39,8 @@ pub struct ExecResult {
 }
 
 impl ExecResult {
-    pub fn failed(reason: &'static str) -> Self {
-        Self { failure: Some(IoFailure::new(reason)), ..Self::default() }
+    pub fn ok(&self) -> bool {
+        self.exit_code == Some(0) && !self.timed_out && self.failure.is_none()
     }
 }
 
@@ -55,8 +54,10 @@ impl IoFailure {
     pub fn new(reason: &'static str) -> Self {
         Self { reason, error: None }
     }
+}
 
-    pub fn from_io(error: std::io::Error) -> Self {
+impl From<std::io::Error> for IoFailure {
+    fn from(error: std::io::Error) -> Self {
         let reason = match error.kind() {
             std::io::ErrorKind::NotFound => "not_found",
             std::io::ErrorKind::PermissionDenied => "permission_denied",

@@ -434,6 +434,16 @@ enum Handler {
 }
 
 impl Handler {
+    fn kind(&self) -> &'static str {
+        match self {
+            Self::Listener(_, _) | Self::Watch(_) => "a listener",
+            Self::Action(_) => "an action",
+            Self::Command(_) => "a command",
+            Self::Ticker { .. } => "a timer",
+            Self::Exec { .. } => "an exec callback",
+        }
+    }
+
     /// The run log's event for a call of this handler, and the field that names it.
     fn logged_as(&self) -> (&'static str, &'static str) {
         match self {
@@ -2535,13 +2545,7 @@ impl Runtime {
                 ]),
             );
             let source = slot.source.clone();
-            let kind = match handler {
-                Handler::Listener(_, _) | Handler::Watch(_) => "a listener",
-                Handler::Action(_) => "an action",
-                Handler::Command(_) => "a command",
-                Handler::Ticker { .. } => "a timer",
-                Handler::Exec { .. } => "an exec callback",
-            };
+            let kind = handler.kind();
             let detail =
                 format!("`{label}` at `{at}` failed {failures} times. Last error: `{error}`.");
             self.note_stopped(&source, &format!("{kind} stopped"), detail, String::new(), None);
@@ -2891,7 +2895,7 @@ impl Runtime {
         self.resume_waiting(index, running, result);
     }
 
-    pub fn exec_finished(&mut self, id: ExecId, result: ExecResult) {
+    pub fn exec_finished(&mut self, id: ExecId, result: &ExecResult) {
         if self.quiesced {
             return;
         }
@@ -2909,7 +2913,7 @@ impl Runtime {
                 .get(&callback.at)
                 .is_some_and(Breaker::is_disabled);
             if !disabled {
-                match plugin_io::exec_table(&loaded.lua, &result) {
+                match plugin_io::exec_table(&loaded.lua, result) {
                     Ok(table) => {
                         let handler = Handler::Exec { at: callback.at };
                         let _ = self.run(index, &handler, &callback.function, table);
@@ -2924,7 +2928,7 @@ impl Runtime {
         {
             let running = loaded.parked.remove(at).running;
             let result =
-                plugin_io::exec_table(&loaded.lua, &result).map_err(|error| describe(&error));
+                plugin_io::exec_table(&loaded.lua, result).map_err(|error| describe(&error));
             self.resume_waiting(index, running, result);
         }
         self.settle();

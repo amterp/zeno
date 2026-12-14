@@ -47,7 +47,6 @@ fn exec_resumes_an_action_and_a_command_with_binary_output() {
     let mut harness = Harness::new(&plugin("subject", CALLS)).unwrap();
     let delay = Duration::from_millis(20);
     let result = ExecResult {
-        ok: false,
         exit_code: Some(3),
         stdout: vec![0, 255],
         stdout_truncated: true,
@@ -93,8 +92,8 @@ fn exec_callbacks_run_once_and_listeners_and_timers_need_a_callback() {
     let (id, result) = bench.host.take_exec().unwrap();
     assert_eq!(bench.host.exec_requests().len(), 1);
     assert_eq!(bench.printed(), ["listener expected on_exit"]);
-    bench.runtime.exec_finished(id, result.clone());
-    bench.runtime.exec_finished(id, result);
+    bench.runtime.exec_finished(id, &result);
+    bench.runtime.exec_finished(id, &result);
     assert_eq!(bench.printed(), ["listener expected on_exit", "callback true"]);
 
     let mut harness = Harness::new(&plugin("subject", CALLS)).unwrap();

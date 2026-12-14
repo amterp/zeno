@@ -306,7 +306,7 @@ impl Harness {
             if let Some(done) = next {
                 self.runtime.deliver(done);
             } else if let Some((id, result)) = self.host.take_exec() {
-                self.runtime.exec_finished(id, result);
+                self.runtime.exec_finished(id, &result);
             } else {
                 break;
             }
