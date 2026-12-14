@@ -355,10 +355,10 @@ impl Target for Live {
                 "daemon.pane.restart_unwritten",
                 fields! {
                     "pane" => self.pane,
-                    "waited_ms" => LINE_WRITTEN_WITHIN.as_millis(),
-                    "impact" => "the resume is queued and the pane's terminal has not taken it. \
-                                 A daemon that replaces this one before it does brings the pane \
-                                 back at its shell",
+                    "waited_at_most_ms" => LINE_WRITTEN_WITHIN.as_millis(),
+                    "impact" => "the resume was typed and the pane's terminal has not said it took \
+                                 it. Unless it does, the pane stays at its shell, and so it does \
+                                 if another daemon takes it over first",
                     "check" => "whether the agent came back; if not, what the pane is showing, \
                                 since its shell is not reading",
                 },
