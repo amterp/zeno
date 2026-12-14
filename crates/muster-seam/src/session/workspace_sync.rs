@@ -1424,7 +1424,34 @@ pub(super) fn flush() {
 mod tests {
     use std::sync::atomic::{AtomicBool, Ordering};
 
+    use muster_core::composition::{Daemon, Endpoint, FontSizes};
+
     use super::*;
+
+    #[test]
+    fn shared_daemons_name_a_renamed_ssh_endpoint_before_it_connects() {
+        let _turn = crate::testing::fresh_session();
+        let local =
+            Daemon { id: DaemonId::new("local"), endpoint: Endpoint::Local { socket_path: None } };
+        let before = Daemon {
+            id: DaemonId::new("devenv"),
+            endpoint: Endpoint::Ssh {
+                host: "work.example".to_string(),
+                options: Vec::new(),
+                socket_path: None,
+            },
+        };
+        let after = Daemon { id: DaemonId::new("work"), ..before.clone() };
+        *poison::lock(&super::super::attaching::APPLIED_DAEMONS, "applied-daemons") =
+            vec![local.clone(), after.clone()];
+        let mut sync = Sync::default();
+        sync.parts.insert(
+            WindowName::new("window-1"),
+            WorkspaceShared { daemons: vec![local.clone(), before], ..WorkspaceShared::default() },
+        );
+
+        assert_eq!(shared(&sync, &FontSizes::default()).daemons, [local, after]);
+    }
 
     fn show(window: &str, tab: &str) -> Owed {
         Owed::Change {

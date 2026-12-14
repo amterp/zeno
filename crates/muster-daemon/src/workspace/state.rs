@@ -1309,6 +1309,17 @@ mod tests {
         state.put_shared(SOCKET, daemons, FontSizes::default(), vec![], vec![]).expect("put");
     }
 
+    fn ssh_daemon(id: &str, host: &str) -> Daemon {
+        Daemon {
+            id: DaemonId::new(id),
+            endpoint: Endpoint::Ssh {
+                host: host.to_string(),
+                options: vec!["-oBatchMode=yes".to_string()],
+                socket_path: Some("/run/work.sock".to_string()),
+            },
+        }
+    }
+
     fn machines_of(state: &WorkspaceState, name: &str) -> (Vec<String>, Vec<String>) {
         let window = state.window(&WindowName::new(name)).expect("the window");
         (
@@ -1844,6 +1855,64 @@ mod tests {
             machines_of(&state, "window-1"),
             (vec!["home".to_string()], vec!["home".to_string()])
         );
+    }
+
+    #[test]
+    fn a_renamed_ssh_daemon_keeps_its_float_and_tab_region() {
+        let mut state = two_windows();
+        let name = WindowName::new("window-1");
+        let pane = PaneId::new("p1");
+        let local = daemon_at("local", Some(SOCKET));
+        let remote = ssh_daemon("devenv", "work.example");
+        name_daemons(&mut state, vec![local.clone(), remote.clone()]);
+        let mut spanning = tab("a");
+        spanning.regions[0].keyboard = false;
+        spanning.regions.push(SavedRegion {
+            daemon: remote.id.clone(),
+            weight: Some(0.25),
+            keyboard: true,
+            pane: Some(PaneId::new("p2")),
+        });
+        state.put_tab(spanning.clone()).expect("tab");
+        let float = WindowFloatingEntry { daemon: remote.id, ..floating("p1") };
+        state.put_float(&name, float.clone(), 0).expect("float");
+        state.set_focused_float(&name, Some(&pane)).expect("focus");
+
+        let renamed = ssh_daemon("work", "work.example");
+        name_daemons(&mut state, vec![local, renamed.clone()]);
+
+        let record = state.window(&name).expect("window");
+        assert_eq!(record.floating, [WindowFloatingEntry { daemon: renamed.id.clone(), ..float }]);
+        assert_eq!(record.focused_float, Some(pane));
+        spanning.regions[1].daemon = renamed.id;
+        assert_eq!(record.tabs[0], spanning);
+        assert_eq!(tabs_of(&state, "window-1"), ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn ssh_placements_stay_when_a_rename_is_uncertain() {
+        let old = || ssh_daemon("devenv", "work.example");
+        let new = || ssh_daemon("work", "work.example");
+        let elsewhere = |id| ssh_daemon(id, "other.example");
+        let alias = || ssh_daemon("alias", "work.example");
+        let name = WindowName::new("window-1");
+
+        for (before, after) in [
+            (vec![old()], vec![elsewhere("work")]),
+            (vec![old(), alias()], vec![new()]),
+            (vec![old()], vec![new(), alias()]),
+            (vec![old(), elsewhere("work")], vec![new()]),
+            (vec![old()], vec![old(), new()]),
+        ] {
+            let mut state = two_windows();
+            name_daemons(&mut state, before);
+            let float = WindowFloatingEntry { daemon: old().id, ..floating("p1") };
+            state.put_float(&name, float.clone(), 0).expect("float");
+
+            name_daemons(&mut state, after);
+
+            assert_eq!(state.window(&name).expect("window").floating, [float]);
+        }
     }
 
     #[test]
