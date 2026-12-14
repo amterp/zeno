@@ -417,7 +417,7 @@ const RECORDS: &[Record] = &[
             V01 "type" "string" "string, int, number, bool, duration, time, pane or enum.";
             V01 "values" "list of strings" "The words an enum may be.";
             V01 "required" "boolean" "Refuse the command line without it.";
-            V01 "default" "value" "What the handler gets when it is left out. `current` on a pane flag is the pane the command is called from. A repeatable flag or a variadic argument has a list here, as in { \"current\" }.";
+            V01 "default" "value" "What the handler gets when it is left out. A repeatable flag or a variadic argument has a list here. On a pane flag, but not on a positional argument, `current` is the pane the command is called from; a repeatable one writes { \"current\" }.";
             V01 "help" "string" "Its line in the command's help.";
             V05 "repeatable" "boolean" "On a flag: it may be given more than once. The handler gets a list, empty when it is left out.";
             V05 "variadic" "boolean" "On the last positional argument: it takes every word the arguments before it did not, and everything after `--`, which never fills an earlier one. The handler gets a list, empty when there are none.";
