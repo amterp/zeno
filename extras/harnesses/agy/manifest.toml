@@ -1,5 +1,5 @@
 id = "agy"
-version = "2026.12.14.1"
+version = "2026.12.14.2"
 min_engine_version = 21
 updated_at = "2026-12-14T00:00:00Z"
 aliases = ["antigravity", "antigravity-cli"]
@@ -40,6 +40,11 @@ id = "attachments"
 regex = '^  [▸▾] 📎 '
 end = { row = "composer_top" }
 
+[[rows]]
+id = "task_list_spinner"
+regex = '^[\u2800-\u28FF] +[0-9]+/[0-9]+ steps · '
+end = { row = "composer_top" }
+
 [regions.attachments]
 start = { row = "attachments" }
 end = { row = "composer_top" }
@@ -50,6 +55,10 @@ end = { row = "composer_bottom" }
 
 [regions.above_composer]
 start = { row = "composer_top", offset = -6 }
+end = { row = "composer_top" }
+
+[regions.task_list]
+start = { row = "task_list_spinner", offset = 1 }
 end = { row = "composer_top" }
 
 [regions.task_footer]
@@ -125,6 +134,16 @@ any = [
   { contains = ["run this command?", "no, cancel", "tab amend"] },
   { contains = ["run this command?", "no, cancel", "navigate"] },
 ]
+
+[[rules]]
+id = "task_list_working"
+state = "working"
+priority = 100
+region = "task_list"
+visible_working = true
+regex = ['\A  ⎿  [✓●○] [^\n]*\n(?:     [✓●○⋮] [^\n]*\n)*\z']
+prompt = '^> ?'
+prompt_region = "composer"
 
 [[rules]]
 id = "spinner_working"
