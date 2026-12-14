@@ -666,7 +666,12 @@ impl Session {
             session,
             line,
             env,
-            target: restart::Live { io: Arc::clone(&terminal.io), group, shell },
+            target: restart::Live {
+                pane: name.clone(),
+                io: Arc::clone(&terminal.io),
+                group,
+                shell,
+            },
             guard: None,
         })
     }

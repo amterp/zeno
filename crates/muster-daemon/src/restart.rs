@@ -45,6 +45,10 @@ const QUIET: Duration = Duration::from_millis(300);
 
 const LOOK_EVERY: Duration = Duration::from_millis(50);
 
+/// How long a restart waits for the pane's terminal to take the resume. A shell at its prompt takes
+/// it at once.
+const LINE_WRITTEN_WITHIN: Duration = Duration::from_secs(2);
+
 /// What a restart waits for, apart so a test can make it short.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Timing {
@@ -284,6 +288,7 @@ impl std::fmt::Debug for Restarting {
 
 /// The pane a restart works on, as the daemon holds it.
 pub(crate) struct Live {
+    pub(crate) pane: String,
     pub(crate) io: Arc<PaneIo>,
     /// The agent's process group. None for an agent that crashed, which left nothing to end.
     pub(crate) group: Option<i32>,
@@ -345,7 +350,20 @@ impl Target for Live {
         }
         // Wait for the pane's writer thread to flush the resume line to the PTY master fd so a
         // handoff proceeding right after this restart finishes never drops it in the queue.
-        let _ = rx.recv_timeout(Duration::from_secs(2));
+        if rx.recv_timeout(LINE_WRITTEN_WITHIN).is_err() {
+            log::warn(
+                "daemon.pane.restart_unwritten",
+                fields! {
+                    "pane" => self.pane,
+                    "waited_ms" => LINE_WRITTEN_WITHIN.as_millis(),
+                    "impact" => "the resume is queued and the pane's terminal has not taken it. \
+                                 A daemon that replaces this one before it does brings the pane \
+                                 back at its shell",
+                    "check" => "whether the agent came back; if not, what the pane is showing, \
+                                since its shell is not reading",
+                },
+            );
+        }
         true
     }
 }
