@@ -861,19 +861,21 @@ fn login_refusals_reach_the_api_and_wait_for_a_new_configuration() {
     let ssh = Ssh::start();
     let machines = ["auth", "changed-key", "offline"].map(|host| ssh.machine(host)).to_vec();
     set(&mut ssh.near.connect(), machines.clone(), false);
-    until(
-        "reachability failures to retry",
-        || ssh.calls("offline") >= 2,
-        || format!("{:?}", ssh.statuses()),
-    );
-    let snapshot = ssh.statuses();
+    let snapshot = muster_harness::until_some("an offline retry and both login refusals", || {
+        let snapshot = ssh.statuses();
+        let refused = |host: &str, state| {
+            snapshot.machine_links.iter().any(|link| link.name == host && link.state() == state)
+        };
+        (ssh.calls("offline") >= 2
+            && refused("auth", api::MachineLinkState::AuthenticationFailed)
+            && refused("changed-key", api::MachineLinkState::HostKeyFailed))
+        .then_some(snapshot)
+    });
     let for_host =
         |host: &str| snapshot.machine_links.iter().find(|link| link.name == host).unwrap();
     let auth = for_host("auth");
-    assert_eq!(auth.state(), api::MachineLinkState::AuthenticationFailed);
     assert_eq!(auth.detail, "auth: Permission denied (publickey).");
     let host_key = for_host("changed-key");
-    assert_eq!(host_key.state(), api::MachineLinkState::HostKeyFailed);
     assert_eq!(host_key.detail, "Host key verification failed.");
     assert_eq!(ssh.calls("auth"), 1);
     assert_eq!(ssh.calls("changed-key"), 1);
