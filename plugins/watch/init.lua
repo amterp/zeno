@@ -1,6 +1,7 @@
 local watches = {}
 local conditions = {}
 local badges = {}
+local pane_watches = {}
 
 local function refuse(reason)
   return { exit = 1, stderr = reason }
@@ -40,7 +41,26 @@ end
 
 local function clear(watch)
   watches[watch.id] = nil
+  conditions[watch.condition].stop(watch)
   badge(watch.owner)
+end
+
+local function post(watch, body, operation)
+  return muster.post{
+    to = watch.wake, about = watch.wake,
+    body = body, operation = operation, delivery = "now", no_reply = true, await = false,
+  }
+end
+
+local function finish(watch, state, reason)
+  if not active(watch) then return end
+  watch.state = state
+  watch.reason = reason
+  watch.ended_at_ms = muster.now_ms()
+  conditions[watch.condition].stop(watch)
+  badge(watch.owner)
+  post(watch, "watch " .. watch.id .. " " .. reason, watch.id .. ":ended")
+  muster.after("1h", function() watches[watch.id] = nil end)
 end
 
 local function capacity(owner)
@@ -75,11 +95,14 @@ local function add(ctx)
   local life, err = lifetime(ctx)
   if not life then return refuse(err) end
   local condition, details
-  for _, parse in ipairs(conditions) do
-    condition, details = parse(ctx)
-    if condition or details then break end
+  for _, kind in ipairs({ "pane", "every", "stream" }) do
+    if conditions[kind] then
+      local requested, invalid = conditions[kind].parse(ctx)
+      if invalid then return refuse(invalid) end
+      if requested then condition, details = kind, requested break end
+    end
   end
-  if not condition then return refuse(details or "choose a condition with --pane or --cmd") end
+  if not condition then return refuse("choose a condition with --pane or --cmd") end
   local full = capacity(life.owner)
   if full then return refuse(full) end
 
@@ -101,11 +124,16 @@ local function add(ctx)
   }
   watches[watch.id] = watch
   badge(watch.owner)
+  local failed = conditions[condition].start(watch)
+  if failed then
+    clear(watch)
+    return refuse(failed)
+  end
 
   local lifecycle = watch.owner and "stops when " .. watch.owner_name .. " closes for good"
     or "detached, runs until cancelled or its condition finishes"
   if watch.timeout_ms then lifecycle = lifecycle .. ", timeout " .. watch.timeout_ms .. "ms" end
-  return watch.id .. " watching " .. condition .. " (" .. lifecycle .. ")"
+  return watch.id .. " watching " .. details.description .. " (" .. lifecycle .. ")"
 end
 
 local function owner_id(ref)
@@ -115,7 +143,7 @@ local function owner_id(ref)
 end
 
 local function describe(watch)
-  return string.format("%s  %s  %s  %s", watch.id, watch.state, watch.condition, watch.owner_name or "detached")
+  return string.format("%s  %s  %s  %s", watch.id, watch.state, watch.details.description, watch.owner_name or "detached")
 end
 
 local function list(ctx)
@@ -157,12 +185,85 @@ muster.on("pane.forgotten", function(ev)
   for _, watch in ipairs(selected(ev.pane, true)) do clear(watch) end
 end)
 
+local states = {
+  idle = true, done = true, blocked = true, working = true, crashed = true, stuck = true, error = true,
+}
+
+local function pane_condition(ctx)
+  local flags = ctx.flags
+  local until_states = flags["until"]
+  if #flags.pane == 0 then
+    if until_states then return nil, "--until requires --pane" end
+    return
+  end
+  if not until_states then return nil, "--pane requires --until <states>" end
+  local wanted = {}
+  for word in (until_states .. ","):gmatch("(.-),") do
+    if not states[word] then return nil, "unknown watch state " .. word end
+    wanted[word] = true
+  end
+  local panes, names, seen = {}, {}, {}
+  for _, ref in ipairs(flags.pane) do
+    local pane = muster.pane(ref)
+    if not pane then return nil, "no pane matches --pane " .. ref end
+    if not seen[pane.pane] then
+      seen[pane.pane] = true
+      panes[#panes + 1] = { id = pane.pane, name = pane_name(pane), daemon = pane.source and pane.source.daemon }
+      names[#names + 1] = pane_name(pane)
+    end
+  end
+  return {
+    panes = panes, wanted = wanted,
+    description = table.concat(names, ", ") .. " until " .. until_states,
+  }
+end
+
+local function check_panes(watch)
+  for _, ref in ipairs(watch.details.panes) do
+    local pane = muster.pane(ref.id)
+    if not pane then return end
+    local state = pane.state
+    if not pane.harness and pane.display_state and pane.display_state ~= "unspecified" then
+      state = pane.display_state
+    end
+    local wanted = watch.details.wanted
+    if not wanted[state] and not (state == "done" and wanted.idle) then return end
+  end
+  finish(watch, "done", "matched " .. watch.details.description)
+end
+
+conditions.pane = {
+  parse = pane_condition,
+  start = function(watch)
+    for _, ref in ipairs(watch.details.panes) do
+      pane_watches[ref.id] = pane_watches[ref.id] or {}
+      pane_watches[ref.id][watch.id] = watch
+    end
+    check_panes(watch)
+  end,
+  stop = function(watch)
+    for _, ref in ipairs(watch.details.panes) do
+      local held = pane_watches[ref.id]
+      if held then
+        held[watch.id] = nil
+        if not next(held) then pane_watches[ref.id] = nil end
+      end
+    end
+  end,
+}
+
+muster.on({ "pane.changed", "pane.opened" }, { scope = "all" }, function(ev)
+  for _, watch in pairs(pane_watches[ev.pane] or {}) do check_panes(watch) end
+end)
+
 local pane_arg = { type = "pane", help = "Filter by the pane that owns the watch." }
 local add_flags = {
   detached = { type = "bool", help = "Keep the watch when the calling pane closes." },
   timeout = { type = "duration", help = "End the watch after this duration." },
   forever = { type = "bool", help = "Allow a detached watch to run indefinitely." },
   wake = { type = "pane", help = "Wake this pane when the watch has news." },
+  pane = { type = "pane", repeatable = true, help = "Watch this pane. Repeat to require each pane to match." },
+  ["until"] = { type = "string", help = "Comma-separated states accepted for each watched pane." },
 }
 
 muster.command("watch", {
