@@ -680,17 +680,33 @@ impl Session {
         }
         let mut next = None;
         let mut shown = Vec::new();
-        for pane in &mut self.panes {
+        let mut dropped_prompts = Vec::new();
+        for (index, pane) in self.panes.iter_mut().enumerate() {
             let Some(terminal) = pane.body.terminal_mut() else { continue };
             if let Some(left) = terminal.resume_left.take_if(|left| left.until <= now) {
                 let reason = if left.restarted { RESUME_NOT_BACK } else { RESUME_AGENT_LEFT };
                 resume_dropped(&pane.record.pane, &left.resume, reason);
-                if terminal.describe_session(&mut pane.record) {
+                let dropped_prompt = left.restarted && terminal.ready.holds_first_prompt();
+                if dropped_prompt {
+                    terminal.ready.drop_first_prompt();
+                }
+                let described = terminal.describe_session(&mut pane.record);
+                if dropped_prompt {
+                    dropped_prompts.push((index, described));
+                } else if described {
                     shown.push(pane.record.clone());
                 }
             } else {
                 let until = terminal.resume_left.as_ref().map(|left| left.until);
                 next = next.into_iter().chain(until).min();
+            }
+        }
+        for (index, described) in dropped_prompts {
+            let before = self.panes[index].record.pending.clone();
+            self.pending_changed(index);
+            if described && self.panes[index].record.pending == before {
+                let record = self.panes[index].record.clone();
+                self.emit(Payload::PaneChanged(proto::PaneChanged { pane: Some(record) }));
             }
         }
         for record in shown {

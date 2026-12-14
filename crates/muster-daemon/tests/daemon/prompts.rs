@@ -300,3 +300,59 @@ fn a_first_prompt_is_kept_when_restarting_the_agent_ends_its_run_command() {
     assert_eq!(heard(&daemon, "initial task"), 1);
     assert!(logged(&daemon, "pane.prompt.dropped").is_empty());
 }
+
+#[test]
+fn a_first_prompt_is_dropped_when_a_restarted_agent_does_not_come_back() {
+    let daemon = Daemon::start_held();
+    let mut control = daemon.connect();
+    let create = proto::pane_request::Create {
+        command: Some(format!("{} dialog --model opus", daemon.agent_path().display())),
+        prompt: Some("initial task".to_string()),
+        ..create("p1", in_new_tab("t1"))
+    };
+    make(&mut control, create);
+    daemon.until_agent_started("p1", proto::AgentState::Blocked);
+
+    let report = proto::pane_request::Report {
+        pane: "p1".to_string(),
+        harness: "claude".to_string(),
+        session: Some("s-gone-prompt".to_string()),
+        ..Default::default()
+    };
+    expect(&mut control, pane(proto::pane_request::Request::Report(report)), proto::Outcome::Done);
+    crate::persistence::until_saved(&daemon, "s-gone-prompt");
+
+    // Remove the fake agent before restarting so the typed resume command fails at the shell.
+    let program = daemon.agent_path();
+    let agent = std::fs::read_link(&program).expect("the fake agent is a link");
+    std::fs::remove_file(&program).expect("the test removes the agent's program");
+    let restart = proto::pane_request::Restart {
+        pane: "p1".to_string(),
+        env: std::collections::HashMap::new(),
+    };
+    expect(
+        &mut control,
+        pane(proto::pane_request::Request::Restart(restart)),
+        proto::Outcome::Done,
+    );
+    until_some("the shell to say the resume started nothing", || {
+        let screen = screen_text(&mut control, "p1");
+        (screen.contains("not found") || screen.contains("No such file")).then_some(())
+    });
+    std::os::unix::fs::symlink(&agent, &program).expect("restore the fake agent link");
+
+    // Once the wait for the restarted agent expires, the held first prompt must be dropped too.
+    daemon.advance(crate::resume::RESUME_KEPT);
+    let dropped = until_some(
+        "the first prompt to be dropped when the restarted agent never came back",
+        || logged(&daemon, "pane.prompt.dropped").into_iter().next(),
+    );
+    assert_eq!(dropped["pane"], "p1");
+    assert_eq!(dropped["asker"], "first_prompt");
+
+    // A later agent started by hand in the same pane must not receive the dropped first prompt.
+    daemon.run_agent("p1");
+    daemon.type_into("p1", "sentinel");
+    until_heard(&daemon, "sentinel");
+    assert_eq!(heard(&daemon, "initial task"), 0);
+}

@@ -898,13 +898,6 @@ impl Carrying {
     }
 }
 
-/// Handles a `msg` request locally, leaving only its carried part for a worker so local
-/// operations keep the connection's request order. `hung_up` ends waits whose caller has gone.
-///
-/// A person's request this machine refuses because the human is homed elsewhere is carried
-/// there, when a link to it is up, and answered as that machine answers it (MIP-4, section 10).
-/// So is the human's own delete, pause or resume of a group kept on another machine, to that
-/// machine.
 /// Releases any held hook-read leases owned by a control connection that just closed.
 pub(crate) fn connection_closed(shared: &Shared, connection: u64) {
     let released = {
@@ -918,6 +911,13 @@ pub(crate) fn connection_closed(shared: &Shared, connection: u64) {
     }
 }
 
+/// Handles a `msg` request locally, leaving only its carried part for a worker so local
+/// operations keep the connection's request order. `hung_up` ends waits whose caller has gone.
+///
+/// A person's request this machine refuses because the human is homed elsewhere is carried
+/// there, when a link to it is up, and answered as that machine answers it (MIP-4, section 10).
+/// So is the human's own delete, pause or resume of a group kept on another machine, to that
+/// machine.
 pub(crate) fn handle(
     shared: &Arc<Shared>,
     request: proto::MsgRequest,
