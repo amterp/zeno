@@ -2,9 +2,16 @@ local watches = {}
 local conditions = {}
 local badges = {}
 local pane_watches = {}
+local poll_timers = {}
+local POLL_OUTPUT_BYTES = 4096
 
 local function refuse(reason)
   return { exit = 1, stderr = reason }
+end
+
+local function after_ms(delay_ms)
+  local now_ms = muster.now_ms()
+  return now_ms + math.min(delay_ms, math.maxinteger - now_ms)
 end
 
 local function pane_name(pane)
@@ -50,6 +57,22 @@ local function post(watch, body, operation)
     to = watch.wake, about = watch.wake,
     body = body, operation = operation, delivery = "now", no_reply = true, await = false,
   }
+end
+
+local function readable_output(text)
+  local parts, start = {}, 1
+  while start <= #text do
+    local _, invalid = utf8.len(text, start)
+    if not invalid then
+      parts[#parts + 1] = text:sub(start)
+      break
+    end
+    parts[#parts + 1] = text:sub(start, invalid - 1) .. string.format("\\x%02x", text:byte(invalid))
+    start = invalid + 1
+  end
+  return (table.concat(parts):gsub("[%z\1-\8\11\12\14-\31\127]", function(byte)
+    return string.format("\\x%02x", byte:byte())
+  end))
 end
 
 local function finish(watch, state, reason)
@@ -129,6 +152,7 @@ local function add(ctx)
     clear(watch)
     return refuse(failed)
   end
+  if not active(watch) then return watch.id .. " " .. watch.reason end
 
   local lifecycle = watch.owner and "stops when " .. watch.owner_name .. " closes for good"
     or "detached, runs until cancelled or its condition finishes"
@@ -196,6 +220,7 @@ local function pane_condition(ctx)
     if until_states then return nil, "--until requires --pane" end
     return
   end
+  if flags.cmd or flags.every or flags.match then return nil, "--pane cannot be combined with a command check" end
   if not until_states then return nil, "--pane requires --until <states>" end
   local wanted = {}
   for word in (until_states .. ","):gmatch("(.-),") do
@@ -256,6 +281,74 @@ muster.on({ "pane.changed", "pane.opened" }, { scope = "all" }, function(ev)
   for _, watch in pairs(pane_watches[ev.pane] or {}) do check_panes(watch) end
 end)
 
+local function poll_condition(ctx)
+  local flags = ctx.flags
+  if not flags.every then return end
+  if flags.every == 0 then return nil, "--every must be greater than zero" end
+  if not flags.cmd or flags.cmd == "" then return nil, "--every requires --cmd <shell-command>" end
+  return {
+    cmd = flags.cmd, cwd = ctx.cwd, match = flags.match, interval_ms = flags.every,
+    description = flags.cmd .. " every " .. flags.every .. "ms",
+  }
+end
+
+local function command_argv(watch)
+  return { "sh", "-c", watch.details.cmd }
+end
+
+local function command_options(watch)
+  local cwd = watch.details.cwd
+  return { cwd = cwd ~= "" and cwd or nil, match = watch.details.match }
+end
+
+local poll
+local function poll_result(watch, result, first)
+  if watches[watch.id] ~= watch or not active(watch) then return end
+  if result.reason and (first or result.reason ~= "exec_limit") then
+    local reason = "could not start " .. watch.details.cmd .. " (" .. (result.error or result.reason) .. ")"
+    if first then return reason end
+    finish(watch, "failed", "failed: " .. reason)
+    return
+  end
+  local matched = watch.details.match ~= nil and result.matched
+    or watch.details.match == nil and result.ok
+  if matched and not result.timed_out then
+    local why = result.exit_code and " (exit " .. result.exit_code .. ")" or ""
+    local output = result.stdout and readable_output(result.stdout) or ""
+    if result.stdout_truncated then output = output .. "\n[stdout clipped]" end
+    if output ~= "" then why = why .. "\n" .. output end
+    finish(watch, "done", "matched " .. watch.details.description .. why)
+    return
+  end
+  poll_timers[watch.id] = muster.at(after_ms(watch.details.interval_ms), function()
+    poll_timers[watch.id] = nil
+    poll(watch)
+  end)
+end
+
+poll = function(watch)
+  local opts = command_options(watch)
+  opts.max_output_bytes = POLL_OUTPUT_BYTES
+  opts.on_exit = function(result) poll_result(watch, result, false) end
+  local admitted = muster.exec(command_argv(watch), opts)
+  if not admitted.ok then poll_result(watch, admitted, false) end
+end
+
+conditions.every = {
+  parse = poll_condition,
+  start = function(watch)
+    local opts = command_options(watch)
+    opts.max_output_bytes = POLL_OUTPUT_BYTES
+    local result = muster.exec(command_argv(watch), opts)
+    return poll_result(watch, result, true)
+  end,
+  stop = function(watch)
+    local timer = poll_timers[watch.id]
+    if timer then timer:cancel() end
+    poll_timers[watch.id] = nil
+  end,
+}
+
 local pane_arg = { type = "pane", help = "Filter by the pane that owns the watch." }
 local add_flags = {
   detached = { type = "bool", help = "Keep the watch when the calling pane closes." },
@@ -264,6 +357,9 @@ local add_flags = {
   wake = { type = "pane", help = "Wake this pane when the watch has news." },
   pane = { type = "pane", repeatable = true, help = "Watch this pane. Repeat to require each pane to match." },
   ["until"] = { type = "string", help = "Comma-separated states accepted for each watched pane." },
+  cmd = { type = "string", help = "Shell command to monitor." },
+  every = { type = "duration", help = "Repeat a command check after this duration." },
+  match = { type = "string", help = "Match a stdout line with a Rust regex." },
 }
 
 muster.command("watch", {

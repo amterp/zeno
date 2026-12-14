@@ -43,6 +43,45 @@ fn done(ran: Ran) -> Outcome {
 }
 
 #[test]
+fn watch_polling_waits_for_each_check_and_fires_on_a_matching_nonzero_exit() {
+    use muster_lua::loader::{Layer, PluginSource};
+    use serde_json::{Value, json};
+
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../plugins/watch");
+    let source = PluginSource::from_dir(&path, Layer::Builtin).unwrap();
+    let mut harness = Harness::new(&source).unwrap();
+    let pane = harness.pane(&JsonMap::new()).unwrap();
+    harness.expect_exec(Duration::ZERO, ExecResult { exit_code: Some(127), ..Default::default() });
+    harness.expect_exec(
+        Duration::from_secs(3),
+        ExecResult { exit_code: Some(4), stdout: b"ready\n".to_vec(), ..Default::default() },
+    );
+    let argv = ["watch", "add", "--every", "2s", "--cmd", "check", "--match", "^ready$"]
+        .map(str::to_string);
+    let ran = harness.run_command(&argv, Some(&pane.id), Some("/checkout".into())).unwrap();
+    assert!(matches!(ran, Ran::Waits(_)));
+    let added = done(harness.resumed().unwrap());
+    assert_eq!(added.exit, 0, "{added:?}");
+    assert!(harness.intents().is_empty());
+
+    harness.advance(Duration::from_secs(4));
+    let requests = harness.exec_requests();
+    assert_eq!(requests.len(), 2, "a slow check must not overlap another");
+    assert_eq!(requests[1].1.cwd.as_deref(), Some("/checkout"));
+    assert_eq!(requests[1].1.argv, ["sh", "-c", "check"]);
+    assert!(harness.intents().is_empty());
+
+    harness.advance(Duration::from_secs(1));
+    let tells = harness.intents();
+    assert_eq!(tells.len(), 1);
+    assert_eq!(tells[0]["to"], json!([pane.id]));
+    let body = tells[0].get("body").and_then(Value::as_str).unwrap();
+    assert!(body.contains("(exit 4)\nready"), "{body:?}");
+    harness.advance(Duration::from_secs(10));
+    assert_eq!(harness.exec_requests().len(), 2);
+}
+
+#[test]
 fn exec_resumes_an_action_and_a_command_with_binary_output() {
     let mut harness = Harness::new(&plugin("subject", CALLS)).unwrap();
     let delay = Duration::from_millis(20);
