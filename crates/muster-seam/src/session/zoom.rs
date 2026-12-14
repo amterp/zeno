@@ -64,6 +64,41 @@ pub(super) fn split_tab(window: WindowId, daemon: &DaemonId, pane: &PaneId) -> O
     joins.then_some(tab)
 }
 
+pub(super) struct SwapFocus {
+    before: PaneKey,
+    after: PaneKey,
+}
+
+impl SwapFocus {
+    pub(super) fn before(view: &View, one: &PaneKey, other: &PaneKey) -> Option<Self> {
+        let keyboard = view.keyboard.as_ref()?;
+        let replacement = if keyboard == one {
+            other
+        } else if keyboard == other {
+            one
+        } else {
+            return None;
+        };
+        (view.zoomed_panes.contains(&keyboard.pane)
+            && !view.zoomed_panes.contains(&replacement.pane))
+        .then(|| Self { before: keyboard.clone(), after: replacement.clone() })
+    }
+
+    pub(super) fn apply(self, window: WindowId) {
+        let mut session = poison::lock(&SESSION, "session");
+        if session.keyboard_key(window).as_ref() != Some(&self.before)
+            || !session.view(window).recorded_zoom.contains(&self.after.pane)
+        {
+            return;
+        }
+        let focused = session.point_keyboard_at(window, &self.after.daemon, &self.after.pane);
+        drop(session);
+        if focused.is_ok() {
+            publish("zoom swap");
+        }
+    }
+}
+
 pub(crate) fn select(
     window: WindowId,
     key: &PaneKey,

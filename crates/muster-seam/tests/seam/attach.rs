@@ -593,6 +593,25 @@ fn a_foreground_split_joins_the_zoom_shown_by_the_window() {
 }
 
 #[test]
+fn swapping_a_covered_pane_into_the_focused_zoom_slot_keeps_it_visible() {
+    use muster::proto::ArrangePane;
+
+    let _turn = muster::testing::fresh_session();
+    let Open { daemon } = a_window_onto_two_shells();
+    attach(FIRST);
+    assert_ok(&answer(request::Payload::ZoomPane(ZoomPane::default())));
+    assert_ok(&answer(request::Payload::ArrangePane(ArrangePane {
+        pane_id: SECOND.into(),
+        onto_pane_id: FIRST.into(),
+        ..Default::default()
+    })));
+    let view = latest_view().unwrap();
+    assert_eq!(view.zoomed_pane_id, SECOND);
+    assert_eq!(view.keyboard_pane_id, SECOND);
+    assert_eq!(snapshot(&mut daemon.connect()).tabs[0].zoomed.as_deref(), Some(SECOND));
+}
+
+#[test]
 fn zoom_selection_owns_escape_and_the_zoom_action() {
     use muster::proto::{KeyDown, KeyEvent, RunAction, ZoomSelection};
 

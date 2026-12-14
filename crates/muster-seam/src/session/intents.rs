@@ -693,7 +693,7 @@ pub(crate) fn arrange_pane(
     onto: &PaneId,
     side: Option<Side>,
 ) -> Result<(), Refusal> {
-    let (from, near, to, cannot_place) = {
+    let (from, near, to, cannot_place, swap_focus) = {
         let session = poison::lock(&SESSION, "session");
         let backend = session.backends.get(daemon).ok_or_else(|| {
             Refusal::Declined(format!(
@@ -713,7 +713,16 @@ pub(crate) fn arrange_pane(
         let from = from.ok_or_else(|| gone(pane))?;
         let (near, to) = session.locate(onto).ok_or_else(|| gone(onto))?;
         let cannot_place = session.tree_cannot_place(window, &to, daemon);
-        (from, near, to, cannot_place)
+        let swap_focus = (from == to && side.is_none())
+            .then(|| {
+                super::zoom::SwapFocus::before(
+                    &session.view(window),
+                    &PaneKey::new(daemon, pane),
+                    &PaneKey::new(&near, onto),
+                )
+            })
+            .flatten();
+        (from, near, to, cannot_place, swap_focus)
     };
     let refused_by = |why: String| {
         Refusal::Declined(format!(
@@ -721,7 +730,22 @@ pub(crate) fn arrange_pane(
              move still works on each machine's own panes."
         ))
     };
-    if near != *daemon {
+    if near == *daemon {
+        let intent = match side {
+            None if from == to => {
+                BackendIntent::SwapPanes { pane: pane.clone(), with: onto.clone() }
+            }
+            _ => BackendIntent::MovePane {
+                pane: pane.clone(),
+                to: MoveDestination::Beside {
+                    tab: to,
+                    pane: onto.clone(),
+                    side: side.unwrap_or(Side::Right),
+                },
+            },
+        };
+        submit(window, daemon, &intent, Keyboard::Follows)?;
+    } else {
         let spot = spanning::Spot::Beside {
             pane: onto.clone(),
             side: side.unwrap_or(Side::Right),
@@ -745,26 +769,16 @@ pub(crate) fn arrange_pane(
                 join_zoom: false,
             },
         };
-        return rearrange(window, &to, &change)
-            .unwrap_or_else(|| {
-                Err(refused_by(cannot_place.unwrap_or_else(|| {
-                    format!("the tab {to} is not kept as one tree by its machines")
-                })))
-            })
-            .map(drop);
+        rearrange(window, &to, &change).unwrap_or_else(|| {
+            Err(refused_by(cannot_place.unwrap_or_else(|| {
+                format!("the tab {to} is not kept as one tree by its machines")
+            })))
+        })?;
     }
-    let intent = match side {
-        None if from == to => BackendIntent::SwapPanes { pane: pane.clone(), with: onto.clone() },
-        _ => BackendIntent::MovePane {
-            pane: pane.clone(),
-            to: MoveDestination::Beside {
-                tab: to,
-                pane: onto.clone(),
-                side: side.unwrap_or(Side::Right),
-            },
-        },
-    };
-    submit(window, daemon, &intent, Keyboard::Follows).map(drop)
+    if let Some(swap_focus) = swap_focus {
+        swap_focus.apply(window);
+    }
+    Ok(())
 }
 
 /// Closes a tab and everything in it.
