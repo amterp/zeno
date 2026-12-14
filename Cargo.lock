@@ -924,6 +924,7 @@ dependencies = [
  "muster-verbs",
  "prost",
  "prost-reflect",
+ "regex",
  "serde",
  "serde_json",
  "toml",

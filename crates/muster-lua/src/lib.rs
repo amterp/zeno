@@ -21,6 +21,7 @@ mod records;
 pub mod reference;
 pub mod runtime;
 mod sandbox;
+pub mod spawn_output;
 pub mod store;
 pub mod testing;
 mod watch;

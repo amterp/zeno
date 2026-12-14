@@ -9,13 +9,16 @@ use muster_verbs::asked::{self, Bindings, Change, Effect, Standing};
 use muster_verbs::{Ending, Reason, Rules, UseId, lines};
 
 use super::FixtureWorld;
-use super::io::{Execs, Files};
+use super::io::{Execs, Files, Processes, SpawnFixtureEvent};
 use crate::host::{
     Bound, Called, Clock, Decoration, FakeClock, Holding, Host, Intent, Json, JsonMap, Observation,
     PanePlacement, PluginId, PluginIdentity, Publication, RecordPane, Refused, World, caps,
     intent_ended,
 };
-use crate::host::{Exec, ExecId, ExecResult, FileStat, IoFailure, WriteFile};
+use crate::host::{
+    Exec, ExecId, ExecResult, FileStat, IoFailure, PidInfo, PidWatch, ProcessEvent, ProcessId,
+    Spawn, WriteFile,
+};
 use crate::plugin::expect_to_json;
 
 type LinkedSettings = BTreeMap<String, JsonMap>;
@@ -305,6 +308,7 @@ pub struct RecordingHost {
     recorded: Arc<Mutex<Recorded>>,
     clock: Arc<FakeClock>,
     execs: Arc<Mutex<Execs>>,
+    processes: Arc<Mutex<Processes>>,
     files: Arc<Mutex<Files>>,
 }
 
@@ -344,6 +348,37 @@ impl RecordingHost {
         poison::lock(&self.execs, "plugin.test.exec").take(self.clock.monotonic())
     }
 
+    pub fn expect_spawn(&self, events: Vec<(Duration, SpawnFixtureEvent)>) {
+        poison::lock(&self.processes, "plugin.test.processes").spawn_fixtures.push_back(events);
+    }
+
+    pub fn spawn_requests(&self) -> Vec<(ProcessId, Spawn)> {
+        poison::lock(&self.processes, "plugin.test.processes").spawn_requests.clone()
+    }
+
+    pub fn spawn_stops(&self) -> Vec<(ProcessId, &'static str)> {
+        poison::lock(&self.processes, "plugin.test.processes").spawn_stops.clone()
+    }
+
+    pub fn set_max_spawns(&self, max_spawns: u32) {
+        poison::lock(&self.processes, "plugin.test.processes").max_spawns = max_spawns;
+    }
+
+    pub fn fixture_pid(&self, pid: i32, start_time_ns: u64, exit_after: Option<Duration>) {
+        let exit = exit_after.map(|after| self.clock.monotonic().saturating_add(after));
+        poison::lock(&self.processes, "plugin.test.processes")
+            .pids
+            .insert(pid, (start_time_ns, exit));
+    }
+
+    pub fn next_process(&self) -> Option<Duration> {
+        poison::lock(&self.processes, "plugin.test.processes").next(self.clock.monotonic())
+    }
+
+    pub fn take_process(&self) -> Option<ProcessEvent> {
+        poison::lock(&self.processes, "plugin.test.processes").take(self.clock.monotonic())
+    }
+
     pub fn recorded(&self) -> MutexGuard<'_, Recorded> {
         poison::lock(&self.recorded, "plugin.test.host")
     }
@@ -356,6 +391,36 @@ impl Host for RecordingHost {
 
     fn cancel_exec(&self, id: ExecId) {
         poison::lock(&self.execs, "plugin.test.exec").waiting.retain(|(job, _, _)| *job != id);
+    }
+
+    fn spawn(
+        &self,
+        plugin: &PluginIdentity,
+        id: ProcessId,
+        request: Spawn,
+    ) -> Result<(), IoFailure> {
+        poison::lock(&self.processes, "plugin.test.processes").spawn(
+            plugin,
+            id,
+            request,
+            self.clock.monotonic(),
+        )
+    }
+
+    fn stop_spawn(&self, id: ProcessId, reason: &'static str) {
+        poison::lock(&self.processes, "plugin.test.processes").stop_spawn(id, reason);
+    }
+
+    fn watch_pid(&self, id: ProcessId, request: PidWatch) -> Result<PidInfo, IoFailure> {
+        Ok(poison::lock(&self.processes, "plugin.test.processes").watch_pid(
+            id,
+            request,
+            self.clock.monotonic(),
+        ))
+    }
+
+    fn stop_watching_pid(&self, id: ProcessId) {
+        poison::lock(&self.processes, "plugin.test.processes").stop_watching_pid(id);
     }
 
     fn read_file(&self, path: &str, max_bytes: usize) -> Result<Vec<u8>, IoFailure> {

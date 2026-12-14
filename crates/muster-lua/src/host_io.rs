@@ -13,6 +13,126 @@ pub const MAX_EXEC_OUTPUT_BYTES: usize = 4 * 1024 * 1024;
 pub const MAX_FILE_BYTES: usize = 4 * 1024 * 1024;
 
 pub type ExecId = u64;
+pub type ProcessId = u64;
+
+pub const DEFAULT_MAX_SPAWNS: u32 = 32;
+pub const DEFAULT_SPAWN_COALESCE: Duration = Duration::from_millis(500);
+pub const MAX_SPAWN_COALESCE: Duration = Duration::from_secs(10);
+pub const DEFAULT_SPAWN_BATCH_BYTES: usize = 4096;
+pub const MAX_SPAWN_BATCH_BYTES: usize = 65_536;
+pub const DEFAULT_SPAWN_LINE_BYTES: usize = 16_384;
+pub const MAX_SPAWN_LINE_BYTES: usize = 65_536;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SpawnStreams {
+    #[default]
+    Stdout,
+    Stderr,
+    Both,
+}
+
+impl SpawnStreams {
+    pub fn includes(self, stream: OutputStream) -> bool {
+        matches!(
+            (self, stream),
+            (Self::Both, _)
+                | (Self::Stdout, OutputStream::Stdout)
+                | (Self::Stderr, OutputStream::Stderr)
+        )
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OutputStream {
+    Stdout,
+    Stderr,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Spawn {
+    pub argv: Vec<String>,
+    pub cwd: Option<String>,
+    pub env: BTreeMap<String, String>,
+    pub streams: SpawnStreams,
+    pub pattern: Option<String>,
+    pub coalesce: Duration,
+    pub max_batch_bytes: usize,
+    pub max_line_bytes: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SpawnBatch {
+    pub lines: Vec<Vec<u8>>,
+    /// Neither stream alone accounts for a mixed batch.
+    pub stream: Option<OutputStream>,
+    pub dropped: u64,
+    pub truncated: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SpawnExit {
+    pub exit_code: Option<i32>,
+    pub signal: Option<i32>,
+    pub reason: Option<&'static str>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PidWatch {
+    pub pid: i32,
+    pub expected_start_time_ns: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PidInfo {
+    pub pid: i32,
+    pub start_time_ns: Option<u64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PidExit {
+    pub pid: i32,
+    pub already_gone: bool,
+    pub reason: Option<&'static str>,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum ProcessEvent {
+    Lines(ProcessId, Vec<SpawnBatch>),
+    SpawnExited(ProcessId, SpawnExit),
+    PidExited(ProcessId, PidExit),
+}
+
+impl ProcessEvent {
+    pub fn id(&self) -> ProcessId {
+        match self {
+            Self::Lines(id, _) | Self::SpawnExited(id, _) | Self::PidExited(id, _) => *id,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WatchingPid {
+    pub info: PidInfo,
+    pub immediate_exit: Option<PidExit>,
+}
+
+impl WatchingPid {
+    pub fn observed(watch: PidWatch, start_time_ns: Option<u64>) -> Self {
+        let reason = match (start_time_ns, watch.expected_start_time_ns) {
+            (None, _) => Some("gone"),
+            (Some(start), Some(expected)) if start != expected => Some("pid_reused"),
+            _ => None,
+        };
+        Self {
+            info: PidInfo { pid: watch.pid, start_time_ns },
+            immediate_exit: reason.map(|reason| PidExit {
+                pid: watch.pid,
+                already_gone: true,
+                reason: Some(reason),
+            }),
+        }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Exec {

@@ -16,6 +16,7 @@ use mlua::chunk::ChunkMode;
 pub use fixtures::{FixtureGroup, FixturePane, FixtureWorld, GroupHome, Member};
 pub use harness::Harness;
 pub use host::{Drawn, Record, Recorded, RecordingHost, Submission};
+pub use io::SpawnFixtureEvent;
 
 use crate::host::Json;
 use crate::loader::PluginSource;

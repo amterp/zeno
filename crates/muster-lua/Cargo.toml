@@ -14,6 +14,7 @@ muster-msg.workspace = true
 muster-verbs.workspace = true
 prost.workspace = true
 prost-reflect.workspace = true
+regex.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true

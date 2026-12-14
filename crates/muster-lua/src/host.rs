@@ -83,6 +83,23 @@ pub trait Host: Send {
 
     fn cancel_exec(&self, _id: ExecId) {}
 
+    fn spawn(
+        &self,
+        _plugin: &PluginIdentity,
+        _id: ProcessId,
+        _request: Spawn,
+    ) -> Result<(), IoFailure> {
+        Err(IoFailure::new("spawn_unavailable"))
+    }
+
+    fn stop_spawn(&self, _id: ProcessId, _reason: &'static str) {}
+
+    fn watch_pid(&self, _id: ProcessId, _request: PidWatch) -> Result<PidInfo, IoFailure> {
+        Err(IoFailure::new("watch_unavailable"))
+    }
+
+    fn stop_watching_pid(&self, _id: ProcessId) {}
+
     fn read_file(&self, _path: &str, _max_bytes: usize) -> Result<Vec<u8>, IoFailure> {
         Err(IoFailure::new("fs_unavailable"))
     }
