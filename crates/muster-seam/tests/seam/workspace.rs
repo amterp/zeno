@@ -476,6 +476,14 @@ fn a_daemon_that_dies_and_comes_back_is_told_what_happened_meanwhile() {
         });
         quiet(&mut control);
     }
+    // Only what the daemon wrote down comes back, and a tab that does not leaves the window.
+    let state = daemon.root().join("daemon.state.json");
+    let saved = || std::fs::read_to_string(&state).unwrap_or_default();
+    until(
+        "the daemon to write both tabs down",
+        || [&first, &made].iter().all(|tab| saved().contains(tab.as_str())),
+        saved,
+    );
 
     daemon.kill();
     focus_tab("window-1", &first);
