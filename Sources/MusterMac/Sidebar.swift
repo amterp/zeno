@@ -1346,9 +1346,7 @@ public enum SidebarModel {
       }
       let tabID = rows[index].tab
       var end = index + 1
-      while end < rows.count, rows[end].isPane, !rows[end].hidden, !rows[end].quickTerminal,
-        rows[end].tab == tabID
-      {
+      while end < rows.count, !rows[end].isTab, rows[end].tabBlock != nil {
         end += 1
       }
       blocks.append((tab: tabID, range: index..<end))

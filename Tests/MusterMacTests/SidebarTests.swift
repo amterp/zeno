@@ -2872,6 +2872,30 @@ struct SidebarTests {
         == SidebarModel.TabDrop(dropRow: 1, dropOperation: .above, placement: .before("t2")))
   }
 
+  @Test("tab drop includes open helper rows in their parent tab's block")
+  func tabDropSpansOpenHelpers() {
+    let parent = pane("local", "p2", place: 2)
+    let helper = Roster.Pane(
+      key: PaneKey(daemon: "local", pane: "h1"), label: "helper", onScreen: false,
+      parent: "p2", under: "p2")
+    let trailing = pane("local", "p3", place: 3)
+    let r = Roster(
+      tabs: [
+        tab("local", "t1", place: 1, panes: [pane("local", "p1")]),
+        tab("local", "t2", place: 2, panes: [parent, trailing]),
+      ],
+      hidden: [tab("local", "ht", place: 0, onScreen: false, panes: [helper])])
+    let rows = SidebarModel.rows(roster: r, agents: [:], helpersOpen: [parent.key])
+    // t1=[0,1], t2=[2(caption), 3(parent), 4(helper), 5(trailing)].
+    #expect(rows.count == 6)
+    #expect(
+      SidebarModel.tabDrop(tab: "t1", in: rows, proposedRow: 6, operation: .above)
+        == SidebarModel.TabDrop(dropRow: 6, dropOperation: .above, placement: .after("t2")))
+    #expect(
+      SidebarModel.tabDrop(tab: "t1", in: rows, proposedRow: 4, operation: .on)
+        == SidebarModel.TabDrop(dropRow: 6, dropOperation: .above, placement: .after("t2")))
+  }
+
   @Test(
     "spanning and standalone helper tabs can be picked up; hidden, machine and quick terminal rows cannot"
   )

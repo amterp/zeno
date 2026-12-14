@@ -153,6 +153,7 @@ pub(super) struct Sync {
     /// What was last done about each floating pane whose two daemons disagreed
     /// ([`window_floats::settle`]).
     floats_asked: BTreeMap<PaneKey, muster_core::window_float::Verdict>,
+    refusal_notified: BTreeSet<WindowName>,
     queue: Arc<Queue>,
 }
 
@@ -219,7 +220,7 @@ impl Drop for Sync {
 /// One request owed to the daemon.
 #[derive(Debug, Clone, PartialEq)]
 enum Owed {
-    Change(WorkspaceChange),
+    Change { change: WorkspaceChange, notify_refusal: bool },
     Focus(WindowName),
     Displays(Vec<Display>),
     Shared(WorkspaceShared),
@@ -233,29 +234,31 @@ impl Owed {
             (Owed::Focus(_), Owed::Focus(_))
             | (Owed::Displays(_), Owed::Displays(_))
             | (Owed::Shared(_), Owed::Shared(_)) => true,
-            (Owed::Change(new), Owed::Change(old)) => match (new, old) {
-                (
-                    SetFloat { pane: new, change: FloatChange::Bounds(_) },
-                    SetFloat { pane: old, change: FloatChange::Bounds(_) },
-                )
-                | (
-                    SetFloat { pane: new, change: FloatChange::Minimized(_) },
-                    SetFloat { pane: old, change: FloatChange::Minimized(_) },
-                ) => new == old,
-                (ShowTab { window: new, .. }, ShowTab { window: old, .. })
-                | (SetFrame { window: new, .. }, SetFrame { window: old, .. })
-                | (SetPresentation { window: new, .. }, SetPresentation { window: old, .. })
-                | (SetOpen { window: new, .. }, SetOpen { window: old, .. }) => new == old,
-                (PutTab(new), PutTab(old)) => new.id == old.id,
-                _ => false,
-            },
+            (Owed::Change { change: new, .. }, Owed::Change { change: old, .. }) => {
+                match (new, old) {
+                    (
+                        SetFloat { pane: new, change: FloatChange::Bounds(_) },
+                        SetFloat { pane: old, change: FloatChange::Bounds(_) },
+                    )
+                    | (
+                        SetFloat { pane: new, change: FloatChange::Minimized(_) },
+                        SetFloat { pane: old, change: FloatChange::Minimized(_) },
+                    ) => new == old,
+                    (ShowTab { window: new, .. }, ShowTab { window: old, .. })
+                    | (SetFrame { window: new, .. }, SetFrame { window: old, .. })
+                    | (SetPresentation { window: new, .. }, SetPresentation { window: old, .. })
+                    | (SetOpen { window: new, .. }, SetOpen { window: old, .. }) => new == old,
+                    (PutTab(new), PutTab(old)) => new.id == old.id,
+                    _ => false,
+                }
+            }
             _ => false,
         }
     }
 
     fn ask(&self) -> daemon_proto::workspace_request::Ask {
         match self {
-            Owed::Change(change) => wire::ask(change),
+            Owed::Change { change, .. } => wire::ask(change),
             Owed::Focus(window) => wire::focus_window(window),
             Owed::Displays(displays) => wire::report_displays(displays),
             Owed::Shared(shared) => wire::put_shared(shared),
@@ -264,19 +267,21 @@ impl Owed {
 
     fn kind(&self) -> &'static str {
         match self {
-            Owed::Change(WorkspaceChange::AddWindow(_)) => "add_window",
-            Owed::Change(WorkspaceChange::ForgetWindow(_)) => "forget_window",
-            Owed::Change(WorkspaceChange::DropTabs(_)) => "drop_tabs",
-            Owed::Change(WorkspaceChange::ClaimTabs { .. }) => "claim_tabs",
-            Owed::Change(WorkspaceChange::MoveTab { .. }) => "move_tab",
-            Owed::Change(WorkspaceChange::PutTab(_)) => "put_tab",
-            Owed::Change(WorkspaceChange::ShowTab { .. }) => "show_tab",
-            Owed::Change(WorkspaceChange::SetFrame { .. }) => "set_frame",
-            Owed::Change(WorkspaceChange::SetPresentation { .. }) => "set_presentation",
-            Owed::Change(WorkspaceChange::SetOpen { .. }) => "set_open",
-            Owed::Change(WorkspaceChange::PutFloat { .. }) => "put_float",
-            Owed::Change(WorkspaceChange::SetFloat { .. }) => "set_float",
-            Owed::Change(WorkspaceChange::DropFloat { .. }) => "drop_float",
+            Owed::Change { change: WorkspaceChange::AddWindow(_), .. } => "add_window",
+            Owed::Change { change: WorkspaceChange::ForgetWindow(_), .. } => "forget_window",
+            Owed::Change { change: WorkspaceChange::DropTabs(_), .. } => "drop_tabs",
+            Owed::Change { change: WorkspaceChange::ClaimTabs { .. }, .. } => "claim_tabs",
+            Owed::Change { change: WorkspaceChange::MoveTab { .. }, .. } => "move_tab",
+            Owed::Change { change: WorkspaceChange::PutTab(_), .. } => "put_tab",
+            Owed::Change { change: WorkspaceChange::ShowTab { .. }, .. } => "show_tab",
+            Owed::Change { change: WorkspaceChange::SetFrame { .. }, .. } => "set_frame",
+            Owed::Change { change: WorkspaceChange::SetPresentation { .. }, .. } => {
+                "set_presentation"
+            }
+            Owed::Change { change: WorkspaceChange::SetOpen { .. }, .. } => "set_open",
+            Owed::Change { change: WorkspaceChange::PutFloat { .. }, .. } => "put_float",
+            Owed::Change { change: WorkspaceChange::SetFloat { .. }, .. } => "set_float",
+            Owed::Change { change: WorkspaceChange::DropFloat { .. }, .. } => "drop_float",
             Owed::Focus(_) => "focus_window",
             Owed::Displays(_) => "report_displays",
             Owed::Shared(_) => "put_shared",
@@ -339,7 +344,7 @@ impl Queue {
     /// Owes the daemon a request, in place of any of the same kind about the same thing that
     /// has not been sent.
     fn owe(self: &Arc<Self>, owed: Owed) {
-        let due = matches!(owed, Owed::Change(WorkspaceChange::SetFrame { .. }))
+        let due = matches!(owed, Owed::Change { change: WorkspaceChange::SetFrame { .. }, .. })
             .then(|| Instant::now() + frame_settles_after());
         {
             let mut state = self.lock();
@@ -539,7 +544,12 @@ fn send(queue: &Arc<Queue>, owed: &Owed) -> Sent {
                             between this window and the daemon, and the daemon's log has its side",
             },
         );
-        if let Owed::Change(WorkspaceChange::MoveTab { window, .. }) = owed {
+        if let Owed::Change {
+            change: WorkspaceChange::MoveTab { window, .. },
+            notify_refusal: true,
+        } = owed
+            && session.workspace.refusal_notified.insert(window.clone())
+        {
             refused_event = Some(
                 Event::new(event::Payload::WorkspaceChangeRefused(WorkspaceChangeRefused {
                     request: owed.kind().to_string(),
@@ -779,7 +789,7 @@ fn owe_differences(session: &mut Session, settling: bool) {
         sync.unsettled.clone_from(&steps);
     }
     for step in steps {
-        sync.queue.owe(Owed::Change(step));
+        sync.queue.owe(Owed::Change { change: step, notify_refusal: !settling });
     }
     sync.mirrored = to;
 
@@ -929,6 +939,7 @@ fn settle(queue: &Arc<Queue>) {
             return;
         }
         let (changed, events) = arrange(&mut session);
+        session.workspace.refusal_notified.clear();
         take_account(&mut session);
         owe_differences(&mut session, true);
         let asks = window_floats::settle(&mut session);
@@ -1342,19 +1353,25 @@ mod tests {
     use super::*;
 
     fn show(window: &str, tab: &str) -> Owed {
-        Owed::Change(WorkspaceChange::ShowTab {
-            window: WindowName::new(window),
-            tab: TabId::new(tab),
-        })
+        Owed::Change {
+            change: WorkspaceChange::ShowTab {
+                window: WindowName::new(window),
+                tab: TabId::new(tab),
+            },
+            notify_refusal: true,
+        }
     }
 
     fn frame(window: &str, x: f64) -> Owed {
-        Owed::Change(WorkspaceChange::SetFrame {
-            window: WindowName::new(window),
-            frame: Some(Frame { x, y: 0.0, width: 800.0, height: 600.0 }),
-            full_screen: false,
-            display_id: None,
-        })
+        Owed::Change {
+            change: WorkspaceChange::SetFrame {
+                window: WindowName::new(window),
+                frame: Some(Frame { x, y: 0.0, width: 800.0, height: 600.0 }),
+                full_screen: false,
+                display_id: None,
+            },
+            notify_refusal: true,
+        }
     }
 
     /// A queue no worker drains, so what is owed can be read back.

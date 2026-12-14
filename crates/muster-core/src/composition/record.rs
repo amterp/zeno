@@ -233,6 +233,12 @@ impl MusterTab {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum TabPlacement {
+    Before(TabId),
+    After(TabId),
+}
+
 /// Which daemons are attached, which tabs this window holds, and which of them is on screen.
 ///
 /// **A window holds an ordered list of Muster tabs and shows one of them** (MIP-2). Only its own:
@@ -241,12 +247,6 @@ impl MusterTab {
 /// where every other tab strip puts one, unless it was held with a place beside another tab
 /// ([`Composition::hold_after`]). `cmd+1` to `cmd+9` and `next_tab` walk that list, and a tab on the
 /// list that no daemon still holds is not on it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-enum TabPlacement {
-    Before(TabId),
-    After(TabId),
-}
-
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Composition {
     pub zoom_selection: crate::zoom::ZoomSelection,

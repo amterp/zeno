@@ -1478,17 +1478,6 @@ pub(crate) fn move_pane_to_tab(
     submit(window, daemon, &intent, Keyboard::StaysPut).map(drop)
 }
 
-/// Hands a tab to a window: this one when `to` is empty, or another by pid or by name.
-///
-/// A write to the record every window shares, so any window can make it and none has to be
-/// asked. The window that had the tab hears the record move and lets it go; the one that has it
-/// now hears the same and lists it. This one acts at once on its own half, because it may be
-/// either of them.
-///
-/// Brought here by naming no window, the tab comes on screen, because whoever asked is looking at
-/// this window. Moved to a window by name - this one included - it joins the end of that window's
-/// list without coming on screen: a CLI outside every pane sends it to whichever window answers
-/// first, so what it does cannot depend on which window that was.
 fn anchor_held_by(
     session: &super::Session,
     to: &muster_core::composition::WindowName,
@@ -1503,6 +1492,16 @@ fn anchor_held_by(
     }
 }
 
+/// Hands a tab to a window: this one when `to` is empty, or another by pid or by name.
+///
+/// A write to the record every window shares, so any window can make it and none has to be
+/// asked. The window that had the tab hears the record move and lets it go; the one that has it
+/// now hears the same and lists it. This one acts at once on its own half, because it may be
+/// either of them.
+///
+/// Brought here by naming no window and neither anchor, the tab comes on screen, because whoever
+/// asked is looking at this window. Moved to a window by name - this one included - or reordered
+/// within its own window with an anchor, it leaves whichever tab is on screen alone.
 pub(crate) fn move_tab(
     window: WindowId,
     tab: Option<TabId>,
@@ -1584,11 +1583,14 @@ pub(crate) fn move_tab(
                 "after" => after.map_or_else(String::new, ToString::to_string),
             },
         );
+        let placed = before.is_some() || after.is_some();
         // Every window here acts on its own half at once, since either end may be one of them.
         for held in session.windows.values_mut() {
             if held.name == to && !held.is_closed() {
                 if held.composition.tab(&tab).is_some() {
-                    held.composition.reorder_tab(&tab, before, after);
+                    if placed {
+                        held.composition.reorder_tab(&tab, before, after);
+                    }
                 } else if let Some(before) = before {
                     held.composition.hold_before(tab.clone(), before.clone());
                 } else if let Some(after) = after {
@@ -1603,7 +1605,7 @@ pub(crate) fn move_tab(
         (tab, within)
     };
     reconcile_every_daemon();
-    if bring_here && !within {
+    if bring_here && (!within || (before.is_none() && after.is_none())) {
         return focus_tab(window, &tab).map_err(Refusal::Declined);
     }
     publish("move_tab");

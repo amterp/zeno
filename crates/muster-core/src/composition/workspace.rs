@@ -485,13 +485,17 @@ fn place_tabs(
         steps.push(WorkspaceChange::ClaimTabs { window: to.name.clone(), tabs: claimed.clone() });
     }
 
+    // Keep the longest subsequence already in relative order so a single drag (up or down) emits
+    // one MoveTab naming the dragged tab rather than moving every tab it passed.
+    let kept = longest_in_order(&order, &to.tabs);
+
     // From the last tab back, so that the tab each one goes before is already in its place.
     for (index, tab) in to.tabs.iter().enumerate().rev() {
-        let next = to.tabs.get(index + 1).map(|tab| &tab.id);
-        let at = order.iter().position(|held| *held == &tab.id);
-        if at.is_some_and(|at| order.get(at + 1).copied() == next) {
+        if kept.contains(&tab.id) {
             continue;
         }
+        let next = to.tabs.get(index + 1).map(|tab| &tab.id);
+        let at = order.iter().position(|held| *held == &tab.id);
         if let Some(at) = at {
             order.remove(at);
         }
@@ -504,6 +508,39 @@ fn place_tabs(
         });
     }
     steps
+}
+
+/// Tabs in `target` that already appear in `order` in strictly increasing order, choosing a
+/// longest such subsequence.
+fn longest_in_order(order: &[&TabId], target: &[SavedTab]) -> BTreeSet<TabId> {
+    let items: Vec<(usize, &TabId)> = target
+        .iter()
+        .filter_map(|tab| order.iter().position(|held| *held == &tab.id).map(|pos| (pos, &tab.id)))
+        .collect();
+    if items.is_empty() {
+        return BTreeSet::new();
+    }
+    let mut len = vec![1usize; items.len()];
+    let mut prev = vec![None; items.len()];
+    let mut best = 0usize;
+    for i in 0..items.len() {
+        for j in 0..i {
+            if items[j].0 < items[i].0 && len[j] + 1 > len[i] {
+                len[i] = len[j] + 1;
+                prev[i] = Some(j);
+            }
+        }
+        if len[i] > len[best] {
+            best = i;
+        }
+    }
+    let mut kept = BTreeSet::new();
+    let mut cursor = Some(best);
+    while let Some(index) = cursor {
+        kept.insert(items[index].1.clone());
+        cursor = prev[index];
+    }
+    kept
 }
 
 fn chrome(before: &WorkspaceWindow, to: &WorkspaceWindow, steps: &mut Vec<WorkspaceChange>) {
@@ -693,6 +730,32 @@ mod tests {
 
             assert!(steps.iter().all(|step| matches!(step, WorkspaceChange::MoveTab { .. })));
         }
+    }
+
+    #[test]
+    fn a_single_tab_drag_up_or_down_is_one_move() {
+        let from = [window("window-1", &["a", "b", "c", "d", "e"])];
+        let mut dragged_up = [window("window-1", &["e", "a", "b", "c", "d"])];
+        dragged_up[0].showing = Some(TabId::new("a"));
+        assert_eq!(
+            arrives(&from, &dragged_up),
+            [WorkspaceChange::MoveTab {
+                tab: TabId::new("e"),
+                window: WindowName::new("window-1"),
+                before: Some(TabId::new("a")),
+            }]
+        );
+
+        let mut dragged_down = [window("window-1", &["a", "c", "d", "b", "e"])];
+        dragged_down[0].showing = Some(TabId::new("a"));
+        assert_eq!(
+            arrives(&from, &dragged_down),
+            [WorkspaceChange::MoveTab {
+                tab: TabId::new("b"),
+                window: WindowName::new("window-1"),
+                before: Some(TabId::new("e")),
+            }]
+        );
     }
 
     #[test]

@@ -1515,26 +1515,26 @@ fn a_tab_reorder_refusal_restores_the_order_and_emits_a_refusal_event() {
     ));
     assert!(matches!(missing.payload, Some(response::Payload::Failure(_))), "{missing:?}");
 
-    // Asynchronous daemon refusal: optimistic reorder moves `first` after `second` (which queues
-    // `MoveTab { tab: first, window_id: "window-1", before: Some(third) }`), then `third` moves to
-    // `window-2` on the daemon before the held request arrives, so the daemon refuses it with
-    // BeforeNotInWindow and window-1 puts `first` back before `second`.
+    // Asynchronous daemon refusal: drag the last tab `third` to the top (`before: first`), which
+    // queues one `MoveTab { tab: third, window_id: "window-1", before: Some(first) }`. Move `first`
+    // to `window-2` on the daemon before the held request arrives, so the daemon refuses it with
+    // BeforeNotInWindow, emits one refusal event, and restores `third` after `second`.
     assert_ok(&answer(&in_window(
         "window-1",
         request::Payload::MoveTab(MoveTab {
-            tab_id: first.clone(),
+            tab_id: third.clone(),
             window: String::new(),
-            before: String::new(),
-            after: second.clone(),
+            before: first.clone(),
+            after: String::new(),
         }),
     )));
-    assert_eq!(listed("window-1"), [second.clone(), first.clone(), third.clone()]);
+    assert_eq!(listed("window-1"), [third.clone(), first.clone(), second.clone()]);
     until("the relay to hold the MoveTab request", || gate.held() > 0, String::new);
 
     change(
         &mut control,
         Ask::MoveTab(ask::MoveTab {
-            tab: third.clone(),
+            tab: first.clone(),
             window_id: "window-2".into(),
             before: None,
         }),
@@ -1544,21 +1544,57 @@ fn a_tab_reorder_refusal_restores_the_order_and_emits_a_refusal_event() {
     until(
         "the shell to receive WorkspaceChangeRefused for window-1",
         || {
-            let events = EVENTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-            events.iter().any(|event| {
-                event.window == "window-1"
-                    && matches!(
-                        &event.payload,
-                        Some(event::Payload::WorkspaceChangeRefused(refused))
-                            if refused.request == "move_tab" && !refused.reason.is_empty()
-                    )
-            })
+            window_events("window-1", |event| {
+                matches!(
+                    event,
+                    event::Payload::WorkspaceChangeRefused(refused)
+                        if refused.request == "move_tab" && !refused.reason.is_empty()
+                )
+            }) == 1
         },
         String::new,
     );
     until(
-        "window-1 to put first back before second",
-        || listed("window-1") == [first.clone(), second.clone()],
+        "window-1 to restore second before third",
+        || listed("window-1") == [second.clone(), third.clone()],
         String::new,
     );
+    assert_eq!(
+        window_events("window-1", |event| {
+            matches!(event, event::Payload::WorkspaceChangeRefused(_))
+        }),
+        1
+    );
+}
+
+#[test]
+fn an_unanchored_move_tab_to_this_window_keeps_order_and_focuses_the_tab() {
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let (first, _other) = two_windows(&daemon, &daemon.muster_config());
+    let mut control = daemon.connect();
+
+    assert_ok(&answer(&in_window("window-1", request::Payload::CreateTab(CreateTab::default()))));
+    until("window-1 to list two tabs", || listed("window-1").len() == 2, String::new);
+    let second = listed("window-1").into_iter().find(|tab| tab != &first).expect("second tab");
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::FocusTab(FocusTab { tab_id: second.clone(), ..FocusTab::default() }),
+    )));
+    until_workspace(&mut control, "window-1 settled showing second", |workspace| {
+        tabs_of(workspace, "window-1") == [first.clone(), second.clone()]
+    });
+    assert_eq!(showing_in("window-1").as_deref(), Some(second.as_str()));
+
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::MoveTab(MoveTab {
+            tab_id: first.clone(),
+            window: String::new(),
+            before: String::new(),
+            after: String::new(),
+        }),
+    )));
+    assert_eq!(listed("window-1"), [first.clone(), second.clone()]);
+    assert_eq!(showing_in("window-1").as_deref(), Some(first.as_str()));
 }
