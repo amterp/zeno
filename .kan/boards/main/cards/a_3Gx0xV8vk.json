@@ -2,17 +2,19 @@
   "_v": 4,
   "alias": "muster-pane-show",
   "alias_explicit": false,
-  "column": "backlog-lo",
+  "column": "review",
   "created_at_millis": 1797214449265,
   "creator": "Alexander Terp",
   "description": "The CLI's muster pane show restores the label of a helpers' tab; the Lua verb from M1.1 (a_3GnaTRl4l) does not. Defect in landed work.",
   "id": "a_3Gx0xV8vk",
-  "position": "b6L",
+  "position": "YzI",
   "provenance": "agent-approved",
   "title": "muster.pane.show from Lua does not restore a helpers' tab label",
   "type": "bug",
-  "updated_at_millis": 1797214449265,
+  "updated_at_millis": 1797275901741,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797214449265}
+    {"field":"column","value":"backlog-lo","at":1797214449265},
+    {"field":"column","value":"in-progress","at":1797273640661},
+    {"field":"column","value":"review","at":1797275901741}
   ]
 }

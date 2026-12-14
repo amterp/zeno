@@ -2,17 +2,27 @@
   "_v": 4,
   "alias": "a-typed-compact-in",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3HLZfA5Dn",
+      "body": "2026-12-14: not reproduced on Claude Code 2.1.346 with Haiku 5.5 and Muster 0.33.1-dev, in a hidden pane whose status line repainted a clock every second. A typed /compact, one queued behind a reply, one on an empty conversation and one canceled after PreCompact all left the pane settled. PreCompact and PostCompact carried trigger=manual, SessionStart source=compact, all on one session id. The turn before each had run Stop, so no working report was left standing, which the stuck case would need. No code changed. Keep open for a sighting; save the pane's capture and the daemon's log around it.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797272981882
+    }
+  ],
   "created_at_millis": 1797270327294,
   "creator": "Alexander Terp",
   "description": "Claude Code runs PreCompact, SessionStart and PostCompact for a /compact the person types, and no Stop. The shipped PreCompact wiring covers automatic compactions only, and PostCompact reports context, so a working report from before can stay live while the status line repaints. Codex had the same gap; its adapter now reports both ends of a manual compaction and the daemon ends the work (fix(codex): end working after manual compaction). Found by reading the hooks; not reproduced live in Claude Code. First test: it fixes a defect.",
   "id": "a_3HKSbKu92",
-  "position": "b4H",
+  "position": "ZY",
   "provenance": "agent-approved",
   "title": "A typed /compact in Claude Code can leave the pane reading working",
   "type": "bug",
-  "updated_at_millis": 1797270327294,
+  "updated_at_millis": 1797272982161,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797270327294}
+    {"field":"column","value":"backlog-hi","at":1797270327294},
+    {"field":"column","value":"in-progress","at":1797271530497},
+    {"field":"column","value":"backlog-lo","at":1797272982161}
   ]
 }

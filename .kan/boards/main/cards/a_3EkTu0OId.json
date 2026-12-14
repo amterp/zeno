@@ -5,17 +5,27 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3HMRaUXpn",
+      "body": "Another test of this file failed once and passed twice alone on 2026-12-14, at main 922b78c52 and a load of 14: the_guide_s_wake_socket_declaration_reaches_its_program waited 60 s for its python3 program to listen on its socket, and the program had printed nothing. Its scratch folder is its own, so another test did not remove it.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797275054741
+    }
+  ],
   "created_at_millis": 1796889052461,
   "creator": "Alexander Terp",
   "description": "Observed 2026-12-10 at machine load ~30 during ./dev --changed: failed once in the suite and passed alone on untouched code.",
   "id": "a_3EkTu0OId",
-  "position": "b5t",
+  "position": "Yyr",
   "provenance": "agent-approved",
   "title": "muster-cli adapter_guide::the_guide_s_harness_is_checked_installed_and_detected_as_it_says is flaky under load",
   "type": "bug",
-  "updated_at_millis": 1796889052461,
+  "updated_at_millis": 1797282171490,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796889052461}
+    {"field":"column","value":"backlog-lo","at":1796889052461},
+    {"field":"column","value":"in-progress","at":1797275943159},
+    {"field":"column","value":"review","at":1797282171490}
   ]
 }

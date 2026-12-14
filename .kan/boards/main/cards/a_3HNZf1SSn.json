@@ -1,0 +1,18 @@
+{
+  "_v": 4,
+  "alias": "let-config-toml",
+  "alias_explicit": false,
+  "column": "ideas",
+  "created_at_millis": 1797277748477,
+  "creator": "Alexander Terp",
+  "description": "The chord that enters copy mode is rebindable in `[keymap]`; the keys used inside it (`hjkl`, `w`, `v`, `y`, ...) are fixed. A `[copy_mode.keymap]` table would let a person change them, with partial overrides and live reload. `CopyKeymap` in `crates/muster-core/src/copy_mode.rs` is kept apart so that it can be filled from one.\n\nNot promoted: it adds a configuration format (third part of the card test). Recommendation: wait until somebody wants a key changed.\n\nCopy mode also does not work in the quick terminal, where Find and the other pane menu items do not either.",
+  "id": "a_3HNZf1SSn",
+  "position": "b0v",
+  "provenance": "ai-proposed",
+  "title": "Let config.toml change the keys inside copy mode",
+  "type": "feature",
+  "updated_at_millis": 1797277748477,
+  "history": [
+    {"field":"column","value":"ideas","at":1797277748477}
+  ]
+}

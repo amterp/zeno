@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "after-a-links-edit-a",
   "alias_explicit": false,
-  "column": "backlog-lo",
+  "column": "review",
   "comments": [
     {
       "id": "c_3HGBJBLER",
@@ -15,12 +15,14 @@
   "creator": "Alexander Terp",
   "description": "Minor. After the [[links]] rules change under a still pointer, a cmd-click on a link is dropped, on purpose, because the new target has not been shown yet. libghostty ignores a position less than a pixel from the last, so the preview is refreshed only once the pointer moves. Refreshing the preview when the rules change would let the first click work.",
   "id": "a_3HGBCZVHY",
-  "position": "b6a",
+  "position": "Yz4",
   "provenance": "agent-approved",
   "title": "After a links edit, a cmd-click does nothing until the pointer moves a pixel",
   "type": "bug",
-  "updated_at_millis": 1797260129299,
+  "updated_at_millis": 1797281527006,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797260125303}
+    {"field":"column","value":"backlog-lo","at":1797260125303},
+    {"field":"column","value":"in-progress","at":1797277809546},
+    {"field":"column","value":"review","at":1797281527006}
   ]
 }

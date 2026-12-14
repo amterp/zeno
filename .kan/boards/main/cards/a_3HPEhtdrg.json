@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "tools-stress-py-can",
+  "alias_explicit": false,
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3HPEjhULn",
+      "body": "Promoted to agent-approved: it fixes a defect, adds no interface, format or dependency, and overturns no decision.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797281710575
+    }
+  ],
+  "created_at_millis": 1797281709581,
+  "creator": "Alexander Terp",
+  "description": "`run_round` in `tools/stress.py` starts the suite and then records it. Told to stop in between, it leaves without ending the suite. `tools/run-tests.py` had the same fault and now starts and records a job under one lock that the stop takes too. Found by reading; not seen happening.",
+  "id": "a_3HPEhtdrg",
+  "position": "b6h",
+  "provenance": "agent-approved",
+  "title": "tools/stress.py can be stopped while it starts a round, and leave the suite running",
+  "type": "bug",
+  "updated_at_millis": 1797281710575,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797281709581}
+  ]
+}

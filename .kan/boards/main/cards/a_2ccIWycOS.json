@@ -5,7 +5,7 @@
   "area": [
     "testing"
   ],
-  "column": "backlog-hi",
+  "column": "backlog-lo",
   "comments": [
     {
       "id": "c_2jLBPu2jl",
@@ -18,19 +18,34 @@
       "body": "2026-10-24: not reproduced in 12 full CLI suite runs, three at a time at load 10, with the daemon binary given a new inode before each round to force macOS's first-exec assessment. Candidates unchanged: begin_replacing, or a 10 s STEP in handoff/mod.rs running out.",
       "author": "Alexander Terp",
       "created_at_millis": 1792855654353
+    },
+    {
+      "id": "c_3HMoe9Tcs",
+      "body": "Promoted to agent-approved: it fixes a defect, in a test or in what it tests. It overturns no decision, adds no interface, and changes nothing outside this repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797275941130
+    },
+    {
+      "id": "c_3HPQjOr0Y",
+      "body": "Looked at again on 2026-12-14: no cause found. Every assert on its path prints the refusal's reason since c8db68c0, and it has not been seen since. Kept open for the next sighting.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797282171668
     }
   ],
   "created_at_millis": 1791254541353,
   "creator": "Alexander Terp",
   "description": "2026-10-05, in ./release minor's gate for 0.14.0 at load 11.8, right after the version bump rebuilt every binary: crates/muster-cli/tests/cli/messaging.rs:466 asserted daemon.replace(None).outcome() == Done and got Refused. Passed 5/5 alone and in the gate an hour before, on unchanged daemon/handoff code. The assert drops the answer's reason, so which refusal it was (begin_replacing, or a STEP of 10 s timing out while macOS scanned the fresh binary) is unknown. First make the assert print the reason; then decide whether the handoff's step patience or the test is wrong.",
   "id": "a_2ccIWycOS",
-  "position": "a4",
+  "position": "ZX",
+  "provenance": "agent-approved",
   "title": "🎲 a_followed_log_prints_each_entry_as_it_lands_across_a_handover saw its handover refused",
   "type": "bug",
-  "updated_at_millis": 1792855654353,
+  "updated_at_millis": 1797282172300,
   "history": [
     {"field":"column","value":"backlog-hi","at":1791254541353},
     {"field":"column","value":"in-progress","at":1792242026077},
-    {"field":"column","value":"backlog-hi","at":1792248095716}
+    {"field":"column","value":"backlog-hi","at":1792248095716},
+    {"field":"column","value":"in-progress","at":1797275946695},
+    {"field":"column","value":"backlog-lo","at":1797282172300}
   ]
 }

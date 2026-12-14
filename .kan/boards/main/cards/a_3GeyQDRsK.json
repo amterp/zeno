@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3GeyQkrVH",
@@ -18,22 +18,29 @@
       "body": "2026-12-13 re-triage: merged owner Chat Note WVVaaogC53n and promoted to human-raised (kept in ideas with blocked label pending design of hot reload, throwaway lifecycle, and safe self-mod primitives).",
       "author": "Alexander Terp",
       "created_at_millis": 1797171934014
+    },
+    {
+      "id": "c_3HLpJ064i",
+      "body": "Every child card of this one is built and in review, so it moves to review with them. Anything it asked for beyond those children needs a card of its own.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797273583187
     }
   ],
   "created_at_millis": 1797171452692,
   "creator": "Alexander Terp",
   "description": "Make iterating on and running ad-hoc Muster Lua scripts and plugins fast, low-barrier, and high-success-rate (for both regular plugin development and throwaway/self-mod scripts).\n\nOwner direction (notes WVVaaogC53n, merged with tooling feedback a_3FYlhOdiH):\n- Fast hot reload and low-friction iteration for regular Lua plugins as well as temporary/throwaway CLI scripts against Muster's live cross-daemon mirror (without touching init.lua or falling back to external polling scripts).\n- Provide clean primitives and ergonomics so agents can reliably self-modify or customize Muster and their current pane/environment in response to human requests.\n\nOpen design questions: hot-reload mechanics, blocking one-shot runs vs detached watchers that wake a pane, lifecycle/TTL/cleanup and owner-pane scoping, visibility/killing alongside persistent plugins, sandbox boundaries, and targeting the daemon holding the cross-machine mirror.",
   "id": "a_3GeyQDRsK",
-  "position": "Yzh",
+  "position": "YzU",
   "provenance": "approved",
   "related": [
     "a_3B65IZ4md"
   ],
   "title": "Fast, low-barrier ad-hoc Lua self-mods, throwaway scripts, and hot reload",
   "type": "feature",
-  "updated_at_millis": 1797191979597,
+  "updated_at_millis": 1797273583541,
   "history": [
     {"field":"column","value":"ideas","at":1797171452692},
-    {"field":"column","value":"backlog-hi","at":1797191979596}
+    {"field":"column","value":"backlog-hi","at":1797191979596},
+    {"field":"column","value":"review","at":1797273583541}
   ]
 }

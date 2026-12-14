@@ -2,18 +2,27 @@
   "_v": 4,
   "alias": "small-gaps-in-canvas",
   "alias_explicit": false,
-  "column": "in-progress",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3HLoRkgsE",
+      "body": "Part 2 did not reproduce on WebKit 22625: WebKit runs Muster's script again when document.write reopens the document, before the written script runs. A test now holds that under both policies. Part 1 needs a new public error kind, so it is a card of its own in ideas.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797273550164
+    }
+  ],
   "created_at_millis": 1797238799688,
   "creator": "Alexander Terp",
   "description": "From building a_3GeyK6y4H, each a defect: (1) a \u003cscript src\u003e that fails to load is not collected; (2) under offline, a script that fails inside the document.write() that reopens the document can be missed.",
   "id": "a_3H7EQQvm6",
-  "position": "ZS",
+  "position": "YzZ",
   "provenance": "agent-approved",
   "title": "Small gaps in canvas script errors",
   "type": "bug",
-  "updated_at_millis": 1797270134835,
+  "updated_at_millis": 1797273550530,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797238799688},
-    {"field":"column","value":"in-progress","at":1797270134835}
+    {"field":"column","value":"in-progress","at":1797270134835},
+    {"field":"column","value":"review","at":1797273550530}
   ]
 }

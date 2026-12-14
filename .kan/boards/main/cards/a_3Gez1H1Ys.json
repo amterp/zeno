@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "next",
+  "column": "review",
   "comments": [
     {
       "id": "c_3Gez1oPNI",
@@ -30,24 +30,32 @@
       "body": "2026-12-14: cause found on a live pane (Antigravity CLI 1.5.30, daemon 0.33.1-dev). While Antigravity works through a task list it draws the spinner line as a step count, and the list under it:\n\n    ⣯  1/8 steps · Running command...\n      ⎿  ✓ First step\n         ● Second step\n         ○ Third step\n         ⋮ 2 more\n    ────────\n    \u003e\n\nspinner_working wants a word ending in -ing straight after the spinner, and spinner_above_composer allows only lines that start with `└ ` between the spinner and the composer. Neither matches, so the composer rule reads idle in the middle of a turn. The hook still reports working, the two disagree for a minute, and the pane is logged as unreadable. Fix: let both rules read a step count after the spinner, and the list drawn with ⎿. Test a list longer and shorter than the 12 lines spinner_working reads, a finished list left on the screen of an idle pane, and the list's wording in a reply's own text. Captures hold private text: scrub them before they go into the corpus. This explains panes with a task list; the older warnings gave no reason, so whether it explains all of them is not known.",
       "author": "Alexander Terp",
       "created_at_millis": 1797270924923
+    },
+    {
+      "id": "c_3HLa2AidF",
+      "body": "2026-12-14: fixed on main for the task-list screen: an active list with a step count beside the spinner reads working, however long the list, under either footer; a finished or quoted one stays idle. Muster still types nothing into Antigravity mid-turn. Whether this was behind all the older warnings is not known; newer logs name the reason. Built by Codex sol at high; reviewed by Gemini Neon at medium, one finding fixed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797272996149
     }
   ],
   "created_at_millis": 1797171475671,
   "creator": "Alexander Terp",
   "description": "`daemon.detection.unreadable` fired 367 times for `agy` in Dec 4 - 11 (out of 371 total; 4 `codex`, 0 `claude`), including 11 times in 4.7h on v0.33.0: `why: \"for a minute the screen kept changing while no rule read it, or the rules read idle while the agent reported working\"`. Muster falls back to hooks-only state for those panes.\n\nInspect current Antigravity CLI TUI working/spinner/status-line screens (capture with `muster pane capture`) and update `extras/harnesses/agy/manifest.toml` so active screens match a rule cleanly. Where: extras/harnesses/agy/manifest.toml, crates/muster-daemon/src/session/reports.rs:107. From tooling feedback a_3Fhbyfob3.",
   "id": "a_3Gez1H1Ys",
-  "position": "Zy",
+  "position": "Yze",
   "provenance": "agent-approved",
   "related": [
     "a_3CdKrDxCC"
   ],
   "title": "Antigravity panes still trigger daemon.detection.unreadable hundreds of times on v0.33.0",
   "type": "bug",
-  "updated_at_millis": 1797270925232,
+  "updated_at_millis": 1797272996560,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797171475671},
     {"field":"column","value":"in-progress","at":1797268838898},
     {"field":"column","value":"backlog-lo","at":1797270326739},
-    {"field":"column","value":"next","at":1797270925232}
+    {"field":"column","value":"next","at":1797270925232},
+    {"field":"column","value":"in-progress","at":1797271528112},
+    {"field":"column","value":"review","at":1797272996560}
   ]
 }

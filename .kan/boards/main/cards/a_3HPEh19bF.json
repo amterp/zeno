@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "closing-a-pane-or",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3HPEjOykE",
+      "body": "Promoted to agent-approved: it fixes a defect, adds no interface, format or dependency, and overturns no decision.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797281710385
+    }
+  ],
+  "created_at_millis": 1797281709102,
+  "creator": "Alexander Terp",
+  "description": "Muster ends a process group with one SIGKILL and does not look again. On macOS a child being forked at that moment joins the group after the signal and keeps running. With a shell that forks in a loop, 526 of 4000 groups left a process behind after one `killpg`.\n\nWhere it matters, found by reading:\n\n- Closing a pane whose program ignores its hang-up: `kill_after_grace` in `crates/muster-daemon/src/pane.rs`.\n- Canceling or timing out `muster.exec` and `spawn`: `Group` in `crates/muster-daemon/src/plugins/exec.rs`.\n- A pane that could not be made: `abandon` in `pty.rs`. It has barely started, so this is the least likely.\n\nNothing is logged in these three, and the process stays until the machine restarts. A restart (`restart.rs`) has the same single SIGKILL but reports that the program is still running.\n\nKill the group again until the kernel says it is empty, for at most a second or so, and log what is left. `stop_group` in `crates/muster-cli/src/harness.rs` and `kill_groups` in `tools/run-tests.py` do this. `exec.rs` must do so before it reaps the leader, since the group's id can be reused after that.",
+  "id": "a_3HPEh19bF",
+  "position": "b4H",
+  "provenance": "agent-approved",
+  "title": "Closing a pane, or ending a plugin's command, can leave a process running on macOS",
+  "type": "bug",
+  "updated_at_millis": 1797281710385,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797281709102}
+  ]
+}

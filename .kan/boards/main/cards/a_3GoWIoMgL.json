@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "four-daemon-tests-failed",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "backlog-lo",
   "comments": [
     {
       "id": "c_3GoklNPok",
@@ -99,18 +99,26 @@
       "body": "2026-12-14: one more single failure that passed alone: app_lock::tests::one_claim_per_install_per_home (muster-seam unit tests).",
       "author": "Alexander Terp",
       "created_at_millis": 1797249669437
+    },
+    {
+      "id": "c_3HPQjyu6n",
+      "body": "Fixed on 2026-12-14, the sightings that left a panic: terminal::clear_screen_away, turn::a_pane_with_nothing_trimmed, handoff::every_pane_survives, program_status::a_shells_command_reads and program_status::a_shell_without_integration (the last one a fault in Muster: a command kept its shell's name). a_push_stops_the_plugin_at_work_that_it_replaces was a fault in Muster too, fixed with a_3HMRZyy9Z. The other sightings left no panic and were not looked into.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797282172022
     }
   ],
   "created_at_millis": 1797194204754,
   "creator": "Alexander Terp",
   "description": "2026-12-13, each in a ./dev --changed run while four worktrees built: handoff::every_pane_survives_a_handoff_with_its_process_screen_and_place; terminal::clear_screen_away_from_a_prompt_keeps_the_cursor_row_and_tells_nobody; a_shell_without_integration_has_its_command_read_from_the_foreground (saw dash in place of sleep); a_shells_command_reads_working_and_a_long_ones_end_asks_for_the_person (saw stty in place of cargo test). Each passed twice alone.",
   "id": "a_3GoWIoMgL",
-  "position": "b3s",
+  "position": "ZV",
   "provenance": "agent-approved",
   "title": "🎲 Four daemon tests failed once under four workers' load and passed alone",
   "type": "bug",
-  "updated_at_millis": 1797249669437,
+  "updated_at_millis": 1797282172898,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797194204754}
+    {"field":"column","value":"backlog-hi","at":1797194204754},
+    {"field":"column","value":"in-progress","at":1797275945558},
+    {"field":"column","value":"backlog-lo","at":1797282172898}
   ]
 }

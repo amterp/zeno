@@ -11,26 +11,33 @@
     "a_3GonKH4fD",
     "a_3GonLOYYW"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3GmcMOswG",
       "body": "2026-12-13 triage: owner leans toward dropping canvas network/machine sandboxing for lower barrier and ease of use (plain renderer without getting in the agent/user's way). Needs design pass to settle scope and revise Fencil canvas-scripts-off.",
       "author": "Alexander Terp",
       "created_at_millis": 1797189670761
+    },
+    {
+      "id": "c_3HLpGtBYY",
+      "body": "Every child card of this one is built and in review, so it moves to review with them. Anything it asked for beyond those children needs a card of its own.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797273581870
     }
   ],
   "created_at_millis": 1796822951491,
   "creator": "Alexander Terp",
   "description": "Design two follow-on capabilities for HTML canvases after default-on inline JS (a_3B9icfZxm): (1) opt-in networking for canvases that need remote resources or a local dev server (scope: localhost-only vs full network/CDN, per-canvas flag vs config policy, and visual indicator in the canvas header); (2) scripting in canvases that acts on the machine or talks back to Muster/the agent (e.g. a narrow window.muster JS bridge calling actions/posting back to the opener pane, and/or allowing localhost fetch/WebSocket to an agent-run server). Raised from owner discussion on 2026-12-09 (@human+vole-2 #26-#28); needs design before building.",
   "id": "a_3EIkJWG9a",
-  "position": "Yza",
+  "position": "YzW",
   "provenance": "approved",
   "title": "Opt-in canvas networking and canvas-to-machine scripting",
   "type": "feature",
-  "updated_at_millis": 1797194860488,
+  "updated_at_millis": 1797273582243,
   "history": [
     {"field":"column","value":"ideas","at":1796822951491},
-    {"field":"column","value":"backlog-hi","at":1797194860120}
+    {"field":"column","value":"backlog-hi","at":1797194860120},
+    {"field":"column","value":"review","at":1797273582243}
   ]
 }
