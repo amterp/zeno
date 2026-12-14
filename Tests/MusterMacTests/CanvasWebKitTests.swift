@@ -1153,6 +1153,149 @@ struct CanvasWebKitTests {
       admit(action(args: #"{"filler":"x"# + filler + #""}"#))
         == refusal("the action's arguments are 65537 bytes, over the 65536 a canvas may pass"))
   }
+
+  @Test("an unrestricted page with a hanging image finishes at DOMContentLoaded and reports errors")
+  func hangingImageDoesNotHidePage() async throws {
+    let server = try HangingServer()
+    defer { server.stop() }
+    let html = """
+      <!doctype html>
+      <p id="msg">readable</p>
+      <img src="http://127.0.0.1:\(server.port)/hang.png">
+      <script>throw new Error("early");</script>
+      """
+    let started = ContinuousClock.now
+    let canvas = try await LoadedCanvas(html: html, row: .unrestricted, readyTimeoutMs: 10_000)
+    defer { canvas.close() }
+    #expect(started.duration(to: .now) < .seconds(5), "finished at DOMContentLoaded, not timeout")
+    #expect(try await canvas.read("document.getElementById('msg').textContent") == "readable")
+    try await eventually("the early script error") { !canvas.failures.all.isEmpty }
+    #expect(canvas.failures.all.map(\.message) == ["Error: early"])
+  }
+
+  @Test("an unrestricted page with a hanging stylesheet and no blocking script finishes promptly")
+  func hangingStylesheetWithoutBlockingScriptDoesNotHidePage() async throws {
+    let server = try HangingServer()
+    defer { server.stop() }
+    let html = """
+      <!doctype html>
+      <link rel="stylesheet" href="http://127.0.0.1:\(server.port)/hang.css">
+      <p id="msg">styled later</p>
+      """
+    let started = ContinuousClock.now
+    let canvas = try await LoadedCanvas(html: html, row: .unrestricted, readyTimeoutMs: 10_000)
+    defer { canvas.close() }
+    #expect(started.duration(to: .now) < .seconds(5), "finished at DOMContentLoaded, not timeout")
+    #expect(try await canvas.read("document.getElementById('msg').textContent") == "styled later")
+  }
+
+  @Test("a blocking script that never answers is bounded by readyTimeoutMs and shows what parsed")
+  func hangingBlockingScriptShowsAfterReadyTimeout() async throws {
+    let server = try HangingServer()
+    defer { server.stop() }
+    let html = """
+      <!doctype html>
+      <p id="above">visible above</p>
+      <script src="http://127.0.0.1:\(server.port)/hang.js"></script>
+      <p id="below">blocked below</p>
+      """
+    let canvas = try await LoadedCanvas(html: html, row: .unrestricted, readyTimeoutMs: 250)
+    defer { canvas.close() }
+    #expect(
+      try await canvas.read("document.getElementById('above').textContent") == "visible above")
+  }
+
+  @Test(
+    "a replacement page stays behind the shown one, keeps focus off autofocus, and cancels cleanly")
+  func stagingReplacementKeepsShownPageAndCancelsCleanly() async throws {
+    let server = try HangingServer()
+    defer { server.stop() }
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
+      backing: .buffered, defer: true)
+    let canvas = try await LoadedCanvas(
+      html: "<p id='v'>rev 1</p><script>localStorage.setItem('kept', 'yes');</script>",
+      row: .unrestricted, readyTimeoutMs: 10_000)
+    defer { canvas.close() }
+    window.contentView?.addSubview(canvas.browser.view)
+    let shownView = try #require(canvas.browser.focusTarget as? WKWebView)
+    window.makeFirstResponder(shownView)
+
+    let rev2 = CanvasPage(
+      revision: 2, kind: .html, title: nil,
+      html:
+        "<input id='f' autofocus><script src='http://127.0.0.1:\(server.port)/hang.js'></script>",
+      policy: LoadedCanvas.Row.unrestricted.policy)
+    let loadRev2 = Task { @MainActor in
+      try await canvas.browser.load(rev2, for: LoadedCanvas.pane, generation: 1)
+    }
+    try await eventually("the hanging script connection") { server.acceptedCount() >= 1 }
+    #expect(canvas.browser.focusTarget === shownView)
+    #expect(canvas.browser.view.subviews.count == 2)
+    let staging = try #require(canvas.browser.view.subviews.first)
+    #expect(staging !== shownView, "staging sits behind the shown view")
+    #expect(!staging.acceptsFirstResponder)
+    #expect(!staging.isAccessibilityElement())
+    #expect(staging.accessibilityChildren()?.isEmpty == true)
+    #expect(staging.hitTest(NSPoint(x: 10, y: 10)) == nil)
+    let responder = window.firstResponder as? NSView
+    #expect(responder === shownView || responder?.isDescendant(of: shownView) == true)
+
+    canvas.browser.cancelLoad()
+    do {
+      try await loadRev2.value
+      Issue.record("expected cancelled load to throw")
+    } catch is CancellationError {}
+    #expect(canvas.browser.view.subviews == [shownView])
+    #expect(try await canvas.read("document.getElementById('v').textContent") == "rev 1")
+
+    var paintedGreenBeforeSwap = false
+    var stagingBehindBeforeSwap = false
+    canvas.browser.onBeforeSwap = { view, snapshot in
+      stagingBehindBeforeSwap = canvas.browser.view.subviews.first === view
+      if let snapshot, let tiff = snapshot.tiffRepresentation,
+        let rep = NSBitmapImageRep(data: tiff),
+        let color = rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh / 2)?
+          .usingColorSpace(.sRGB)
+      {
+        paintedGreenBeforeSwap = color.greenComponent > 0.8 && color.redComponent < 0.2
+      }
+    }
+    let rev3 = CanvasPage(
+      revision: 3, kind: .html, title: nil,
+      html: "<style>html,body{background:#00ff00;margin:0;height:100%}</style><p id='v'>rev 3</p>",
+      policy: LoadedCanvas.Row.unrestricted.policy)
+    try await canvas.browser.load(rev3, for: LoadedCanvas.pane, generation: 1)
+    #expect(stagingBehindBeforeSwap)
+    #expect(paintedGreenBeforeSwap, "staging view painted its green frame before swapping in front")
+    let swapped = try #require(canvas.browser.focusTarget as? WKWebView)
+    #expect(swapped !== shownView)
+    #expect(canvas.browser.view.subviews == [swapped])
+    let text =
+      try await swapped.callAsyncJavaScript(
+        "return document.getElementById('v').textContent;", arguments: [:], in: nil,
+        contentWorld: .world(name: "Muster Canvas WebKit Test")) as? String
+    let kept =
+      try await swapped.callAsyncJavaScript(
+        "return localStorage.getItem('kept');", arguments: [:], in: nil,
+        contentWorld: .world(name: "Muster Canvas WebKit Test")) as? String
+    #expect(text == "rev 3")
+    #expect(kept == "yes", "localStorage survives same-policy writes")
+  }
+
+  @Test(
+    "the ready message handler stays in Muster's isolated world and out of the page's",
+    arguments: [true, false])
+  func readyHandlerIsInvisibleToPage(unrestricted: Bool) async throws {
+    let canvas = try await LoadedCanvas(
+      html: "<p>ready</p>", row: unrestricted ? .unrestricted : .offline)
+    defer { canvas.close() }
+    let handlerType = try await canvas.asPage(
+      "return typeof window.webkit?.messageHandlers?.\(WKCanvasBrowser.readyMessage);")
+    #expect(handlerType == "undefined")
+    let musterType = try await canvas.asPage("return typeof window.muster;")
+    #expect(musterType == (unrestricted ? "object" : "undefined"))
+  }
 }
 
 /// A page that tries each way out the canvas's rules and Lockdown Mode are meant to close, and
@@ -1267,11 +1410,12 @@ private struct LoadedCanvas {
     html: String, row: Row, dialogs: any CanvasDialogs = RecordingDialogs(),
     title: String? = nil, callsign: String = "", opener: String = "",
     kind: CanvasPage.Kind = .html,
+    readyTimeoutMs: Int = WKCanvasBrowser.defaultReadyTimeoutMs,
     answering: @escaping (CanvasBridgeCall) -> CanvasBridgeAnswer = { _ in
       .refused("the test staged no answer")
     }
   ) async throws {
-    let browser = WKCanvasBrowser(dialogs: dialogs)
+    let browser = WKCanvasBrowser(dialogs: dialogs, readyTimeoutMs: readyTimeoutMs)
     let seen = Seen()
     let bridge = Bridge()
     browser.onBridgeCall = { call, reply in
@@ -1376,4 +1520,52 @@ final class RecordingDialogs: CanvasDialogs {
     calls.append("files")
     done(nil)
   }
+}
+
+/// Accepts TCP connections on 127.0.0.1 and holds them open without answering, to simulate a
+/// resource on a dead or stalled server.
+private final class HangingServer {
+  let port: UInt16
+  private let descriptor: Int32
+  private var clients: [Int32] = []
+
+  init() throws {
+    let descriptor = socket(AF_INET, SOCK_STREAM, 0)
+    guard descriptor >= 0 else { throw POSIXError(.EIO) }
+    var address = sockaddr_in()
+    address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+    address.sin_family = sa_family_t(AF_INET)
+    address.sin_addr.s_addr = inet_addr("127.0.0.1")
+    var length = socklen_t(MemoryLayout<sockaddr_in>.size)
+    let ready = withUnsafeMutablePointer(to: &address) {
+      $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { address in
+        bind(descriptor, address, length) == 0 && listen(descriptor, 64) == 0
+          && fcntl(descriptor, F_SETFL, O_NONBLOCK) == 0
+          && getsockname(descriptor, address, &length) == 0
+      }
+    }
+    guard ready else {
+      close(descriptor)
+      throw POSIXError(.EADDRNOTAVAIL)
+    }
+    self.descriptor = descriptor
+    port = UInt16(bigEndian: address.sin_port)
+  }
+
+  func acceptedCount() -> Int {
+    while true {
+      let client = accept(descriptor, nil, nil)
+      guard client >= 0 else { break }
+      clients.append(client)
+    }
+    return clients.count
+  }
+
+  func stop() {
+    for client in clients { close(client) }
+    clients.removeAll()
+    close(descriptor)
+  }
+
+  deinit { stop() }
 }

@@ -621,14 +621,13 @@ struct CanvasViewTests {
     await until("the initial page request") { source.requested == [1] }
     try source.answer(1, with: page(1))
     await until("a pending navigation") { browser.isLoading }
-    canvas.request(2)
-    canvas.request(3)
     try browser.finishNavigation()
     await until("the title of the actual page") { canvas.title == "Page 1" }
-    await until("the newest page request") { source.requested == [1, 3] }
     #expect(window.firstResponder === browser.view)
 
     browser.holdRules = true
+    canvas.request(3)
+    await until("the newest page request") { source.requested == [1, 3] }
     try source.answer(3, with: page(3))
     await until("the rule compilation") { browser.isInstallingRules }
     try browser.finishRules(error: TestCanvasError.failed)
@@ -641,6 +640,29 @@ struct CanvasViewTests {
     await until("the recovered page") { canvas.title == "Page 4" }
     #expect(!browser.view.isHidden)
     #expect(window.firstResponder === browser.view)
+  }
+
+  @Test("a newer revision cancels an in-flight navigation instead of waiting for it")
+  func cancelsInFlightNavigationOnNewerRevision() async throws {
+    let source = TestCanvasSource()
+    let browser = TestCanvasBrowser()
+    let canvas = makeCanvas(source, browser)
+    defer { canvas.tearDown() }
+
+    browser.holdNavigation = true
+    await until("the initial page request") { source.requested == [1] }
+    try source.answer(1, with: page(1))
+    await until("a pending navigation") { browser.isLoading }
+
+    canvas.request(2)
+    canvas.request(3)
+    await until("the newest page request after cancelling the hung load") {
+      source.requested == [1, 3]
+    }
+    try source.answer(3, with: page(3))
+    await until("the newest page shown") { canvas.title == "Page 3" }
+    #expect(!browser.view.isHidden)
+    #expect(browser.loads.map(\.revision) == [1, 3])
   }
 
   @Test("a page that could not be read is read again when its daemon returns, and no other is")
@@ -1519,6 +1541,12 @@ private final class TestCanvasBrowser: CanvasBrowser {
     let reply = try #require(pendingNavigation)
     pendingNavigation = nil
     reply.resume()
+  }
+
+  func cancelLoad() {
+    guard let reply = pendingNavigation else { return }
+    pendingNavigation = nil
+    reply.resume(throwing: CancellationError())
   }
 
   func scrollPosition() async -> NSPoint? { scroll }

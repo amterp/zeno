@@ -223,6 +223,8 @@ protocol CanvasBrowser: AnyObject {
   func step(_ step: CanvasStep)
   func prepare(_ policy: CanvasPolicy) async throws
   func load(_ page: CanvasPage, for pane: PaneKey, generation: UInt64) async throws
+  /// Cancels an in-flight `load` without disturbing the page already shown.
+  func cancelLoad()
   func scrollPosition() async -> NSPoint?
   func update(appearance: CanvasAppearance, scrollTo: NSPoint?)
   func scroll(_ movement: CanvasScroll)
@@ -281,6 +283,7 @@ final class CanvasView: NSView, PaneContent {
   private var loadsLoopbackDirectly = false
   private var stopObserving: (@MainActor () -> Void)?
   private var work: Task<Void, Never>?
+  private var loading = false
   private var latest: UInt64?
   /// Whether the newest page could not be read from its daemon, which leaves the error on
   /// screen: no later revision is coming to replace it.
@@ -529,6 +532,7 @@ final class CanvasView: NSView, PaneContent {
       return
     }
     latest = revision
+    if loading { browser.cancelLoad() }
     fetchIfIdle()
   }
 
@@ -634,6 +638,8 @@ final class CanvasView: NSView, PaneContent {
       }
       setStrip(shown: showsWeb)
       collectScriptErrors(of: page)
+      loading = true
+      defer { loading = false }
       try await browser.load(titled, for: pane, generation: generation)
     } catch {
       if isLatest(page.revision, generation: generation) {

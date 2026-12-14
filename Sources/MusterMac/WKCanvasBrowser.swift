@@ -115,6 +115,28 @@ struct SheetCanvasDialogs: CanvasDialogs {
 @MainActor
 final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUIDelegate {
   private final class CanvasWebView: WKWebView {
+    /// While loading behind the displayed view, this view must not take keyboard focus (such as
+    /// from an `autofocus` field), pointer hits, or VoiceOver focus.
+    var isStaging = false
+
+    override var acceptsFirstResponder: Bool { !isStaging && super.acceptsFirstResponder }
+
+    override func becomeFirstResponder() -> Bool {
+      !isStaging && super.becomeFirstResponder()
+    }
+
+    override func hitTest(_ point: NSPoint) -> NSView? {
+      isStaging ? nil : super.hitTest(point)
+    }
+
+    override func isAccessibilityElement() -> Bool {
+      isStaging ? false : super.isAccessibilityElement()
+    }
+
+    override func accessibilityChildren() -> [Any]? {
+      isStaging ? [] : super.accessibilityChildren()
+    }
+
     // WebKit handles key equivalents before AppKit tries the main menu. Decline them here so
     // the menu gets its shortcuts and any remaining key reaches KeyboardWindow.sendEvent.
     override func performKeyEquivalent(with event: NSEvent) -> Bool { false }
@@ -143,8 +165,13 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
 
   private struct Load {
     let document: Document
+    let webView: CanvasWebView
+    let policy: CanvasPolicy
+    let rules: WKContentRuleList?
     let navigation: WKNavigation
     let completion: CheckedContinuation<Void, any Error>
+    var timeoutTask: Task<Void, Never>?
+    var painting = false
   }
 
   /// Answers the web view's requests for `muster-canvas:` URLs. Held by the web view's
@@ -206,6 +233,20 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     }
   }
 
+  private final class ReadyHandler: NSObject, WKScriptMessageHandler {
+    weak var browser: WKCanvasBrowser?
+
+    init(browser: WKCanvasBrowser) {
+      self.browser = browser
+    }
+
+    func userContentController(
+      _ controller: WKUserContentController, didReceive message: WKScriptMessage
+    ) {
+      browser?.receive(ready: message)
+    }
+  }
+
   /// Takes what a page sends through `window.muster` and answers it, which settles the
   /// Promise the page holds.
   private final class BridgeHandler: NSObject, WKScriptMessageHandlerWithReply {
@@ -240,12 +281,17 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   let view = NSView(frame: .zero)
   private let dialogs: any CanvasDialogs
   private let world = WKContentWorld.world(name: "Muster Canvas")
-  private var webView: WKWebView?
+  private var webView: CanvasWebView?
   private var policy: CanvasPolicy?
+  private var activeRules: WKContentRuleList?
+  private var dataStore: WKWebsiteDataStore?
   /// A policy and the rules that hold a page to its `loadSchemes`: nil only for a policy that
   /// allows the network, which has nothing to hold it to.
   private var prepared: (policy: CanvasPolicy, rules: WKContentRuleList?)?
   private var pending: Load?
+  /// Set synchronously around `staging.load(...)` in case WebKit invokes a delegate callback
+  /// before `pending` is stored.
+  private var loadingWebView: CanvasWebView?
   private var displayed: Document?
   /// The pane whose page this shows, which its origin names.
   private var pane: PaneKey?
@@ -255,6 +301,9 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   private var zoom: CGFloat = 1
   private var background: NSColor?
   private let websiteData: CanvasWebsiteData?
+  private let readyTimeoutMs: Int
+  /// Test hook called with the staging web view and its pre-swap snapshot just before swap.
+  var onBeforeSwap: ((WKWebView, NSImage?) -> Void)?
   private var observations: [NSKeyValueObservation] = []
   /// The address a URL canvas last failed to reach, which Reload tries again: WebKit's own
   /// reload goes to the page still shown.
@@ -278,14 +327,20 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   var onWebNotice: ((CanvasWebNotice) -> Void)?
   var redirect: ((URL) -> CanvasRedirect)?
 
+  /// How long a local page may keep loading after commit before Muster shows what has parsed
+  /// so far, so a blocking script from a dead server does not hide a readable page forever.
+  static let defaultReadyTimeoutMs = 3_000
+
   init(
     dialogs: any CanvasDialogs = SheetCanvasDialogs(),
     websiteData: CanvasWebsiteData? = .install,
-    now: @escaping () -> ContinuousClock.Instant = { .now }
+    now: @escaping () -> ContinuousClock.Instant = { .now },
+    readyTimeoutMs: Int = WKCanvasBrowser.defaultReadyTimeoutMs
   ) {
     self.dialogs = dialogs
     self.websiteData = websiteData
     self.now = now
+    self.readyTimeoutMs = readyTimeoutMs
   }
 
   /// Whether the web view shows the web itself rather than a page Muster serves it. Such a page
@@ -296,6 +351,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   private static let linkMessage = "musterCanvasLink"
   static let bridgeMessage = "musterCanvasBridge"
   private static let scriptErrorMessage = "musterCanvasScriptError"
+  static let readyMessage = "musterCanvasReady"
   static let largestPostBytes = 1024 * 1024
   static let largestArgsBytes = 64 * 1024
   nonisolated static let scheme = "muster-canvas"
@@ -324,18 +380,14 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     prepared = (policy, rules)
   }
 
-  private func install(_ policy: CanvasPolicy, rules: WKContentRuleList?) {
-    let focusWindow: NSWindow? = webView.flatMap { old in
-      guard let window = old.window, let responder = window.firstResponder as? NSView,
-        responder === old || responder.isDescendant(of: old)
-      else { return nil }
-      return window
-    }
-    // A page continues to run under its original rules until its web view is discarded.
-    discardWebView()
+  private func makeWebView(
+    _ policy: CanvasPolicy, rules: WKContentRuleList?, reusingStore: Bool
+  ) -> CanvasWebView {
     let configuration = WKWebViewConfiguration()
     if policy.persistentStore, let websiteData {
       configuration.websiteDataStore = websiteData.store
+    } else if reusingStore, let dataStore {
+      configuration.websiteDataStore = dataStore
     } else {
       configuration.websiteDataStore =
         policy.allowNetwork
@@ -359,6 +411,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       // wrong by failing, and has no way to call this itself.
       controller.add(
         ScriptErrorHandler(browser: self), contentWorld: world, name: Self.scriptErrorMessage)
+      controller.add(ReadyHandler(browser: self), contentWorld: world, name: Self.readyMessage)
       // In the page's own world, since the page is what calls it. Every frame of the page can
       // reach a handler there, so each message is checked for where it came from.
       if policy.bridgeEnabled {
@@ -378,8 +431,18 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     // everything gets it.
     webView.isInspectable = policy.allowNetwork && policy.scriptsEnabled
     if let background { webView.underPageBackgroundColor = background }
+    return webView
+  }
+
+  private func install(_ policy: CanvasPolicy, rules: WKContentRuleList?) {
+    let focusWindow = focusedWindow(for: webView)
+    // A page continues to run under its original rules until its web view is discarded.
+    discardWebView()
+    let webView = makeWebView(policy, rules: rules, reusingStore: false)
     self.webView = webView
     self.policy = policy
+    self.activeRules = rules
+    self.dataStore = webView.configuration.websiteDataStore
     if policy.allowNavigation {
       let report: (WKWebView) -> Void = { [weak self] webView in
         MainActor.assumeIsolated { self?.reportWebState(of: webView) }
@@ -394,6 +457,15 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     }
     view.addSubview(webView)
     focusWindow?.makeFirstResponder(webView)
+  }
+
+  private func focusedWindow(for candidate: WKWebView?) -> NSWindow? {
+    candidate.flatMap { old in
+      guard let window = old.window, let responder = window.firstResponder as? NSView,
+        responder === old || responder.isDescendant(of: old)
+      else { return nil }
+      return window
+    }
   }
 
   private func reportWebState(of webView: WKWebView) {
@@ -463,19 +535,18 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       throw Failure.navigationFailed
     }
     try Task.checkCancellation()
-    if policy != page.policy {
-      guard let prepared, prepared.policy == page.policy,
-        prepared.rules != nil || prepared.policy.allowNetwork
-      else { throw Failure.rulesUnavailable }
-      install(prepared.policy, rules: prepared.rules)
-      self.prepared = nil
-    }
-    guard let webView else { throw Failure.rulesUnavailable }
     let document = Document(version: .init(revision: page.revision, generation: generation))
-    let controller = webView.configuration.userContentController
-    controller.removeAllUserScripts()
-    startDialogsOver()
     if page.policy.allowNavigation {
+      if policy != page.policy {
+        guard let prepared, prepared.policy == page.policy,
+          prepared.rules != nil || prepared.policy.allowNetwork
+        else { throw Failure.rulesUnavailable }
+        install(prepared.policy, rules: prepared.rules)
+        self.prepared = nil
+      }
+      guard let webView else { throw Failure.rulesUnavailable }
+      webView.configuration.userContentController.removeAllUserScripts()
+      startDialogsOver()
       guard let address = page.url.flatMap(URL.init(string:)), Self.isWeb(address) else {
         throw Failure.navigationFailed
       }
@@ -486,6 +557,22 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       open(address)
       return
     }
+    let samePolicy = policy == page.policy
+    let rules: WKContentRuleList?
+    if samePolicy {
+      rules = activeRules
+    } else {
+      guard let prepared, prepared.policy == page.policy,
+        prepared.rules != nil || prepared.policy.allowNetwork
+      else { throw Failure.rulesUnavailable }
+      rules = prepared.rules
+      self.prepared = nil
+    }
+    // Load into a staging web view behind the displayed one so a slow or superseded write never
+    // flashes white or shows a half-parsed page over the previous revision.
+    let staging = makeWebView(page.policy, rules: rules, reusingStore: samePolicy)
+    staging.isStaging = true
+    let controller = staging.configuration.userContentController
     controller.addUserScript(
       WKUserScript(
         source: Self.documentScript(token: document.token, policy: page.policy),
@@ -513,20 +600,54 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
           source: Self.scriptErrorScript, injectionTime: .atDocumentStart,
           forMainFrameOnly: true, in: world))
     }
+    controller.addUserScript(
+      WKUserScript(
+        source: Self.readyScript(token: document.token), injectionTime: .atDocumentEnd,
+        forMainFrameOnly: true, in: world))
+    if let current = webView {
+      view.addSubview(staging, positioned: .below, relativeTo: current)
+    } else {
+      view.addSubview(staging)
+    }
     self.pane = pane
-    displayed = nil
+    startDialogsOver()
     try await withCheckedThrowingContinuation {
       (continuation: CheckedContinuation<Void, any Error>) in
       allowsDocumentLoad = true
       unserved = (url, page.html)
-      guard let navigation = webView.load(URLRequest(url: url)) else {
+      loadingWebView = staging
+      let navigation = staging.load(URLRequest(url: url))
+      loadingWebView = nil
+      guard let navigation else {
         allowsDocumentLoad = false
         unserved = nil
+        tearDownWebView(staging)
         continuation.resume(throwing: Failure.navigationFailed)
         return
       }
-      pending = Load(document: document, navigation: navigation, completion: continuation)
+      pending = Load(
+        document: document, webView: staging, policy: page.policy, rules: rules,
+        navigation: navigation, completion: continuation)
     }
+  }
+
+  func cancelLoad() {
+    guard let load = takePending() else { return }
+    tearDownWebView(load.webView)
+    load.completion.resume(throwing: CancellationError())
+  }
+
+  /// Tells the shell once the document has finished parsing (`DOMContentLoaded`), so an
+  /// unrestricted page with an image or iframe that never answers is still shown promptly.
+  private static func readyScript(token: String) -> String {
+    """
+    (() => {
+      if (globalThis.musterCanvasDocument !== "\(token)") return;
+      try {
+        window.webkit.messageHandlers.\(readyMessage).postMessage({token: "\(token)"});
+      } catch {}
+    })();
+    """
   }
 
   /// The event the page's world sends this one, on `visualViewport`, after a call that reopened
@@ -894,14 +1015,32 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
         body["source"] as? String ?? "", toBytes: CanvasScriptErrors.mostSourceBytes))
   }
 
+  private func receive(ready message: WKScriptMessage) {
+    guard message.name == Self.readyMessage, message.frameInfo.isMainFrame,
+      let pending, message.webView === pending.webView, let pane,
+      message.frameInfo.securityOrigin.protocol == Self.scheme,
+      message.frameInfo.securityOrigin.host == pane.pane,
+      let body = message.body as? [String: String], body["token"] == pending.document.token
+    else { return }
+    completePendingLoad(token: pending.document.token, waitForPaint: true)
+  }
+
   private func receive(scriptError message: WKScriptMessage) {
     // A page's scripts run while its load is still pending, so that document counts.
-    guard message.name == Self.scriptErrorMessage, let document = pending?.document ?? displayed
-    else { return }
+    guard message.name == Self.scriptErrorMessage else { return }
+    let document: Document?
+    if let pending, message.webView === pending.webView {
+      document = pending.document
+    } else if let displayed, message.webView === webView {
+      document = displayed
+    } else {
+      document = nil
+    }
+    guard let document else { return }
     let origin = message.frameInfo.securityOrigin
     let sender = BridgeSender(
       isMainFrame: message.frameInfo.isMainFrame,
-      isThisWebView: webView != nil && message.webView === webView,
+      isThisWebView: true,
       scheme: origin.protocol, host: origin.host)
     guard
       let error = Self.admitScriptError(
@@ -914,14 +1053,20 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     bridged message: WKScriptMessage, reply: @escaping @MainActor @Sendable (Any?, String?) -> Void
   ) {
     let origin = message.frameInfo.securityOrigin
+    let isPending = pending.map { message.webView === $0.webView } == true
+    let isDisplayed = webView != nil && message.webView === webView
     let sender = BridgeSender(
       isMainFrame: message.frameInfo.isMainFrame,
-      isThisWebView: webView != nil && message.webView === webView,
+      isThisWebView: isPending || isDisplayed,
       scheme: origin.protocol, host: origin.host)
-    // A page's scripts run while its load is still pending, so that document's token counts.
+    // A page's scripts run while its load is still pending, so that document's token counts,
+    // and once a replacement is pending the previous document's calls are refused.
+    let activeToken =
+      isPending ? pending?.document.token : (pending == nil ? displayed?.token : nil)
+    let bridgeEnabled =
+      isPending ? pending?.policy.bridgeEnabled == true : policy?.bridgeEnabled == true
     let admitted = Self.admit(
-      message.body, from: sender, pane: pane, token: (pending?.document ?? displayed)?.token,
-      bridgeEnabled: policy?.bridgeEnabled == true)
+      message.body, from: sender, pane: pane, token: activeToken, bridgeEnabled: bridgeEnabled)
     switch admitted {
     case .failure(let refusal):
       reply(nil, refusal.reason)
@@ -961,10 +1106,12 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       decisionHandler(decideWebNavigation(action, in: webView), preferences)
       return
     }
+    let isStagingView = webView === pending?.webView || webView === loadingWebView
+    let isOwnedView = webView === self.webView || isStagingView
+    let activePolicy = isStagingView ? (pending?.policy ?? policy) : policy
     let inMainFrame =
-      webView === self.webView && action.targetFrame?.isMainFrame == true
-      && !action.shouldPerformDownload
-    if inMainFrame, allowsDocumentLoad, action.navigationType == .other, let url,
+      isOwnedView && action.targetFrame?.isMainFrame == true && !action.shouldPerformDownload
+    if inMainFrame, isStagingView, allowsDocumentLoad, action.navigationType == .other, let url,
       url == unserved?.url
     {
       allowsDocumentLoad = false
@@ -975,7 +1122,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
       let url, Self.staysInDocument(url, shown: webView.url)
     {
       decisionHandler(.allow, preferences)
-    } else if webView === self.webView, policy?.allowNetwork == true,
+    } else if isOwnedView, activePolicy?.allowNetwork == true,
       action.targetFrame?.isMainFrame == false, !action.shouldPerformDownload,
       let scheme = url?.scheme?.lowercased(), Self.frameSchemes.contains(scheme)
     {
@@ -1116,10 +1263,23 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   }
 
   func webView(_ webView: WKWebView, didCommit navigation: WKNavigation!) {
-    guard webView === self.webView, showsWeb else { return }
-    unreached = nil
-    startDialogsOver()
-    onWebNotice?(.committed(webView.url))
+    if webView === self.webView, showsWeb {
+      unreached = nil
+      startDialogsOver()
+      onWebNotice?(.committed(webView.url))
+      return
+    }
+    guard let pending, webView === pending.webView, pending.navigation === navigation else {
+      return
+    }
+    let token = pending.document.token
+    let timeoutMs = readyTimeoutMs
+    self.pending?.timeoutTask?.cancel()
+    self.pending?.timeoutTask = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .milliseconds(timeoutMs))
+      guard !Task.isCancelled else { return }
+      self?.completePendingLoad(token: token, waitForPaint: false)
+    }
   }
 
   /// Whether going to `url` only moves within the document at `shown`: the same URL apart
@@ -1137,7 +1297,8 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   /// The page for a request the web view makes of this scheme: the document `load` is
   /// navigating to, once, and nothing for any other URL.
   private func takePage(for request: URLRequest, in webView: WKWebView) -> String? {
-    guard webView === self.webView, let unserved, request.url == unserved.url,
+    let isStagingView = webView === pending?.webView || webView === loadingWebView
+    guard isStagingView, let unserved, request.url == unserved.url,
       request.mainDocumentURL == unserved.url
     else { return nil }
     self.unserved = nil
@@ -1145,8 +1306,42 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   }
 
   func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-    guard let load = takeLoad(navigation) else { return }
+    guard let pending, webView === pending.webView, pending.navigation === navigation else {
+      return
+    }
+    completePendingLoad(token: pending.document.token, waitForPaint: true)
+  }
+
+  private func completePendingLoad(token: String, waitForPaint: Bool) {
+    guard let pending, pending.document.token == token else { return }
+    if !waitForPaint {
+      finishPendingLoad(token: token, snapshot: nil)
+      return
+    }
+    guard !pending.painting else { return }
+    self.pending?.painting = true
+    let staging = pending.webView
+    // Wait for WebKit to composite a painted frame in the staging view before swapping it in
+    // front, so replacements do not flash white.
+    staging.takeSnapshot(with: nil) { [weak self] image, _ in
+      MainActor.assumeIsolated {
+        self?.finishPendingLoad(token: token, snapshot: image)
+      }
+    }
+  }
+
+  private func finishPendingLoad(token: String, snapshot: NSImage?) {
+    guard let pending, pending.document.token == token, let load = takePending() else { return }
+    onBeforeSwap?(load.webView, snapshot)
+    let focusWindow = focusedWindow(for: webView)
+    load.webView.isStaging = false
+    if let old = webView { tearDownWebView(old) }
+    webView = load.webView
+    policy = load.policy
+    activeRules = load.rules
+    dataStore = load.webView.configuration.websiteDataStore
     displayed = load.document
+    focusWindow?.makeFirstResponder(load.webView)
     load.completion.resume()
   }
 
@@ -1155,31 +1350,48 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     withError error: any Error
   ) {
     if webView === self.webView, showsWeb { return webLoadFailed(error) }
-    takeLoad(navigation)?.completion.resume(throwing: Failure.navigationFailed)
+    guard let load = takeLoad(navigation) else { return }
+    tearDownWebView(load.webView)
+    load.completion.resume(throwing: Failure.navigationFailed)
   }
 
   func webView(
     _ webView: WKWebView, didFail navigation: WKNavigation!, withError error: any Error
   ) {
     if webView === self.webView, showsWeb { return webLoadFailed(error) }
-    takeLoad(navigation)?.completion.resume(throwing: Failure.navigationFailed)
+    guard let load = takeLoad(navigation) else { return }
+    tearDownWebView(load.webView)
+    load.completion.resume(throwing: Failure.navigationFailed)
   }
 
-  private func takeLoad(_ navigation: WKNavigation?) -> Load? {
-    guard let pending, pending.navigation === navigation else { return nil }
+  private func takePending() -> Load? {
+    guard let pending else { return nil }
     self.pending = nil
+    pending.timeoutTask?.cancel()
     allowsDocumentLoad = false
     unserved = nil
     return pending
   }
 
+  private func takeLoad(_ navigation: WKNavigation?) -> Load? {
+    guard let pending, pending.navigation === navigation else { return nil }
+    return takePending()
+  }
+
   func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    if let pending, webView === pending.webView {
+      let interrupted = takePending()
+      if let interrupted {
+        tearDownWebView(interrupted.webView)
+        if self.webView == nil { onContentLost?(interrupted.document.version) }
+        interrupted.completion.resume(throwing: Failure.navigationFailed)
+      }
+      return
+    }
     guard webView === self.webView else { return }
-    let interrupted = pending.flatMap { takeLoad($0.navigation) }
-    let lost = interrupted?.document ?? displayed
+    let lost = displayed
     displayed = nil
     if let lost { onContentLost?(lost.version) }
-    interrupted?.completion.resume(throwing: Failure.navigationFailed)
   }
 
   func webView(
@@ -1198,7 +1410,9 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   /// Whether `webView` shows a page that may ask the person something. Only a page allowed
   /// the network may: for any other, a dialog is answered as dismissed without being shown.
   private func asksThePerson(_ webView: WKWebView) -> Bool {
-    webView === self.webView && policy?.allowNetwork == true
+    if webView === self.webView { return policy?.allowNetwork == true }
+    if let pending, webView === pending.webView { return pending.policy.allowNetwork }
+    return false
   }
 
   /// Whether a dialog `webView`'s page raises is shown. One from a document whose dialogs the
@@ -1336,6 +1550,7 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
   func setZoom(_ zoom: CGFloat) {
     self.zoom = zoom
     if let webView, webView.pageZoom != zoom { webView.pageZoom = zoom }
+    if let staging = pending?.webView, staging.pageZoom != zoom { staging.pageZoom = zoom }
   }
 
   func scroll(_ movement: CanvasScroll) {
@@ -1380,25 +1595,33 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     redirect = nil
   }
 
+  private func tearDownWebView(_ webView: WKWebView) {
+    let controller = webView.configuration.userContentController
+    controller.removeScriptMessageHandler(forName: Self.linkMessage, contentWorld: world)
+    controller.removeScriptMessageHandler(forName: Self.scriptErrorMessage, contentWorld: world)
+    controller.removeScriptMessageHandler(forName: Self.readyMessage, contentWorld: world)
+    controller.removeScriptMessageHandler(forName: Self.bridgeMessage, contentWorld: .page)
+    webView.navigationDelegate = nil
+    webView.uiDelegate = nil
+    webView.stopLoading()
+    webView.removeFromSuperview()
+  }
+
   private func discardWebView() {
-    if let pending {
-      takeLoad(pending.navigation)?.completion.resume(throwing: CancellationError())
+    if let load = takePending() {
+      tearDownWebView(load.webView)
+      load.completion.resume(throwing: CancellationError())
     }
     displayed = nil
     policy = nil
+    activeRules = nil
+    dataStore = nil
     unreached = nil
     held = nil
     for observation in observations { observation.invalidate() }
     observations = []
     guard let webView else { return }
     self.webView = nil
-    let controller = webView.configuration.userContentController
-    controller.removeScriptMessageHandler(forName: Self.linkMessage, contentWorld: world)
-    controller.removeScriptMessageHandler(forName: Self.scriptErrorMessage, contentWorld: world)
-    controller.removeScriptMessageHandler(forName: Self.bridgeMessage, contentWorld: .page)
-    webView.navigationDelegate = nil
-    webView.uiDelegate = nil
-    webView.stopLoading()
-    webView.removeFromSuperview()
+    tearDownWebView(webView)
   }
 }
