@@ -3,6 +3,50 @@
 use crate::support::*;
 
 #[test]
+fn ssh_browser_survives_pane_lifecycle_and_respects_the_remote_login_environment() {
+    use muster_daemon_client::environment::{BROWSER, BROWSER_VALUE, for_far_daemon};
+
+    for browser in [None, Some("remote-browser")] {
+        let env =
+            browser.into_iter().map(|value| (BROWSER.to_string(), value.to_string())).collect();
+        let launch = for_far_daemon(&env);
+        let launch: Vec<_> =
+            launch.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect();
+        let mut daemon = daemon_with(&launch);
+        let mut control = daemon.connect();
+        let expected = browser.unwrap_or(BROWSER_VALUE);
+        let check = |daemon: &Daemon, pane: &str, stage: &str| {
+            let out = daemon.root().join(stage);
+            daemon.type_into(pane, &format!(r#"printf '%s\n' "$BROWSER" > "{}""#, out.display()));
+            let browser = until_some(stage, || {
+                std::fs::read_to_string(&out).ok().filter(|text| text.ends_with('\n'))
+            });
+            assert_eq!(browser.trim_end(), expected, "{stage}");
+        };
+
+        let mut window = create("window", in_new_tab("t1"));
+        window.env.insert(BROWSER.to_string(), BROWSER_VALUE.to_string());
+        make(&mut control, window);
+        check(&daemon, "window", "window-create");
+
+        make(&mut control, create("direct", in_new_tab("t2")));
+        check(&daemon, "direct", "windowless-create");
+        crate::reopen::close(&mut control, "direct");
+        crate::reopen::reopened(&mut control, "direct", "t3");
+        check(&daemon, "direct", "reopen");
+
+        let replaced = daemon.replace(None);
+        assert_eq!(replaced.outcome(), proto::Outcome::Done, "{replaced:?}");
+        let mut control = daemon.connect();
+        make(&mut control, create("successor", in_new_tab("t4")));
+        check(&daemon, "successor", "after-handoff");
+        crate::persistence::stop(&mut daemon, &mut control);
+        let _ = daemon.restart_restoring();
+        check(&daemon, "direct", "restore");
+    }
+}
+
+#[test]
 fn a_pane_runs_as_xterm_ghostty_from_the_daemons_own_terminfo() {
     let daemon = daemon();
     let mut control = daemon.connect();
