@@ -711,15 +711,20 @@ fn leaving_full_screen_is_recorded_however_the_frame_is_reported() {
         )));
     };
     let full_screen = |workspace: &WorkspaceSnapshot| {
-        window(workspace, "window-1").presentation.as_ref().is_some_and(|chrome| chrome.full_screen)
+        let held = workspace.windows.iter().find(|window| window.window_id == "window-1")?;
+        held.presentation.as_ref().map(|chrome| chrome.full_screen)
     };
     let mut control = daemon.connect();
     report(false, false);
     report(true, false);
-    until_workspace(&mut control, "the daemon to record full-screen", full_screen);
+    until_workspace(&mut control, "the daemon to record full-screen", |held| {
+        full_screen(held) == Some(true)
+    });
 
     report(false, true);
-    until_workspace(&mut control, "the daemon to record leaving it", |held| !full_screen(held));
+    until_workspace(&mut control, "the daemon to record leaving it", |held| {
+        full_screen(held) == Some(false)
+    });
 }
 
 /// A daemon handing its panes to a newer one refuses every change until the new one serves.
