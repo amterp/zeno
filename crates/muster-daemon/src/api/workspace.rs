@@ -184,5 +184,6 @@ fn window(window: &kept::Window) -> told::Window {
                 rev: entry.rev,
             })
             .collect(),
+        open: window.open,
     }
 }

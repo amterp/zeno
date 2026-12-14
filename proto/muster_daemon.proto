@@ -4476,6 +4476,12 @@ message WorkspaceRequest {
     PutShared put_shared = 7;
     ClaimUnheld claim_unheld = 8;
     ReportDisplays report_displays = 9;
+    ShowTab show_tab = 10;
+    PutTab put_tab = 11;
+    DropTabs drop_tabs = 12;
+    SetFrame set_frame = 13;
+    SetPresentation set_presentation = 14;
+    SetOpen set_open = 15;
   }
 
   message Get {}
@@ -4523,6 +4529,46 @@ message WorkspaceRequest {
   // handoff, and never written down.
   message ReportDisplays {
     repeated WorkspaceSnapshot.Display displays = 1;
+  }
+
+  // Has a window show one of the tabs it holds.
+  message ShowTab {
+    string window_id = 1;
+    string tab = 2;
+  }
+
+  // Replaces what one tab says of itself: its regions, each one's pane and which holds the
+  // keyboard. The tab stays in its window, at its place.
+  message PutTab {
+    WorkspaceSnapshot.Tab tab = 1;
+  }
+
+  // Takes tabs that are gone out of whichever windows hold them. One no window holds is
+  // passed over.
+  message DropTabs {
+    repeated string tabs = 1;
+  }
+
+  // Says where a window sits and on which screen.
+  message SetFrame {
+    string window_id = 1;
+    // Absent for a window that has not settled anywhere.
+    WorkspaceSnapshot.Frame frame = 2;
+    bool full_screen = 3;
+    optional string display_id = 4;
+  }
+
+  // Replaces a window's sidebar and folds. Its frame and full_screen stay as they are, whatever
+  // `presentation` says of them: SetFrame is what changes those.
+  message SetPresentation {
+    string window_id = 1;
+    WorkspaceSnapshot.Presentation presentation = 2;
+  }
+
+  // Says whether a window is open. A closed one keeps its tabs.
+  message SetOpen {
+    string window_id = 1;
+    bool open = 2;
   }
 }
 
@@ -4584,6 +4630,9 @@ message WorkspaceSnapshot {
     int64 last_focused_at_ms = 7;
     // The panes floating over whichever tab it shows.
     repeated Float floating = 8;
+    // Whether it was open when a shell last said. A closed window keeps its tabs, and a launch
+    // opens the ones that were open when Muster last ended.
+    bool open = 9;
   }
 
   message Tab {

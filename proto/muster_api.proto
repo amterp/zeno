@@ -518,6 +518,8 @@ message WorkspaceSnapshot {
     int64 last_focused_at_ms = 7;
     // The panes floating over whichever tab it shows.
     repeated Float floating = 8;
+    // Whether it was open when a shell last said. A closed window keeps its tabs.
+    bool open = 9;
   }
 
   message Tab {

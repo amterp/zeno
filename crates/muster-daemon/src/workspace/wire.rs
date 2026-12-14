@@ -116,6 +116,7 @@ pub(crate) fn window(record: &WindowRecord) -> wire::Window {
                 rev: entry.rev,
             })
             .collect(),
+        open: record.open,
     }
 }
 
@@ -188,7 +189,7 @@ pub(crate) fn read_daemon(daemon: wire::Daemon) -> Result<Daemon, String> {
     Ok(Daemon { id: DaemonId::new(daemon.id), endpoint })
 }
 
-fn read_frame(frame: wire::Frame) -> Frame {
+pub(crate) fn read_frame(frame: wire::Frame) -> Frame {
     Frame {
         x: frame.x_points,
         y: frame.y_points,
@@ -228,19 +229,24 @@ pub(crate) fn read_window(window: wire::Window) -> Result<WindowRecord, String> 
         title: window.title,
         tabs: window.tabs.into_iter().map(read_tab).collect(),
         active_tab: window.active_tab.map(TabId::new),
-        presentation: Presentation {
-            sidebar: presentation.sidebar,
-            sidebar_width: presentation.sidebar_width_points,
-            frame: presentation.frame.map(read_frame),
-            full_screen: presentation.full_screen,
-            hidden_collapsed: presentation.hidden_collapsed,
-            folded_tabs: presentation.folded_tabs.into_iter().map(TabId::new).collect(),
-            needs_you_folded: presentation.needs_you_folded,
-        },
+        presentation: read_presentation(presentation),
         display_id: window.display_id,
         last_focused_at_ms: window.last_focused_at_ms,
         floating,
+        open: window.open,
     })
+}
+
+pub(crate) fn read_presentation(presentation: wire::Presentation) -> Presentation {
+    Presentation {
+        sidebar: presentation.sidebar,
+        sidebar_width: presentation.sidebar_width_points,
+        frame: presentation.frame.map(read_frame),
+        full_screen: presentation.full_screen,
+        hidden_collapsed: presentation.hidden_collapsed,
+        folded_tabs: presentation.folded_tabs.into_iter().map(TabId::new).collect(),
+        needs_you_folded: presentation.needs_you_folded,
+    }
 }
 
 pub(crate) fn read_tab(tab: wire::Tab) -> SavedTab {

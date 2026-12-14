@@ -74,6 +74,7 @@ fn window(name: &str, tabs: &[&str]) -> wire::Window {
         display_id: Some("display-1".to_string()),
         last_focused_at_ms: 0,
         floating: Vec::new(),
+        open: true,
     }
 }
 
@@ -419,4 +420,63 @@ fn a_program_subscribed_before_the_daemon_kept_a_workspace_is_told_when_it_does(
         panic!("the event is not the workspace's: {event:?}")
     };
     assert_eq!(changed.workspace, Some(api::WorkspaceSnapshot::default()));
+}
+
+#[test]
+fn a_window_is_changed_a_part_at_a_time_and_says_when_a_part_is_not_there() {
+    let daemon = workstation();
+    let mut control = daemon.connect();
+    put(&mut control, "window-1", &["a", "b"]);
+    put(&mut control, "window-2", &["c"]);
+
+    let show = |tab: &str| {
+        asking(Ask::ShowTab(workspace_request::ShowTab {
+            window_id: "window-1".to_string(),
+            tab: tab.to_string(),
+        }))
+    };
+    let shown = carried(&expect(&mut control, show("b"), proto::Outcome::Done));
+    assert_eq!(shown.windows[0].active_tab.as_deref(), Some("b"));
+    expect(&mut control, show("b"), proto::Outcome::AlreadySo);
+    expect(&mut control, show("c"), proto::Outcome::NotThere);
+
+    let mut elsewhere = tab("a");
+    elsewhere.regions[0].pane = Some("p-elsewhere".to_string());
+    let put_tab = Ask::PutTab(workspace_request::PutTab { tab: Some(elsewhere.clone()) });
+    let after = carried(&expect(&mut control, asking(put_tab), proto::Outcome::Done));
+    assert_eq!(after.windows[0].tabs[0], elsewhere);
+    assert_eq!(tabs_of(&after, "window-1"), ["a", "b"]);
+
+    let frame =
+        wire::Frame { x_points: 5.0, y_points: 6.0, width_points: 700.0, height_points: 500.0 };
+    let set_frame = Ask::SetFrame(workspace_request::SetFrame {
+        window_id: "window-1".to_string(),
+        frame: Some(frame),
+        full_screen: false,
+        display_id: Some("display-2".to_string()),
+    });
+    expect(&mut control, asking(set_frame), proto::Outcome::Done);
+    let set_presentation = Ask::SetPresentation(workspace_request::SetPresentation {
+        window_id: "window-1".to_string(),
+        presentation: Some(wire::Presentation::default()),
+    });
+    let after = carried(&expect(&mut control, asking(set_presentation), proto::Outcome::Done));
+    let presentation = after.windows[0].presentation.as_ref().expect("a presentation");
+    assert_eq!(presentation.frame, Some(frame), "a presentation without a frame moved the window");
+    assert!(!presentation.sidebar);
+    assert_eq!(after.windows[0].display_id.as_deref(), Some("display-2"));
+
+    let close =
+        Ask::SetOpen(workspace_request::SetOpen { window_id: "window-2".to_string(), open: false });
+    let after = carried(&expect(&mut control, asking(close), proto::Outcome::Done));
+    assert!(!after.windows[1].open);
+    assert_eq!(tabs_of(&after, "window-2"), ["c"], "a closed window lost its tabs");
+
+    let drop = Ask::DropTabs(workspace_request::DropTabs {
+        tabs: vec!["b".to_string(), "c".to_string(), "gone-already".to_string()],
+    });
+    let after = carried(&expect(&mut control, asking(drop), proto::Outcome::Done));
+    assert_eq!(tabs_of(&after, "window-1"), ["a"]);
+    assert_eq!(after.windows[0].active_tab.as_deref(), Some("a"));
+    assert!(tabs_of(&after, "window-2").is_empty());
 }

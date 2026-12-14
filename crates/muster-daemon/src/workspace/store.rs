@@ -75,6 +75,7 @@ struct StoredWindow {
     display_id: Option<String>,
     last_focused_at_ms: i64,
     floating: Vec<StoredFloat>,
+    open: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -256,6 +257,7 @@ fn stored_window(record: &WindowRecord) -> StoredWindow {
         },
         display_id: record.display_id.clone(),
         last_focused_at_ms: record.last_focused_at_ms,
+        open: record.open,
         floating: record
             .floating
             .iter()
@@ -315,6 +317,7 @@ fn window(stored: StoredWindow) -> WindowRecord {
         },
         display_id: stored.display_id,
         last_focused_at_ms: stored.last_focused_at_ms,
+        open: stored.open,
         floating: stored
             .floating
             .into_iter()
@@ -468,8 +471,9 @@ pub(crate) mod tests {
                 z_order: 2,
                 rev: 5,
             }],
+            open: true,
         };
-        let second = WindowRecord::new(WindowName::new("window-2"));
+        let second = WindowRecord { open: false, ..WindowRecord::new(WindowName::new("window-2")) };
         WorkspaceState::from_parts(Parts {
             workspace_rev: 7,
             daemons: vec![

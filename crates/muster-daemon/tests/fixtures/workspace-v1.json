@@ -109,7 +109,8 @@
           "z_order": 2,
           "rev": 5
         }
-      ]
+      ],
+      "open": true
     },
     {
       "window_id": "window-2",
@@ -127,7 +128,8 @@
       },
       "display_id": null,
       "last_focused_at_ms": 0,
-      "floating": []
+      "floating": [],
+      "open": false
     }
   ]
 }

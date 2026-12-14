@@ -54,6 +54,8 @@ pub(crate) struct WindowRecord {
     /// tab nobody holds joins.
     pub(crate) last_focused_at_ms: i64,
     pub(crate) floating: Vec<WindowFloatingEntry>,
+    /// Whether it was open when a shell last said. A closed window keeps its tabs.
+    pub(crate) open: bool,
 }
 
 impl WindowRecord {
@@ -68,6 +70,7 @@ impl WindowRecord {
             display_id: None,
             last_focused_at_ms: 0,
             floating: Vec::new(),
+            open: true,
         }
     }
 
@@ -419,6 +422,94 @@ impl WorkspaceState {
         })
     }
 
+    fn window_mut<'a>(
+        parts: &'a mut Parts,
+        window: &WindowName,
+    ) -> Result<&'a mut WindowRecord, Refused> {
+        parts
+            .windows
+            .iter_mut()
+            .find(|record| &record.window_id == window)
+            .ok_or_else(|| Refused::NoSuchWindow(window.clone()))
+    }
+
+    /// Has a window show one of the tabs it holds.
+    pub(crate) fn show_tab(&mut self, window: &WindowName, tab: &TabId) -> Result<bool, Refused> {
+        self.change(|parts| {
+            let record = Self::window_mut(parts, window)?;
+            if !record.holds(tab) {
+                return Err(Refused::NoSuchTab(tab.clone()));
+            }
+            record.active_tab = Some(tab.clone());
+            Ok(())
+        })
+    }
+
+    /// Replaces what one held tab says of itself, where it is.
+    pub(crate) fn put_tab(&mut self, tab: SavedTab) -> Result<bool, Refused> {
+        self.change(|parts| {
+            let held = parts
+                .windows
+                .iter_mut()
+                .flat_map(|record| record.tabs.iter_mut())
+                .find(|held| held.id == tab.id)
+                .ok_or_else(|| Refused::NoSuchTab(tab.id.clone()))?;
+            *held = tab;
+            Ok(())
+        })
+    }
+
+    /// Takes tabs that are gone out of whichever windows hold them.
+    pub(crate) fn drop_tabs(&mut self, tabs: &[TabId]) -> Result<bool, Refused> {
+        self.change(|parts| {
+            for record in &mut parts.windows {
+                for tab in tabs {
+                    record.release(tab);
+                }
+            }
+            Ok(())
+        })
+    }
+
+    /// Says where a window sits and on which screen.
+    pub(crate) fn set_frame(
+        &mut self,
+        window: &WindowName,
+        frame: Option<Frame>,
+        full_screen: bool,
+        display_id: Option<String>,
+    ) -> Result<bool, Refused> {
+        self.change(|parts| {
+            let record = Self::window_mut(parts, window)?;
+            record.presentation.frame = frame;
+            record.presentation.full_screen = full_screen;
+            record.display_id = display_id;
+            Ok(())
+        })
+    }
+
+    /// Replaces a window's sidebar and folds, keeping where it sits.
+    pub(crate) fn set_presentation(
+        &mut self,
+        window: &WindowName,
+        presentation: Presentation,
+    ) -> Result<bool, Refused> {
+        self.change(|parts| {
+            let record = Self::window_mut(parts, window)?;
+            let Presentation { frame, full_screen, .. } = record.presentation;
+            record.presentation = Presentation { frame, full_screen, ..presentation };
+            Ok(())
+        })
+    }
+
+    /// Says whether a window is open.
+    pub(crate) fn set_open(&mut self, window: &WindowName, open: bool) -> Result<bool, Refused> {
+        self.change(|parts| {
+            Self::window_mut(parts, window)?.open = open;
+            Ok(())
+        })
+    }
+
     /// Replaces what the windows share: the attached daemons, each pane's text size, and the
     /// panes and tab parts waiting on a machine that was unreachable.
     pub(crate) fn put_shared(
@@ -745,6 +836,95 @@ mod tests {
             Ok(false)
         );
         assert_eq!(state.workspace_rev(), 2);
+    }
+
+    #[test]
+    fn a_window_shows_only_a_tab_it_holds() {
+        let mut state = two_windows();
+        let (first, second) = (WindowName::new("window-1"), WindowName::new("window-2"));
+        let held_by_second = TabId::new(tabs_of(&state, "window-2")[0].clone());
+        let held_by_first = TabId::new(tabs_of(&state, "window-1").last().expect("a tab").clone());
+
+        assert_eq!(state.show_tab(&first, &held_by_first), Ok(true));
+        assert_eq!(state.window(&first).expect("first").active_tab, Some(held_by_first.clone()));
+        assert_eq!(state.show_tab(&first, &held_by_first), Ok(false), "it shows that tab already");
+        assert_eq!(
+            state.show_tab(&first, &held_by_second),
+            Err(Refused::NoSuchTab(held_by_second))
+        );
+        assert_eq!(
+            state.show_tab(&WindowName::new("window-9"), &held_by_first),
+            Err(Refused::NoSuchWindow(WindowName::new("window-9")))
+        );
+        assert!(state.window(&second).is_some());
+    }
+
+    #[test]
+    fn a_tab_put_again_keeps_its_window_and_its_place() {
+        let mut state = two_windows();
+        let before = tabs_of(&state, "window-1");
+        let mut put = tab(&before[0]);
+        put.regions[0].pane = Some(PaneId::new("p-elsewhere"));
+
+        assert_eq!(state.put_tab(put.clone()), Ok(true));
+
+        assert_eq!(tabs_of(&state, "window-1"), before);
+        assert_eq!(state.window(&WindowName::new("window-1")).expect("first").tabs[0], put);
+        assert_eq!(state.put_tab(put), Ok(false));
+        assert_eq!(state.put_tab(tab("t-nobody")), Err(Refused::NoSuchTab(TabId::new("t-nobody"))));
+    }
+
+    #[test]
+    fn a_dropped_tab_leaves_its_window_and_one_nobody_holds_is_passed_over() {
+        let mut state = two_windows();
+        let first = WindowName::new("window-1");
+        let held = tabs_of(&state, "window-1");
+        let shown = state.window(&first).expect("first").active_tab.clone().expect("a shown tab");
+
+        let dropped = state.drop_tabs(&[shown.clone(), TabId::new("t-nobody")]);
+
+        assert_eq!(dropped, Ok(true));
+        assert_eq!(tabs_of(&state, "window-1").len(), held.len() - 1);
+        let now_shown = state.window(&first).expect("first").active_tab.clone();
+        assert!(now_shown != Some(shown.clone()), "the window still shows a tab it dropped");
+        assert_eq!(state.drop_tabs(&[shown]), Ok(false));
+    }
+
+    #[test]
+    fn a_frame_and_a_presentation_change_only_their_own_halves() {
+        let mut state = two_windows();
+        let first = WindowName::new("window-1");
+        let frame = Frame { x: 10.0, y: 20.0, width: 800.0, height: 600.0 };
+
+        assert_eq!(state.set_frame(&first, Some(frame), true, Some("display-2".into())), Ok(true));
+        let sidebar_off = Presentation { sidebar: false, ..Presentation::default() };
+        assert_eq!(state.set_presentation(&first, sidebar_off), Ok(true));
+
+        let record = state.window(&first).expect("first");
+        assert_eq!(record.presentation.frame, Some(frame), "a presentation moved the window");
+        assert!(record.presentation.full_screen);
+        assert!(!record.presentation.sidebar);
+        assert_eq!(record.display_id.as_deref(), Some("display-2"));
+        let not_finite = Frame { x: f64::NAN, ..frame };
+        assert!(matches!(
+            state.set_frame(&first, Some(not_finite), false, None),
+            Err(Refused::NumberNotFinite(_))
+        ));
+        assert_eq!(state.window(&first).expect("first").presentation.frame, Some(frame));
+    }
+
+    #[test]
+    fn a_closed_window_keeps_its_tabs() {
+        let mut state = two_windows();
+        let first = WindowName::new("window-1");
+        let held = tabs_of(&state, "window-1");
+
+        assert_eq!(state.set_open(&first, false), Ok(true));
+
+        assert!(!state.window(&first).expect("first").open);
+        assert_eq!(tabs_of(&state, "window-1"), held);
+        assert_eq!(state.set_open(&first, false), Ok(false));
+        assert_eq!(state.set_open(&first, true), Ok(true));
     }
 
     #[test]

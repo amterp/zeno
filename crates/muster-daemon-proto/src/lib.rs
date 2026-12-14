@@ -304,6 +304,12 @@ fn workspace_service_name(ask: Option<&workspace_request::Ask>) -> &'static str 
         Some(workspace_request::Ask::PutShared(_)) => "session.workspace.put_shared",
         Some(workspace_request::Ask::ClaimUnheld(_)) => "session.workspace.claim_unheld",
         Some(workspace_request::Ask::ReportDisplays(_)) => "session.workspace.report_displays",
+        Some(workspace_request::Ask::ShowTab(_)) => "session.workspace.show_tab",
+        Some(workspace_request::Ask::PutTab(_)) => "session.workspace.put_tab",
+        Some(workspace_request::Ask::DropTabs(_)) => "session.workspace.drop_tabs",
+        Some(workspace_request::Ask::SetFrame(_)) => "session.workspace.set_frame",
+        Some(workspace_request::Ask::SetPresentation(_)) => "session.workspace.set_presentation",
+        Some(workspace_request::Ask::SetOpen(_)) => "session.workspace.set_open",
         None => "session.workspace",
     }
 }

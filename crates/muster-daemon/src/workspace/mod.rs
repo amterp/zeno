@@ -242,6 +242,36 @@ impl Workspace {
                     .map_err(NotChanged::Malformed)?;
                 self.change(|state| state.set_displays(displays))
             }
+            Ask::ShowTab(show) => {
+                self.change(|state| state.show_tab(&window(show.window_id), &tab(show.tab)))
+            }
+            Ask::PutTab(put) => {
+                let put = put
+                    .tab
+                    .map(wire::read_tab)
+                    .ok_or_else(|| NotChanged::Malformed("the request names no tab".to_string()))?;
+                self.change(|state| state.put_tab(put))
+            }
+            Ask::DropTabs(dropped) => {
+                let tabs: Vec<_> = dropped.tabs.into_iter().map(tab).collect();
+                self.change(|state| state.drop_tabs(&tabs))
+            }
+            Ask::SetFrame(set) => {
+                let frame = set.frame.map(wire::read_frame);
+                self.change(|state| {
+                    state.set_frame(&window(set.window_id), frame, set.full_screen, set.display_id)
+                })
+            }
+            Ask::SetPresentation(set) => {
+                let presentation =
+                    set.presentation.map(wire::read_presentation).ok_or_else(|| {
+                        NotChanged::Malformed("the request names no presentation".to_string())
+                    })?;
+                self.change(|state| state.set_presentation(&window(set.window_id), presentation))
+            }
+            Ask::SetOpen(set) => {
+                self.change(|state| state.set_open(&window(set.window_id), set.open))
+            }
         }
     }
 
