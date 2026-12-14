@@ -305,6 +305,18 @@ together and focuses `REF1` if the keyboard was outside the selection. The panes
 in the same tab. Use `muster zoom --add REF...` or `muster zoom --remove REF...` to change the
 active tab's zoom, and `muster zoom --off` to show the whole tab again.
 
+On macOS, Command-click sidebar rows or pane headers to select tiles in an unzoomed tab.
+Shift-click a sidebar row to select a range in its tab. Press Command-Shift-Return to zoom the
+selection, or Escape to clear it. A plain click on a pane's row or header clears the selection
+and focuses the pane.
+
+While zoomed, Command-click a sidebar tile in the active tab to add it to the zoom or remove it.
+The gesture keeps keyboard focus where it is. Command-clicking the focused tile clears a
+single-pane zoom. In a multi-pane zoom, Command-click leaves the focused tile in the zoom.
+Choose **Remove from Zoom** to remove it and move focus to a remaining tile. **Add to Zoom**,
+**Remove from Zoom**, and **Unzoom Tab** are available from pane and sidebar context menus and the
+Omni Bar when they apply.
+
 ## Exit codes
 
 | code | meaning                                       |
