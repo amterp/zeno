@@ -2187,6 +2187,9 @@ enum PluginSourceKind {
   PLUGIN_SOURCE_KIND_LOCAL = 3;
   // The init.lua beside config.toml.
   PLUGIN_SOURCE_KIND_USER = 4;
+  // Loaded for a while by a request and kept in memory only, as `muster lua --watch` does.
+  // Since 1.23.
+  PLUGIN_SOURCE_KIND_EPHEMERAL = 5;
 }
 
 enum PluginHealth {

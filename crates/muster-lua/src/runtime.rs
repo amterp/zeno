@@ -62,6 +62,61 @@ pub struct LoadReport {
     pub shadows: Option<Layer>,
 }
 
+/// How many plugins of [`Layer::Ephemeral`] run at once.
+pub const MOST_EPHEMERAL: usize = 16;
+
+/// A plugin to run for a while: until its owner pane closes for good, until a time, both, or
+/// until it is stopped.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Ephemeral {
+    pub source: PluginSource,
+    pub owner_pane: Option<String>,
+    /// On the wall clock.
+    pub expires_at_ms: Option<u64>,
+}
+
+/// Why [`Runtime::load_ephemeral`] loaded nothing.
+#[derive(Clone, Debug, PartialEq)]
+pub enum EphemeralRefused {
+    /// The source is of another layer.
+    NotEphemeral,
+    /// A plugin of this layer has the name.
+    NameTaken(Layer),
+    Full,
+    UnknownPane(String),
+    NotLoaded(LoadOutcome),
+}
+
+impl EphemeralRefused {
+    /// Why `plugin` was not loaded, in sentences for whoever asked.
+    pub fn explained(&self, plugin: &PluginId) -> String {
+        match self {
+            EphemeralRefused::NotEphemeral => {
+                format!("`{plugin}` is not an ephemeral plugin, so it is not loaded this way.")
+            }
+            EphemeralRefused::NameTaken(layer) => format!(
+                "A plugin named `{plugin}` is already here ({}), and an ephemeral plugin takes \
+                 no other's name. Give it another name.",
+                layer.as_str()
+            ),
+            EphemeralRefused::Full => format!(
+                "{MOST_EPHEMERAL} ephemeral plugins run already, which is the most. Stop one \
+                 with `muster plugin stop <name>`; `muster plugin list` names them."
+            ),
+            EphemeralRefused::UnknownPane(pane) => {
+                format!(
+                    "No pane {pane} is open or can be reopened here, so nothing can end with it."
+                )
+            }
+            EphemeralRefused::NotLoaded(LoadOutcome::Failed { error }) => {
+                format!("It did not load: {error}")
+            }
+            EphemeralRefused::NotLoaded(LoadOutcome::NotLoaded(reason)) => reason.explained(plugin),
+            EphemeralRefused::NotLoaded(LoadOutcome::Loaded { .. }) => String::new(),
+        }
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum LoadOutcome {
     Loaded { listeners: usize, timers: usize, actions: usize, commands: usize },
@@ -213,6 +268,9 @@ pub struct PluginStatus {
     pub intents_refused: u64,
     pub recent_errors: Vec<RecentError>,
     pub shadows: Option<Layer>,
+    /// For an ephemeral plugin, the pane it ends with and when it ends, on the wall clock.
+    pub owner_pane: Option<String>,
+    pub expires_at_ms: Option<u64>,
 }
 
 /// Who asked for an action or a command.
@@ -543,6 +601,10 @@ enum Due {
     Save {
         slot: usize,
     },
+    /// An ephemeral plugin's time is up.
+    Expire {
+        plugin: PluginId,
+    },
 }
 
 #[derive(Default)]
@@ -627,6 +689,8 @@ pub struct Runtime {
     shadowed: Vec<LoadReport>,
     /// What [`Runtime::load`] was last given, which every choice of copies is made from.
     sources: Vec<PluginSource>,
+    /// The plugins [`Runtime::load_ephemeral`] loaded, which no load replaces or removes.
+    ephemeral: Vec<Ephemeral>,
     /// A plugin was unloaded outside a load, which the next load brings back.
     place_again: bool,
     /// The budgets in force at the last [`Runtime::load`].
@@ -746,6 +810,7 @@ impl Runtime {
             reconfiguring: false,
             shadowed: Vec::new(),
             sources: Vec::new(),
+            ephemeral: Vec::new(),
             place_again: false,
             settings: Settings::default(),
             quiesced: false,
@@ -842,6 +907,17 @@ impl Runtime {
         // One that failed is tried again: what made it fail may be what changed.
         self.slots.retain(|slot| slot.loaded.is_some());
         self.sources = sources.to_vec();
+        // A plugin that arrives under an ephemeral one's name takes it: an ephemeral plugin
+        // stands in for no other.
+        let taken: Vec<PluginId> = self
+            .ephemeral
+            .iter()
+            .map(|ephemeral| ephemeral.source.id().clone())
+            .filter(|id| sources.iter().any(|source| source.id() == id))
+            .collect();
+        for plugin in taken {
+            self.end_ephemeral(&plugin, "plugin.ephemeral.stopped", "shadowed");
+        }
         let (chosen, _) = self.choose();
         for (source, _) in &chosen {
             if !self.slots.iter().any(|slot| slot.source == *source) {
@@ -922,8 +998,12 @@ impl Runtime {
         // A later layer's plugin takes the place of the one it replaced, so it is put where
         // its own layer runs.
         chosen.sort_by_key(|(source, _)| source.layer);
-        let chosen =
-            chosen.into_iter().map(|(source, shadows)| (source.clone(), shadows)).collect();
+        let ephemeral = self.ephemeral.iter().map(|ephemeral| (&ephemeral.source, None));
+        let chosen = chosen
+            .into_iter()
+            .chain(ephemeral)
+            .map(|(source, shadows)| (source.clone(), shadows))
+            .collect();
         (chosen, shadowed)
     }
 
@@ -957,6 +1037,123 @@ impl Runtime {
         self.settle();
     }
 
+    /// Loads a plugin for a while, beside what [`Runtime::load`] was given and untouched by it.
+    /// It is kept in memory only: nothing of it is saved, exported or loaded again by a later
+    /// runtime.
+    pub fn load_ephemeral(&mut self, ephemeral: Ephemeral) -> Result<LoadReport, EphemeralRefused> {
+        let id = ephemeral.source.id().clone();
+        if ephemeral.source.layer != Layer::Ephemeral {
+            return Err(EphemeralRefused::NotEphemeral);
+        }
+        let named = |source: &PluginSource| (source.id() == &id).then_some(source.layer);
+        let taken = self
+            .sources
+            .iter()
+            .find_map(named)
+            .or_else(|| self.slots.iter().find_map(|slot| named(&slot.source)));
+        if let Some(layer) = taken {
+            return Err(EphemeralRefused::NameTaken(layer));
+        }
+        if self.ephemeral.len() >= MOST_EPHEMERAL {
+            return Err(EphemeralRefused::Full);
+        }
+        if let Some(pane) = &ephemeral.owner_pane
+            && !self.env.host().world().knows_pane(pane)
+        {
+            return Err(EphemeralRefused::UnknownPane(pane.clone()));
+        }
+        let (owner_pane, expires_at_ms) = (ephemeral.owner_pane.clone(), ephemeral.expires_at_ms);
+        self.ephemeral.push(ephemeral);
+        self.place();
+        let report = self
+            .slots
+            .iter()
+            .find(|slot| slot.source.layer == Layer::Ephemeral && slot.source.id() == &id)
+            .map(|slot| slot.report.clone());
+        match report {
+            Some(report) if matches!(report.outcome, LoadOutcome::Loaded { .. }) => {
+                self.env.log(
+                    LogLevel::Info,
+                    "plugin.ephemeral.loaded",
+                    fields([
+                        ("plugin", id.to_string()),
+                        ("owner_pane", owner_pane.unwrap_or_default()),
+                        (
+                            "expires_at_ms",
+                            expires_at_ms.map(|at| at.to_string()).unwrap_or_default(),
+                        ),
+                    ]),
+                );
+                Ok(report)
+            }
+            report => {
+                self.ephemeral.retain(|ephemeral| ephemeral.source.id() != &id);
+                self.place();
+                let outcome = report.map_or(
+                    LoadOutcome::Failed { error: "the runtime kept no place for it".to_string() },
+                    |report| report.outcome,
+                );
+                Err(EphemeralRefused::NotLoaded(outcome))
+            }
+        }
+    }
+
+    pub fn is_ephemeral(&self, plugin: &PluginId) -> bool {
+        self.ephemeral.iter().any(|ephemeral| ephemeral.source.id() == plugin)
+    }
+
+    /// Unloads an ephemeral plugin because somebody asked. False when none has the name.
+    pub fn stop_ephemeral(&mut self, plugin: &PluginId) -> bool {
+        self.end_ephemeral(plugin, "plugin.ephemeral.stopped", "asked")
+    }
+
+    /// Unloads every ephemeral plugin, and names them.
+    pub fn stop_all_ephemeral(&mut self) -> Vec<PluginId> {
+        let all: Vec<PluginId> =
+            self.ephemeral.iter().map(|ephemeral| ephemeral.source.id().clone()).collect();
+        for plugin in &all {
+            self.stop_ephemeral(plugin);
+        }
+        all
+    }
+
+    fn end_ephemeral_of(&mut self, gone: impl Fn(&str) -> bool) {
+        let ended: Vec<PluginId> = self
+            .ephemeral
+            .iter()
+            .filter(|ephemeral| ephemeral.owner_pane.as_deref().is_some_and(&gone))
+            .map(|ephemeral| ephemeral.source.id().clone())
+            .collect();
+        for plugin in ended {
+            self.end_ephemeral(&plugin, "plugin.ephemeral.expired", "pane_closed");
+        }
+    }
+
+    /// Unloads an ephemeral plugin and forgets it. This leaves the other plugins where they
+    /// are, so that it can end one while an event is being delivered.
+    fn end_ephemeral(&mut self, plugin: &PluginId, event: &str, why: &str) -> bool {
+        let Some(at) = self.ephemeral.iter().position(|kept| kept.source.id() == plugin) else {
+            return false;
+        };
+        self.ephemeral.remove(at);
+        let slot = self
+            .slots
+            .iter()
+            .position(|slot| slot.source.layer == Layer::Ephemeral && slot.source.id() == plugin);
+        if let Some(index) = slot {
+            self.unload(index);
+            self.slots.remove(index);
+            let order: Vec<_> = self.slots.iter().map(|slot| slot.source.id().clone()).collect();
+            self.env.host().set_plugin_order(&order);
+        }
+        self.env.log(
+            LogLevel::Info,
+            event,
+            fields([("plugin", plugin.to_string()), ("why", why.to_string())]),
+        );
+        true
+    }
+
     /// Unloads one plugin and loads it again from the same source. Its store survives, and
     /// its breakers, in-memory timers and registrations do not.
     pub fn reload(&mut self, plugin: &PluginId) -> Option<LoadReport> {
@@ -985,6 +1182,7 @@ impl Runtime {
     pub fn disable_all_user(&mut self) -> Vec<LoadReport> {
         self.user_off = true;
         self.user_kept_on.clear();
+        self.stop_all_ephemeral();
         let users: Vec<usize> = (0..self.slots.len())
             .filter(|index| self.slots[*index].source.layer != Layer::Builtin)
             .collect();
@@ -1463,10 +1661,10 @@ impl Runtime {
     /// this, so that what a failed save left out of the file reaches the successor.
     pub fn export(&self) -> Vec<(PluginIdentity, Vec<u8>)> {
         let unloaded = self.unsaved.iter().map(|(id, stored)| (id.clone(), stored.encode()));
-        let loaded =
-            self.slots.iter().filter_map(|slot| slot.loaded.as_ref()).map(|loaded| {
-                (loaded.kept_as.clone(), loaded.shared.state().kept.stored().encode())
-            });
+        let kept = self.slots.iter().filter(|slot| slot.source.layer != Layer::Ephemeral);
+        let loaded = kept
+            .filter_map(|slot| slot.loaded.as_ref())
+            .map(|loaded| (loaded.kept_as.clone(), loaded.shared.state().kept.stored().encode()));
         unloaded.chain(loaded).collect()
     }
 
@@ -1575,6 +1773,9 @@ impl Runtime {
 
     /// The state `plugin` loads on, and where it is kept.
     fn kept_for(&self, plugin: &PluginIdentity) -> Result<(PluginIdentity, Kept), LoadOutcome> {
+        if plugin.source == Layer::Ephemeral.as_str() {
+            return Ok((plugin.clone(), Kept::new(Stored::empty(plugin))));
+        }
         let kept_as = if self.taking.contains(plugin) {
             PluginIdentity::named(plugin.name.clone())
         } else {
@@ -2263,6 +2464,7 @@ impl Runtime {
                         state.kept.operations_mut().sweep(now_ms, |kept| kept != pane);
                     }
                 }
+                self.end_ephemeral_of(|owner| owner == pane);
             }
             _ => {}
         }
@@ -2286,6 +2488,7 @@ impl Runtime {
                 state.kept.operations_mut().sweep(now_ms, |pane| world.knows_pane(pane));
             }
         }
+        self.end_ephemeral_of(|owner| !world.knows_pane(owner));
     }
 
     fn mark_dirty_stores(&mut self) {
@@ -2399,6 +2602,10 @@ impl Runtime {
         remedy: Option<String>,
     ) {
         let id = source.id();
+        // Whoever loaded an ephemeral plugin reads how it does from the plugin's status.
+        if source.layer == Layer::Ephemeral {
+            return;
+        }
         if self.told_stopped.get(id).is_some_and(|told| told.is_empty() || *told == key) {
             return;
         }
@@ -2735,6 +2942,14 @@ impl Runtime {
                 );
             }
         }
+        for ephemeral in &self.ephemeral {
+            if let Some(at_ms) = ephemeral.expires_at_ms {
+                consider(
+                    (i128::from(at_ms) - i128::from(now_ms)) * 1_000_000,
+                    Due::Expire { plugin: ephemeral.source.id().clone() },
+                );
+            }
+        }
         next.map(|(wait_ns, due)| {
             (Duration::from_nanos(u64::try_from(wait_ns.max(0)).unwrap_or(u64::MAX)), due)
         })
@@ -2754,6 +2969,9 @@ impl Runtime {
                     Due::Ticker { slot, id } => self.run_ticker(slot, id),
                     Due::Durable { slot, key } => self.fire_durable(slot, &key),
                     Due::Watches { slot } => self.watches_come_due(slot),
+                    Due::Expire { plugin } => {
+                        self.end_ephemeral(&plugin, "plugin.ephemeral.expired", "ttl");
+                    }
                 },
                 Some((wait, _)) => return Some(wait),
                 None => return None,
@@ -3857,6 +4075,9 @@ impl Runtime {
                 continue;
             };
             let state = loaded.shared.state();
+            let kept = (slot.source.layer == Layer::Ephemeral)
+                .then(|| self.ephemeral.iter().find(|kept| kept.source == slot.source))
+                .flatten();
             let disabled = disabled_handlers(&state);
             let impact = impact_of(&slot.source);
             let (health, problem) = match (&loaded.stopped, disabled.first()) {
@@ -3925,6 +4146,8 @@ impl Runtime {
                 intents_refused: counters.intents_refused,
                 recent_errors: counters.recent_errors.iter().cloned().collect(),
                 shadows: slot.report.shadows,
+                owner_pane: kept.and_then(|kept| kept.owner_pane.clone()),
+                expires_at_ms: kept.and_then(|kept| kept.expires_at_ms),
             });
         }
         statuses
@@ -4057,6 +4280,8 @@ fn not_running(report: &LoadReport) -> PluginStatus {
         intents_refused: 0,
         recent_errors: Vec::new(),
         shadows: report.shadows,
+        owner_pane: None,
+        expires_at_ms: None,
     }
 }
 
@@ -4134,6 +4359,11 @@ fn save_now(env: &Env, store: &dyn PluginStore, loaded: &mut Loaded) -> bool {
     let mut state = loaded.shared.state();
     let before = state.timers_before.take();
     state.save_now = false;
+    if loaded.shared.source.layer == Layer::Ephemeral {
+        state.kept.saved();
+        loaded.dirty_since = None;
+        return true;
+    }
     match store.save(&loaded.kept_as, state.kept.stored()) {
         Ok(()) => {
             state.kept.saved();

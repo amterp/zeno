@@ -1438,6 +1438,7 @@ fn source_kind(layer: Layer) -> proto::PluginSourceKind {
         Layer::Package => proto::PluginSourceKind::Package,
         Layer::Local => proto::PluginSourceKind::Local,
         Layer::User => proto::PluginSourceKind::User,
+        Layer::Ephemeral => proto::PluginSourceKind::Ephemeral,
     }
 }
 

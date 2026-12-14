@@ -5,6 +5,7 @@ mod awaits;
 mod banners;
 mod bench;
 mod delivery;
+mod ephemeral;
 mod exec;
 mod fs;
 mod harness;

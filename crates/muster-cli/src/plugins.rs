@@ -346,6 +346,7 @@ fn source(report: &daemon_proto::PluginReport) -> String {
         daemon_proto::PluginSourceKind::Package => "from a package".into(),
         daemon_proto::PluginSourceKind::Local => "local".into(),
         daemon_proto::PluginSourceKind::User => "init.lua".into(),
+        daemon_proto::PluginSourceKind::Ephemeral => "ephemeral".into(),
         daemon_proto::PluginSourceKind::Unspecified => "from a newer Muster".into(),
     }
 }
@@ -450,6 +451,7 @@ fn source_kind_word(kind: daemon_proto::PluginSourceKind) -> &'static str {
         daemon_proto::PluginSourceKind::Package => "package",
         daemon_proto::PluginSourceKind::Local => "local",
         daemon_proto::PluginSourceKind::User => "init.lua",
+        daemon_proto::PluginSourceKind::Ephemeral => "ephemeral",
         daemon_proto::PluginSourceKind::Unspecified => "other",
     }
 }

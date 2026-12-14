@@ -28,6 +28,9 @@ pub enum Layer {
     Local,
     /// The `init.lua` beside `config.toml`.
     User,
+    /// Loaded for a while by a request, as `muster lua --watch` does: kept in memory only, and
+    /// never under a name another layer's plugin has.
+    Ephemeral,
 }
 
 impl Layer {
@@ -37,6 +40,7 @@ impl Layer {
             Layer::Package => "package",
             Layer::Local => "local",
             Layer::User => "user",
+            Layer::Ephemeral => "ephemeral",
         }
     }
 }
@@ -79,7 +83,9 @@ impl PluginSource {
         let source = match self.layer {
             Layer::Package if self.repository.is_empty() => String::new(),
             Layer::Package => format!("package:{}", self.repository),
-            Layer::Builtin | Layer::Local | Layer::User => self.layer.as_str().to_string(),
+            Layer::Builtin | Layer::Local | Layer::User | Layer::Ephemeral => {
+                self.layer.as_str().to_string()
+            }
         };
         PluginIdentity { name: self.id().clone(), source }
     }
