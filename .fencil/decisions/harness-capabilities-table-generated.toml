@@ -1,0 +1,18 @@
+id = "harness-capabilities-table-generated"
+question = "How does Muster document which capabilities each harness supports without drifting from its manifests and adapters?"
+tags = ["harnesses", "docs", "capabilities"]
+paths = ["docs/cli/harnesses.md", "crates/muster-detect/tests/detect/harnesses.rs", "crates/muster-cli/src/harness/listing.rs"]
+
+[[revisions]]
+id = "u3fvu3ry"
+date = 2026-12-15
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Muster publishes a capability-by-harness matrix in `docs/cli/harnesses.md`, shipped inside the binary as `muster docs harnesses`. Every cell derivable from harness manifests and adapter files is generated and pinned by a test (`crates/muster-detect/tests/detect/harnesses.rs`) that fails the gate if the page drifts. Separately, `muster harness list` asks the running daemon which manifests it loaded, and `muster harness check` validates a candidate directory or override file locally (`harness-catalog`).
+'''
+why = '''
+Deriving cells directly from manifests and adapter files keeps documentation accurate for the running version without duplicating capabilities in a second manifest table. Rejected: hand-maintained prose drifts as adapters gain or drop capabilities.
+'''

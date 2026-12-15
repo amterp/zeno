@@ -1,0 +1,18 @@
+id = "harness-session-prompt-commands"
+question = "How does `muster-daemon` deliver session renames and compactions into a running harness?"
+tags = ["harnesses", "daemon", "naming", "compaction"]
+paths = ["crates/muster-daemon/src/session_name.rs", "crates/muster-daemon/src/messages/renames.rs", "crates/muster-daemon/src/messages/compacts.rs", "crates/muster-detect/src/manifest.rs", "crates/muster-core/src/config.rs"]
+
+[[revisions]]
+id = "sqm9cp13"
+date = 2026-12-15
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A harness manifest declares its prompt commands for renaming and compacting in `[session] rename` and `[session] compact`. Both commands are typed only at an idle, empty prompt and never while an agent is working. A compaction focus given to a harness whose `[session] compact` template has no `{focus}` placeholder is refused rather than dropped.
+'''
+why = '''
+Typing prompt commands only at an idle, empty prompt prevents a mid-turn Return from accepting a permission dialog or disrupting active work. Refusing an unsupported focus keeps callers from assuming their focus instruction was honored. Pane-to-session typing can be turned off with `name_sessions = false`, loop prevention keeps names learned from the harness from being typed back, and Codex omits `--session-name` because it auto-names every session from its first request and cannot distinguish a generated title from a user rename. Rejected: silently dropping an unsupported focus misleads callers, and typing while busy risks clobbering active input.
+'''

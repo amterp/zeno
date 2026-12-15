@@ -1,0 +1,24 @@
+id = "codex-typed-only-wakes"
+question = "Does Muster wake an idle Codex session through `codex queue`, or by typing wakes into Codex's visible composer?"
+tags = ["harnesses", "codex", "messaging", "wakes"]
+paths = ["extras/harnesses/codex/manifest.toml", "crates/muster-daemon/src/messages/doorbell.rs", "crates/muster-detect/src/manifest.rs"]
+
+[[revisions]]
+id = "kwjypz5r"
+date = 2026-12-15
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Muster stops using `codex queue` and wakes Codex by typing into its visible composer instead. A draft in Codex's composer holds delivery until the draft is cleared or sent.
+'''
+why = '''
+`codex queue` stores a message in a specific conversation ID and cannot cancel it: after `/new` it delivered wakes to the old conversation while the new composer sat empty, and after resume it replayed wakes for already-read messages. Typed delivery always targets the visible composer while immediate posts still reach a working Codex, and later work made mid-turn hook delivery the default for every session with the plugin (`message-delivery-path`) and removed `[session] wake` from manifests (`manifest-own-processes-no-session-wake`). Rejected: queueing only behind a draft still routes wakes to the old conversation when a draft is typed after `/new` before the first prompt.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-11-05
+  quote = "1 sounds good"
+  note = "Choosing Option 1 of two options for fixing Codex wake bugs: Option 1 (typed only into Codex's visible composer, so a draft holds delivery until cleared or sent) over Option 2 (using `codex queue` only behind a draft, which left the wrong-conversation bug alive in that case)."

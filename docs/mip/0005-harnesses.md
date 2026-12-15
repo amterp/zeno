@@ -605,3 +605,8 @@ conversation after `/new`, no stale turn on resume, and urgent delivery within a
   `messaging-hooks.json`, `join --pull` and `wait --due` are gone. A post is delivered at once
   unless its group waits for idle, so "urgent" in this document's earlier entries means a post
   delivered at once (MIP-4, History).
+- 2026-12-14 Recorded MIP-5's remaining durable decisions in Fencil:
+  `harness-degrades-by-capability`, `pane-and-session-name-sync`, `codex-typed-only-wakes`,
+  `harness-session-prompt-commands`, `harness-capabilities-table-generated`, and
+  `harness-install-uses-its-own-commands`; revised `adapter-reports-capability` with the
+  turn-end silence rule.
