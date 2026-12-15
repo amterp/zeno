@@ -18,6 +18,12 @@
       "body": "Landed on main in d21e152e6 and 015633406: Accept-edits and Plan mode placeholders, and their clipped forms at 30, 40 and 60 columns, read as an empty prompt. Check: a wake reaches an idle Antigravity pane in Accept-edits mode.",
       "author": "Alexander Terp",
       "created_at_millis": 1797194190142
+    },
+    {
+      "id": "c_3I1C2V3XX",
+      "body": "2026-12-15 data point: a pane running a 0.33.1-dev build held an Antigravity reviewer's wake at a 54-column Auto mode placeholder clipped to 'auto-approved (...'. The manifest from 015633406 (v0.34.0) reads that live prompt as empty, so the hold came from the older build; the reviewer took its brief after a direct prompt.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797372171552
     }
   ],
   "created_at_millis": 1797171457079,
@@ -28,7 +34,7 @@
   "provenance": "agent-approved",
   "title": "Antigravity prompt placeholder in non-Auto modes (e.g. Accept-edits) is read as typed input, holding wakes",
   "type": "bug",
-  "updated_at_millis": 1797194190142,
+  "updated_at_millis": 1797372171552,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797171457079},
     {"field":"column","value":"next","at":1797171511221},

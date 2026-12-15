@@ -2,6 +2,9 @@
   "_v": 4,
   "alias": "ci-s-linux-shards",
   "alias_explicit": false,
+  "blocked_by": [
+    "a_3I1C0YxHf"
+  ],
   "column": "backlog-lo",
   "comments": [
     {
@@ -9,6 +12,12 @@
       "body": "2026-12-14 measurement (one CI shard of the daemon's arm64 binary, 459 tests, Docker --cpus 4): default 4 threads 359.8 and 362.4 s, 8 threads 194.6 and 188.1 s, a 47% cut. One 8-thread run failed workspace::a_forwarded_workspace_move_keeps_the_pane_on_its_daemon (Refused: the workstation link is down), which passed twice alone. Unchanged for now: fix that flake (a_ card below), then raise RUST_TEST_THREADS to 8 on the Linux shards.",
       "author": "Alexander Terp",
       "created_at_millis": 1797293230328
+    },
+    {
+      "id": "c_3I1C27yYc",
+      "body": "2026-12-15: an 8-thread trial (./dev --linux, arm64, --cpus 4): 1,384 daemon tests passed in 565.83 s, including the previously flaky a_3HU4QOYpq test, but a_3I1C0YxHf failed once. Default kept; blocked on a_3I1C0YxHf.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797372171312
     }
   ],
   "created_at_millis": 1796748076394,
@@ -19,7 +28,7 @@
   "provenance": "agent-approved",
   "title": "CI's Linux shards could run more tests at once",
   "type": "enhancement",
-  "updated_at_millis": 1797293230328,
+  "updated_at_millis": 1797372171312,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796748076394},
     {"field":"column","value":"in-progress","at":1797290967095},
