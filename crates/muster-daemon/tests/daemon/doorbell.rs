@@ -1814,6 +1814,7 @@ while IFS= read -r line; do :; done
 "#,
         proto::AgentState::Working,
     );
+    agent.until_shows("Heads up");
     let mut logging = following(&agent.daemon);
 
     agent.post_urgently("p1", "now");
