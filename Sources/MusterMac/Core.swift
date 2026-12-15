@@ -3557,6 +3557,7 @@ public enum Core {
       }
     case .canvasChanged(let changed):
       let pane = PaneKey(daemon: changed.daemonID, pane: changed.paneID)
+      if changed.reset { MusterWindow.resetPendingCanvas(pane) }
       for window in windows(for: event) {
         (window as? CanvasWindow)?.apply(
           pane: pane, canvasRevision: changed.revision, reset: changed.reset)

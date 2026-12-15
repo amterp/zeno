@@ -611,6 +611,10 @@ public final class MusterWindow: NSObject {
     return pending?.canvas
   }
 
+  static func resetPendingCanvas(_ pane: PaneKey) {
+    pendingCanvases[pane]?.canvas.resetDocument()
+  }
+
   private func claimPendingCanvases() {
     for (pane, pending) in Self.pendingCanvases where pending.destination == name {
       guard let canvas = Self.takePendingCanvas(pane) else { continue }

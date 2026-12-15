@@ -561,14 +561,21 @@ final class CanvasView: NSView, PaneContent {
   func request(_ revision: UInt64, reset: Bool = false) {
     guard !closed else { return }
     if reset {
-      processRecovery = nil
-      invalidateDocument()
+      resetDocument()
     } else if let latest, revision <= latest {
       return
     }
     latest = revision
     if loading { browser.cancelLoad() }
     fetchIfIdle()
+  }
+
+  /// Discards the old page even when no window is ready to fetch its replacement.
+  func resetDocument() {
+    guard !closed else { return }
+    processRecovery = nil
+    latest = nil
+    invalidateDocument()
   }
 
   /// The canvas's daemon can be reached again. A page that could not be read while it was away
