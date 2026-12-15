@@ -414,10 +414,9 @@ fn compaction_reported(transcript: Option<fn(u64) -> String>) -> Option<ContextC
         || record(&snapshot(&mut control), "p1").harness.as_deref() == Some("claude"),
         (),
     );
-    let scratch = Scratch::new(&format!("context-changes-script-{}", now_ms()));
     // A directory whose name the hook's JSON has to escape, one character as `\u000b`, and a
     // shell has to quote.
-    let directory = scratch.0.join("a session\\here\u{b}");
+    let directory = daemon.root().join("a session\\here\u{b}");
     std::fs::create_dir_all(&directory).unwrap();
     let path = directory.join("transcript.jsonl");
     if let Some(text) = transcript {
