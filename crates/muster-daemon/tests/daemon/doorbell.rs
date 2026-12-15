@@ -3510,7 +3510,7 @@ fn a_handoff_keeps_a_restored_helper_quiet_until_new_work() {
 
     agent.daemon.run_agent("p1");
     agent.pass(PARENT_TOLD, 2);
-    assert!(agent.read_as("p1").is_empty(), "an unprompted turn notified the parent");
+    assert!(agent.read_in_its_pane().is_empty(), "an unprompted turn notified the parent");
 
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     let typed = current_pane(&agent.daemon, "p2");
@@ -3518,7 +3518,7 @@ fn a_handoff_keeps_a_restored_helper_quiet_until_new_work() {
     let work = typed.work.expect("the prompt began work");
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
     agent.pass(PARENT_TOLD, 2);
-    let read = agent.read_as("p1");
+    let read = agent.read_in_its_pane();
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(read[0].contains("went idle without posting"), "{read:?}");
 
@@ -3529,9 +3529,12 @@ fn a_handoff_keeps_a_restored_helper_quiet_until_new_work() {
         pane.work.is_some_and(|next| next.number > work.number).then_some(pane)
     });
     assert_eq!(messaged.turn.unwrap().by(), api::pane_turn::By::Message);
+    let read =
+        agent.reading(msg_request::Caller { pane: Some("p2".to_string()), ..Default::default() });
+    assert!(read.iter().any(|message| message.ends_with("please review the draft")), "{read:?}");
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
     agent.pass(PARENT_TOLD, 2);
-    let read = agent.read_as("p1");
+    let read = agent.read_in_its_pane();
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(read[0].contains("went idle without posting"), "{read:?}");
 }

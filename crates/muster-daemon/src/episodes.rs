@@ -31,6 +31,8 @@ pub(crate) struct Saved {
     handoff_posts: Option<HandoffPosts>,
     #[serde(skip_serializing_if = "Option::is_none")]
     handoff_log: Option<post_history::Handoff>,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    handoff_restored: bool,
     #[serde(skip)]
     post_snapshot: Option<Snapshot>,
 }
@@ -195,10 +197,12 @@ impl Episodes {
             post_snapshot: self.post_log.snapshot(),
             handoff_posts: None,
             handoff_log: None,
+            handoff_restored: false,
         }
     }
 
-    pub(crate) fn carry_posts(&self, saved: &mut Saved) {
+    pub(crate) fn prepare_handoff(&self, saved: &mut Saved) {
+        saved.handoff_restored = self.restored;
         saved.carry_posts();
         let posts = HandoffPosts {
             for_next_turn: self.posts_for_next_turn.clone(),
@@ -248,6 +252,7 @@ impl Episodes {
             last_post_turn: posts.last_post_turn,
             sampled_turn: turn_serial,
             work_before_turn,
+            restored: saved.handoff_restored,
             state_seen_ms: pane.state_since_ms,
             ..Self::default()
         };
@@ -561,6 +566,30 @@ mod tests {
     }
 
     #[test]
+    fn only_a_live_handoff_writes_the_restore_marker() {
+        let mut pane = proto::Pane::default();
+        let episodes = Episodes::restore(Saved::default(), &mut pane);
+        let mut saved = episodes.saved(&pane, false);
+        let checkpoint = serde_json::to_value(&saved).unwrap();
+        assert!(checkpoint.get("handoff_restored").is_none());
+
+        episodes.prepare_handoff(&mut saved);
+        let handed = serde_json::to_value(&saved).unwrap();
+        assert_eq!(handed["handoff_restored"].as_bool(), Some(true));
+    }
+
+    #[test]
+    fn a_handoff_without_the_restore_marker_allows_first_work() {
+        let mut pane = proto::Pane::default();
+        let saved: Saved =
+            serde_json::from_value(serde_json::json!({ "state": pane.shown_state() as i32 }))
+                .expect("an older daemon's episode snapshot has no restore marker");
+        let mut episodes = Episodes::handoff(&saved, &mut pane, 0, None, 410);
+        assert!(episodes.turn(&mut pane, 1, None, 420));
+        assert_eq!(pane.work.unwrap().since_ms, 420);
+    }
+
+    #[test]
     fn a_wake_settling_after_its_turn_begins_counts_from_the_start() {
         let mut episodes = Episodes::default();
         let mut pane = proto::Pane::default();
@@ -598,7 +627,7 @@ mod tests {
         let first_work = pane.work.unwrap();
 
         let mut saved = episodes.saved(&pane, true);
-        episodes.carry_posts(&mut saved);
+        episodes.prepare_handoff(&mut saved);
         let mut handed = Episodes::handoff(&saved, &mut pane, 1, episodes.work_before_turn, 421);
         let before = handed.turn_and_posts();
         handed.turn(&mut pane, 2, Some(TypedBy::Doorbell), 430);
@@ -620,14 +649,14 @@ mod tests {
         episodes.woken_for(&mut pane, (0, 0), [post.clone()]);
 
         let mut saved = episodes.saved(&pane, true);
-        episodes.carry_posts(&mut saved);
+        episodes.prepare_handoff(&mut saved);
         let mut handed = Episodes::handoff(&saved, &mut pane, 0, episodes.work_before_turn, 417);
         handed.turn(&mut pane, 1, Some(TypedBy::Doorbell), 420);
         assert!(handed.posts_used.has(&post));
         assert_eq!(pane.work.unwrap().since_ms, 420);
 
         let mut saved = handed.saved(&pane, true);
-        handed.carry_posts(&mut saved);
+        handed.prepare_handoff(&mut saved);
         let mut successor = Episodes::handoff(&saved, &mut pane, 1, handed.work_before_turn, 422);
         successor.turn(&mut pane, 1, Some(TypedBy::Chore), 425);
         assert!(pane.work.is_none());

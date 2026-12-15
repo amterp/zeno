@@ -629,7 +629,7 @@ impl Session {
         };
         if handoff {
             for (saved, pane) in state.panes.iter_mut().zip(&self.panes) {
-                pane.episodes.carry_posts(&mut saved.episodes);
+                pane.episodes.prepare_handoff(&mut saved.episodes);
             }
             for closed in &mut state.closed_panes {
                 closed.pane.episodes.carry_posts();
