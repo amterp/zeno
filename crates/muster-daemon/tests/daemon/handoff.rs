@@ -917,22 +917,26 @@ fn a_stop_signal_during_a_handoff_ends_no_pane_whichever_step_it_lands_at() {
 /// daemon to stop as it was asked.
 #[test]
 fn a_stop_signal_during_a_handoff_that_fails_stops_the_daemon_after_it() {
-    let mut daemon =
-        daemon_with(&[("MUSTER_DAEMON_HANDOFF_FAULT", "pause-before-ready,exit-before-ready")]);
+    let mut daemon = daemon_with(&[(
+        "MUSTER_DAEMON_HANDOFF_FAULT",
+        "pause-before-ready,exit-before-ready,pause-before-refusal",
+    )]);
     let (mut control, _input) = two_panes(&daemon);
     let pids = pids_of_both(&mut control);
+    let mut log = following(&daemon);
 
     let replacing = daemon.start_replacing(None);
     daemon.paused();
     stop_signal(daemon.pid());
-    std::thread::sleep(std::time::Duration::from_millis(300));
+    let deferred = log.logged_until("daemon.stop.deferred", muster_harness::PATIENCE);
+    assert!(deferred.iter().any(|line| line.line.contains("daemon.stop.deferred")));
     let state = process_state(&pids[0]);
     assert!(!state.is_empty() && !state.starts_with('Z'), "the stop waits for the handoff");
     daemon.resume();
+    daemon.wait_for_exit();
     let answer = daemon.finish_replacing(replacing);
 
     assert_eq!(answer.outcome(), proto::Outcome::Refused, "{}", answer.reason);
-    daemon.wait_for_exit();
     assert!(!daemon.socket_path().exists(), "a stopped daemon removes its socket");
     for pid in &pids {
         until_some("the pane's shell to end", || process_state(pid).is_empty().then_some(()));
