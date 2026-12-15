@@ -88,10 +88,19 @@ fn a_line_still_queued_when_the_daemon_stops_ends_gave_up_restarted_once_it_star
 
 #[test]
 fn a_line_done_before_a_restart_is_done_already_after_it_and_typed_once() {
-    let mut daemon = with_agent(&[], proto::AgentState::Idle);
+    let mut daemon = Daemon::start_detecting();
+    make(
+        &mut daemon.connect(),
+        proto::pane_request::Create {
+            command: Some(format!("exec {}", daemon.agent_path().display())),
+            ..create("p1", in_new_tab("t1"))
+        },
+    );
+    daemon.until_agent_started("p1", proto::AgentState::Idle);
     let mut api = daemon.api();
     api.ask(line("p1", "carry on", guards("carry-on")));
     assert_eq!(ended(&daemon, "carry-on"), ending("done", "", "", "line"));
+    until("the fake agent to read the line", || heard(&daemon, "carry on") > 0, ());
 
     daemon.kill();
     daemon.restart();
