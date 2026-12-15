@@ -412,9 +412,10 @@ Muster's principles, adapted to that evidence:
   like that. A change of nothing but prose no suite reads, such as this file, passes after style and lint. It builds
   and lints every crate, since cargo repeats only what changed, and leaves out the Linux builds, the app, and the checks
   that no suite has quietly lost its tests. One of those checks holds the number of skipped Rust tests to
-  `SKIPPED_SUITES` in `dev`. `--changed` runs it when the change adds or removes an `#[ignore]`, an `ignore` doc example
-  or a count in that table, or a `cfg` in a file with an ignored test, and otherwise not, since listing the skipped
-  tests compiles every crate's. It misses a `cfg` put on the `mod` line of such a file.
+  `SKIPPED_SUITES` in `dev`. `--changed` runs it when an `#[ignore]`, an ignored doc example, or a count in
+  that table changes. It also counts when any line of a Rust attribute changes in a file with an ignored
+  test, including a condition split across lines. The check misses a `cfg` on a `mod` declaration in a
+  separate file that contains no ignored tests. Listing skipped tests compiles every crate's tests.
 
   **An unformatted commit is refused when it is made.** Two gates in the 0.31.0 build failed at their style step, and
   each cost a whole gate's wait. So `./dev` installs a pre-commit hook, `tools/pre-commit`, which formats what is

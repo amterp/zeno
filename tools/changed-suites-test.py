@@ -239,11 +239,23 @@ def a_change_to_what_is_skipped_has_it_counted():
         assert differs(writes("skipped.rs", skipping)), f"under a condition: {skipping}"
     split = '#[cfg_attr(\n    not(target_os = "macos"),\n    ignore = "slow"\n)]\n#[test]\nfn it_waits() {}\n'
     assert differs(writes("split.rs", split.replace("macos", "linux")), {"split.rs": split}), "its condition alone"
+    feature = split.replace('target_os = "macos"', 'feature = "skip_slow_fixture"')
+    assert differs(writes("split.rs", feature.replace("skip_slow_fixture", "skip_other_fixture")),
+                   {"split.rs": feature}), "a changed feature inside a multiline attribute"
+    any_condition = feature.replace('    not(feature = "skip_slow_fixture"),',
+                                    '    any(\n        feature = "skip_slow_fixture",\n    ),')
+    assert differs(writes("split.rs", any_condition.replace('        feature = "skip_slow_fixture",\n', '')),
+                   {"split.rs": any_condition}), "a removed line inside a multiline attribute"
+    assert differs(writes("skipped.rs", '#[allow(\n    dead_code,\n)]\n' + skipped),
+                   {"skipped.rs": '#[allow(\n    unused,\n)]\n' + skipped}), "any attribute in the file"
+    doc = '#[doc = r#"a bracket ]\nanother line\n"#]\n' + skipped
+    assert differs(writes("skipped.rs", doc.replace("another line", "more text")),
+                   {"skipped.rs": doc}), "a bracket inside an attribute string"
 
     assert not differs(lambda repo: None)
     assert not differs(writes("ran.rs", '#[cfg(target_os = "linux")]\n' + ran)), "a condition where none is skipped"
     assert not differs(lambda repo: git(repo, "mv", "skipped.rs", "moved.rs")), "moved whole"
-    assert not differs(writes("skipped.rs", skipped + ran)), "beside one that stays"
+    assert not differs(writes("skipped.rs", skipped + "fn helper() {}\n")), "beside one that stays"
     assert not differs(writes("dev", suites + "build = true\n")), "elsewhere in ./dev"
     assert not differs(writes("notes.md", "#[ignore]\n")), "in prose"
     for says in (

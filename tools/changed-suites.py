@@ -23,6 +23,7 @@ import json
 import re
 import subprocess
 import sys
+from bisect import bisect_left
 from pathlib import Path
 
 sys.dont_write_bytecode = True
@@ -67,9 +68,12 @@ SKIPS_A_TEST = re.compile(
     r"^(?!\s*//).*(?:#\[\s*ignore\b|\bcfg_attr\b.*\bignore\b)"
     r"|^\s*ignore\s*(?:=|,|\)|$)"
     r"|^\s*//[/!]\s*(?:```|~~~).*\bignore\b")
-# What an item is compiled or skipped under: an attribute's condition, or a line of one that rustfmt
-# broke over lines.
-CONDITION = re.compile(r"^(?!\s*//).*(?:\bcfg(?:_attr)?\(|\btarget_\w+\s*=)")
+# Only the tokens needed to find attribute spans. Strings, character literals and comments
+# can contain brackets without closing an attribute.
+RUST_TOKEN = re.compile(
+    r'//[^\n]*|/\*|\b[bc]?r(?P<hashes>\#*)"[\s\S]*?"(?P=hashes)'
+    r'''|"(?:\\[\s\S]|[^"\\])*"|'(?:\\(?:u\{[0-9a-fA-F_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])'|\w+|[^\s]''')
+BLOCK_COMMENT = re.compile(r"/\*|\*/")
 # How many tests are expected to be skipped, in a row of ./dev's SKIPPED_SUITES.
 COUNTS_SKIPPED = re.compile(r'"skipped":')
 
@@ -311,37 +315,88 @@ def changed_files(repo, base):
     return {*changed, *new}
 
 
+def changed_attribute(lines):
+    """Whether any edited line falls inside a Rust attribute in this version of the file."""
+    edits = []
+    offset = 0
+    for line, edited in lines:
+        if edited:
+            edits.append(offset)
+        offset += len(line) + 1
+    if not edits:
+        return False
+
+    source = "\n".join(line for line, _ in lines)
+    position = depth = 0
+    start = None
+    while (match := RUST_TOKEN.search(source, position)) is not None:
+        token = match[0]
+        position = match.end()
+        if token == "/*":
+            nesting = 1
+            for part in BLOCK_COMMENT.finditer(source, position):
+                position = part.end()
+                nesting += 1 if part[0] == "/*" else -1
+                if nesting == 0:
+                    break
+            if nesting:
+                break
+        elif token.startswith("//"):
+            continue
+        elif depth:
+            if token == "[":
+                depth += 1
+            elif token == "]":
+                depth -= 1
+                if depth == 0:
+                    first_line = source.rfind("\n", 0, start) + 1
+                    edit = bisect_left(edits, first_line)
+                    if edit < len(edits) and edits[edit] < position:
+                        return True
+                    start = None
+        elif token == "#":
+            start = match.start()
+        elif start is not None and token == "[":
+            depth = 1
+        elif token != "!":
+            start = None
+    return False
+
+
+def changed_sources(repo, base, paths):
+    """The old and new source for each changed file, with edited lines marked."""
+    diff = output(repo, "git", "diff", "--find-renames", "--unified=2147483647",
+                  "--no-color", "--no-ext-diff", base, "--", paths)
+    before, after = [], []
+    in_hunk = False
+    for line in diff.split("\n"):
+        if line.startswith("diff --git "):
+            yield before, after
+            before, after = [], []
+            in_hunk = False
+        elif line.startswith("@@ "):
+            in_hunk = True
+        elif in_hunk:
+            if line.startswith((" ", "-")):
+                before.append((line[1:], line[0] == "-"))
+            if line.startswith((" ", "+")):
+                after.append((line[1:], line[0] == "+"))
+    yield before, after
+
+
 def skips_may_differ(repo, base):
-    """Whether the change added or removed a line that skips a test, a condition in a file that skips
-    one, or one of ./dev's counts of them.
-
-    A file moved whole skips what it did, so only the lines that a move changed are read.
-    """
-    def changed_lines(paths):
-        """[(file, line)], the file as it is called now."""
-        diff = output(repo, "git", "diff", "--find-renames", "--unified=0", "--no-color", "--no-ext-diff",
-                      "--src-prefix=a/", "--dst-prefix=b/", base, "--", paths)
-        path = None
-        for line in diff.splitlines():
-            if line.startswith("+++ "):
-                path = line.removeprefix("+++ b/")
-            elif line.startswith(("+", "-")):
-                yield path, line[1:]
-
-    def skips_one(path):
-        try:
-            source = (repo / path).read_text(errors="replace")
-        except OSError:
-            # Deleted, so each line that skipped one was removed.
-            return False
-        return any(map(SKIPS_A_TEST.search, source.splitlines()))
-
-    if any(COUNTS_SKIPPED.search(line) for _, line in changed_lines("dev")):
-        return True
+    """Whether an edited line could change the ignored Rust tests or their expected counts."""
+    for versions in changed_sources(repo, base, "dev"):
+        if any(edited and COUNTS_SKIPPED.search(line) for lines in versions for line, edited in lines):
+            return True
+    for versions in changed_sources(repo, base, "*.rs"):
+        for lines in versions:
+            ignored = [edited for line, edited in lines if SKIPS_A_TEST.search(line)]
+            if any(ignored) or (ignored and changed_attribute(lines)):
+                return True
     new = output(repo, "git", "ls-files", "--others", "--exclude-standard", "--", "*.rs").splitlines()
-    rust = list(changed_lines("*.rs"))
-    return (any(SKIPS_A_TEST.search(line) for _, line in rust)
-            or any(map(skips_one, {*new, *(path for path, line in rust if CONDITION.search(line))})))
+    return any(SKIPS_A_TEST.search(line) for path in new
+               for line in (repo / path).read_text(errors="replace").splitlines())
 
 
 def explain(selection, modules, count_skipped, workspace, base):
@@ -353,7 +408,7 @@ def explain(selection, modules, count_skipped, workspace, base):
     if modules:
         lines.append(f"  of {IN_PART}, only {', '.join(modules)}: no other module can use what changed")
     if count_skipped:
-        lines.append("  count the skipped Rust tests: an ignored one, its condition, or a count of them in ./dev, changed")
+        lines.append("  count the skipped Rust tests: an ignore, an attribute in a file with one, or a count changed")
     every = [*sorted(workspace.directories), SWIFT_SUITE, *(Path(test).name for test in GATE_TESTS)]
     skipped = [suite for suite in every if suite not in chosen]
     if skipped:
