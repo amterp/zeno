@@ -1,0 +1,18 @@
+id = "helper-notices-to-parent-and-escalation"
+question = "When does a helper notify its parent instead of the person, and when does it fall through to the person?"
+tags = ["helpers", "plugins", "attention", "messaging"]
+paths = ["plugins/helpers/init.lua", "plugins/helpers/plugin.toml", "crates/muster-daemon/src/messages/plugin_posts.rs", "crates/muster-core/src/helpers.rs", "crates/muster-daemon/src/session/events.rs", "crates/muster-daemon/src/session/attention.rs", "crates/muster-daemon/src/attention.rs", "crates/muster-seam/src/session/attention.rs"]
+
+[[revisions]]
+id = "ff39o9dv"
+date = 2026-12-15
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The built-in `helpers` plugin notifies each parent once per need episode from `@muster` after a delay, posting in the pair's conversation and creating it on the first post if none exists. A notice waits while the parent is not in reach and is skipped if the need clears first. While a parent's machine is unreachable or its pane holds no agent, a quiet helper notifies the person as if it were not quiet. If a helper stays blocked at a dialog long enough without its parent answering, the plugin raises one banner to the person when the person is in reach.
+'''
+why = '''
+Routing helper needs to the parent lets the agent that can act handle dialogs and stalls without interrupting the person, while holding notices for a busy parent prevents stale alerts for dialogs already answered. The plugin reports blocked, stuck, crashed, long-waiting (on its own longer wait threshold), and unreported-idle episodes, while Muster-typed compactions and renames, harness-initiated idle compactions, active own helpers, and bounded active sub-agent holds keep expected pauses from looking unreported. Escalating unreachable parents, agentless parent panes, and long-unanswered blocks ensures a quiet helper never hangs with nobody watching. Rejected: notifying the person on every helper event defeats quiet helpers, and firing immediately without a delay floods parents with transient states.
+'''

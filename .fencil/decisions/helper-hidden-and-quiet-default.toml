@@ -1,0 +1,24 @@
+id = "helper-hidden-and-quiet-default"
+question = "Is a pane created with `--helper` hidden and quiet by default, or hidden only?"
+tags = ["helpers", "hidden", "quiet", "defaults"]
+paths = ["crates/muster-cli/src/args.rs", "crates/muster-daemon/src/session/layout.rs", "crates/muster-core/src/helpers.rs"]
+
+[[revisions]]
+id = "e2clhrt6"
+date = 2026-12-15
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = '''
+A helper starts hidden and quiet by default. Its notifications stay suppressed for the person by default rather than interrupting like an ordinary pane.
+'''
+why = '''
+The person talks to the parent agent rather than its helpers, while the parent hears when a helper needs help; `--shown` and `--notify` opt out of each default, and fallthrough or long-block escalation is covered separately (`helper-notices-to-parent-and-escalation`). Rejected: hidden-only helpers still interrupt the person with every block and finish.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-10-17
+  quote = "Yeah, I think it's hidden [and] quiet."
+  note = "Answering MIP-7 Question B, put on its own: whether a helper should be made (a) hidden and quiet by default so its blocks go to its parent rather than to the person, or (b) hidden only so the person still receives its notifications."

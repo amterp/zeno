@@ -341,3 +341,6 @@ Each stage leaves helpers in a state somebody can use.
   plan dialogs they had answered two minutes before.
 - 2026-10-25 Section 4 amended: a compaction a helper's harness starts by itself while idle is not
   the helper going to work either.
+- 2026-12-14 Recorded MIP-7's remaining durable decisions in Fencil: `parent-and-helper-terms`,
+  `helper-hidden-and-quiet-default`, `helper-relation-explicit-on-pane`,
+  `helpers-shared-hidden-tab`, and `helper-notices-to-parent-and-escalation`.
