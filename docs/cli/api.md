@@ -786,7 +786,11 @@ their names and meanings within a major version.
 
 ## What the API does not do yet
 
-The CLI reaches further. Layout, tabs and focus, changing what a window holds, other machines' groups and what waits
-on the human there, and other machines with no window open are later requests and topics (MIP-10,
-"How it lands"). A `muster` verb added later that reads or acts on
-agents comes to the API in the same change, or the change says why not.
+Workspace changes, tabs and focus are now in [Workspace](#workspace), and linked machines' groups,
+history and links without a window open are in [Other machines](#other-machines). The CLI still
+reaches further: remote attention (linked machines' `TOPIC_ATTENTION`, `TOPIC_PLACES`, and
+`human_place` on followed groups), standalone group administration (there is no standalone create
+request - `msg.post` creates a conversation when needed - and no joining, leaving, deleting,
+pausing or policy change), schedules, and harness, plugin or package management are not served by
+the API. A `muster` verb added later that reads or acts on agents comes to the API in the same
+change, or the change says why not.

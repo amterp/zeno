@@ -82,7 +82,7 @@ setting, and `docs/cli/limits.md` is the same honest account for the CLI.
   plugins and themes should take effect without restarting the app or a daemon. A refused config edit keeps
   the last valid settings active and tells the person where to fix it.
 - **Swappable organs, pragmatically.** The session backend (`muster-daemon`, Muster's own since it replaced
-  [herdr](https://github.com/herdrdev/herdr) in MIP-3) and the renderer
+  [herdr](https://github.com/herdrdev/herdr) in MIP-3; Fencil: `own-daemon-replacing-herdr`) and the renderer
   ([libghostty](https://github.com/ghostty-org/ghostty) today) sit behind narrow seams we own: the core speaks
   Muster's own vocabulary, each organ lives in one adapter (the daemon's is `muster-daemon-client`), and the contract
   corpus is the executable definition of what a replacement - wholesale, or a fork - must provide. We embrace a
@@ -121,7 +121,7 @@ how you run your agents.
 
 - Not a terminal emulator - libghostty is.
 - Not a multiplexer. Muster runs a session daemon of its own, which exists to serve Muster; its one interface to other
-  programs is the API (MIP-10).
+  programs is the API (MIP-10, Fencil: `public-api-own-schema-and-version`).
 - Not an agent framework - Muster runs whatever agents you already run.
 
 ## Shape
@@ -478,14 +478,15 @@ regenerates on demand; a normal build does it only when the schema's hash change
 ## Repo conventions
 
 - `docs/`: `origin.md` is the founding story, frozen as history; `architecture.md`, `configuration.md`, `testing.md` and
-  `glossary.md` are living doctrine; `docs/mip/` holds MIP-1 to MIP-10, the large decisions made before Fencil, and no
-  new MIPs are written; `docs/observations/` records what a dependency was measured doing, one file per version, each
-  claim citing raw transcripts in `corpus/`. Routine rationale lives in commit messages; open questions live in the kan
-  board's `uncommitted` column. `docs/cli/` is the reference `muster docs` ships inside the CLI binary, so a file
-  there is prose the gate checks is reachable.
-- This project records its decisions with Fencil, in `.fencil/`, since 2026-11-08. Before changing what the system
-  does or is built with, run `fencil search` for the decisions that cover it. A decision that outgrows a commit
-  message is recorded there (the `fencil` skill), at the level the owner's words support.
+  `glossary.md` are living doctrine; `docs/mip/` holds MIP-1 to MIP-10 as a closed historical record and full rationale
+  (their active decisions live in Fencil, and no new MIPs are written); `docs/observations/` records what a dependency
+  was measured doing, one file per version, each claim citing raw transcripts in `corpus/`. Routine rationale lives in
+  commit messages; open questions live in the kan board's `uncommitted` column. `docs/cli/` is the reference
+  `muster docs` ships inside the CLI binary, so a file there is prose the gate checks is reachable.
+- This project reads and records its decisions with Fencil, in `.fencil/` (`fencil search`, `fencil show`). Before
+  changing what the system does or is built with, run `fencil search` for the decisions that cover it. A decision that
+  outgrows a commit message is recorded there (the `fencil` skill), at the level the owner's words support. Cite a MIP
+  only for its history or full rationale.
 - `extras/` holds things that are Muster-adjacent rather than Muster: a Claude Code skill pointing an agent at
   `muster docs`, each harness's wiring that reports a session's state and its context to the daemon that owns
   its pane - `extras/harnesses/`, the harnesses Muster ships as directories in the format a person's

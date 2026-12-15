@@ -1,24 +1,10 @@
 # Muster Improvement Proposals (MIPs)
 
-MIPs are no longer written. Since 2026-11-08 Muster records its decisions with Fencil, one question at a time, in
-`.fencil/` (`fencil list`). MIP-1 to MIP-10 stay as the records of their decisions, and what follows describes how
-they were written.
+MIP-1 to MIP-10 are a closed historical record, and no new MIP is written. Muster reads and records its decisions with
+Fencil in `.fencil/` (`fencil search`, `fencil show`).
 
-MIPs record Muster's large decisions - what we chose, why, and what we rejected. One document spans the decision's
-whole life: it starts as a proposal and matures into the permanent record.
-
-The bar is deliberately high. The default home for rationale is the commit message: every commit here explains its
-why, and most decisions never outgrow that. A MIP is for the rare decision that does - hard to reverse, shaping the
-architecture or product in a way future readers will question, or where the roads not taken deserve a permanent
-record. Two tests: if the why fits comfortably in a commit message, it is not a MIP; if you would want the full
-case in front of you a year from now - alternatives, trade-offs, what would change the answer - before daring to
-revisit it, it is. Expect a handful a year, not one per feature.
-
-New MIPs copy [`template.md`](template.md). Numbers are sequential, files are `NNNN-short-slug.md`, and prose says
-`MIP-1` (no padding). Statuses: **Draft** (being figured out, freely editable), **Accepted** (committed, not yet
-built), **Implemented** (built; the document now describes reality), **Rejected** (kept, with a Rejection section
-saying why the case did not win), **Superseded** (replaced by a later MIP). Once a MIP leaves Draft it freezes:
-corrections get a superseding MIP, and the History section records the transitions.
+Every active decision from these ten MIPs has been migrated to Fencil; each MIP's History section lists the decision IDs
+it became. The documents below stay as historical context and full rationale.
 
 ## Index
 

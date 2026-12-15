@@ -7,8 +7,10 @@ this document could. When a decision here proves wrong in practice, change it: u
 change, and put the why in the commit.
 
 The desiderata in `AGENTS.md` are the requirements. `origin.md` holds the founding history and `glossary.md` the
-terms; decisions are recorded with Fencil in `.fencil/`, and the large ones made before 2026-11-08 as MIPs in
-`mip/`; routine rationale lives in commit messages, and open questions live on the kan board. This document is the bridge between the desiderata and code.
+terms; decisions are read and recorded with Fencil in `.fencil/` (`fencil search`, `fencil show`), while `mip/` holds
+MIP-1 to MIP-10 as a closed historical record and full rationale for the early architecture (their active decisions have
+been migrated to Fencil); routine rationale lives in commit messages, and open questions live on the kan board. This
+document is the bridge between the desiderata and code.
 
 ## The shape
 
@@ -50,16 +52,17 @@ bill when adding the next SwiftUI view. It is a cost, not a line nobody may cros
 state, the action dispatcher, keymap policy, attention routing, configuration. The core never touches an OS API, a
 real clock, or a socket directly - those arrive through injected edges.
 
-Rust rather than the shell's language, decided in `mip/0001-portable-core.md`. The short version: a boundary
-between shell and core has to exist the moment a second platform appears, because a Linux or Windows shell will not
-be Swift either. Putting a portable core on one side of it means macOS pays a well-supported FFI direction and every
-other platform pays nothing.
+Rust rather than the shell's language (Fencil: `shell-core-language-split`; history and full rationale in
+`mip/0001-portable-core.md`). The short version: a boundary between shell and core has to exist the moment a second
+platform appears, because a Linux or Windows shell will not be Swift either. Putting a portable core on one side of it
+means macOS pays a well-supported FFI direction and every other platform pays nothing.
 
 **Backend adapter** (`muster-daemon-client`). Translates the Muster vocabulary to muster-daemon's protocol, and is the
 one place the core's requests become that protocol; the core never sees it. The daemon has been Muster's own since
-MIP-3 replaced herdr, so its protocol is part of Muster's contract, and a second backend would be a second adapter.
-Starting this machine's daemon is `muster-daemon-launch`, which the adapter re-exports. It is a crate of its own so
-the `muster` CLI can start a daemon too without linking what the app needs to install one on another machine.
+MIP-3 replaced herdr (Fencil: `own-daemon-replacing-herdr`), so its protocol is part of Muster's contract, and a second
+backend would be a second adapter. Starting this machine's daemon is `muster-daemon-launch`, which the adapter
+re-exports. It is a crate of its own so the `muster` CLI can start a daemon too without linking what the app needs to
+install one on another machine.
 
 **Muster ships its daemon and runs it, and talks to no other.** It is what makes the rest of this document mean
 anything. The suite runs against the daemon built from the same commit, so a Muster attached to some other daemon is a
@@ -67,10 +70,10 @@ Muster whose every behavior is unverified. So the app finds its daemon beside it
 and it listens on a socket named for the install, `~/.muster/daemon/<install>.sock`: a development build never adopts
 the release daemon, two checkouts never adopt each other's, and tests start one on a socket of their own. A release
 does adopt the release daemon an earlier version started, if it speaks that daemon's protocol, which is what keeps an
-upgrade from ending every agent (MIP-3, sections 1 and 9). A stranger is then not something to detect; it is something
-that cannot arise. The one thing a socket per install cannot prevent is a build of the wrong install put in
-the installed one's place, which starts an empty daemon beside the one holding every agent; a window that finds another
-install's daemon in its home holding panes raises an error naming it.
+upgrade from ending every agent (MIP-3, Fencil: `daemon-protocol-and-versioning`). A stranger is then not something to
+detect; it is something that cannot arise. The one thing a socket per install cannot prevent is a build of the wrong
+install put in the installed one's place, which starts an empty daemon beside the one holding every agent; a window
+that finds another install's daemon in its home holding panes raises an error naming it.
 
 **How it runs it is a permissions decision rather than a packaging one.** In a bundle the daemon is a helper
 application of its own, `Contents/Library/MusterDaemon.app`, and Muster starts it through Launch Services rather
@@ -138,11 +141,11 @@ that took its settings from a stranger's config file would not be a daemon of Mu
 `default_shell` somebody set for their own terminal decided what every Muster pane ran. So the shell a pane runs, how
 much scrollback it keeps, its palette, its cursor, whether a program may write the clipboard, and how far a wheel
 notch scrolls are read from Muster's file and sent as requests on the control connection - each one when it changes,
-and all of them on every connect (MIP-3, section 9). No daemon reads `config.toml` or a general config file, so there
-is nothing for a pane to inherit and nothing to hand back. The one exception is `resume.toml` beside `config.toml` for
-OSC 7577 trust rules, which the owning daemon reads directly so revocations apply on restore before any window attaches.
-The daemon saves what it was sent with its tabs, so one that restarts with no window
-attached starts panes the way a window last asked (MIP-3, section 2).
+and all of them on every connect (MIP-3, Fencil: `daemon-protocol-and-versioning`). No daemon reads `config.toml` or a
+general config file, so there is nothing for a pane to inherit and nothing to hand back. The one exception is
+`resume.toml` beside `config.toml` for OSC 7577 trust rules, which the owning daemon reads directly so revocations apply
+on restore before any window attaches. The daemon saves what it was sent with its tabs, so one that restarts with no
+window attached starts panes the way a window last asked (MIP-3, Fencil: `daemon-state-file-persistence`).
 
 **The guarantee reaches the far machine too, by putting the daemon there.** For a while a remote daemon was
 whatever somebody had installed, and a window's two halves could run different versions with nothing saying so. On
@@ -167,9 +170,9 @@ would be no escape hatch if a remote one behaved differently from a local one.
 protocol a local one does, so an SSH master forwards that socket onto a path on this machine and the adapter is handed
 a path like any other - the control connection, the input connection and every pane's stream are unchanged. The data
 plane rides the same forward: a bridge dials the forwarded socket and asks for its pane's stream, so a remote pane
-costs no ssh exec of its own and a remote bridge restarts as cheaply as a local one (MIP-3, section 4). A tunnel that
-drops is reopened onto the same path, so recovery is the adapter's ordinary reconnect rather than a mechanism of its
-own.
+costs no ssh exec of its own and a remote bridge restarts as cheaply as a local one (MIP-3, Fencil:
+`daemon-stream-flow-control`). A tunnel that drops is reopened onto the same path, so recovery is the adapter's
+ordinary reconnect rather than a mechanism of its own.
 
 The master is opened before the daemon exists, which is what lets everything after it ask "does it answer" through
 the forwarded path rather than through a second mechanism. Measured against the devenv: ssh binds the near end when
@@ -390,10 +393,11 @@ finish; the window decides the look.** muster-daemon reports four states and nev
 it runs, so a window opened after an agent finished still paints it `done` - quitting and coming back is the ordinary
 case, and agents finish in between. A turn that is only a chore, such as Muster compacting the agent's context, is not
 new work and leaves that finish standing, so a look during the compaction counts. Only a window can see its own focus,
-so the shell reports that focus across the seam, and a pane is seen when it is on screen in a window that has it. The window then tells the pane's daemon with
-`PaneRequest.Seen` (MIP-3 section 8), which clears the fact for every window. herdr, the daemon Muster ran before its
-own, derived `done` itself from whether the foreground client's window had focus, which its JSON API had no way to
-report (`observations/herdr-0.8.0.md` section 3); so it answered for a window it could not see.
+so the shell reports that focus across the seam, and a pane is seen when it is on screen in a window that has it. The
+window then tells the pane's daemon with `PaneRequest.Seen` (MIP-3, Fencil: `daemon-agent-detection-and-reports`), which
+clears the fact for every window. herdr, the daemon Muster ran before its own, derived `done` itself from whether the
+foreground client's window had focus, which its JSON API had no way to report (`observations/herdr-0.8.0.md` section 3);
+so it answered for a window it could not see.
 
 A finish on a seen pane is `idle` at once; anywhere else it is `done` until somebody looks, and gaining focus and
 bringing a pane on screen both settle it. The window paints a pane it has just reported as `idle` before the daemon
@@ -515,12 +519,12 @@ reaching for the first time a tripwire fails to fire.
 Two kinds of traffic, opposite needs, different paths. The split is between *output* and *everything else* - not
 between "bytes" and "control":
 
-- **Terminal output rides the data plane.** Each terminal pane reads its stream straight from the
-  daemon. The bridge attaches, receives a replay of the pane's history, and then gets every chunk
-  the program writes. The surface builds its own scrollback from that replay.
-  Hidden panes stay attached, which costs the daemon a socket write per chunk and the surface a parse, the same as
-  a background tab in Ghostty (`mip/0003-own-daemon.md` section 4). The core never sits in this path; per-byte
-  work in the core is a defect (desiderata: fast is a feature).
+- **Terminal output rides the data plane.** Each terminal pane reads its stream straight from the daemon. The bridge
+  attaches, receives a replay of the pane's history, and then gets every chunk the program writes. The surface builds
+  its own scrollback from that replay. Hidden panes stay attached, which costs the daemon a socket write per chunk and
+  the surface a parse, the same as a background tab in Ghostty (Fencil: `daemon-stream-flow-control`; history in
+  `mip/0003-own-daemon.md`, section 4). The core never sits in this path; per-byte work in the core is a defect
+  (desiderata: fast is a feature).
 - **Everything else rides the control plane, through the core** - daemon events (structure, agent states,
   titles, a program's clipboard write), intents, configuration, and *input*. The daemon holds each terminal pane's
   terminal, so it knows the program's modes (kitty keyboard, bracketed paste, application cursor keys, mouse
@@ -531,38 +535,37 @@ between "bytes" and "control":
   daemon is the only writer to a pane.
 - **The control plane is not one connection.** A window holds two per daemon: one for requests, their answers
   and the daemon's events, in order, and one for input alone, so typing never queues behind a request.
-- **Other programs get a connection of their own: the API** (MIP-10). Its Hello names `api` and the API's own
-  version, and the daemon reads it before anything about the internal protocol, so a program is never judged by a
-  version it does not speak. Its schema is `proto/muster_api.proto`, versioned and changed apart from the internal
-  one, which changes with the app; every request it serves runs the daemon code a windowless CLI request reaches,
-  so it is a third door into the one action path rather than a second implementation. `muster docs api` is the
-  client author's guide, and its rules are in the schema's header.
-- **One daemon's API answers for every machine linked to it, through each other's API** (MIP-10, section 6). Over
-  the local daemon's link, each daemon opens a channel to the other (`PeerFrame.api`, `api/over_link.rs`), says the
-  API's Hello, subscribes to the other's panes and groups and sends it pane requests, as any program would. The
-  side asked serves the channel as an API connection of its own over a socket pair, which hears only its own
-  machine, so nothing is sent back where it came from and no machine is shown a third, and which reads messages
-  and is refused every `msg.*` request that writes, so a channel is no way around the name checks the link applies
-  to messages. The channel answers to the daemon protocol's version rule and not the API's: neither side judges
-  the API version the other says, a daemon below the minor that has the channel is shown as `too_old` and shares
-  nothing, and `crates/muster-api/tests/feed.rs` holds the API messages the channel feeds to the baseline with
-  no break excused (`docs/contracts.md`, section 6.5). So the API's rules hold across machines
-  by construction: the far daemon numbers its events and answers after them on the one channel, and remembers the
-  operation ids it carries out, kept apart per client because the near daemon prefixes each with the client's
-  name. The near daemon keeps each linked machine's panes (`api/linked.rs`) and publishes their changes under
-  that machine's source; one link at a time feeds a machine, and whatever an ended feed still delivers is dropped,
-  so an older link never doubles an event. A link that drops leaves the machine and its
-  panes unreachable with their last state until another catches them up, and a request carried meanwhile is not
-  sent, or unknown when the link went after it was sent (`api/carrying.rs`). A daemon before protocol 1.20 drops
-  these frames unread, so neither side opens a channel to one.
-- **A group kept on another machine is followed, not copied** (MIP-10, section 6). The near daemon keeps each
-  linked machine's groups as that machine last described them, in the near daemon's names (`api/followed.rs`), and
-  passes their events on; it holds none of their posts, and carries `msg.history` to the machine keeping them. So
-  however long a link was down, coming back costs one snapshot: groups made meanwhile arrive with how far they
-  have got, and a client pages what it lacks from the daemon that has it. The alternative, a copy of every group
-  on every machine, would have the near daemon fetch and store a day's posts nobody may read. A group somebody on
-  the near machine joined is already held there as a replica, which the messages topic shows; the followed copy
-  steps aside for it, decided under the messages lock, which is taken before the linked machines' lock.
+- **Other programs get a connection of their own: the API** (MIP-10, Fencil: `public-api-own-schema-and-version`). Its
+  Hello names `api` and the API's own version, and the daemon reads it before anything about the internal protocol, so a
+  program is never judged by a version it does not speak. Its schema is `proto/muster_api.proto`, versioned and changed
+  apart from the internal one, which changes with the app; every request it serves runs the daemon code a windowless CLI
+  request reaches, so it is a third door into the one action path rather than a second implementation. `muster docs api`
+  is the client author's guide, and its rules are in the schema's header.
+- **One daemon's API answers for every machine linked to it, through each other's API** (MIP-10, Fencil:
+  `public-api-local-socket-and-cluster-relay`). Over the local daemon's link, each daemon opens a channel to the other
+  (`PeerFrame.api`, `api/over_link.rs`), says the API's Hello, subscribes to the other's panes and groups and sends it
+  pane requests, as any program would. The side asked serves the channel as an API connection of its own over a socket
+  pair, which hears only its own machine, so nothing is sent back where it came from and no machine is shown a third,
+  and which reads messages and is refused every `msg.*` request that writes, so a channel is no way around the name
+  checks the link applies to messages. The channel answers to the daemon protocol's version rule and not the API's:
+  neither side judges the API version the other says, a daemon below the minor that has the channel is shown as
+  `too_old` and shares nothing, and `crates/muster-api/tests/feed.rs` holds the API messages the channel feeds to the
+  baseline with no break excused (`docs/contracts.md`, section 6.5). So the API's rules hold across machines by
+  construction: the far daemon numbers its events and answers after them on the one channel, and remembers the operation
+  ids it carries out, kept apart per client because the near daemon prefixes each with the client's name. The near
+  daemon keeps each linked machine's panes (`api/linked.rs`) and publishes their changes under that machine's source;
+  one link at a time feeds a machine, and whatever an ended feed still delivers is dropped, so an older link never
+  doubles an event. A link that drops leaves the machine and its panes unreachable with their last state until another
+  catches them up, and a request carried meanwhile is not sent, or unknown when the link went after it was sent
+  (`api/carrying.rs`). A daemon before protocol 1.20 drops these frames unread, so neither side opens a channel to one.
+- **A group kept on another machine is followed, not copied** (MIP-10, Fencil: `public-api-reads-every-linked-group`).
+  The near daemon keeps each linked machine's groups as that machine last described them, in the near daemon's names
+  (`api/followed.rs`), and passes their events on; it holds none of their posts, and carries `msg.history` to the
+  machine keeping them. So however long a link was down, coming back costs one snapshot: groups made meanwhile arrive
+  with how far they have got, and a client pages what it lacks from the daemon that has it. The alternative, a copy of
+  every group on every machine, would have the near daemon fetch and store a day's posts nobody may read. A group
+  somebody on the near machine joined is already held there as a replica, which the messages topic shows; the followed
+  copy steps aside for it, decided under the messages lock, which is taken before the linked machines' lock.
 - **The app is never napped.** It hosts the command socket agents drive the window through and the reader of
   every daemon's answers, and agents drive it hardest while nobody is looking - which is when macOS naps an app
   and runs every thread at the background priority, below a niced build. So the app holds a user-initiated
@@ -603,8 +606,8 @@ The shell and the core are different languages in one process, so the boundary b
 narrow. It is one C ABI symbol - `muster_dispatch(request_bytes) -> response_bytes` - carrying protobuf-encoded
 messages in the vocabulary above, plus a callback the shell registers so the core can wake it unasked (an agent
 changed state, a notification is due). `include/muster.h` is the whole contract and is hand-written, because a shell
-on another platform implements against it and should be able to read it without building anything. Details and
-alternatives in `mip/0001-portable-core.md`.
+on another platform implements against it and should be able to read it without building anything (Fencil:
+`shell-core-seam`; history and alternatives in `mip/0001-portable-core.md`).
 
 Two properties keep this from being a bottleneck or a maintenance tax. **It carries events, never bytes**: the data
 plane runs adapter to surface and never enters the core, so this seam sees keystrokes and daemon events, not output.
@@ -644,26 +647,28 @@ codegen - a surface that cannot express an action is a missing message, visible 
 - **The core owns a mirror**: a derived, disposable cache of daemon structure, bootstrapped from an authoritative
   snapshot plus event subscription, rebuilt after any gap, never patched across one.
 - **A daemon's events say what changed, and its answer says when.** Every event is numbered, and the events a request
-  produced are delivered before its answer, which names the last of them (MIP-3, section 9). So the mirror applies
-  events and nothing else, and a request waits on its answer only to learn that its change is already there: by the
-  time a submit returns, the mirror shows it. Muster never writes anything it was not told. When Muster ran herdr, an
-  answer arrived about a hundred milliseconds before the broadcast of the same change, and the mirror applied answers
-  and then recognized each broadcast as one it had seen (`observations/herdr-0.8.0.md`, section 14); with answers
-  after their events there is nothing to reconcile.
+  produced are delivered before its answer, which names the last of them (MIP-3, Fencil:
+  `daemon-protocol-and-versioning`). So the mirror applies events and nothing else, and a request waits on its answer
+  only to learn that its change is already there: by the time a submit returns, the mirror shows it. Muster never writes
+  anything it was not told. When Muster ran herdr, an answer arrived about a hundred milliseconds before the broadcast
+  of the same change, and the mirror applied answers and then recognized each broadcast as one it had seen
+  (`observations/herdr-0.8.0.md`, section 14); with answers after their events there is nothing to reconcile.
 - **The core owns composition**: which daemons are attached, which tabs the window holds and in what order, and which
-  of them is on screen. A tab's arrangement is one tree over every machine holding panes in it, and that tree is
-  daemon truth: each machine holding part of a tab keeps a copy of the whole tree, the other machines' panes in it as
-  leaves it never runs, and the window merges the copies, draws the result and writes every change it makes back to
-  every part (MIP-8, `crates/muster-core/src/spanning.rs`). Muster keeps no tree of its own over panes - that would
-  make it a multiplexer (non-goal) - and a pane can never move between daemons: the process lives where it lives, and
-  grouping moves which tab it is in rather than the process.
-- **One session per process, and a composition per window.** The core follows each daemon once - one mirror, one
-  ssh master - and keeps a composition, chrome and arrangement for every window the process shows. A request names
-  its window in `Request.window` and an event names the window it is for in `Event.window`, both empty where the
-  answer is the window in front (MIP-6). Which agents have been seen and which pane has the keyboard stay one answer
-  for the process, fed from the window in front, because only one window is. The shell opens every window of the app
-  in this one process, so a quit ends them all - which is why quitting is not closing: every window open at a quit or a
-  crash is opened again by the next launch, and only a window somebody closes stays closed.
+  of them is on screen. A tab's arrangement is one tree over every machine holding panes in it, and that tree is daemon
+  truth: each machine holding part of a tab keeps a copy of the whole tree, the other machines' panes in it as leaves
+  it never runs, and the window merges the copies, draws the result and writes every change it makes back to every part
+  (MIP-8, Fencil: `spanning-tab-replicated-tree-with-foreign-leaves`, `spanning-tab-merge-and-window-writes`;
+  `crates/muster-core/src/spanning.rs`). Muster keeps no tree of its own over panes - that would make it a multiplexer
+  (non-goal) - and a pane can never move between daemons: the process lives where it lives, and grouping moves which tab
+  it is in rather than the process.
+- **One session per process, and a composition per window.** The core follows each daemon once - one mirror, one ssh
+  master - and keeps a composition, chrome and arrangement for every window the process shows. A request names its
+  window in `Request.window` and an event names the window it is for in `Event.window`, both empty where the answer is
+  the window in front (MIP-6, Fencil: `window-routing-in-protobuf-and-one-socket`). Which agents have been seen and
+  which pane has the keyboard stay one answer for the process, fed from the window in front, because only one window is.
+  The shell opens every window of the app in this one process, so a quit ends them all - which is why quitting is not
+  closing: every window open at a quit or a crash is opened again by the next launch, and only a window somebody closes
+  stays closed.
 - **Composition is resolved against the mirror, never patched by events.** It names daemon things - a tab, a
   pane - and those go away without asking: a tab closed from another client, a pane whose program exited. Every
   such way ends in a window that ignores the keyboard and cannot say why, so composition is brought back into line
@@ -671,15 +676,15 @@ codegen - a surface that cannot express an action is a missing message, visible 
   focus falls to a pane that exists.
 - **Muster names its own panes.** A name is `p` and nine characters - `p1w3r07bsd` - minted by Muster, and it is what
   every message in the schema means by a pane id. The reason is not tidiness: Muster has to be able to tell a pane
-  which pane it is, so the name has to exist before the pane does. A name Muster mints goes into the request that
-  creates the pane, reaches it as `MUSTER_PANE`, and is what the daemon knows the pane by from then on (MIP-3, section
-  2). herdr forced that order on Muster by assigning its `w1:p3` only in its *answer* to `pane.split`, after the new
-  pane's environment had been sent; muster-daemon has no id of its own to assign. The registry that mints names is
-  `crates/muster-core/src/names.rs`. A name is unique across every attached machine, which is what makes it an answer
-  on its own: a caller naming a pane on the devenv has no way to know and no reason to say which machine holds it. So
-  a request that names a pane and no daemon finds the daemon from the pane. The empty pane means "the one this
-  window's keyboard is on", which is what a keybinding means and what every menu item sends. The one daemon detail the
-  shell is handed is `ViewMachine`'s `daemon_socket`, for the bridge, which streams a pane from the daemon directly.
+  which pane it is, so the name has to exist before the pane does. A name Muster mints
+  (`crates/muster-core/src/names.rs`) goes into the request that creates the pane, reaches it as `MUSTER_PANE`, and is
+  what the daemon knows the pane by from then on. herdr forced that order on Muster by assigning its `w1:p3` only in
+  its *answer* to `pane.split`, after the new pane's environment had been sent; muster-daemon has no id of its own to
+  assign (MIP-3, section 2). A name is unique across every attached machine, which is what makes it an answer on its
+  own: a caller naming a pane on the devenv has no way to know and no reason to say which machine holds it. So a
+  request that names a pane and no daemon finds the daemon from the pane. The empty pane means "the one this window's
+  keyboard is on", which is what a keybinding means and what every menu item sends. The one daemon detail the shell is
+  handed is `ViewMachine`'s `daemon_socket`, for the bridge, which streams a pane from the daemon directly.
 - **A pane also has a name to type**, because nobody remembers `p1w3r07bsd`: the name somebody gave it, or else a
   word its daemon drew as it made the pane (`otter`, from `crates/muster-core/src/words.rs`). The daemon draws, and
   not the window, because it knows which words its open panes hold and has to name a pane no window asked for; it
@@ -689,13 +694,15 @@ codegen - a surface that cannot express an action is a missing message, visible 
   it holds, before anything else reads the request, or by the CLI over its daemon's panes when no window answers
   (`crates/muster-core/src/pane_address.rs`). A drawn word is never typed into an agent's session, as a given name
   is.
-- **Muster names its own tabs too, for the other half of the reason.** `t1w3r07bsd`, from the same registry and passed
-  in the request that makes the tab, as a pane's name is. Nothing has to tell a tab which tab it is, so there is no
-  `MUSTER_TAB` in any pane's environment. What the name buys is uniqueness: a request that names a tab and no daemon
-  finds the daemon from the tab, exactly as a pane request does, and `muster tab focus` and `muster tab rename` are
-  sayable. It is also the whole of what makes a tab hold a laptop pane beside a devenv one: each machine's part of the
-  tab carries the same name, so the two daemons record between them that they are one tab without either knowing the
-  other exists (MIP-3, section 2).
+- **Muster names its own tabs too, for the other half of the reason.** `t1w3r07bsd`, minted by the same registry
+  (`crates/muster-core/src/names.rs`) and passed in the request that makes the tab (`proto/muster_daemon.proto`), as a
+  pane's name is. Nothing has to tell a tab which tab it is, so there is no `MUSTER_TAB` in any pane's environment.
+  What the name buys is uniqueness: a request that names a tab and no daemon finds the daemon from the tab, exactly as
+  a pane request does, and `muster tab focus` and `muster tab rename` are sayable. It also lets a tab hold a laptop
+  pane beside a devenv one: each machine's part of the tab carries the same name and its copy of the tab's layout
+  (MIP-8, Fencil: `spanning-tab-replicated-tree-with-foreign-leaves`), saved in each daemon's state file (MIP-3,
+  Fencil: `daemon-state-file-persistence`), so the two daemons record between them that they are one tab without
+  either knowing the other exists.
 - **Health is per connection, and so is what a window says about it.** A laptop and a devenv have two answers and one
   title bar. The unhappiest is what shows, named - reporting one state for the window would let a dropped VPN read as
   though every session had gone. A change is announced to the windows open at the time, so a window is told each
@@ -713,19 +720,20 @@ codegen - a surface that cannot express an action is a missing message, visible 
   whole hidden tab holding it, which the asking window takes before it asks, so no pane moves between tabs; a
   helpers' tab is held to open just after its parent's tab (`Composition::hold_after`). Every part of a tab is
   made hidden or not alike, so a pane split from a hidden one onto another machine is hidden there too. A helper's
-  parent is the same kind of fact, kept on the helper's record (MIP-7), and the daemon puts a parent's hidden helpers
-  in one hidden tab as each is placed. Handing a helper to another parent (`muster pane adopt`) is a change to that
-  record on the helper's own daemon, which moves it into the new parent's helpers' tab there; the window checks across
-  every machine that the new parent is none of the helpers' own, since each daemon sees only its own panes.
+  parent is the same kind of fact, kept on the helper's record (MIP-7, Fencil: `helper-relation-explicit-on-pane`,
+  `helpers-shared-hidden-tab`), and the daemon puts a parent's hidden helpers in one hidden tab as each is placed.
+  Handing a helper to another parent (`muster pane adopt`) is a change to that record on the helper's own daemon, which
+  moves it into the new parent's helpers' tab there; the window checks across every machine that the new parent is none
+  of the helpers' own, since each daemon sees only its own panes.
 - **A pane is shown once a tree places it.** The daemon announces a pane as opened before the change to the tab that
   places it, so for a moment a pane belongs to no tab. The mirror holds it aside rather than showing it, and adds it
   when a tree names it (`mirror/state.rs`), because everything that draws or lists a pane does so by its tab.
 - **Geometry follows the window.** Pane cell dimensions are daemon truth. The shell converts pixels to cells, and a
-  pane's bridge reports its surface's grid to the daemon on every resize, so the pane's PTY is sized to what the
-  window draws (MIP-3, section 4). A pane is drawn by one bridge at a time, so no two windows contest its size, and a
-  pane keeps its last size when its bridge detaches. When Muster ran herdr, it handed every pane back to herdr's own
-  layout on quit, because herdr kept a PTY at the size its last client set and published no other; muster-daemon has
-  no layout of its own to hand back to, so nothing is handed back.
+  pane's bridge reports its surface's grid to the daemon on every resize, so the pane's PTY is sized to what the window
+  draws (history in MIP-3, section 4). A pane is drawn by one bridge at a time, so no two windows contest its size, and
+  a pane keeps its last size when its bridge detaches. When Muster ran herdr, it handed every pane back to herdr's own
+  layout on quit, because herdr kept a PTY at the size its last client set and published no other; muster-daemon has no
+  layout of its own to hand back to, so nothing is handed back.
 - **The shell owns nothing.** Surfaces are disposable renders of a pane channel. A surface attaching to a live pane
   starts with a full repaint and never assumes it saw the start of the stream. Closing a window destroys surfaces
   and touches no session.
@@ -733,8 +741,8 @@ codegen - a surface that cannot express an action is a missing message, visible 
 ## Event model
 
 State changes only by applying events and intents in one place, in one order per daemon connection; rendering reads
-the result. Pane content is not state in this sense - it is a stream the surface renders. The daemon's events are
-built for this (MIP-3, section 9):
+the result. Pane content is not state in this sense - it is a stream the surface renders. The daemon's events are built
+for this (MIP-3, Fencil: `daemon-protocol-and-versioning`):
 
 - **Application is convergent.** Every event carries a whole record - a pane as it is now, a tab with its tree and its
   zoom - never a delta, so applying one twice is applying it once, and snapshot-plus-events converges.
@@ -750,7 +758,8 @@ built for this (MIP-3, section 9):
   attention are ordered by the core's own application sequence, and nothing may depend on cross-daemon event order
   for correctness.
 
-The API's events (MIP-10, section 3) keep these rules and add what a program that is not Muster needs:
+The API's events (MIP-10, Fencil: `public-api-subscription-events-and-budgets`) keep these rules and add what a program
+that is not Muster needs:
 
 - **Numbers belong to the subscription.** Each subscription has an epoch of its own and numbers its events from 1, and
   a topic it did not ask for takes no numbers, so a gap means exactly that this client missed something. The snapshot
@@ -801,29 +810,32 @@ A bell only marks the pane until somebody looks, because shells ring for trivia.
 is shown with the pane's agent. None of the three is in a daemon's snapshot, so a window that reconnects holds a
 program's progress no longer: it cannot know the work is still running.
 
-**A message for the human asks too, and no pane asks it** (MIP-4, section 10). The daemon on the machine the app runs
-on, the human's home, tells each window that attends it what waits for the human in each group, as state in its
-snapshot and events, and the core asks by that group. It comes after a blocked agent and before a program's
-notification, because addressing the human is the one interruption an agent chooses to make. Every message that
-waits announces again, one banner per group replaced each time, and a group met at launch announces where a pane
-does not: a message to the human waits for the next window rather than being history. Going to it shows the group's
-conversation (below), as `muster msg open` does. When the conversation pane has the keyboard in the focused window,
-Muster tells the daemon the human is reading the group. The banner comes down when the daemon says nothing waits. A pane running `muster msg log
---follow` is an ordinary pane, and reads nothing for the human.
+**A message for the human asks too, and no pane asks it** (MIP-4, Fencil: `messaging-human-participant-and-home`). The
+daemon on the machine the app runs on, the human's home, tells each window that attends it what waits for the human in
+each group, as state in its snapshot and events, and the core asks by that group. It comes after a blocked agent and
+before a program's notification, because addressing the human is the one interruption an agent chooses to make. Every
+message that waits announces again, one banner per group replaced each time, and a group met at launch announces where
+a pane does not: a message to the human waits for the next window rather than being history. Going to it shows the
+group's conversation (below), as `muster msg open` does. When the conversation pane has keyboard focus in the front,
+focused window and its first page of messages has loaded, Muster tells the daemon the human is reading the group
+(Fencil: `conversation-reading-and-composer-addressing`). The banner comes down when the daemon says nothing waits. A
+pane running `muster msg log --follow` is an ordinary pane, and reads nothing for the human.
 
-**While Muster is in front, a message is answered where it is read** (MIP-9, section 5). Muster draws its own banner
-over the top right of the panes rather than posting the operating system's: the message's first lines, its Markdown
-parsed in the core (`markdown.rs`) into blocks every shell draws alike, and a reply field addressed to its author. The
-core keeps the banners (`banners.rs`), one per group, newest on top, three at most. It fetches the message the daemon's
-notice numbers from the group's log as the human, and posts a reply as the human with the request `muster msg post`
-sends. A banner holds the message it shows, so a reply goes to that author whatever arrives meanwhile, and a banner the
-human is writing in is not replaced: the newer message waits behind it, named. A question's answers are buttons in its
-banner; a pick holds the banner as writing does and goes with the reply, whose body the core composes (`posting.rs`), as
-`muster msg post --answer` does. Neither a reply nor a dismissal reads the group, since reading moves the human's place
-past every message in it. A post has four outcomes - pending, posted, refused, unknown - and an unknown one is never
-sent again: the core asks the group's log once whether it was kept. While a reply is on its way the banner cannot be
-dismissed, since it is where the outcome shows. While Muster is not in front, or is in front with no window on screen to
-draw the banner, the operating system's notification is the pointer back, with no reply in it.
+**While Muster is in front, a message is answered where it is read** (MIP-9, Fencil: `muster-own-message-ui`). Muster
+draws its own banner over the top right of the panes rather than posting the operating system's: the message's first
+lines, its Markdown parsed in the core (`markdown.rs`) into blocks every shell draws alike, and a reply field addressed
+to its author. The core keeps the banners (`banners.rs`), one per group, newest on top, three at most. It fetches the
+message the daemon's notice numbers from the group's log as the human, and posts a reply as the human with the request
+`muster msg post` sends. A banner holds the message it shows, so a reply goes to that author whatever arrives meanwhile,
+and a banner the human is writing in is not replaced: the newer message waits behind it, named. A question's answers are
+buttons in its banner; a pick holds the banner as writing does and goes with the reply, whose body the core composes
+(`posting.rs`), as `muster msg post --answer` does. A reply the daemon kept takes the banner down at once and
+acknowledges the group through the banner's message (`msg.ack`) when no older message still waits, leaving anything
+newer unread; dismissing a banner still reads nothing (Fencil: `banner-reply-reads`, superseding MIP-9's earlier rule).
+A post has four outcomes - pending, posted, refused, unknown - and an unknown one is never sent again: the core asks
+the group's log once whether it was kept (Fencil: `human-window-send-four-outcomes`). While a reply is on its way the
+banner cannot be dismissed, since it is where the outcome shows. While Muster is not in front, or is in front with no
+window on screen to draw the banner, the operating system's notification is the pointer back, with no reply in it.
 
 **The banner and the conversation share their messaging.** Both read a group's log through the daemon client's
 `convert::messaging`, where the daemon's wire types become the core's entries, and both post as the human through the
@@ -857,8 +869,9 @@ else's to watch. Its state still paints, `done` included, because seen-ness is u
 down a banner it had; let ask again, it asks silently for the state it is in, as a pane met at launch does. A message
 its agent addresses to the human still notifies, since that banner is the group's and addressing the human was the
 agent's choice. A quiet helper is not left unheard: its daemon tells its parent, from `@muster`, when it blocks, stops
-reading its input, or goes idle without having reported to it (MIP-7, section 4). Once its parent's pane closes, the
-daemon makes it ask again and tells the person so once, since nobody is left to hear from it (section 6).
+reading its input, or goes idle without having reported to it (MIP-7, Fencil: `helper-notices-to-parent-and-escalation`).
+Once its parent's pane closes, the daemon makes it ask again and tells the person so once, since nobody is left to hear
+from it.
 
 **A pane the window is focused on and showing raises nothing.** That is what the border is for, and it costs no new
 rule: seen-ness is already computed for exactly that pane, and a finish there is reported seen rather than announced.
@@ -877,16 +890,17 @@ them - the exact failure notifying exists to prevent, arriving one step later. A
 the window attached raises nothing at all: Muster witnessed no transition there, so a banner would be Muster
 announcing history at launch.
 
-**The daemon keeps what waits on the human too, with or without a window** (MIP-10, section 4). The window's attention
-decides what interrupts a person in front of Muster; a program reading the daemon, such as a phone tool deciding whether
-to push, needs the same facts while Muster is closed. So the daemon keeps them as state, in its snapshot and as events:
-every group where a message waits for the human, which it already kept, and every pane asking for them. A pane asks
-while its agent is blocked or stuck and it is not quiet, and a quiet helper asks anyway while its parent cannot hear it,
-because the parent's pane holds no agent. These are the window's rules, kept once in the core (`Alert::asked_by`,
-`AgentState::of_pane`, `helpers::quiet_in_effect`) and read by both. The two still differ where only a window can know:
-`done` and a program's own notification ask only in a window, the daemon has no idea what is on screen, and a daemon
-cannot see whether a parent on another machine holds an agent, so in the daemon its helpers ask until panes travel over
-the link (MIP-10, stage 3).
+**The daemon keeps what waits on the human too, with or without a window** (MIP-10, Fencil:
+`public-api-subscription-events-and-budgets`). The window's attention decides what interrupts a person in front of
+Muster; a program reading the daemon, such as a phone tool deciding whether to push, needs the same facts while Muster
+is closed. So the daemon keeps them as state, in its snapshot and as events: every group where a message waits for the
+human, which it already kept, and every pane asking for them. A pane asks while its agent is blocked or stuck and it is
+not quiet, and a quiet helper asks anyway while its parent cannot hear it, because the parent's pane holds no agent.
+These are the window's rules, kept once in the core (`Alert::asked_by`, `AgentState::of_pane`,
+`helpers::quiet_in_effect`) and read by both. The two still differ where only a window can know: `done` and a program's
+own notification ask only in a window, the daemon has no idea what is on screen, and a daemon cannot see whether a
+parent on another machine holds an agent, so in the daemon its helpers ask until panes travel over the link (MIP-10,
+stage 3).
 
 **Beside it, the human's presence, which only the app can report.** A window attending a daemon reports whether Muster
 is in front and when somebody last used it: the last keystroke, paste, scroll or click the shell sent the core, never
@@ -917,9 +931,9 @@ a state blinks.
 **A pane is named twice over, and the two age differently.** A name somebody typed is durable identity - the daemon
 writes it down, so it survives a daemon restart - and it wins over anything derived, because it is the only line
 written for that pane rather than worked out from where it sits. Under it, when there is something to say, goes what
-the agent calls itself: volatile status, lost on a restart because the process that would set it again is new
-(MIP-3, section 2). An entry's task line shows the name when there is one and the title otherwise, and the other of
-the two is in its hover text.
+the agent calls itself: volatile status, lost on a restart because the process that would set it again is new (MIP-3,
+Fencil: `daemon-state-file-persistence`). An entry's task line shows the name when there is one and the title otherwise,
+and the other of the two is in its hover text.
 
 A title is passed on only for a pane with a detected harness whose title says something its label does not,
 and that rule is the core's on the same terms as the ordering. A plain shell titles itself too - usually with the
@@ -939,14 +953,15 @@ cannot say which of them sit side by side, and a window shows one tab at a time,
 a question about tabs. A tab also says whether the window is showing it, which is not the same question as its panes
 being on screen: a zoomed tab is on screen while all but one of its panes are not.
 
-**The machine is not a level of it, and that is the change stage three of MIP-2 made.** A tab may hold panes on two
-machines, so a heading over it would be wrong for some of its panes and the list would stop describing the window
-beside it. Which machine holds a pane is on the pane's row, drawn only while more than one is attached - on one
-machine the answer is the same on every row and says nothing. It is drawn as a swatch in the machine's color, which
-the core decides - the config file's choice, or one drawn from the machine's id - so every window agrees about it. Beside the tabs, the roster carries the machines
-themselves, for the two states no pane row can hold: a machine that is unreachable, and a machine holding no panes at
-all. Without them a machine you asked to see would vanish from the window entirely the moment you closed its last
-pane, which is the state kan a_2HpkpfIfq was about.
+**The machine is not a level of it, and that is the change stage three of MIP-2 made** (Fencil:
+`sidebar-machine-footer`). A tab may hold panes on two machines, so a heading over it would be wrong for some of its
+panes and the list would stop describing the window beside it. Which machine holds a pane is on the pane's row, drawn
+only while more than one is attached - on one machine the answer is the same on every row and says nothing. It is drawn
+as a swatch in the machine's color, which the core decides - the config file's choice, or one drawn from the machine's
+id - so every window agrees about it. Beside the tabs, the roster carries the machines themselves, for the two states no
+pane row can hold: a machine that is unreachable, and a machine holding no panes at all. Without them a machine you
+asked to see would vanish from the window entirely the moment you closed its last pane, which is the state kan
+a_2HpkpfIfq was about.
 
 Naming is the core's, on the same terms as the ordering: a tab nobody named is captioned by its place in the window's
 count. Each row carries the tab's Muster name beside its place, so reading the roster and acting on what it says are
@@ -997,12 +1012,12 @@ always been able to do it - what was missing was a request that could say which 
 
 **A drop may cross machines.** A pane is a PTY its daemon owns, so it never changes machine; what a drop changes is
 where it sits, and a tab is one tree over every machine it spans, so beside another machine's pane is a place like any
-other. The core works it out on the tab's whole tree (MIP-8, section 6). A pane already in the tab is a rearrangement,
-written to every part that answers, so panes move around an unreachable machine's panes too. A pane arriving, made
-there or moved in from another tab, needs its own machine to act: that machine places it with the tree as it leaves
-the tab, and only once it has are the other parts written, so no copy names a pane that was never placed. A tab with
-an answering machine on a daemon older than this refuses a drop beside another machine's pane, naming the daemon, and
-a pane made on such a machine joins the tab as that machine's own part, beside the others.
+other. The core works it out on the tab's whole tree (MIP-8, Fencil: `spanning-tab-merge-and-window-writes`). A pane
+already in the tab is a rearrangement, written to every part that answers, so panes move around an unreachable machine's
+panes too. A pane arriving, made there or moved in from another tab, needs its own machine to act: that machine places
+it with the tree as it leaves the tab, and only once it has are the other parts written, so no copy names a pane that
+was never placed. A tab with an answering machine on a daemon older than this refuses a drop beside another machine's
+pane, naming the daemon, and a pane made on such a machine joins the tab as that machine's own part, beside the others.
 
 **A drop onto a tab caption names no pane**, so nothing says where in the tab the pane goes: it lands as a column at
 the right of the tab's tree, where a second machine's part went before a tab was one tree. A tab on the pane's own
@@ -1028,11 +1043,11 @@ rather than by where it is, so in any asymmetric arrangement it lands somewhere 
 **A divider between two machines' panes is a split like any other.** A tab spanning machines is one tree, so the
 line between a laptop pane and a devenv pane is a ratio in it, and dragging it, a resize chord and equalize are each
 worked out on the whole tree and written to every part as one `SetTree`, one generation up: a part holding another
-machine's panes refuses a change asked of it alone, since it would race the window's next write (MIP-8, section 3).
-The shell names a divider by the turns down the tree it drew and no machine, and the core finds what it divides. A tab
-whose machines are all too old to hold that tree keeps the arrangement it had before: its parts side by side at
-weights the window keeps, the line between two parts moving those weights, clamped so a part dragged to nothing still
-leaves a divider to grab (MIP-8, section 9).
+machine's panes refuses a change asked of it alone, since it would race the window's next write (MIP-8, Fencil:
+`spanning-tab-merge-and-window-writes`). The shell names a divider by the turns down the tree it drew and no machine,
+and the core finds what it divides. A tab whose machines are all too old to hold that tree keeps the arrangement it had
+before: its parts side by side at weights the window keeps, the line between two parts moving those weights, clamped so
+a part dragged to nothing still leaves a divider to grab (MIP-8, section 9).
 
 **Each machine's copy of a spanning tab is written by a worker of its own.** Written in turn on the thread that
 asked, one machine whose SSH link stalled made every other wait out its timeout: a divider between a laptop pane and a
@@ -1182,8 +1197,8 @@ because nothing about that daemon's panes reaches the window in between (kan a_2
 **A request about another window's tab is answered by that window.** A tab belongs to exactly one window, and any
 verb works from any window. Every window of an install is a window of one app, so the core finds the window holding
 the tab a request names, or the tab of the pane it names, and answers there; a request that names neither is about the
-window it names in `Request.window` (`muster --window`), else the window holding the tab of the pane it came from,
-else the window in front (MIP-6, section 2).
+window it names in `Request.window` (`muster --window`), else the window holding the tab of the pane it came from, else
+the window in front (MIP-6, Fencil: `window-routing-in-protobuf-and-one-socket`).
 
 **A program's `core.` action comes to the app from the daemon.** A program asks a daemon's API, and only a window
 can run a core action, so the app subscribes to each daemon it follows as running them. The daemon sends one such
@@ -1192,17 +1207,18 @@ app, the attending one first, a `RunCoreAction` on that app's control connection
 outside any pane, so the window holding the pane answers, and says what came of it on the same connection.
 
 **One app per install per home, and a pid in the socket name.** The first launch takes a lock, `state/app-<install>.lock`,
-for as long as it runs, and writes its socket into it; a second launch - `open -n`, Finder, an older `muster` - finds
-it held, sends the running app what it was launched to do, and exits (MIP-6, section 5). The lock is an `flock`, so the
-kernel lets go when the process ends however it ends. Two installs are two apps with a socket each, which is why the
-socket still carries a pid: a caller has to be able to reach the one it means. Which app a pane belongs to is settled
-when the pane is made: Muster puts `MUSTER_SOCKET` in the environment of that request, beside the `MUSTER_PANE` that
-says which pane it is, and between them a program inside a pane can drive the window it is drawn in without being
-configured. The pane outlives that process, so a pane whose app has quit asks the sockets beside its own that share
-its name up to the pid - the app running now - and every request the CLI sends from a pane says which pane it came
-from, so the app answers from the window holding that pane's tab. Before any request the CLI asks each window it
-would try what it is showing: that answer lists every tab the app holds, so of several apps answering, the request
-goes to the one holding the pane, and a pane whose `MUSTER_SOCKET` is gone or unset is still reached. A name kept per arrangement was the other way, and
+for as long as it runs, and writes its socket into it; a second launch - `open -n`, Finder, an older `muster` - finds it
+held, sends the running app what it was launched to do, and exits (MIP-6, Fencil: `one-process-for-all-windows`). The
+lock is an `flock`, so the kernel lets go when the process ends however it ends. Two installs are two apps with a socket
+each, which is why the socket still carries a pid: a caller has to be able to reach the one it means. Which app a pane
+belongs to is settled when the pane is made: Muster puts `MUSTER_SOCKET` in the environment of that request, beside the
+`MUSTER_PANE` that says which pane it is, and between them a program inside a pane can drive the window it is drawn in
+without being configured. The pane outlives that process, so a pane whose app has quit asks the sockets beside its own
+that share its name up to the pid - the app running now - and every request the CLI sends from a pane says which pane it
+came from, so the app answers from the window holding that pane's tab. Before any request the CLI asks each window it
+would try what it is showing: that answer lists every tab the app holds, so of several apps answering, the request goes
+to the one holding the pane, and a pane whose `MUSTER_SOCKET` is gone or unset is still reached. A name kept per
+arrangement was the other way, and
 would have left every pane already running unreachable after the relaunch that brought it in.
 
 **A devenv pane is told a path on the devenv, which the local daemon's SSH master carries back.** A Unix socket
@@ -1467,49 +1483,50 @@ an event rather than freezing the window (`muster-daemon-client`'s `input`).
 
 ## Messages between agents
 
-Agents post to each other through the daemon on their own machine, not through a window (MIP-4). The rules -
-participants, groups, each group's log and policy, every participant's place in it, the guard, and who is due a
-wake - are
-`muster-msg`, a crate that knows a pane only as a name and knows nothing of protobuf or files, so they are tested as
-conformance cases (`corpus/conformance/messaging.json`) with no daemon running. `muster-daemon` hosts it behind the
-`msg` requests, under a lock of its own so that a post never waits behind the pane tree, keeps each group's log in
-`<install>.msg/` beside its socket, synced before a post is answered, and delivers wakes after releasing that lock,
-because a wake is a connection to another process that may be slow or gone.
+Agents post to each other through the daemon on their own machine, not through a window (MIP-4, Fencil:
+`muster-msg-in-daemon-crate`, `messaging-shared-log-and-stale-guard`). The rules - participants, groups, each group's
+log and policy, every participant's place in it, the guard, and who is due a wake - are `muster-msg`, a crate that knows
+a pane only as a name and knows nothing of protobuf or files, so they are tested as conformance cases
+(`corpus/conformance/messaging.json`) with no daemon running. `muster-daemon` hosts it behind the `msg` requests, under
+a lock of its own so that a post never waits behind the pane tree, keeps each group's log in `<install>.msg/` beside its
+socket, synced before a post is answered, and delivers wakes after releasing that lock, because a wake is a connection
+to another process that may be slow or gone.
 
-**An agent in a pane is woken through the pane, and whether it is there is the pane's agent state.** Each request
-reads every pane's agent and state with the session held, lets it go, and only then takes the messaging lock, so the
-two are never held together. The wake is typed in only when, just before the write, the
-pane's screen reads as its agent at an empty prompt: detection's winning rule for the screen carries a `prompt`
-pattern, and only text drawn faint follows it. So only a harness whose manifest has such a rule is ever rung, which
-today is Claude Code and Codex. A wake for a post delivered at once may also be typed into a working agent's prompt
-box, read the same way by a working rule, since Claude Code and Codex take a line queued there into the turn they are
-running. A wake that
-cannot be rung yet waits in the daemon for a thread of its own, woken by posts and agent state changes and otherwise
-by the next deadline - a quiet period ending, a Return due again, or five seconds while a prompt holds a draft (MIP-4,
-section 6).
+**An agent in a pane is woken through the pane, and whether it is there is the pane's agent state.** Each request reads
+every pane's agent and state with the session held, lets it go, and only then takes the messaging lock, so the two are
+never held together. The wake is typed in only when, just before the write, the pane's screen reads as its agent at an
+empty prompt: detection's winning rule for the screen carries a `prompt` pattern, and only text drawn faint follows it.
+So only a harness whose manifest has such a rule is ever rung, which today is Claude Code and Codex. A wake for a post
+delivered at once may also be typed into a working agent's prompt box, read the same way by a working rule, since Claude
+Code and Codex take a line queued there into the turn they are running. A wake that cannot be rung yet waits in the
+daemon for a thread of its own, woken by posts and agent state changes and otherwise by the next deadline - a quiet
+period ending, a Return due again, or five seconds while a prompt holds a draft (MIP-4, Fencil:
+`messaging-push-wakes-and-coalescing`, `doorbell-empty-prompt-guard`).
 
-**An agent whose own hooks fetch its messages is never rung while it works.** Claude Code's, Codex's, OpenCode's and
-Antigravity's adapters call `muster-daemon report --read-messages at-work` (after tool calls in Claude Code, Codex and
-OpenCode, and before each model call in Antigravity), which reads, on the same connection, the
-agent's messages from each group holding one delivered at once, and hands them to the model. The read moves nothing; the
-report moves the agent's place only once it has printed them, so a hook that gave up or failed leaves them unread. The daemon notes the pane
-each such read comes from: while a pane's hooks read in the last five minutes and its agent is not idle, a post marks it
-woken and types nothing, and if the agent goes idle unread it is rung as for a new wake. The read looks its caller up
-and never registers it, so a session in no group pays one lookup per tool call (MIP-4, section 6).
+**An agent whose hooks read in the last five minutes is not rung while it works.** Claude Code's, Codex's, OpenCode's
+and Antigravity's adapters call `muster-daemon report --read-messages at-work` (after tool calls in Claude Code, Codex
+and OpenCode, and before each model call in Antigravity), which reads, on the same connection, the agent's messages
+from each group holding one delivered at once, and hands them to the model. The read moves nothing; the report moves
+the agent's place only once it has printed them, so a hook that gave up or failed leaves them unread. The daemon notes
+the pane each such read comes from: while a pane's hooks read in the last five minutes and its agent is not idle,
+waiting or blocked, a post marks it woken silently and types nothing; once the agent becomes idle, waiting or blocked,
+or five minutes pass without a hook read while it works, the daemon queues a new doorbell wake for each group its hooks
+were left to read that still holds an unread wake. The read looks its caller up and never registers it, so a session in
+no group pays one lookup per tool call (Fencil: `message-hook-delivery-design`).
 
-**A group is kept on the daemon it was made on, and other machines hold replicas of it** (MIP-4, section 11).
-The local daemon opens a peer connection through each configured SSH forward. The two daemons call each
-other over that connection (`messages/peer.rs`), including while every window is closed. A daemon
+**A group is kept on the daemon it was made on, and other machines hold replicas of it** (MIP-4, Fencil:
+`messaging-across-machines`). The local daemon opens a peer connection through each configured SSH forward. The two
+daemons call each other over that connection (`messages/peer.rs`), including while every window is closed. A daemon
 sends its members' joins, leaves and posts in a group kept elsewhere to the group's home, which numbers the entry,
-checks the guard against the cursor the post brought, and sends the entry on to every other machine with a member.
-Each daemon wakes only its own members. Each machine writes its own members bare and another's as `name@machine`,
-and whatever crosses the link is turned into the receiver's names on arrival. That happens in `muster-msg`, so the
-rules are tested with two services and no daemon (`crates/muster-msg/tests/msg/across.rs`). While a link is down,
-a change to a group kept elsewhere is refused at once, naming the machine. Replicas are not kept on disk,
-so a daemon that starts holds each group a cursor names as an empty replica until a link comes up and refetches it,
-a page of at most 8 MiB of bodies at a time, since a link carries 16 MiB in a frame and a log is never cut short.
-Every name a peer sends is checked before it is turned into this machine's, so a far daemon cannot act as this
-machine's participants or write into a group kept here.
+checks the guard against the cursor the post brought, and sends the entry on to every other machine with a member. Each
+daemon wakes only its own members. Each machine writes its own members bare and another's as `name@machine`, and
+whatever crosses the link is turned into the receiver's names on arrival. That happens in `muster-msg`, so the rules are
+tested with two services and no daemon (`crates/muster-msg/tests/msg/across.rs`). While a link is down, a change to a
+group kept elsewhere is refused at once, naming the machine. Replicas are not kept on disk, so a daemon that starts
+holds each group a cursor names as an empty replica until a link comes up and refetches it, a page of at most 8 MiB of
+bodies at a time, since a link carries 16 MiB in a frame and a log is never cut short. Every name a peer sends is
+checked before it is turned into this machine's, so a far daemon cannot act as this machine's participants or write into
+a group kept here.
 
 **A group's policy binds at its home, whichever machine a request came from.** A forwarded post runs through the
 same `post_as` as a local one, so the home checks whom its author may address and whether the group is paused, and
@@ -1529,8 +1546,8 @@ The `stalls` plugin runs the group watch on the group's home. A message that has
 agent that is not working holds up its group. The home records the group as it stood (`plugin.stalls.stalled`),
 then wakes the member once more if its last wake never landed, and otherwise tells whoever posted what waits why,
 once, in a message from `@muster`. That name is reserved like `@human`, is never addressed, and its messages never
-count toward a stall, so nothing rings in a loop. Members waiting on each other with everything read are not
-watched: that is also what a finished group looks like (MIP-4, section 16).
+count toward a stall, so nothing rings in a loop. Members waiting on each other with everything read are not watched:
+that is also what a finished group looks like (MIP-4, Fencil: `messaging-stuck-panes-and-muster-author`).
 
 **Messaging is one of two request paths that do not run through the core.** Messaging has to work with no window
 open, and the core lives in the app, so `muster msg` dials the daemon itself: `$MUSTER_DAEMON_SOCKET`, which every pane has,
@@ -1734,10 +1751,10 @@ Sessions survive anything Muster does: a broken Muster must never strand a sessi
 **A fourth state, and the one that is easy to get wrong: the daemon answered, and the session it describes is not the
 one we knew.** A daemon that restarts brings back every tab, name and directory from its saved state, with a new shell
 in each pane - or the pane's agent resumed in its session, where its harness reported one and says how - and none of
-the old processes, and says in a `restored` event what it could not bring back; a daemon
-whose saved state it could not read starts empty (MIP-3, section 2). Every test for "connected" passes in each case,
-and rendering an empty session as though the user closed everything is the worst available answer. It belongs to
-Muster because no daemon can know what a window was showing.
+the old processes, and says in a `restored` event what it could not bring back; a daemon whose saved state it could not
+read starts empty (MIP-3, Fencil: `daemon-state-file-persistence`, `daemon-restart-resumes-agents`). Every test for
+"connected" passes in each case, and rendering an empty session as though the user closed everything is the worst
+available answer. It belongs to Muster because no daemon can know what a window was showing.
 
 So the mirror keeps which run of the daemon it holds (`instance`), and a snapshot from a different run is compared with
 the panes it held: a pane back under its name was started again if that run brought its panes back from its file
@@ -1809,12 +1826,13 @@ arrival.
 
 **Every answer says what happened, and a decline is never dressed as a success.** muster-daemon answers each change
 with one of four outcomes: done, already so, refused because the thing named does not exist, or refused for a stated
-reason (MIP-3, section 9). The adapter reads the first two as success and the others as Muster's own `Refusal`, one
-decision serving the keyboard and the CLI, because both reach the adapter by the same route. Already so is a success
-because the state the caller asked for holds - a resize against a pane already at its limit, say - while a change that
-did not happen is a refusal, and answering it with a success would tell the caller something untrue. When Muster ran
-herdr, this took reading a reason herdr put beside an ordinary answer, since herdr answered a zoom, swap, move or
-resize it had considered and not performed as a success, and the one symptom was a window that did not move.
+reason (`proto/muster_daemon.proto`, `Outcome`; history in MIP-3, section 9). The adapter reads the first two as
+success and the others as Muster's own `Refusal`, one decision serving the keyboard and the CLI, because both reach the
+adapter by the same route. Already so is a success because the state the caller asked for holds - a resize against a
+pane already at its limit, say - while a change that did not happen is a refusal, and answering it with a success would
+tell the caller something untrue. When Muster ran herdr, this took reading a reason herdr put beside an ordinary
+answer, since herdr answered a zoom, swap, move or resize it had considered and not performed as a success, and the one
+symptom was a window that did not move.
 
 ## Durability
 
@@ -1831,20 +1849,22 @@ and because the layer that can honestly answer each is different.
 
 **A tab that spans two machines is written down on both, so no tab depends on a file of Muster's.** A tab holding a
 laptop pane beside a devenv pane is a part on each daemon, and each part carries the tab's one Muster name, so each
-daemon restores its part under that name (MIP-3, section 2). Each part also keeps the tab's whole tree, the other
-machines' panes in it as leaves it carries through every save, restore and handoff, so the tab comes back the shape
-it was (MIP-8). Only the order of a tab's parts is Muster's, in the window's arrangement, and their widths for a tab
-whose machines are too old to keep the tree. That closed the weaker tier MIP-2 accepted, where the grouping lived in
-`~/.muster/state/names.toml` and nowhere else.
+daemon restores its part under that name (MIP-3, Fencil: `daemon-state-file-persistence`). Each part also keeps the
+tab's whole tree, the other machines' panes in it as leaves it carries through every save, restore and handoff, so the
+tab comes back the shape it was (MIP-8, Fencil: `spanning-tab-replicated-tree-with-foreign-leaves`). Only the order of a
+tab's parts is Muster's, in the window's arrangement, and their widths for a tab whose machines are too old to keep the
+tree. That closed the weaker tier MIP-2 accepted, where the grouping lived in `~/.muster/state/names.toml` and nowhere
+else.
 
 Two states it answers either way. **A daemon restarts:** it returns every tab, each pane's name and each pane's
-directory, not the processes - an agent whose harness reported its session comes back in it - and a grouped tab is whole
-again as soon as both daemons have spoken. **One of a tab's machines is unreachable:** the tab opens showing the panes
-it can reach rather than refusing to open, which is the rule the mirror already follows for a stale daemon applied to a
-tab, with a placeholder in the place of each pane it cannot, so nothing moves when that machine answers. A placeholder
-offers Remove from Tab, which `muster pane remove` also does, and a machine taken out of the config leaves every tab
-at the next launch; a part removed either way comes back as a tab of its own if its machine answers again (MIP-8,
-section 7).
+directory, not the processes - an agent whose harness reported its session comes back in it (Fencil:
+`daemon-restart-resumes-agents`) - and a grouped tab is whole again as soon as both daemons have spoken. **One of a
+tab's machines is unreachable:** the tab opens showing the panes it can reach rather than refusing to open, which is the
+rule the mirror already follows for a stale daemon applied to a tab, with a placeholder in the place of each pane it
+cannot, so nothing moves when that machine answers (MIP-8, Fencil: `spanning-tab-unreachable-machine`). A placeholder
+offers Remove from Tab, which `muster pane remove` also does, and a machine taken out of the config leaves every tab at
+the next launch; a part removed either way comes back as a tab of its own if its machine answers again (MIP-8, Fencil:
+`spanning-tab-departed-machine`).
 
 **The first row used to have an exception, and what closed it is the daemon being a helper application.** macOS
 charges a protected request - a folder, the camera, AppleScript, the local network - to the *responsible* process.
@@ -1873,8 +1893,8 @@ persistence hooks. What gets written down is what someone would ask for again.
 
 This also resolves an apparent gap in "view = f(daemon state)": restoring looks like it needs an inverse, and does
 not. The daemon writes down what someone would ask for again - tabs, trees, names, colors, directories,
-settings - and never an observation such as a title or an agent's state, then rebuilds from the file
-when it starts (MIP-3, section 2). A window reads the result like any other daemon state.
+settings - and never an observation such as a title or an agent's state, then rebuilds from the file when it starts
+(MIP-3, Fencil: `daemon-state-file-persistence`). A window reads the result like any other daemon state.
 
 **Scrollback is the one observation that is kept.** Nobody can ask for it again: what a program printed is gone
 with the process that printed it. So a daemon saves each terminal pane's history, as the text of its primary screen
@@ -1929,18 +1949,18 @@ its log until it finishes, even after its time to reopen has passed. An unreadab
 prevents collection until it is removed or repaired.
 
 **A request a program asks again after losing its answer is carried out once.** A request through the API that makes
-something carries an operation id the program chooses (MIP-10, section 5), and the daemon that carries it out keeps a
-record of it for 24 hours, which settles the period the MIP left open. It is a time rather than a count because a
-program can plan its retries around a time, while a count would make the window depend on other programs' traffic. The
-records are saved in the state file, so they ride a handoff with the tabs, and they are read before a restarted
-daemon answers anything rather than with the tabs it brings back. A repeat of a done operation gets the first answer's
-result. One whose command started and whose result was then lost is answered unknown every time, never run again. A
-daemon holding 4096 records refuses new operations rather than forget one early. A daemon that is killed may forget
-its last second, since the file is written about a second after a change. A post is kept more strictly: it is a verb,
-whose use the daemon asked writes to its journal before it posts (`docs/contracts.md`, section 4.4), with no cap. The
-group's home writes the use's id into the post's own log entry, and into what a deleted group's log leaves behind, so
-it never posts one use twice. A daemon that sends a post to another machine's home writes down where it sent it, synced
-through a power loss before the post leaves, so asking again goes to the same home.
+something carries an operation id the program chooses (MIP-10, Fencil: `public-api-outcomes-idempotency-and-ack`), and
+the daemon that carries it out keeps a record of it for 24 hours, which settles the period the MIP left open. It is a
+time rather than a count because a program can plan its retries around a time, while a count would make the window
+depend on other programs' traffic. The records are saved in the state file, so they ride a handoff with the tabs, and
+they are read before a restarted daemon answers anything rather than with the tabs it brings back. A repeat of a done
+operation gets the first answer's result. One whose command started and whose result was then lost is answered unknown
+every time, never run again. A daemon holding 4096 records refuses new operations rather than forget one early. A daemon
+that is killed may forget its last second, since the file is written about a second after a change. A post is kept more
+strictly: it is a verb, whose use the daemon asked writes to its journal before it posts (`docs/contracts.md`, section
+4.4), with no cap. The group's home writes the use's id into the post's own log entry, and into what a deleted group's
+log leaves behind, so it never posts one use twice. A daemon that sends a post to another machine's home writes down
+where it sent it, synced through a power loss before the post leaves, so asking again goes to the same home.
 
 **Muster's own durable state is composition, plus what the window looks like.** Composition is which daemons are
 attached, which tabs the window holds and in what order, which of them is on screen, and how each divides between the

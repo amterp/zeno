@@ -151,10 +151,10 @@ Muster's principles, adapted to that evidence:
 - **Cases outlive implementations.** The core's tests are a conformance suite: one corpus of cases, and a thin
   driver per language that feeds them in and compares what comes out. The shape is Web Platform Tests', or
   CommonMark's - and herdr's own `keyboard_protocol_corpus.tsv`, which puts input and expectation in the same row.
-  What this buys is that a core rewritten in another language (MIP-1) is verified by cases a working implementation
-  already passed, rather than by reading the old tests and hoping. It is the same argument as the backend contract
-  corpus, one layer further in: the corpus is the executable definition of what a replacement must provide.
-  Roughly four fifths of the suite fits this; the shell's does not and should not try (see below).
+  What this buys is that a core rewritten in another language (MIP-1, Fencil: `shell-core-seam`) is verified by cases a
+  working implementation already passed, rather than by reading the old tests and hoping. It is the same argument as the
+  backend contract corpus, one layer further in: the corpus is the executable definition of what a replacement must
+  provide. Roughly four fifths of the suite fits this; the shell's does not and should not try (see below).
 
   That port is done, so there is one driver again rather than two, and the cross-language check the corpus was
   briefly performing is gone with it. Worth saying plainly: what remains is a suite of readable cases that outlived
@@ -505,13 +505,13 @@ vocabulary is the hybrid case - a macOS driver maps `NSEvent` to a `KeyEvent` an
 expectation, and a GTK shell would write its own table producing the same `KeyEvent`.
 
 **The API's corpus is conversations.** `corpus/conformance/api-*.json` holds what a program and the daemon say to each
-other over the API (MIP-10), one file per concept. Requests and answers are written in protobuf's canonical JSON for
-`muster_api.proto`, which every protobuf library reads, so a daemon or client written in another language can be held
-to the same cases with its own `protojson`. The driver, `crates/muster-daemon/tests/daemon/api_corpus.rs`, encodes and
-decodes through the schema alone rather than through the generated Rust types. A case's `given` is the daemon it starts
-on, `{"daemon": {}}` or `{"daemon": {"detecting": true}}` (with optional `"trust_osc_7501": true` to
-opt the fake agent into OSC 7501 fallback while process-only) for one that detects agents, and its `expect` is the
-conversation, played in order:
+other over the API (MIP-10, Fencil: `public-api-own-schema-and-version`), one file per concept. Requests and answers
+are written in protobuf's canonical JSON for `muster_api.proto`, which every protobuf library reads, so a daemon or
+client written in another language can be held to the same cases with its own `protojson`. The driver,
+`crates/muster-daemon/tests/daemon/api_corpus.rs`, encodes and decodes through the schema alone rather than through the
+generated Rust types. A case's `given` is the daemon it starts on, `{"daemon": {}}` or `{"daemon": {"detecting": true}}`
+(with optional `"trust_osc_7501": true` to opt the fake agent into OSC 7501 fallback while process-only) for one that
+detects agents, and its `expect` is the conversation, played in order:
 
 - `{"as": "a", "hello": {...}, "heard": [...]}` dials a new connection for client `a` and reads its HelloAnswer.
 - `{"as": "a", "send": {...}, "heard": [...]}` sends a Request and reads up to and including the answer carrying its
@@ -560,7 +560,7 @@ sends stays as shipped, since an old client cannot send a new field; and a list 
 since a client asks the Welcome what is served. A field the shipped schema had and the case did not show was
 at its zero, so its being set now is a change, and so is a message the shipped conversation did not hear, even an event
 of a kind that schema lacked, since it takes a number and moves every number after it. An answer a release recorded
-changes, then, in the change that moves the oldest version served past it, which is MIP-10's rule until 1.0: raising
-the minor alone does not free it, because every change to the schema does that and the old client is still welcomed.
-Adding a case is a conversation added to a file; a new file is a
-three-line test in the driver naming it, which is what `corpus-lint` holds it to.
+changes, then, in the change that moves the oldest version served past it, which is the API's rule until 1.0 (MIP-10,
+Fencil: `contracts-stay-0x`, `public-api-own-schema-and-version`): raising the minor alone does not free it, because
+every change to the schema does that and the old client is still welcomed. Adding a case is a conversation added to a
+file; a new file is a three-line test in the driver naming it, which is what `corpus-lint` holds it to.

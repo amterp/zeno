@@ -2,8 +2,9 @@
 
 Founded 2026-08-11 from a research session and frozen the same day: it records what we found and decided at the
 start, so future sessions inherit the vision instead of re-deriving it. Later understanding does not land here.
-Doctrine that evolves lives in `architecture.md`, `testing.md`, and `glossary.md`; large decisions are recorded as
-MIPs in `mip/`; open questions live on the kan board.
+Doctrine that evolves lives in `architecture.md`, `testing.md`, and `glossary.md`; decisions are recorded with Fencil
+in `.fencil/` (`fencil search`, `fencil show`), with the first ten historical MIPs archived in `mip/`; open questions
+live on the kan board.
 
 ## The itch
 

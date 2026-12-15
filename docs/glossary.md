@@ -12,11 +12,12 @@ One name per concept; docs and code use these terms. Alphabetical.
   somebody types into it; and `unreachable`: a pane whose
   daemon the window cannot reach, which keeps what it read before as `last_state`. A wait for `reading` is met by any
   state but `stuck`: a pane whose program reads its input, as a stuck one does again once it recovers.
-- **backend** - the daemon system that owns sessions: `muster-daemon`, Muster's own since it replaced herdr (MIP-3).
+- **backend** - the daemon system that owns sessions: `muster-daemon`, Muster's own since it replaced herdr (MIP-3,
+  Fencil: `own-daemon-replacing-herdr`).
 - **backend session** - one live connection to one daemon.
 - **banner** - a message for the human drawn by Muster over the top right of the panes while Muster is in front, with a
-  reply field to answer it in place (MIP-9, section 5). The operating system's notification is only a pointer back to
-  Muster.
+  reply field to answer it in place (MIP-9, Fencil: `muster-own-message-ui`). The operating system's notification is
+  only a pointer back to Muster.
 - **bridge** - the subprocess a surface runs to deliver a pane channel; output only.
 - **callsign** - the word a pane's daemon drew it when it made it (`otter`), and the name to call it by: drawn in blue
   at the start of its row in the agent list, first on its line in `muster window`, taken wherever a pane id is, and
@@ -25,8 +26,8 @@ One name per concept; docs and code use these terms. Alphabetical.
 - **canvas** - a pane body that holds one document for the shell to display in a web view. Its daemon owns the
   document and remembers which pane opened it.
 - **capability** - one thing Muster can use from a harness: its state read off its screen, its own report of it,
-  a prompt the doorbell can read, hooks that fetch its messages (MIP-5, section 2). Muster checks a capability,
-  never a harness's name.
+  a prompt the doorbell can read, hooks that fetch its messages (MIP-5, Fencil: `harness-degrades-by-capability`).
+  Muster checks a capability, never a harness's name.
 - **command endpoint** - the unix socket the app answers requests on for every one of its windows, at
   `~/.muster/state/command-<pid>.sock`. The same schema the shell/core seam carries, arriving from another process -
   which is what the CLI is. A pane reads the path of its own app's from `MUSTER_SOCKET`; which window a request is
@@ -36,9 +37,11 @@ One name per concept; docs and code use these terms. Alphabetical.
   input method's composition, which is a different thing with the same name and lives under `input::` wherever it
   appears in the code.
 - **control plane** - everything except output: events, state, intents, input. Flows through the core.
-- **conversation** - a group's thread, members column and message box, shown in place of a window's panes (MIP-9).
-  Showing it is the human reading the group while its window is in front and focused. What MIP-4 called the
-  transcript, a pane following the group's log, is gone.
+- **conversation** - a group's thread, members column and message box, drawn in a conversation pane in a tab (Fencil:
+  `pane-body`, `conversation-pane-target`, `conversation-replaces-transcript-pane`; MIP-9). It marks the group read for
+  the human only while it has keyboard focus in the front, focused window and its first page of messages has loaded
+  (Fencil: `conversation-reading-and-composer-addressing`). What MIP-4 called the transcript, a pane following the
+  group's log, is gone.
 - **core** - the headless, OS-free view-model: mirror, dispatcher, keymap, attention, config.
 - **daemon** - one running backend server instance owning PTYs and sessions, local or remote.
 - **data plane** - output only: pane channels, adapter to surface, bypassing the core.
@@ -50,17 +53,19 @@ One name per concept; docs and code use these terms. Alphabetical.
 - **document** - the Markdown, HTML, or image bytes a canvas holds, with a title and, for an image, a media type.
   A canvas write replaces the whole document.
 - **doorbell** - a wake typed into the pane an agent runs in, one line and a Return, only into a prompt it has
-  just read as empty, and only for a harness whose manifest can read its prompt (MIP-4, section 6). The prompt is
-  an idle agent's, or for a post delivered at once a working one's too.
+  just read as empty, and only for a harness whose manifest can read its prompt (MIP-4, Fencil:
+  `doorbell-empty-prompt-guard`). The prompt is an idle agent's, or for a post delivered at once a working one's too.
 - **focus history** - the panes a window's keyboard has been on, oldest first, with a cursor at the current one:
   `focus_back`, `focus_forward`, `muster focus --back|--forward` and the mouse's back and forward buttons walk it.
   One per window, at most 50 panes, and not kept across a relaunch. A pane that closed or that another window holds
   is stepped over.
 - **frame** - one message on a socket: a four-byte length, then that many bytes (`muster-frame`).
-- **group** - a set of participants and the one log of messages they share (MIP-4). Addressing a message decides
-  whom it wakes, never who may read it. Kept on the daemon it was made on, its home; another machine with a member
-  holds a replica, named `review@machine` there (MIP-4, section 11). The human reads one as its **conversation**.
-  Nothing about groups is called a chat or a drawer, and "inbox" is kept for the person's Inbox: a participant's `wake_socket` is the socket it is woken on.
+- **group** - a set of participants and the one log of messages they share (MIP-4, Fencil:
+  `messaging-shared-log-and-stale-guard`). Addressing a message decides whom it wakes, never who may read it. Kept on
+  the daemon it was made on, its home; another machine with a member holds a replica, named `review@machine` there
+  (MIP-4, Fencil: `messaging-across-machines`). The human reads one as its **conversation**. Nothing about groups is
+  called a chat or a drawer, and "inbox" is kept for the person's Inbox: a participant's `wake_socket` is the socket it
+  is woken on.
 - **guard** - the daemon refusing a post while its author has unread messages from others in that group. There is
   no override: read, then post.
 - **harness** - the program an agent runs in: Claude Code, Codex, Gemini. Named by its detection manifest's id
@@ -71,9 +76,10 @@ One name per concept; docs and code use these terms. Alphabetical.
   `<extras>/harnesses/`, a person's in `~/.muster/harnesses/`. Passive data on load, not compiled Rust per harness
   and not a daemon Lua **plugin**. Older text calls it a harness adapter. `muster docs adapters` is how to write one.
 - **helper** - a pane an agent started for its own work with `pane new --helper`, recorded on the pane as its
-  **parent**'s (MIP-7). Made hidden and quiet, into the hidden tab its parent's helpers share, listed under its parent,
-  brought forward and put away with the others (`pane show --helpers-of`), and telling its parent when it blocks, gets
-  stuck or goes idle without reporting. An agent started as a peer is not one.
+  **parent**'s (MIP-7, Fencil: `parent-and-helper-terms`, `helper-hidden-and-quiet-default`). Made hidden and quiet,
+  into the hidden tab its parent's helpers share, listed under its parent, brought forward and put away with the others
+  (`pane show --helpers-of`), and telling its parent when it blocks, gets stuck or goes idle without reporting. An
+  agent started as a peer is not one.
 - **hidden** - a pane no window shows, in a tab its daemon holds as hidden. Listed apart, and brought back into a
   tab of its own. Not the same as **off screen**.
 - **hold** - which window a tab belongs to. Every tab is held by exactly one window, open or closed, and a window
@@ -94,8 +100,7 @@ One name per concept; docs and code use these terms. Alphabetical.
 - **`@muster`** - Muster itself as the author of a message in a group, telling whoever posted what waits on a stalled
   member why it has not answered. Reserved like `@human`; never a participant, never addressed.
 - **Needs you** - the queue of everything asking for the human. The code and the CLI call it the asking list
-  (`asking`), and ⌘⇧A goes to its first. Nothing on screen goes by the name yet: it is what MIP-9 calls the queue it
-  means to draw.
+  (`asking`), and ⌘⇧A goes to its first (Fencil: `needs-you-strip`, `needs-you-strip-source`; first named in MIP-9).
 - **observation** - an owned copy of one accepted change (a pane's state, a fact, a message posted), queued to the
   daemon's plugin thread for **listeners**. Never pane output (`contracts.md`, section 5.2).
 - **off screen** - a pane in a tab this window holds and is not showing, or behind a zoom. Ordinary, and one click
@@ -119,14 +124,16 @@ One name per concept; docs and code use these terms. Alphabetical.
 - **plugin** - a unit of standard Lua 5.4 code (built-in or user-supplied) running inside `muster-daemon` that
   registers **listeners**, **actions**, **timers**, CLI **commands**, and custom API **records** or **events**
   (Fencil: `lua-agent-plugins`). Separate from a **harness directory**.
-- **policy** - a group's four rules, enforced by the group's home daemon: whom an unaddressed post wakes (`ring`), whom each
-  author may address (`allow`), who may change the group (`membership`), and whether it is `paused`, holding every
-  wake but the human's (MIP-4, section 8).
+- **policy** - a group's rules, enforced by the group's home daemon: whom an unaddressed post wakes (`ring`), whom each
+  author may address (`allow`), who may change the group (`membership`), whether it is `paused` (holding every wake but
+  the human's), and when posts are delivered and who may override that (`delivery`, `may_override`; MIP-4, Fencil:
+  `messaging-group-policy-as-data`, `message-delivery-names`).
 - **quiet** - a pane that raises nothing for the person: no banner and no ask. Its state still shows. Its daemon
   keeps the flag.
 - **region** - the window's record of one machine's part of a Muster tab: which machine, and which of its panes the
-  keyboard was last on there. Where the panes sit is the tab's one tree, which its machines keep (MIP-8); a region's
-  width arranges only a tab whose machines all run a daemon too old to keep that tree.
+  keyboard was last on there. Where the panes sit is the tab's one tree, which its machines keep (MIP-8, Fencil:
+  `spanning-tab-replicated-tree-with-foreign-leaves`); a region's width arranges only a tab whose machines all run a
+  daemon too old to keep that tree.
 - **revision** - the number of a canvas document's version, starting at 1. The daemon stores it in the document
   file and announces it when the document changes.
 - **roster** - every tab the window holds with its panes under it, ordered and labelled by the core, each row saying
@@ -139,11 +146,11 @@ One name per concept; docs and code use these terms. Alphabetical.
   it and reports it to the daemon, which clears the finish for every window.
 - **session name** - what a harness calls an agent's session: what Claude Code's and Codex's `/rename` set and
   `/resume` lists. Kept in step with what the pane is called (its label, set by `pane rename` or `--name`), both
-  ways, as far as the harness allows (MIP-5, section 10).
+  ways, as far as the harness allows (MIP-5, Fencil: `pane-and-session-name-sync`).
 - **shell** - the per-OS native layer: windows, chrome, key capture, surfaces. Owns nothing.
 - **stall** - a group held up on a member: a message by somebody else has waited unread for 2 minutes on an agent in a
-  pane that is not working. The group's home logs `plugin.stalls.stalled`, then re-wakes the member or has
-  `@muster` tell the posters why, once (MIP-4, section 16).
+  pane that is not working. The group's home logs `plugin.stalls.stalled`, then re-wakes the member or has `@muster`
+  tell the posters why, once (MIP-4, Fencil: `messaging-stuck-panes-and-muster-author`).
 - **surface** - one libghostty terminal view rendering one pane channel; disposable.
 - **tab** - a named set of panes a window shows together. Muster's own unit, and the one thing here that is not a
   daemon's: a tab holding panes on one machine is one backend tab and comes back after a daemon restart like
