@@ -2,7 +2,7 @@
 //! their reasoning live in corpus/conformance/agent-detection*.json.
 
 use conformance::{CaseError, Conformance, fields};
-use muster_detect::{Agent, Input, Manifests, Prompt};
+use muster_detect::{Agent, Input, Manifests, Prompt, State};
 use serde_json::{Value, json};
 
 fn detect(manifests: &Manifests, given: &Value, include_prompt: bool) -> Result<Value, CaseError> {
@@ -64,6 +64,42 @@ fn recorded_screen_conformance() {
     });
     assert_eq!(ran, corpus.cases.len());
     assert!(ran > 0);
+}
+
+#[test]
+fn claude_background_waits_leave_the_composer_available() {
+    let manifests = crate::shipped();
+    let agent = Agent::new("claude");
+    let screens = [
+        include_str!("../../../../corpus/claude-code-2.1.347/waiting-workflow.txt"),
+        include_str!("../../../../corpus/claude-code-2.1.347/waiting-wrapped.txt"),
+        include_str!("../../../../corpus/claude-code-2.1.347/waiting-with-hint.txt"),
+    ];
+    for title in ["Example session", "◑ Example session"] {
+        let actual = screens.map(|screen| {
+            let input = Input { screen, title, progress: "4;3;" };
+            let detection = manifests.detect(Some(&agent), input);
+            let prompt = manifests.prompt(&agent, input, screen);
+            (detection.state, detection.waiting, prompt)
+        });
+        let expected = screens
+            .map(|_| (State::Idle, Some("its background agents".to_string()), Some(Prompt::Empty)));
+        assert_eq!(actual, expected);
+    }
+}
+
+#[test]
+fn claude_background_wait_ends_when_turn_output_follows_it() {
+    let manifests = crate::shipped();
+    let agent = Agent::new("claude");
+    let screen = include_str!("../../../../corpus/claude-code-2.1.347/waiting-with-hint.txt")
+        .replace("ctrl+y to paste deleted text", "⏺ Done.");
+    let detection = manifests.detect(
+        Some(&agent),
+        Input { screen: &screen, title: "Example session", progress: "4;3;" },
+    );
+    assert_eq!(detection.state, State::Idle);
+    assert_eq!(detection.waiting, None);
 }
 
 #[test]
