@@ -951,7 +951,17 @@ impl Published {
                     "window" => name.to_string(),
                     "tab" => view.tab.as_ref().map(ToString::to_string).unwrap_or_default(),
                     "keyboard" => view.keyboard.as_ref().map(key).unwrap_or_default(),
-                    "zoomed" => view.zoomed.as_ref().map(key).unwrap_or_default(),
+                    "zoomed" => view
+                        .zoomed_panes
+                        .iter()
+                        .map(|pane| {
+                            view.showing()
+                                .iter()
+                                .find(|shown| shown.pane == *pane)
+                                .map_or_else(|| pane.to_string(), key)
+                        })
+                        .collect::<Vec<_>>()
+                        .join(","),
                     "tree" => match &view.tree {
                         Some(tree) => tree.to_string(),
                         None => "(not yet published)".to_string(),
