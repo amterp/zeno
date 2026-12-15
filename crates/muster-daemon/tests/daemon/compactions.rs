@@ -842,6 +842,54 @@ fn past_compact_at_an_agent_is_compacted_once_per_crossing() {
     assert_eq!(agent_heard_to_here(&p1.daemon, "p1"), ["/compact", "/compact"]);
 }
 
+#[test]
+fn a_threshold_compaction_is_done_when_its_start_is_reported_before_it_is_seen_taken() {
+    let mut p1 = Pane::with_an_agent();
+    p1.compact_at(Some(80.0));
+    p1.reports(85.0);
+    p1.until_heard_line("/compact");
+    p1.until_painted();
+
+    p1.reports_compacting();
+    assert!(p1.record().compacting_itself);
+    p1.settled();
+    let before = p1.daemon.settle();
+    assert_eq!(p1.typed(before), 1);
+    assert_eq!(following(&p1.daemon).count_logged(before, &["daemon.compact.taken"]), 0);
+    let journal = p1.daemon.socket_path().with_extension("verbs").join("asked.log");
+    let asked = std::fs::read_to_string(journal).unwrap();
+    assert!(asked.lines().any(|line| {
+        line.contains(r#""operation":"threshold:p1:"#)
+            && line.contains(r#""standing":"cancel_wanted""#)
+    }));
+
+    p1.daemon.advance(SETTLE);
+    p1.settled();
+    p1.daemon.settle();
+    let records = logged_by(&p1.daemon, None);
+    let made = records
+        .iter()
+        .find(|record| {
+            record["event"] == "plugin.intent"
+                && record["plugin"] == "compaction"
+                && record["intent"] == "compact"
+                && !record["submission"].is_null()
+        })
+        .map(submission)
+        .expect("the compaction plugin submitted a threshold operation");
+    let outcomes: Vec<_> = records
+        .iter()
+        .filter(|record| record["event"] == "verb.ended" && submission(record) == made)
+        .map(|record| &record["outcome"])
+        .collect();
+    assert_eq!(outcomes, [&json!("done")]);
+    assert_eq!(
+        records.iter().filter(|record| record["event"] == "plugin.compaction.compacted").count(),
+        1,
+    );
+    assert_eq!(p1.compactions_heard(), ["/compact"]);
+}
+
 /// A pane wanting a rename and a compaction gets both, the rename first, and neither is given up
 /// for the other sitting in its prompt.
 #[test]
