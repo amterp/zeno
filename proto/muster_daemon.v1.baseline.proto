@@ -2,7 +2,7 @@
 // muster-daemon-proto holds muster_daemon.proto to. A copy, never edited by hand;
 // muster_daemon.proto's header says when it is replaced.
 //
-// Version: 1.22
+// Version: 1.23
 //
 // What Muster says to muster-daemon, and what the daemon says back (MIP-3, section 9).
 //
@@ -243,6 +243,37 @@ message SessionRequest {
     ScheduleRequest schedule = 102;
     // Since 1.22.
     SetPersistScrollback set_persist_scrollback = 103;
+    // Since 1.23. Every SSH machine this daemon is configured to reach, and how its link is.
+    // Answered with MachineLinks. A read: it changes nothing and produces no event.
+    ListMachineLinks list_machine_links = 110;
+    // Since 1.23. Ends a machine's SSH connection, if it has one, and opens another at the same
+    // local socket. One that was refused a login is tried again.
+    ReconnectMachineLink reconnect_machine_link = 111;
+    // Since 1.23. Reconciles only the config schedules of the source named in the request.
+    SetConfigSchedules set_config_schedules = 112;
+    // Since 1.23.
+    SetTelemetry set_telemetry = 113;
+    // Since 1.23.
+    RunLua run_lua = 114;
+    // Since 1.23.
+    WatchLua watch_lua = 115;
+    // Since 1.23.
+    StopPlugin stop_plugin = 116;
+    // Since 1.23. Copies out part of this daemon's usage records, for the app to keep beside its
+    // own. Answered with TelemetryPull. A read: it changes nothing and produces no event.
+    PullTelemetry pull_telemetry = 125;
+    // Since 1.23. Answered with CanvasPosted.
+    PostFromCanvas post_from_canvas = 120;
+    // Since 1.23. Answered DONE with no detail.
+    ReportCanvasScriptErrors report_canvas_script_errors = 175;
+    // Since 1.23. What this workstation's windows hold. Refused by a daemon that keeps none.
+    WorkspaceRequest workspace = 135;
+    EnsureQuickTerminal ensure_quick_terminal = 195;
+    // Since 1.23. Has a pane float over a workstation's window, or stop. Refused by a daemon
+    // that does not run the pane.
+    WindowFloatRequest window_float = 215;
+    // Since 1.23. Reopen into an agreed spanning tree. Answered with Reopened.
+    ReopenAt reopen_at = 260;
   }
   // Compaction's thresholds until 1.20, which made them the `compaction` plugin's settings
   // (`SetPlugins.settings_json`).
@@ -251,6 +282,10 @@ message SessionRequest {
 
   // Answered with Plugins.
   message ListPlugins {}
+
+  message EnsureQuickTerminal {
+    map<string, string> env = 1;
+  }
 
   // Answered with PluginReport, or NOT_THERE when the daemon has no plugin of that name.
   message PluginStatus {
@@ -279,6 +314,48 @@ message SessionRequest {
     string name = 1;
   }
 
+  // Runs a chunk of Lua once, as a plugin of its own that no list shows and that is gone when
+  // the chunk ends. The chunk may call what an action's handler may, and waits as one does on
+  // `muster.exec` and on a verb called with `await = true`; it registers nothing. Answered with
+  // `lua_ran` once the chunk has ended: what it printed is the outcome's `stdout`, its first
+  // return value the outcome's `json`, and an error its `stderr` with a nonzero `exit`. A chunk
+  // that outlasts `timeout_ms`, or whose caller's connection closes, is ended with the process it
+  // waits on, and one that timed out answers with exit LUA_TIMED_OUT_EXIT. Since 1.23.
+  message RunLua {
+    string source = 1;
+    // What an error calls the chunk: a file's name, or a word for code given another way.
+    string chunk_name = 2;
+    // The pane the chunk's caller means, which the chunk reads as an action reads its pane.
+    optional string pane = 3;
+    // How long the chunk may take, waits included. 0 means 30 s, and more than 300 s is 300 s.
+    uint64 timeout_ms = 4;
+    // The caller asked for JSON, which the chunk can read as a command's handler does.
+    bool json = 5;
+  }
+
+  // Loads `source` as the `init.lua` of an ephemeral plugin called `name`: one kept in memory
+  // only, that a SetPlugins leaves running and that ends when it is stopped, when `owner_pane`
+  // is closed for good, when `ttl_ms` has passed, or with the daemon, a handoff included.
+  // Answered with PluginReport. REFUSED when a plugin of any source has the name, when the
+  // daemon already runs 16 ephemeral plugins, when it does not know `owner_pane`, or when the
+  // code does not load, with the error. Since 1.23.
+  message WatchLua {
+    string name = 1;
+    string source = 2;
+    // A pane this daemon runs, by id, callsign or name, or one it mirrors, by id.
+    optional string owner_pane = 3;
+    optional uint64 ttl_ms = 4;
+  }
+
+  // Stops the ephemeral plugin `name`, or with `all_ephemeral` every one. Answered with Plugins,
+  // as they stand after. NOT_THERE when no plugin has the name, REFUSED when the one that has it
+  // is not ephemeral. Since 1.23.
+  message StopPlugin {
+    // Empty with all_ephemeral.
+    string name = 1;
+    bool all_ephemeral = 2;
+  }
+
   // Answered with PluginLog. REFUSED when the daemon's log is off (`MUSTER_LOG=0`).
   message ReadPluginLog {
     // The plugin whose records to read, by the `plugin` field each carries; empty for every
@@ -302,6 +379,9 @@ message SessionRequest {
     string settings_json = 2;
     // Which app pushed it, for `muster plugin status`: the last push wins.
     string pushed_by = 3;
+    // Since 1.23. Only the app's workstation attachment sends a generation. An SSH
+    // attachment leaves this empty even when it pushes the same plugin code.
+    string link_rules_generation = 4;
   }
 
   message PushedPlugin {
@@ -450,6 +530,8 @@ message TabRequest {
     FloatingPanes floating = 6;
     // This part's local floating revision when the window read its layout.
     uint64 based_on_local_float_revision = 7;
+    // Since 1.23. Ordered zoom set for two or more tiles. Omit zoomed when present.
+    repeated string zoomed_panes = 8;
   }
 }
 
@@ -654,6 +736,9 @@ message PaneRequest {
     // Refused with `keys`, for a pane running no agent Muster recognizes, and for a pane already
     // holding a line to type. `enter` is implied.
     bool when_idle = 5;
+
+    // Since 1.23. Refuses text whose lines would exceed the pane's canonical input buffer.
+    bool check_canonical = 6;
   }
 
   // No longer sent or read since 1.20; kept because a published schema declared it.
@@ -710,8 +795,8 @@ message PaneRequest {
     // harness takes it. One line. Absent or blank: compacted without one.
     optional string focus = 2;
     // Since 1.6. A prompt typed at the agent's next idle, empty prompt once the compaction has
-    // run, so an agent compacted mid-task carries on. One line. Absent or blank: none, and the
-    // agent waits at its prompt as before. A compaction given up drops its prompt with it.
+    // run, so an agent compacted mid-task carries on. Up to 64 KiB. Line feeds require bracketed
+    // paste. The agent waits at its prompt if this is absent or blank, or if compaction gives up.
     optional string then = 3;
     // Since 1.20. What must still hold for it to be queued, and the name it is queued under.
     Guards guards = 4;
@@ -725,7 +810,7 @@ message PaneRequest {
   message Clear {
     string pane = 1;
     // A prompt typed at the agent's next idle, empty prompt once the clear has run, as a
-    // Compact's `then` is. One line. Absent or blank: none.
+    // Compact's `then` is. Up to 64 KiB. Line feeds require bracketed paste.
     optional string then = 2;
     // Since 1.20. As a Compact's.
     Guards guards = 3;
@@ -893,6 +978,9 @@ message PaneRequest {
   message Zoom {
     string pane = 1;
     bool zoomed = 2;
+    // Since 1.23. A nonempty list replaces the zoom with these tiled panes. With no list,
+    // zoomed selects the original single-pane operation or clears zoom.
+    repeated string panes = 3;
   }
 
   // Exchanges two panes' places. Both are in one tab. REFUSED, since 1.7, in a tab spanning
@@ -1086,6 +1174,8 @@ message Placement {
     optional float ratio = 3;
     // Since 1.20. Float over the anchor's tab. Omit side and ratio.
     FloatingBounds floating = 4;
+    // Since 1.23. A new tile joins its neighbour's zoom when focus follows the new pane.
+    bool join_zoom = 5;
   }
 
   // A tab named `tab` must not already be here. A Muster tab grouped across two machines is a
@@ -1131,6 +1221,8 @@ message Placement {
     FloatingPanes floating = 8;
     // This part's local floating revision, or zero for a new part.
     uint64 based_on_local_float_revision = 9;
+    // Since 1.23. A multi-pane zoom that must arrive with this generation of the tree.
+    repeated string zoomed_panes = 10;
   }
 }
 
@@ -1203,6 +1295,140 @@ message SetResumeAgents {
 // Since 1.22.
 message SetPersistScrollback {
   bool persist = 1;
+}
+
+// Whether this daemon, and the `muster` commands run on its machine, record which of Muster's
+// features are used, and how much of that is kept. The records stay on the daemon's machine,
+// beside its socket. Off keeps what was already recorded, and the limits go on applying to it.
+// A daemon records nothing until it is first sent this. ALREADY_SO when nothing changes, and
+// REFUSED for a limit of 0. Since 1.23.
+message SetTelemetry {
+  bool enabled = 1;
+  // Records of a month that ended longer ago than this are deleted.
+  uint32 retain_days = 2;
+  // In megabytes. The oldest months are deleted until the rest fit.
+  uint32 max_disk_mb = 3;
+}
+
+// The next part of each usage file named, from where the asker's copy of it ends. With no
+// cursors the answer only names the files there are. Since 1.23.
+message PullTelemetry {
+  repeated TelemetryFileCursor cursors = 1;
+  // The most file content the answer may hold, over all its chunks. The daemon keeps it between
+  // 4 KiB and 256 KiB.
+  uint32 max_bytes = 2;
+}
+
+// Since 1.23.
+message TelemetryFileCursor {
+  // As TelemetryPull.available_files spells it.
+  string name = 1;
+  // How many bytes of the file the asker has.
+  uint64 offset = 2;
+  // The `file_id` in the header of the asker's copy; empty while it has none.
+  string file_id = 3;
+}
+
+// Since 1.23.
+message TelemetryPull {
+  // One for each cursor whose file is there and can be read, oldest month first. A file that
+  // cannot be read is in available_files and has none.
+  repeated TelemetryFileChunk chunks = 1;
+  // Every usage file this daemon holds, oldest month first.
+  repeated string available_files = 2;
+  // The name the daemon drew for itself, as the API's Source.daemon gives it.
+  string daemon = 3;
+}
+
+// Since 1.23.
+message TelemetryFileChunk {
+  string name = 1;
+  string file_id = 2;
+  // Where `bytes` ends in the file, which is the offset to ask from next.
+  uint64 next_offset = 3;
+  // Whole lines, exactly as the file holds them. Empty when there is nothing new, or when the
+  // chunks before this one used up `max_bytes`.
+  bytes bytes = 4;
+  // The file is not the one the asker has the start of: it was deleted and begun again. `bytes`
+  // starts at its beginning and replaces all the asker has.
+  bool reset = 5;
+  // The file goes on after `next_offset`.
+  bool has_more = 6;
+}
+
+// A post by a canvas's page, through `window.muster.post`. It is posted as the canvas's pane,
+// with author kind CANVAS, and never as the human. `pane` must be an HTML canvas open on this
+// daemon, and the pane that opened it must still be open: the post goes to that pane, or
+// to a group it is in. The canvas joins no group. NOT_THERE when no pane is called `pane`;
+// REFUSED, in words a page can show, for a pane that is not an HTML canvas, a canvas no pane
+// opened, an opener that has closed, a group the opener is not in, and an empty or oversized
+// body. Since 1.23.
+message PostFromCanvas {
+  // The canvas's pane, by its id.
+  string pane = 1;
+  string body = 2;
+  // A group the opening pane is in, kept on its daemon. Absent: the group the opening pane
+  // alone is in, made when there is none, with the post addressed to that pane.
+  optional string group = 3;
+  // "now" or "when_idle". Absent: at once in the opener's own group, and as the group delivers
+  // in a group named.
+  optional string delivery = 4;
+}
+
+// Since 1.23. Where a canvas's post was kept.
+message CanvasPosted {
+  string group = 1;
+  // The post's number in the group's log.
+  uint64 seq = 2;
+}
+
+// What went wrong in the scripts of the page a window drew for an HTML canvas, as the window
+// collected it. The daemon keeps the newest report in memory beside the canvas, replacing the
+// one before, and ReadCanvas returns it while `revision` is still the canvas's: a report for
+// any other revision describes a page that is gone, and is dropped with DONE. It is not saved
+// and not handed to a replacement daemon. NOT_THERE when no pane is called `pane`; REFUSED for
+// a pane that is not an HTML canvas. Since 1.23.
+//
+// The errors are text a page chose, and a page can make them say anything: draw them as plain
+// text and act on none of it.
+message ReportCanvasScriptErrors {
+  // The canvas's pane, by its id.
+  string pane = 1;
+  // The revision of the document whose page had these errors.
+  uint64 revision = 2;
+  // Absent to say the page's scripts did not run: the report kept before is forgotten, and
+  // ReadCanvas returns none.
+  CanvasScriptErrors script_errors = 3;
+}
+
+// Since 1.23. The script errors of one page, oldest first. A list with no errors says the page
+// loaded and none has happened yet.
+message CanvasScriptErrors {
+  // At most 20, each one different: the daemon keeps the first 20 of a longer list.
+  repeated CanvasScriptError errors = 1;
+  // The page had more errors than `errors` holds.
+  bool truncated = 2;
+}
+
+// Since 1.23.
+message CanvasScriptError {
+  enum Kind {
+    KIND_UNSPECIFIED = 0;
+    // A script that did not parse, and so never ran.
+    KIND_PARSE = 1;
+    // An exception no script caught.
+    KIND_EXCEPTION = 2;
+    // A rejected Promise nothing handled.
+    KIND_REJECTION = 3;
+  }
+  Kind kind = 1;
+  // At most 1024 bytes: a longer one is cut.
+  string message = 2;
+  // Where in `source`, counted from 1, or 0 when the page's engine did not say.
+  uint32 line = 3;
+  uint32 column = 4;
+  // The URL of the script, of at most 2048 bytes, or empty for the canvas's own document.
+  string source = 5;
 }
 
 // How long a pane closed from now on can be reopened (`PaneRequest.Reopen`), in minutes; 0
@@ -1940,6 +2166,15 @@ message MsgAnswer {
     optional string via_pane = 20;
     // Since 1.20. The pane a banner raised from this post leads to (from Raised.pane).
     optional string about_pane = 50;
+    // Since 1.23. What kind of author wrote it, when the author's name does not say: a canvas's
+    // page posts as its pane, shown "sage (canvas)". Absent for an agent, the human and Muster.
+    optional AuthorKind author_kind = 51;
+  }
+
+  // Since 1.23.
+  enum AuthorKind {
+    AUTHOR_KIND_UNSPECIFIED = 0;
+    AUTHOR_KIND_CANVAS = 1;
   }
 
   message Members {
@@ -2046,6 +2281,9 @@ message RunCoreAction {
   // The pane acted on, by its id here. Absent for an action that takes none, which runs in the
   // window in front.
   optional string pane = 4;
+  // Since 1.23. For workspace window.close, the named window to close and acknowledge.
+  // Only sent to the app attending the local workstation.
+  optional string close_window = 5;
 }
 
 // What came of a `RunCoreAction`.
@@ -2129,7 +2367,23 @@ message Answer {
     PluginPrompt plugin_prompt = 58;
     // Since 1.22.
     Schedules schedules = 59;
+    // Since 1.23.
+    MachineLinks machine_links = 65;
+    // Since 1.23. What a RunLua's chunk printed and returned.
+    PluginActionOutcome lua_ran = 66;
+    // Since 1.23.
+    TelemetryPull telemetry_pull = 75;
+    // Since 1.23.
+    CanvasPosted canvas_posted = 70;
+    // Since 1.23. The workspace after a WorkspaceRequest, or as it stands when one was refused
+    // for its base_rev.
+    WorkspaceSnapshot workspace = 85;
+    QuickTerminalPane quick_terminal = 120;
   }
+}
+
+message QuickTerminalPane {
+  string pane = 1;
 }
 
 // Returned by `PaneRequest.Delegate`. Never logged by the daemon.
@@ -2165,6 +2419,9 @@ enum PluginSourceKind {
   PLUGIN_SOURCE_KIND_LOCAL = 3;
   // The init.lua beside config.toml.
   PLUGIN_SOURCE_KIND_USER = 4;
+  // Loaded for a while by a request and kept in memory only, as `muster lua --watch` does.
+  // Since 1.23.
+  PLUGIN_SOURCE_KIND_EPHEMERAL = 5;
 }
 
 enum PluginHealth {
@@ -2211,6 +2468,55 @@ message PluginReport {
   // within its limits of 64 for a pane and 2048 in all. Since 1.20.
   uint32 operations = 35;
   uint64 operations_forgotten = 36;
+  // Subprocesses watched by the current plugin load. Since 1.23.
+  uint32 spawn_active = 37;
+  uint64 spawn_total = 38;
+  uint64 spawn_lines_delivered = 39;
+  uint64 spawn_lines_dropped = 40;
+  // Handler steps, including coroutine resumes, measured in the current plugin load. Since 1.23.
+  uint64 invocations_total = 50;
+  // Since 1.23.
+  uint64 errors_total = 51;
+  // Since 1.23.
+  uint64 breaker_trips_total = 52;
+  // Since 1.23.
+  uint64 slow_handlers_total = 53;
+  // Since 1.23.
+  uint64 cpu_us_total = 54;
+  // Since 1.23.
+  uint64 cpu_us_max = 55;
+  // Highest observed Lua allocation. Since 1.23.
+  uint64 memory_peak_bytes = 56;
+  // Since 1.23.
+  uint32 exec_active = 57;
+  // Since 1.23.
+  uint64 exec_total = 58;
+  // Since 1.23.
+  uint64 exec_failed = 59;
+  // Since 1.23.
+  uint64 exec_timed_out = 60;
+  // Since 1.23.
+  uint64 exec_slowest_ms = 61;
+  // Since 1.23.
+  uint64 intents_called = 62;
+  // Since 1.23.
+  uint64 intents_refused = 63;
+  // At most ten errors, oldest first. Since 1.23.
+  repeated PluginRecentError recent_errors = 64;
+  // For an EPHEMERAL plugin, the pane whose closing for good ends it, by id; empty for one tied
+  // to no pane. Since 1.23.
+  string owner_pane = 45;
+  // For an EPHEMERAL plugin, when it ends, in milliseconds since the Unix epoch on the daemon's
+  // clock; absent for one with no such time. Since 1.23.
+  optional uint64 expires_at_ms = 46;
+}
+
+// Since 1.23.
+message PluginRecentError {
+  uint64 at_ms = 1;
+  string handler = 2;
+  string message = 3;
+  string traceback = 4;
 }
 
 message ListPluginActions {}
@@ -2245,6 +2551,37 @@ message RunPluginAction {
   PluginCaller caller = 4;
   // Since 1.20. The pane the caller sits in: the focused pane for the omni bar or a key.
   optional string caller_pane = 44;
+  // Since 1.23. The tab and daemon named by the window's menu.
+  PluginActionTab tab = 45;
+  // Since 1.23. Link actions run here, even when the terminal belongs to a peer.
+  PluginLinkClick link = 46;
+  // Since 1.23. A window invokes a workstation action using this context.
+  PluginActionWindow window = 47;
+}
+
+message PluginActionWindow {
+  string id = 1;
+  PluginActionTab tab = 2;
+  optional string pane = 3;
+}
+
+message PluginLinkClick {
+  message Match {
+    message Capture {
+      optional bytes value = 1;
+    }
+    bytes text = 1;
+    repeated Capture captures = 2;
+  }
+  string pane = 1;
+  string daemon = 2;
+  Match matched = 3;
+}
+
+// Since 1.23.
+message PluginActionTab {
+  string id = 1;
+  string daemon = 2;
 }
 
 enum PluginCaller {
@@ -2255,10 +2592,42 @@ enum PluginCaller {
   // Since 1.20, in a CarriedAction only.
   PLUGIN_CALLER_API = 43;
   PLUGIN_CALLER_PLUGIN = 44;
+  // Since 1.23. A canvas's page, through `window.muster`; `caller_pane` is the canvas. It runs
+  // plugin actions only, is never carried to another machine, and may ask the person.
+  PLUGIN_CALLER_CANVAS = 45;
+  PLUGIN_CALLER_LINK = 46;
 }
 
 message PluginActions {
   repeated PluginActionSpec actions = 1;
+  // Since 1.23. Included in snapshots and events from the workstation attachment.
+  PluginLinkRules link_rules = 2;
+}
+
+message PluginLinkRules {
+  string generation = 1;
+  repeated PluginLinkRule rules = 2;
+  repeated PluginLinkFailure failures = 3;
+  bool over_limit = 4;
+}
+
+message PluginLinkRule {
+  string plugin = 1;
+  PluginSourceKind layer = 2;
+  string id = 3;
+  int64 priority = 4;
+  string pattern = 5;
+  optional string preview = 6;
+  oneof target {
+    string url = 7;
+    string action = 8;
+  }
+}
+
+message PluginLinkFailure {
+  string plugin = 1;
+  // A link rule refused during registration. Empty for other plugin load failures.
+  string detail = 2;
 }
 
 message PluginActionSpec {
@@ -2268,6 +2637,29 @@ message PluginActionSpec {
   repeated PluginParam args = 4;
   // Since 1.20. Its handler asks the person at a window, so only a person at a window runs it.
   bool interactive = 44;
+  // Since 1.23. Absent from an older daemon, where actions are omni-only.
+  PluginActionStrings menus = 45;
+  // Since 1.23.
+  PluginActionWhen when = 46;
+  // Since 1.23.
+  optional string run_on = 47;
+}
+
+// Since 1.23.
+message PluginActionStrings {
+  repeated string values = 1;
+}
+
+// Since 1.23.
+message PluginActionWhen {
+  optional string kind = 1;
+  PluginActionStrings harness = 2;
+  PluginActionStrings state = 3;
+  optional bool floating = 4;
+  optional bool hidden = 5;
+  optional bool quiet = 6;
+  optional string daemon = 7;
+  optional string has_decoration = 8;
 }
 
 enum PluginPaneUse {
@@ -2284,6 +2676,10 @@ message PluginParam {
   bool required = 4;
   optional string default_json = 5;
   string help = 6;
+  // Since 1.23. A command's flag that may be given more than once.
+  bool repeatable = 7;
+  // Since 1.23. A command's last positional argument, which takes every word left.
+  bool variadic = 8;
 }
 
 // A question an action's handler asks the person who ran it, with `ui.pick` or `ui.input`. The
@@ -2388,6 +2784,42 @@ message MachineLinkInfo {
   bool started = 5;
 }
 
+// Since 1.23.
+message ListMachineLinks {}
+
+// Since 1.23. Answered DONE once the old connection has ended and another is being opened, which
+// ListMachineLinks follows. NOT_THERE when no machine of that name is configured.
+message ReconnectMachineLink {
+  string name = 1;
+}
+
+// Since 1.23. By name.
+message MachineLinks {
+  repeated MachineLinkStatus links = 1;
+}
+
+// Since 1.23.
+message MachineLinkStatus {
+  string name = 1;
+  // As the config file spells it.
+  string host = 2;
+  // `connecting`, `connected`, `unreachable`, `authentication_failed`, `host_key_failed` or
+  // `too_old`, as the API's MachineLinkState names them.
+  string state = 3;
+  // Why the link is in that state. Empty when there is nothing to add.
+  string detail = 4;
+  // This machine's ends of the connection: the forward to the far daemon's socket and the SSH
+  // master's control socket. Both empty until SSH has connected, and kept while a connection that
+  // dropped is being opened again.
+  string local_socket = 5;
+  string control_socket = 6;
+  // The network interface the connection is on, and the one a new connection to the host would
+  // leave by, such as `en0`. Both absent when they cannot be told: while the connection is down,
+  // through a proxy, and on Linux.
+  optional string interface = 7;
+  optional string preferred_interface = 8;
+}
+
 message ForwardEndpoint {
   oneof address {
     uint32 port = 1;
@@ -2454,7 +2886,8 @@ message PanePort {
 // What a canvas holds: one self-contained document. Since 1.17.
 //
 // REFUSED, wherever one is sent, when `kind` is unspecified, `body` is longer than 4 MiB,
-// Markdown or HTML is not UTF-8, or an image does not read as the type `image_type` names. The
+// Markdown or HTML is not UTF-8, an image does not read as the type `image_type` names, or a
+// URL canvas's body is not an `http://` or `https://` URL of at most 8192 bytes. The 4 MiB
 // limit is what every route to a daemon carries: a window's command socket frames at 8 MiB, and
 // an image grows by a third when a view embeds it in a page.
 message CanvasDocument {
@@ -2475,6 +2908,9 @@ enum CanvasKind {
   // A whole HTML document, or a fragment of one.
   CANVAS_KIND_HTML = 2;
   CANVAS_KIND_IMAGE = 3;
+  // Since 1.23. A page on the web: `body` is its URL, which a view loads itself. The daemon
+  // keeps the URL and never fetches it.
+  CANVAS_KIND_URL = 4;
 }
 
 // A WriteCanvas's DONE: the revision the write became.
@@ -2486,6 +2922,9 @@ message CanvasWritten {
 message CanvasRead {
   uint64 revision = 1;
   CanvasDocument document = 2;
+  // Since 1.23. What ReportCanvasScriptErrors last said of this revision's page. Absent when
+  // no window has reported on this revision: none has drawn it yet, or its scripts do not run.
+  CanvasScriptErrors script_errors = 3;
 }
 
 message ImageStored {
@@ -2696,8 +3135,29 @@ message Schedules {
   repeated Schedule schedules = 1;
 }
 
+// Since 1.23. All the enabled config schedules this install wants on this daemon.
+message SetConfigSchedules {
+  string source_install = 1;
+  repeated ConfigSchedule schedules = 2;
+}
+
+// Since 1.23.
+message ConfigSchedule {
+  string id = 1;
+  string cron = 2;
+  repeated string argv = 3;
+  // An absolute directory or `~/` on this daemon's machine. Absent uses its home directory.
+  optional string cwd = 4;
+  uint64 catch_up_ms = 5;
+}
+
 // Since 1.22. A command the daemon runs at set times.
 message Schedule {
+  // Since 1.23.
+  enum Source {
+    SOURCE_RUNTIME = 0;
+    SOURCE_CONFIG = 1;
+  }
   enum State {
     STATE_UNSPECIFIED = 0;
     // It has a time to run at.
@@ -2765,6 +3225,10 @@ message Schedule {
   // none, in seconds: what a client prints the times above in, since the daemon read them in
   // its own zone.
   sint32 utc_offset_s = 17;
+  // Since 1.23. An older daemon's schedules read as runtime.
+  Source source = 18;
+  // Since 1.23. The install that declared this schedule, for config schedules only.
+  optional string source_install = 19;
 }
 
 // What a FollowLog found. Records the client asked for that are older than `oldest` have left
@@ -2819,6 +3283,12 @@ message Snapshot {
   // Since 1.10. Every closed pane a Reopen can still bring back, newest first.
   repeated ClosedPane closed = 11;
   PluginActions plugin_actions = 12;
+  // Since 1.23. What this workstation's windows hold. Absent from a daemon that keeps none,
+  // which is every daemon no app has given its SSH configuration to.
+  WorkspaceSnapshot workspace = 20;
+  // Since 1.23. The home directory on this daemon's machine, which a client shows as `~` in this
+  // daemon's paths. Absent when the daemon's HOME is unset, `/` or not UTF-8.
+  optional string home = 21;
 }
 
 // A closed pane the daemon remembers, so that a Reopen can bring it back (`PaneRequest.Reopen`).
@@ -2848,6 +3318,16 @@ message ClosedPane {
   // Since 1.20. The target of a closed conversation pane.
   ConversationTarget conversation = 12;
   optional uint64 closing = 13;
+  // Since 1.23. Placement saved at close, for a window reopening into a spanning tab.
+  TileLocation former_tile = 14;
+  FloatingPane former_float = 15;
+  uint32 former_float_index = 16;
+}
+
+// Since 1.23.
+message ReopenAt {
+  string pane = 1;
+  Placement.InTree at = 2;
 }
 
 // A pane's screen as its agent detection reads it (PaneRequest.Capture). Since 1.20.
@@ -2967,6 +3447,8 @@ message Event {
     // Since 1.13. A Who asked of this daemon may now answer differently in members or panes.
     MessagingChanged messaging_changed = 26;
     PluginActions plugin_actions_changed = 27;
+    // Since 1.23. The workspace changed, or this daemon began keeping one.
+    WorkspaceEvent workspace_changed = 35;
   }
 }
 
@@ -3277,6 +3759,63 @@ message Pane {
   // other than 0 or 130 (interrupted) and Muster's own restart did not end it. Cleared when an
   // agent starts in the pane or somebody types into it.
   PaneCrash crash = 58;
+  bool quick_terminal = 59;
+  // Since 1.23. The window the pane floats over, while it floats over one. Such a pane is alone
+  // in a hidden tab here, and is not a hidden pane: a client draws it over whichever tab that
+  // window shows, where the workstation's `WorkspaceSnapshot.Window.floating` says.
+  WindowFloat window_float = 60;
+  // Since 1.23. The latest decision about whether the pane floats over a window, as
+  // `WindowFloat.rev` counts them. Kept while it floats over none, so that a request made
+  // against an older decision is refused. Zero for a pane that never has.
+  uint64 window_float_rev = 61;
+}
+
+// Since 1.23. A pane floating over a window, as the daemon that runs the pane keeps it. Where in
+// the window it sits is the workstation's to keep.
+message WindowFloat {
+  // The identity of the daemon that keeps the window (`WorkspaceSnapshot.daemon_identity`).
+  string workstation_daemon = 1;
+  string window_id = 2;
+  // One number for each pane. The workstation raises it as it gives the pane a place in a
+  // window, and the pane's daemon raises it as the pane stops floating, so the higher of two is
+  // the later decision. Moving or resizing the float leaves it alone.
+  uint64 rev = 3;
+}
+
+// Since 1.23.
+message WindowFloatRequest {
+  oneof ask {
+    Float float = 1;
+    Release release = 2;
+  }
+
+  // Has a pane float over a window. It moves into a hidden tab of its own, remembering where it
+  // was. ALREADY_SO when it floats over that window at that rev. REFUSED when `rev` is not above
+  // the pane's own, and for the quick terminal. A pane in a tab that spans machines is lifted
+  // out of it as hiding it would, and goes back to a tab of its own.
+  message Float {
+    string pane = 1;
+    string workstation_daemon = 2;
+    string window_id = 3;
+    // The rev of the workstation's entry for the pane.
+    uint64 rev = 4;
+  }
+
+  // Has a pane stop floating over a window. ALREADY_SO when it floats over none. REFUSED when
+  // `rev` is below the pane's own: the pane has been placed since the asker read it.
+  message Release {
+    string pane = 1;
+    // The pane's rev as the asker read it.
+    uint64 rev = 2;
+    Then then = 3;
+  }
+
+  enum Then {
+    // Stays in its hidden tab, as a hidden pane.
+    THEN_HIDE = 0;
+    // Goes back where it was before it floated, as showing a hidden pane does.
+    THEN_SHOW_BACK = 1;
+  }
 }
 
 // Since 1.22. An agent that ended abnormally, as its shell reported it.
@@ -3641,6 +4180,8 @@ message Tab {
   FloatingPanes floating = 8;
   // Advances for targeted local float edits. Independent of the replicated layout generation.
   uint64 local_float_revision = 9;
+  // Since 1.23. Ordered zoom set for two or more tiles. Omit zoomed when present.
+  repeated string zoomed_panes = 10;
 }
 
 message FloatingPanes {
@@ -3667,6 +4208,7 @@ enum StackPosition {
   STACK_POSITION_BACK = 2;
 }
 
+// Since 1.20.
 message FloatingBounds {
   // Fractions of the tab content area, with a top-left origin.
   float x_fraction = 1;
@@ -3775,6 +4317,8 @@ message Settings {
   optional uint32 reopen_closed_minutes = 11;
   // Since 1.22. Whether panes' scrollback is saved to disk. Absent: saved.
   optional bool persist_scrollback = 13;
+  // Since 1.23. Absent: no app has said yet, and nothing is recorded until one does.
+  optional SetTelemetry telemetry = 14;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -4014,6 +4558,320 @@ enum DetachReason {
 }
 
 // ---------------------------------------------------------------------------------------------
+// Workspace: what a workstation's windows hold
+//
+// Kept only by the local daemon an app gives its SSH configuration to (SetMachineLinks), even
+// when that configuration names no machine. A daemon reached over SSH keeps none.
+
+// Since 1.23. Asks for the workspace or changes it. Every change is made whole or refused with
+// the workspace as it was, and the answer carries the workspace after it (Answer.workspace).
+// The outcome is ALREADY_SO for a change that altered nothing, which sends no event.
+message WorkspaceRequest {
+  // When set, the request is refused unless the workspace is at this revision, and the answer
+  // carries the workspace as it stands. When absent, requests apply in the order they arrive.
+  optional uint64 base_rev = 1;
+  oneof ask {
+    Get get = 2;
+    PutWindow put_window = 3;
+    RemoveWindow remove_window = 4;
+    MoveTab move_tab = 5;
+    FocusWindow focus_window = 6;
+    PutShared put_shared = 7;
+    ClaimUnheld claim_unheld = 8;
+    ReportDisplays report_displays = 9;
+    ShowTab show_tab = 10;
+    PutTab put_tab = 11;
+    DropTabs drop_tabs = 12;
+    SetFrame set_frame = 13;
+    SetPresentation set_presentation = 14;
+    SetOpen set_open = 15;
+    PutFloat put_float = 16;
+    SetFloat set_float = 17;
+    DropFloat drop_float = 18;
+    SetFocusedFloat set_focused_float = 19;
+  }
+
+  message Get {}
+
+  // Adds a window, or replaces the one of its name, whole but for its floating panes: a window
+  // already here keeps the ones it has, which only PutFloat, SetFloat and DropFloat change.
+  // Every tab it lists leaves whichever other window held it, and a window whose showing tab
+  // left shows the tab that took its place.
+  message PutWindow {
+    WorkspaceSnapshot.Window window = 1;
+  }
+
+  // Forgets a window. Its tabs are held by no window until one claims them.
+  message RemoveWindow {
+    string window_id = 1;
+  }
+
+  // Moves a tab some window holds into a window, before the tab `before` names or last.
+  message MoveTab {
+    string tab = 1;
+    string window_id = 2;
+    optional string before = 3;
+  }
+
+  // Says a window came to the front now, by the daemon's clock.
+  message FocusWindow {
+    string window_id = 1;
+  }
+
+  // Replaces what the windows share, whole.
+  message PutShared {
+    repeated WorkspaceSnapshot.Daemon daemons = 1;
+    repeated WorkspaceSnapshot.FontSize font_sizes = 2;
+    repeated WorkspaceSnapshot.RemovedPane removed = 3;
+    repeated WorkspaceSnapshot.DepartedPart departed_parts = 4;
+  }
+
+  // Gives a window each of these tabs that no window holds, after the tabs it has. A tab some
+  // window already holds stays where it is.
+  message ClaimUnheld {
+    // Absent for the window that came to the front most recently.
+    optional string window_id = 1;
+    repeated WorkspaceSnapshot.Tab tabs = 2;
+  }
+
+  // Replaces the screens the shell sees, whole. Kept while the daemon runs and across a
+  // handoff, and never written down.
+  message ReportDisplays {
+    repeated WorkspaceSnapshot.Display displays = 1;
+  }
+
+  // Has a window show one of the tabs it holds.
+  message ShowTab {
+    string window_id = 1;
+    string tab = 2;
+  }
+
+  // Replaces what one tab says of itself: its regions, each one's pane and which holds the
+  // keyboard. The tab stays in its window, at its place.
+  message PutTab {
+    WorkspaceSnapshot.Tab tab = 1;
+  }
+
+  // Takes tabs that are gone out of whichever windows hold them. One no window holds is
+  // passed over.
+  message DropTabs {
+    repeated string tabs = 1;
+  }
+
+  // Says where a window sits and on which screen.
+  message SetFrame {
+    string window_id = 1;
+    // Absent for a window that has not settled anywhere.
+    WorkspaceSnapshot.Frame frame = 2;
+    bool full_screen = 3;
+    optional string display_id = 4;
+  }
+
+  // Replaces a window's sidebar and folds. Its frame and full_screen stay as they are, whatever
+  // `presentation` says of them: SetFrame is what changes those.
+  message SetPresentation {
+    string window_id = 1;
+    WorkspaceSnapshot.Presentation presentation = 2;
+  }
+
+  // Says whether a window is open. A closed one keeps its tabs, and lets go of its floating
+  // panes.
+  message SetOpen {
+    string window_id = 1;
+    bool open = 2;
+  }
+
+  // Gives a pane a place floating over a window, in front of the window's other floats, and
+  // answers with the workspace, where the entry's `rev` is the one to give the pane's daemon
+  // (`WindowFloatRequest.Float`). A pane this daemon runs itself is told here and now. A pane
+  // already floating over that window keeps its rev and its place in the stack and takes the
+  // bounds; one floating over another window leaves it. REFUSED for a closed window and for
+  // bounds outside the window.
+  message PutFloat {
+    string window_id = 1;
+    // The machine the pane runs on, as the windows call it.
+    string daemon = 2;
+    string pane_id = 3;
+    FloatingBounds bounds = 4;
+    bool minimized = 5;
+    // The pane's `window_float_rev` as the asker read it. The entry's rev is above it.
+    uint64 above_rev = 6;
+  }
+
+  // Moves, resizes, minimizes or restacks a floating pane. NOT_THERE when the pane floats over
+  // no window.
+  message SetFloat {
+    string daemon = 1;
+    string pane_id = 2;
+    oneof change {
+      FloatingBounds bounds = 3;
+      bool minimized = 4;
+      StackPosition stack_position = 5;
+    }
+  }
+
+  // Takes a pane's place in its window away. The pane's own daemon decides what becomes of
+  // the pane. REFUSED when the entry's rev is above `rev`: the pane was floated again after
+  // the asker read it.
+  message DropFloat {
+    string daemon = 1;
+    string pane_id = 2;
+    uint64 rev = 3;
+  }
+
+  // Says which window-scoped floating pane holds the keyboard in a window, or none.
+  message SetFocusedFloat {
+    string window_id = 1;
+    optional string pane_id = 2;
+  }
+}
+
+// Since 1.23. The workspace after a change, whole: a client compares workspace_rev with the
+// one it holds and keeps the higher.
+message WorkspaceEvent {
+  WorkspaceSnapshot workspace = 1;
+}
+
+// Since 1.23. Every window of one install, whole.
+message WorkspaceSnapshot {
+  // Rises by one with each change. Two snapshots from one daemon instance with the same number
+  // are the same state, and it survives a restart and a handoff. A daemon that lost its file
+  // starts again from an older number, so the snapshot of a new connection replaces what its
+  // client held, whatever the number.
+  uint64 workspace_rev = 1;
+  // The daemons the windows were attached to, as they were asked for.
+  repeated Daemon daemons = 2;
+  repeated Window windows = 3;
+  // The window the keyboard is in, when one is.
+  optional string focused_window = 4;
+  // How far each pane's text is from the configured size, for the panes somebody sized.
+  repeated FontSize font_sizes = 5;
+  // Panes taken out of a tab while their machine was unreachable, until it answers.
+  repeated RemovedPane removed = 6;
+  // Tab parts taken out of the configuration that have yet to return in tabs of their own.
+  repeated DepartedPart departed_parts = 7;
+  // The screens the attached shell last reported. Never kept across a restart.
+  repeated Display displays = 8;
+  // This daemon's identity, which a pane floating over one of these windows names as its
+  // workstation (`WindowFloat.workstation_daemon`).
+  string daemon_identity = 9;
+
+  message Daemon {
+    string id = 1;
+    oneof endpoint {
+      Local local = 2;
+      Ssh ssh = 3;
+    }
+
+    message Local {
+      optional string socket_path = 1;
+    }
+
+    message Ssh {
+      string host = 1;
+      repeated string options = 2;
+      optional string socket_path = 3;
+    }
+  }
+
+  message Window {
+    string window_id = 1;
+    optional string title = 2;
+    // The tabs it holds, in the order they are walked. No tab is in two windows.
+    repeated Tab tabs = 3;
+    // The tab it shows, which is one of `tabs`.
+    optional string active_tab = 4;
+    Presentation presentation = 5;
+    optional string display_id = 6;
+    // When it last came to the front, in milliseconds since the epoch.
+    int64 last_focused_at_ms = 7;
+    // The panes floating over whichever tab it shows.
+    repeated Float floating = 8;
+    // Whether it was open when a shell last said. A closed window keeps its tabs, and a launch
+    // opens the ones that were open when Muster last ended.
+    bool open = 9;
+    // The pane floating over this window that holds the keyboard, when one does.
+    optional string focused_float = 10;
+  }
+
+  message Tab {
+    string id = 1;
+    // One per machine holding panes in it, in the order they are laid out.
+    repeated Region regions = 2;
+  }
+
+  message Region {
+    string daemon = 1;
+    // Its share of the tab's width, only for a tab whose machines keep no tree of it.
+    optional float weight = 2;
+    // The pane its keyboard was on.
+    optional string pane = 3;
+    // Whether the keyboard was in this region. At most one region of a tab says so.
+    bool keyboard = 4;
+  }
+
+  message Presentation {
+    bool sidebar = 1;
+    double sidebar_width_points = 2;
+    // Where the window sits when it is not full-screen. Absent for one that never settled.
+    Frame frame = 3;
+    bool full_screen = 4;
+    bool hidden_collapsed = 5;
+    repeated string folded_tabs = 6;
+    bool needs_you_folded = 7;
+  }
+
+  // A rectangle in logical points.
+  message Frame {
+    double x_points = 1;
+    double y_points = 2;
+    double width_points = 3;
+    double height_points = 4;
+  }
+
+  message Float {
+    string pane_id = 1;
+    // The machine the pane runs on.
+    string daemon = 2;
+    // Fractions of the window's content area, with a top-left origin.
+    FloatingBounds bounds = 3;
+    bool minimized = 4;
+    // Its place in the window's stack, counted from the back.
+    uint32 z_order = 5;
+    // The pane's rev when it was given this place (`WindowFloat.rev`). Moving, resizing,
+    // minimizing and restacking leave it alone.
+    uint64 rev = 6;
+  }
+
+  message FontSize {
+    string daemon = 1;
+    string pane = 2;
+    int32 offset_points = 3;
+  }
+
+  message RemovedPane {
+    string tab = 1;
+    string pane = 2;
+  }
+
+  message DepartedPart {
+    string tab = 1;
+    string daemon = 2;
+  }
+
+  message Display {
+    string display_id = 1;
+    string name = 2;
+    Frame frame = 3;
+    // The frame less the menu bar, the Dock and their kind.
+    Frame visible_frame = 4;
+    // Pixels per logical point.
+    double scale = 5;
+    bool primary = 6;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
 // Handoff: from a daemon to the daemon replacing it (MIP-3 section 10)
 //
 // Never on the daemon's socket. The old daemon starts the new one with one end of a socket pair
@@ -4046,6 +4904,9 @@ message Handoff {
     // Since 1.20. Log lines the predecessor withheld after Commit, sent after Serving
     // confirmation and acknowledged with an empty TrailingLogs before the predecessor exits.
     TrailingLogs trailing_logs = 12;
+    // Since 1.23. What the workstation's windows hold, sent after the forward table when
+    // Session.has_workspace is set.
+    WorkspaceSnapshot workspace = 13;
   }
 
   message TrailingLogs {
@@ -4100,6 +4961,8 @@ message Handoff {
     // Since 1.20. How many PluginState messages follow this one.
     uint32 plugin_states = 4;
     bool has_forwards = 5;
+    // Since 1.23. A Handoff.workspace message follows the plugin states and the forward table.
+    bool has_workspace = 6;
   }
 
   message Pane {
@@ -4378,9 +5241,22 @@ message PeerFrame {
     // Since 1.20, and sent only to a peer at `HOME_ATTENDED` or later, each time it changes from
     // what `Introduce.home_attended` said. It has no reply.
     HomeAttended home_attended = 110;
+    // Since 1.23. The tab parts a linked daemon runs, for the workstation's Lua tab reads.
+    TabPartMetadata tab_metadata = 111;
   }
   // An unreleased frame that told a submission's step, which VerbEnded replaced.
   reserved 8;
+}
+
+message TabPartMetadata {
+  string tab = 1;
+  Label label = 2;
+  TabColor color = 3;
+  repeated string zoomed = 4;
+  uint64 layout_generation = 5;
+  bool closed = 6;
+  FloatingPanes floating = 7;
+  uint64 local_float_revision = 8;
 }
 
 // What a verb's caller expects of one pane, and of one holding, when the verb is carried out
@@ -4432,6 +5308,103 @@ message Expect {
   Holding holding = 9;
   // The member must hold nothing unread.
   bool no_holding = 10;
+}
+
+// A workstation workspace verb. Since 1.23.
+message WorkspaceVerb {
+  oneof change {
+    TabNew tab_new = 10;
+    TabTarget tab_focus = 11;
+    TabReorder tab_reorder = 12;
+    TabRename tab_rename = 13;
+    TabColor tab_color = 14;
+    TabTarget tab_close = 15;
+    TabZoom tab_zoom = 16;
+    TabTarget tab_unzoom = 17;
+    PaneFocus pane_focus = 18;
+    PaneMove pane_move = 19;
+    WindowNew window_new = 20;
+    WindowTarget window_close = 21;
+    WindowTarget window_focus = 22;
+    WindowSetFrame window_set_frame = 23;
+    PaneSetRect pane_set_rect = 24;
+  }
+
+  message TabNew {
+    optional string window = 1;
+    optional string machine = 2;
+    optional string run = 3;
+    optional string directory = 4;
+    optional string name = 5;
+    bool focus = 6;
+    optional string pane = 7;
+  }
+
+  message TabTarget {
+    string tab = 1;
+  }
+
+  message TabReorder {
+    string tab = 1;
+    optional string window = 2;
+    optional string before = 3;
+    optional string after = 4;
+    // One-based position in the final order.
+    optional uint32 index = 5;
+  }
+
+  message TabRename {
+    string tab = 1;
+    optional string name = 2;
+  }
+
+  message TabColor {
+    string tab = 1;
+    optional string color = 2;
+  }
+
+  message TabZoom {
+    string tab = 1;
+    repeated string panes = 2;
+  }
+
+  message PaneFocus {
+    string pane = 1;
+  }
+
+  message PaneMove {
+    string pane = 1;
+    optional string tab = 2;
+    optional string window = 3;
+    optional string split = 4;
+    optional bool floating = 5;
+    optional string scope = 6;
+    FloatingBounds rect = 7;
+    optional bool minimized = 8;
+  }
+
+  message PaneSetRect {
+    string pane = 1;
+    FloatingBounds rect = 2;
+  }
+
+  message WindowNew {
+    optional string tab = 1;
+    optional string machine = 2;
+  }
+
+  message WindowTarget {
+    string window = 1;
+  }
+
+  message WindowSetFrame {
+    string window = 1;
+    double x_points = 2;
+    double y_points = 3;
+    double width_points = 4;
+    double height_points = 5;
+    optional string display = 6;
+  }
 }
 
 // One try of a verb the sending daemon was asked for and the receiving daemon carries out
@@ -4509,6 +5482,89 @@ message VerbTry {
     string member = 1;
     string group = 2;
   }
+  // Names the pane, or takes its name away when `name` is absent.
+  message Rename {
+    string pane = 1;
+    optional string name = 2;
+  }
+  // Colors the pane, or takes its color away when `color` is absent.
+  message Color {
+    string pane = 1;
+    optional string color = 2;
+  }
+  message Quiet {
+    string pane = 1;
+    bool quiet = 2;
+  }
+  // `mark_seen` when `seen`, and `mark_unread` otherwise.
+  message Seen {
+    string pane = 1;
+    bool seen = 2;
+  }
+  // `hide` when `hidden`, and `show` otherwise.
+  message Hidden {
+    string pane = 1;
+    bool hidden = 2;
+  }
+  message Restart {
+    string pane = 1;
+    // Set for the agent the restart starts.
+    map<string, string> env = 2;
+  }
+  // A pane to make on the receiving daemon, as `muster pane new` asks for one with no window.
+  message New {
+    // A shell line for the pane's shell to run as it starts.
+    optional string run = 1;
+    // An absolute path to start in.
+    optional string directory = 2;
+    map<string, string> env = 3;
+    optional string name = 4;
+    // The pane, by its id, that this one is a helper of.
+    optional string helper_of = 5;
+    bool hidden = 6;
+    // Unset is quiet for a helper, and not quiet for any other pane.
+    optional bool quiet = 7;
+    // Since 1.23. Workspace placement when creating a pane on a workstation or linked daemon.
+    optional string tab = 8;
+    // Since 1.23.
+    optional string window = 9;
+    // Since 1.23.
+    optional string split = 10;
+    // Since 1.23.
+    optional bool floating = 11;
+    // Since 1.23.
+    optional string scope = 12;
+    // Since 1.23.
+    FloatingBounds rect = 13;
+    // Since 1.23.
+    optional bool minimized = 14;
+    // Since 1.23. Target machine when forwarded to the workstation for placement.
+    optional string machine = 15;
+  }
+  // A canvas document as a verb carries one: text, in the verbs' own words.
+  message Document {
+    // `markdown` or `html`.
+    string kind = 1;
+    string body = 2;
+    string title = 3;
+  }
+  // A canvas pane to make on the receiving daemon, holding `document`.
+  message CanvasOpen {
+    optional string name = 1;
+    Document document = 2;
+    // The pane, by its id, that the canvas splits. Unset is a tab of its own.
+    optional string beside = 3;
+    // `left`, `right`, `up` or `down`. Unset is `right`.
+    optional string side = 4;
+    // The share of the split `beside` keeps afterwards, in percent. Unset is half.
+    optional uint32 ratio_percent = 5;
+  }
+  // Replaces the document of a canvas the receiving daemon holds.
+  message CanvasWrite {
+    string pane = 1;
+    Document document = 2;
+  }
+
   oneof verb {
     Compact compact = 9;
     Clear clear = 10;
@@ -4516,6 +5572,26 @@ message VerbTry {
     Close close = 12;
     Post post = 13;
     Ring ring = 14;
+    // Since 1.23.
+    Rename rename = 15;
+    // Since 1.23.
+    Color color = 16;
+    // Since 1.23.
+    Quiet quiet = 17;
+    // Since 1.23.
+    Seen seen = 18;
+    // Since 1.23.
+    Hidden hidden = 19;
+    // Since 1.23.
+    Restart restart = 20;
+    // Since 1.23.
+    New new = 21;
+    // Since 1.23.
+    CanvasOpen canvas_open = 22;
+    // Since 1.23.
+    CanvasWrite canvas_write = 23;
+    // Since 1.23.
+    WorkspaceVerb workspace = 24;
   }
 }
 
@@ -4576,6 +5652,66 @@ message VerbEnded {
   string step = 6;
   // The use had ended `done` before this try, which did nothing more.
   bool already = 7;
+
+  // What a restart that ended `done` did.
+  message Restarted {
+    string program = 1;
+    // The program did not end when asked, and was killed.
+    bool killed = 2;
+    // The line typed at the pane's shell to resume the session.
+    string typed = 3;
+  }
+
+  // The pane a `new` that ended `done` made.
+  message Made {
+    string pane = 1;
+    string callsign = 2;
+  }
+
+  // The canvas a `canvas_open` that ended `done` made, and its document's first revision.
+  message MadeCanvas {
+    string pane = 1;
+    string callsign = 2;
+    uint64 revision = 3;
+  }
+
+  // The revision a `canvas_write` that ended `done` became.
+  message WroteCanvas {
+    uint64 revision = 1;
+  }
+
+  message MadeWindow {
+    string window = 1;
+  }
+
+  message MadeTab {
+    string tab = 1;
+    string pane = 2;
+    string callsign = 3;
+  }
+
+  message Explanation {
+    string message = 1;
+  }
+
+  // What a `done` verb made or found, for a verb with something to say. An older daemon reads
+  // the ending without it.
+  oneof detail {
+    // Since 1.23.
+    Restarted restarted = 8;
+    // Since 1.23.
+    Made made = 9;
+    // Since 1.23.
+    MadeCanvas made_canvas = 10;
+    // Since 1.23.
+    WroteCanvas wrote_canvas = 11;
+    // Since 1.23.
+    MadeTab made_tab = 12;
+    // Since 1.23.
+    Explanation explanation = 13;
+    // Since 1.23.
+    MadeWindow made_window = 14;
+  }
 }
 
 // What a member here holds unread in a group the receiving machine keeps, as this daemon works
@@ -4637,6 +5773,8 @@ message MemberHolding {
     bool previously_told = 10;
     bool previously_escalated = 11;
     uint64 revision = 12;
+    // Since 1.23. Tiles zoomed alongside zoomed_on.
+    uint32 zoomed_more = 13;
   }
 
   message PromptDiagnosis {
@@ -4751,6 +5889,32 @@ message BannerAnswersPage {
   bool more = 2;
 }
 
+// An owner-side tab operation. The receiver confirms the caller is its workstation.
+message TabPartRequest {
+  oneof request {
+    string tab = 1;
+    string pane = 2;
+    TabRequest tab_write = 3;
+    PaneRequest.Move move = 4;
+    PaneRequest.Create create = 5;
+    PaneRequest.Zoom zoom = 6;
+    WindowFloatRequest window_float = 7;
+    PaneRequest.SetFloating set_floating = 8;
+  }
+  Tab expected = 10;
+  optional string create_from_pane = 11;
+}
+
+message TabPartReply {
+  Outcome outcome = 1;
+  string reason = 2;
+  Tab tab = 3;
+  Created created = 4;
+  bool quick_terminal = 5;
+  WindowFloat window_float = 6;
+  uint64 window_float_rev = 7;
+}
+
 message PeerCall {
   uint64 id = 1;
   // Since 1.6. The callsign of each of the sender's pane participants the call names, by the
@@ -4791,6 +5955,13 @@ message PeerCall {
     // it: whether the post's guards on the pane hold. Answered with a `verb_record` that ended
     // `done` when they do, and as the post would end when they do not.
     CheckGuards check_guards = 121;
+    // Since 1.23. A workstation's request to a daemon that owns a tab part.
+    TabPartRequest tab_part = 122;
+    // Since 1.23. To the daemon that runs a canvas: its document as last written. Answered with
+    // `canvas_read`, or `refused` with `code` set to `no_pane` or `cannot`.
+    ReadCanvas read_canvas = 123;
+    // Since 1.23. An HTML canvas on the sending daemon posts to its opener or a group it is in.
+    PeerCanvasPost canvas_post = 61;
   }
   reserved 60;
 
@@ -4803,6 +5974,11 @@ message PeerCall {
 
   message VerbRecordRead {
     string use_id = 1;
+  }
+
+  // Since 1.23.
+  message ReadCanvas {
+    string pane = 1;
   }
 
   // `to` is written as the asker writes it, and `body` in this machine's names. `head` is how
@@ -4946,6 +6122,12 @@ message PeerReply {
     VerbRecord verb_record = 60;
     // Since 1.20.
     BannerAnswersPage banner_answers = 80;
+    // Since 1.23.
+    TabPartReply tab_part = 81;
+    // Since 1.23.
+    CanvasRead canvas_read = 82;
+    // Since 1.23. Where the canvas's post was kept on its opener's machine.
+    CanvasPosted canvas_posted = 61;
   }
 
   message Repeated {
@@ -4998,6 +6180,12 @@ message PeerReply {
     // or `resume`.
     string action = 10;
   }
+}
+
+// Since 1.23. The receiver checks the sending machine's linked pane record and the opener.
+message PeerCanvasPost {
+  PostFromCanvas post = 1;
+  string opener = 2;
 }
 
 // A group's entries after some point, and the policy they are read under.

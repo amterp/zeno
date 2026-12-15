@@ -304,6 +304,7 @@
                   "epoch": "$first",
                   "snapshot": {
                     "epoch": "$first",
+                    "reopenablePanes": {},
                     "topics": [
                       "TOPIC_PANES"
                     ],
@@ -401,6 +402,7 @@
                   "epoch": "$second",
                   "snapshot": {
                     "epoch": "$second",
+                    "reopenablePanes": {},
                     "topics": [
                       "TOPIC_PANES"
                     ],

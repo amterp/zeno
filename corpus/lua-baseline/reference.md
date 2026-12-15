@@ -1,6 +1,6 @@
 ## Lua API reference
 
-Lua API 0.4. Oldest supported version 0.3.
+Lua API 0.5. Oldest supported version 0.3.
 
 The 0.1 API was used during development. The first release ships 0.2.
 
@@ -16,19 +16,63 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `muster.machines()` | 0.2 | Known daemons and the state of their links. |
 | `muster.on(kind, [opts], fn)` | 0.2 | Register an event handler. Pass a name, a list of names or a prefix ending in .*. |
 | `muster.every(duration, fn)` | 0.1 | Run a handler at an interval. Returns a cancellable timer. |
+| `muster.exec(argv, [opts])` | 0.5 | Run a command on this daemon. Pass `on_exit` for a callback, or omit it in an action or command to await the result. An optional `match` byte regex checks stdout lines and sets `matched` in the result. |
+| `muster.spawn(argv, [opts])` | 0.5 | Start a subprocess on this daemon. Deliver output to `on_lines` and the exit to `on_exit`. Returns a handle with `:stop()`, or nil and an error. Pass `await = true` in an action or command to wait for the child to launch. |
+| `muster.proc` | 0.5 | Watch a process on the daemon running this plugin. |
+| `muster.proc.watch_pid(pid, opts)` | 0.5 | Watch a PID until it exits. Pass `on_exit` and an optional `expected_start_time_ns`. Returns a handle and the process identity, or nil and an error. |
+| `muster.fs` | 0.5 | Read, write and inspect local files on the daemon running this plugin. |
+| `muster.fs.read(path, [opts])` | 0.5 | Read a regular file, up to 4 MiB. Returns a result with bytes and content. |
+| `muster.fs.write(path, content, [opts])` | 0.5 | Write up to 4 MiB, atomically by default. Options are atomic, append and create_parents. |
+| `muster.fs.stat(path)` | 0.5 | Read existence, kind, size in bytes and modification time in Unix milliseconds. |
 | `muster.after(duration, fn)` | 0.1 | Run once after a duration. Returns a cancellable timer. |
 | `muster.at(at_ms, fn)` | 0.2 | Run once at a Unix timestamp in milliseconds. Returns a cancellable timer. |
 | `muster.watch_panes(kinds, filter, fn)` | 0.2 | Run fn(pane) for each matching pane whose record or dependencies changed. Returns a watch. |
 | `muster.watch(kinds, fn)` | 0.2 | Run fn() when an event or a requested dependency changes. Returns a watch. |
 | `muster.again(opts)` | 0.2 | From a watch, request one more run at a time (at_ms or after), when pane changes, or when panes matching a filter change. |
 | `muster.action(name, spec, fn)` | 0.1 | Register an action for the omni bar and CLI. |
+| `muster.link_rule({ id, pattern, [priority], [preview], url or action })` | 0.5 | Register a custom terminal link rule at workstation plugin load. A lower priority matches earlier (default 100). Pass a URL template or an action registered by this plugin. |
 | `muster.command(name, spec)` | 0.1 | Register a CLI command. |
 | `muster.group_defaults({ default, named })` | 0.2 | Declare a default policy and policies for named groups, applied when a group is made. |
 | `muster.panes([filter])` | 0.2 | Read local and linked panes. Filters are owned, harness, state, kind, directory, parent and helper. |
 | `muster.pane(ref)` | 0.1 | Read one pane by ID, callsign or name. Returns nil when absent. |
+| `muster.pane.focused()` | 0.5 | Read the pane with the workstation keyboard, or nil. |
+| `muster.windows()` | 0.5 | Read the workstation's saved windows, including closed ones. Each has an id, open flag, optional title, active_tab, frame, display, full_screen flag, and floating list. |
+| `muster.window.focused()` | 0.5 | Read the focused workstation window, or nil. |
+| `muster.window.new(opts)` | 0.5 | Open a window with a new terminal on opts.machine or move opts.tab into it. Requires operation. The result carries the window ID. |
+| `muster.window.close(window_id, [opts])` | 0.5 | Close the window and keep its tabs. The last open window and a window held open by a sheet are refused. |
+| `muster.window.focus(window_id, [opts])` | 0.5 | Bring a window forward, reopening it if closed. |
+| `muster.window.set_frame(window_id, {x, y, w, h}, [opts])` | 0.5 | Move and resize a window in logical points. Set opts.display to name a display. Requires a platform that positions windows. |
+| `muster.tabs([window_id])` | 0.5 | Read a window's tabs in order. Each has an id and its window's id. Omit window_id to use the focused window. |
+| `muster.tab.active([window_id])` | 0.5 | Read the tab a window shows, or nil. Omit window_id to use the focused window. |
+| `muster.tab.new(opts)` | 0.5 | Make a tab and its first terminal in opts.window or the focused window. Takes pane, machine, directory, run, name and focus. Requires operation. The result carries tab, pane and callsign. |
+| `muster.tab.focus(tab_id, [opts])` | 0.5 | Show the tab and focus its window, reopening it if closed. |
+| `muster.tab.reorder(tab_id, [placement], [opts])` | 0.5 | Place the tab in placement.window or its current window. Specify before, after, or the one-based final index. Omit all three to append. |
+| `muster.tab.rename(tab_id, name, [opts])` | 0.5 | Name a tab. Pass nil to clear the name. |
+| `muster.tab.color(tab_id, color, [opts])` | 0.5 | Color a tab. Pass nil to clear the color. |
+| `muster.tab.close(tab_id, [opts])` | 0.5 | Close the tab and all its panes. |
+| `muster.tab.zoom(tab_id, pane_ids, [opts])` | 0.5 | Show an ordered selection of the tab's tiles. The tab record's zoomed field holds those IDs. |
+| `muster.tab.unzoom(tab_id, [opts])` | 0.5 | Show all the tab's tiles. |
+| `muster.pane.focus(pane, [opts])` | 0.5 | Focus the pane, its tab and its window. Restores and raises a floating pane. |
+| `muster.pane.move(pane, opts)` | 0.5 | Move or float a pane within the workspace on the daemon that runs it. Target opts.tab or the active tab of opts.window, split beside the target tab's selected pane, or set floating, scope ("tab" or "window"), rect ({x, y, w, h}) and minimized. |
+| `muster.pane.set_rect(pane, {x, y, w, h}, [opts])` | 0.5 | Move and resize a floating pane in fractional coordinates of its tab or window. |
+| `muster.displays()` | 0.5 | Read the last displays the workstation saw. Each has id, name, frame, visible_frame, scale and primary. Rectangles use x, y, w and h in logical points from the primary display's top left. A daemon without a workspace returns empty lists and nil single records. |
+| `muster.pane.lifecycle(id)` | 0.5 | Read a local or linked pane by ID. Returns `open`, `closed` while it can be reopened, or `unknown`. Linked panes reflect the last known state while the link is down. |
+| `muster.pane.rename(pane, name, [opts])` | 0.5 | Name a pane, or take its name away with nil. `pane` is a pane, its ID or its callsign. Returns an intent, as every function under `muster.pane` does. |
+| `muster.pane.color(pane, color, [opts])` | 0.5 | Color a pane with a terminal hue or #rrggbb, or take its color away with nil. |
+| `muster.pane.quiet(pane, quiet, [opts])` | 0.5 | Make a pane quiet, so that nothing about it interrupts the person, or end that with false. |
+| `muster.pane.mark_unread(pane, [opts])` | 0.5 | Mark an idle agent's finish unread, as one that finished out of sight is. |
+| `muster.pane.mark_seen(pane, [opts])` | 0.5 | Mark a pane's finish seen. |
+| `muster.pane.hide(pane, [opts])` | 0.5 | Hide a pane from every window, in a tab of its own, with its agent running. |
+| `muster.pane.show(pane, [opts])` | 0.5 | Show the hidden tab that holds a pane. |
+| `muster.pane.restart(pane, [opts])` | 0.5 | End a pane's agent and start it again in its session, as `muster pane restart` does. `env` in opts is a table of variables to set for it. The intent that ended `done` has `program`, `killed` and `typed`. |
+| `muster.pane.new{ operation, [run | command], [directory], [env], [name], [helper_of], [hidden], [quiet], [machine], [tab], [window], [split], [floating], [scope], [rect], [minimized] }` | 0.5 | Make a pane, as `muster pane new` does with no window. `operation` is required. `run` is a shell line, and `command` a list of words quoted into one. `helper_of` is the pane it is a helper of, and the pane its guards are about. `machine` is the daemon to make it on, as a pane's `source.daemon` or a machine's `daemon` names it. `tab`, `window`, `split`, `floating`, `scope` ("tab" or "window"), `rect` ({x, y, w, h}) and `minimized` place the new pane in the workspace. `tab` is a tab's id, or a pane's id for the tab that pane is in, and with `scope` "window" it means the window holding that tab. With neither `tab` nor `window` the pane goes to the focused window. The intent that ended `done` has the new pane's `pane` and `callsign`. |
+| `muster.canvas.open{ operation, kind, body, [title], [name], [beside], [side], [ratio] }` | 0.5 | Make a canvas pane holding a document, as `muster canvas open` does. `operation` is required. `kind` is "markdown" or "html", and `body` its text; the options of a call hold at most 4 MiB of text, which is a document's limit too. `beside` is the pane it splits, and the pane its guards are about; `side` is "left", "right" (when not said), "up" or "down", and `ratio` the share of the split that pane keeps. With no `beside` it gets a tab of its own. The intent that ended `done` has the canvas's `pane`, `callsign` and `revision`. |
+| `muster.canvas.write(pane, { kind, body, [title] })` | 0.5 | Replace a canvas's document whole. The intent that ended `done` has the `revision` the write became. |
+| `muster.canvas.read(pane)` | 0.5 | Read a canvas's document as it was last written: `revision`, `kind`, `body`, `title`, and `image_type` for an image. Returns nil and a reason instead: `no_pane`, `cannot` for a pane that holds no canvas, `unreachable` when its machine's link is down, or `peer_too_old` when the machine's daemon is too old to serve it. |
 | `muster.groups()` | 0.2 | Read groups this daemon knows. |
 | `muster.group(name)` | 0.2 | Read one group. Returns nil when absent. |
 | `muster.holding([filter])` | 0.2 | Read unread holdings. Filters are group, member and pane. |
+| `muster.holding({ own = true, [group], [member], [pane] })` | 0.5 | Also include unread posts the calling plugin addressed to a local or linked pane. |
 | `muster.now_ms()` | 0.1 | Unix time in milliseconds. |
 | `muster.duration_ms(duration)` | 0.1 | Parse a duration with units and return milliseconds. |
 | `muster.post(opts)` | 0.2 | Post a message. Returns an intent. |
@@ -79,6 +123,7 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `t.null` | 0.2 | The value with which `t.update_pane` clears an optional field. |
 | `t.orphan(pane, parent)` | 0.1 | A helper's parent closed. `nil` for the parent undoes it. |
 | `t.post{ group, author, to, body, delivery, override }` | 0.1 | Store a post. `delivery` is `now` or `when_idle`. Returns the entry number. |
+| `t.post{ group, author, to, body, via_plugin }` | 0.5 | Store a post by Muster for the named plugin. The addressed pane holds it for that plugin until `t.read`. |
 | `t.read(member, group, through)` | 0.1 | A member read up to a message. |
 | `t.holding(member, group, {...})` | 0.1 | What a member holds unread. `nil` in place of the table means nothing. |
 | `t.busy(participant, answer)` | 0.1 | `busy`, `free` or `unknown`. |
@@ -95,7 +140,7 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `t.intents()` | 0.1 | Everything it asked for since the last assertion, which counts as asserting on it. |
 | `t.calls()` | 0.2 | Count calls that reached the daemon, including refusals and answers from existing bindings. |
 | `t.refuse([reason])` | 0.2 | Refuse calls that would begin a try. Omit reason to clear the refusal. |
-| `t.finish(which, outcome, [why])` | 0.2 | End a try, which delivers `intent.ended`. `which` is an operation's name, a `submission` number, or the table `t.expect_intent` returned. `why` is a reason, or a table of `reason`, `guard` and `step`: `t.finish(asked, "refused", { guard = "session" })`. A try that was never sent, because its machine's link is down, cannot be finished. One that ended `no_answer` delivers no event: its late ending is read with `pane:intent`. |
+| `t.finish(which, outcome, [why])` | 0.2 | End a try, which delivers `intent.ended`. `which` is an operation's name, a `submission` number, or the table `t.expect_intent` returned. `why` is a reason, or a table of `reason`, `guard`, `step`, and (on a `done` ending, since 0.5) `pane`, `callsign` and `revision`: `t.finish(asked, "refused", { guard = "session" })`, `t.finish(asked, "done", { pane = "p2", callsign = "otter" })`. A try that was never sent, because its machine's link is down, cannot be finished. One that ended `no_answer` delivers no event: its late ending is read with `pane:intent`. |
 | `t.posted()` | 0.1 | What the plugin posted, published, drew, emitted and logged. |
 | `t.records()` | 0.1 | What the plugin posted, published, drew, emitted and logged. |
 | `t.decorations(pane)` | 0.1 | What the plugin posted, published, drew, emitted and logged. |
@@ -106,10 +151,16 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `t.reload()` | 0.2 | Reload the plugin in the same runtime, keeping its store and the daemon's in-flight work. |
 | `t.handoff()` | 0.1 | Hand the plugin's state to a newer daemon, or have that refused. |
 | `t.handoff_refused()` | 0.1 | Hand the plugin's state to a newer daemon, or have that refused. |
-| `t.run_action(name, [args], [{ pane, interactive }])` | 0.1 | Run an action. Returns `stdout`, `stderr`, `exit` and `json`. With `interactive = true` it runs as a person at a window ran it, and returns `{ prompt = { id, kind, title, options | placeholder } }` when the handler asks them. |
+| `t.run_action(name, [args], [{ pane, interactive }])` | 0.1 | Run an action. Returns `stdout`, `stderr`, `exit` and `json`. With `interactive = true` it runs as a person at a window ran it, and returns `{ prompt = { id, kind, title, options | placeholder } }` when the handler asks them. Returns `{ waits = true }` when the handler waits on an intent it called with `await`. |
 | `t.answer_prompt(answer, [asked])` | 0.2 | The person answers a prompt with the option they picked or the text they typed, which resumes the handler. Returns what `t.run_action` does. `asked` is the table that returned the prompt; the default is the newest prompt. |
 | `t.dismiss_prompt([asked])` | 0.2 | The person dismisses a prompt, and the handler gets nil. Returns what `t.run_action` does. |
-| `t.run_command(argv, [{ pane, cwd }])` | 0.1 | Run a command as typed after `muster`: a string, or a list of words. |
+| `t.resumed()` | 0.5 | How the handler that has waited longest on an intent went on after `t.finish` ended it: what `t.run_action` returns, or nil while every waiting handler still waits. |
+| `t.spawn_fixture(events)` | 0.5 | Give the next spawn scripted output and exit on the fake clock. Each event has an optional duration `at` from launch and one of `stdout`, `stderr`, or `exit_code`. |
+| `t.pid_fixture(pid, start_time_ns, [exit_after])` | 0.5 | Make a process available to `muster.proc.watch_pid` with the given start time and an optional duration until it exits. |
+| `t.file_fixture(path, [content])` | 0.5 | Write bytes to the fake filesystem, creating parents. Omit content to remove the file. |
+| `t.exec_fixture(result)` | 0.5 | Queue a result for the next exec. Fields are at, exit_code, signal, stdout, stderr and timed_out. An otherwise empty result exits zero. |
+| `t.exec_requests()` | 0.5 | Read the fake host's exec requests in arrival order, each with argv, cwd, env and timeout_ms. |
+| `t.run_command(argv, [{ pane, cwd }])` | 0.1 | Run a command as typed after `muster`: a string, or a list of words. Returns `{ waits = true }` when the handler waits on an intent. |
 | `t.fail_saves(failing)` | 0.1 | Make saving the store fail, as a full disk does. |
 | `t.now_ms()` | 0.1 | The fake clock's time. |
 | `t.cancels()` | 0.2 | Read each cancellation since the last assertion. |
@@ -145,6 +196,7 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `give_up_at_ms` | integer | 0.2 | An absolute deadline, instead of give_up_after. |
 | `retry_after` | duration or false | 0.2 | Wait before trying again. False prevents a retry for an ending that did nothing. |
 | `data` | value | 0.2 | Up to 4 KiB to keep with the operation and return with its ending. |
+| `await` | boolean | 0.5 | Wait for the ending: the call returns the intent as it ended. Only in an action's or a command's handler, and not in a coroutine it made. Up to 8 of a plugin's handlers wait at once, on intents and on the person together. |
 
 ### `pane:compact` options
 
@@ -199,6 +251,43 @@ The 0.1 API was used during development. The first release ships 0.2.
 | `recommended` | string | 0.2 | The option the plugin recommends. |
 | `no_reply` | boolean | 0.2 | The banner needs no answer. |
 
+### `muster.window.new` options
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `tab` | string | 0.5 | Move this tab into the new window. |
+| `machine` | string | 0.5 | Daemon for the window's first tab. Pass either machine or tab. |
+
+### `muster.window.set_frame` options
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `display` | string | 0.5 | Display ID from muster.displays(). |
+
+### `muster.tab.new` options
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `window` | string | 0.5 | Destination window. Defaults to the focused window. |
+| `machine` | string | 0.5 | Daemon for the first terminal. |
+| `pane` | string | 0.5 | Source pane for the daemon and working directory. |
+| `directory` | string | 0.5 | Absolute directory for the first terminal. |
+| `run` | string | 0.5 | Command to run in the first terminal. |
+| `name` | string | 0.5 | Name of the first pane. |
+| `focus` | boolean | 0.5 | Show the new tab and focus its window. |
+
+### `muster.pane.move` options
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `tab` | string | 0.5 | Destination tab ID. |
+| `window` | string | 0.5 | Destination window ID, or its active tab when tiling or floating over a tab. A window float defaults to the pane's own window. |
+| `split` | string | 0.5 | Cardinal split direction beside the target tab's selected pane (left, right, up, down). |
+| `floating` | boolean | 0.5 | True to float the pane; false to return a floating pane to tiles. |
+| `scope` | string | 0.5 | Float over the tab ("tab", default) or over the window ("window"). Requires floating = true. |
+| `rect` | Rect | 0.5 | Fractional rectangle {x, y, w, h} within the tab or window. |
+| `minimized` | boolean | 0.5 | Minimize or restore a floating pane. |
+
 ### `muster.ring` options
 
 | Field | Type | Since | Meaning |
@@ -240,11 +329,21 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `person.reach` | `in_reach` | 0.2 | The person came into or went out of reach. |
 | `machine.changed` | `daemon`, `state` | 0.2 | Link state changed. A first too_old contact can have no daemon ID. |
 | `banner.answered` | `operation`, `data`, `answer`, `reply`, `question`, `entry` | 0.2 | The person answered a banner this plugin raised. Answer is the option picked and reply the text typed. Group is the conversation, and question and entry the numbers of the banner and of its answer there. |
-| `intent.ended` | `operation`, `submission`, `intent`, `outcome`, `step`, `reason`, `guard`, `already`, `attempt`, `retry_at_ms`, `data` | 0.2 | An intent this plugin submitted ended. |
+| `intent.ended` | `operation`, `submission`, `intent`, `outcome`, `step`, `reason`, `guard`, `already`, `attempt`, `retry_at_ms`, `data`, `program`, `killed`, `typed`, `callsign`, `revision`, `tab`, `window`, `message` | 0.2 | An intent this plugin submitted ended. |
 | `timer` | `key`, `data`, `late_ms`, `attempt` | 0.2 | A durable timer came due. |
 | `resync` | `dropped` | 0.2 | Events were dropped or a plugin was enabled. |
 | `config.changed` |  | 0.2 | This plugin's settings changed. |
 | `daemon.started` | `how` | 0.2 | The daemon loaded its plugins after a start, restore or handoff. |
+| `window.opened` | `window` | 0.5 | The workspace now records a window as open. |
+| `window.closed` | `window` | 0.5 | The workspace now records a window as closed. |
+| `window.focused` | `window` | 0.5 | The workspace records a different window in front. |
+| `window.frame_changed` | `window`, `frame`, `display` | 0.5 | A window's recorded frame or display changed. |
+| `displays.changed` | `displays` | 0.5 | The displays the workstation reported changed. |
+| `tab.opened` | `window`, `tab` | 0.5 | A tab joined the workspace. |
+| `tab.closed` | `window`, `tab` | 0.5 | A tab left the workspace. |
+| `tab.focused` | `window`, `tab` | 0.5 | An open window has a different active tab. |
+| `tab.reordered` | `window`, `tabs` | 0.5 | A window's existing tabs changed order or a tab moved into the window. Tabs lists the resulting order. |
+| `pane.focused` | `window`, `tab`, `daemon` | 0.5 | The workstation keyboard moved to this pane. |
 | `plugin.<id>.<namespace>.<name>` | `plugin`, `namespace`, `name`, `value` | 0.2 | Another plugin called muster.emit. |
 
 ### Pane
@@ -296,6 +395,7 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `crash` | PaneCrash | 0.4 |
 | `kind` | selected arm's name | 0.2 |
 | `owned` | boolean (Lua) | 0.2 |
+| `floating` | PaneFloat (Lua) | 0.5 |
 
 ### Source
 
@@ -526,6 +626,7 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `delivery` | Delivery | 0.2 |
 | `override` | bool | 0.2 |
 | `via_pane` | string | 0.2 |
+| `author_kind` | AuthorKind | 0.2 |
 
 ### Answering
 
@@ -600,6 +701,11 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `attempt` | integer | 0.2 | Number of tries remembered for the operation. |
 | `retry_at_ms` | integer | 0.2 | When a repeat may next submit a try, if known. |
 | `data` | value | 0.2 | The data recorded when this try was submitted. |
+| `callsign` | string | 0.5 | The callsign of the pane a `new` or a `canvas_open` that ended `done` made. Its ID is `pane`. |
+| `revision` | integer | 0.5 | The revision of the document a `canvas_open` or a `canvas_write` that ended `done` wrote. |
+| `program` | string | 0.5 | The program a restart that ended `done` ended. |
+| `killed` | boolean | 0.5 | A restart's program did not end when asked, and was killed. |
+| `typed` | string | 0.5 | The line a restart typed at the pane's shell to resume the session. |
 
 ### Holding (Lua)
 
@@ -622,6 +728,7 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `parents` | list of strings | 0.3 | Parents that may moderate this holding. |
 | `grid` | HeldGrid | 0.2 | Pane grid size. |
 | `zoomed_on` | string | 0.2 | Pane zoomed over the member's pane. |
+| `zoomed_more` | integer | 0.5 | Number of tiles zoomed alongside zoomed_on. |
 | `prompt_diagnosis` | PromptDiagnosis | 0.2 | How detection read the prompt. |
 | `drawn_ms_ago` | integer | 0.2 | How long ago it last drew. |
 | `held_kind` | string | 0.2 | Kind of wait, when known. |
@@ -649,15 +756,115 @@ Every event includes `kind` and `at_ms` and, where applicable, `pane` or `group`
 | `shape` | string | 0.2 | Shape of the prompt. |
 | `title_shape` | string | 0.2 | Shape of the pane title. |
 
+### Workspace window (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `id` | string | 0.5 | Stable window ID. |
+| `open` | boolean | 0.5 | Whether the workspace records this window as open. |
+| `title` | string | 0.5 | Window title, when recorded. |
+| `active_tab` | string | 0.5 | ID of the window's shown tab, when it has one. |
+| `frame` | table | 0.5 | Recorded x, y, w and h in logical points from the primary display's top left. |
+| `display` | string | 0.5 | Display ID, when recorded. |
+| `full_screen` | boolean | 0.5 | Whether the window is full-screen. |
+| `floating` | list of WindowFloat | 0.5 | Window-scoped floating panes from back to front. |
+
+### WindowFloat (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `pane` | string | 0.5 | Floating pane ID. |
+| `daemon` | string | 0.5 | Daemon ID running the pane. |
+| `rect` | Rect | 0.5 | Fractional bounds within the window's content area. |
+| `minimized` | boolean | 0.5 | Whether the floating pane is minimized. |
+| `order` | integer | 0.5 | Zero-based stacking position, zero at the back. |
+
+### PaneFloat (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `scope` | string | 0.5 | Float scope: "tab" or "window". |
+| `window` | string | 0.5 | Window ID holding the float, when known. |
+| `tab` | string | 0.5 | Tab ID for a tab-scoped float; nil for a window-scoped float. |
+| `rect` | Rect | 0.5 | Fractional bounds within the tab or window, when known to this daemon. |
+| `minimized` | boolean | 0.5 | Whether the float is minimized, when known to this daemon. |
+| `order` | integer | 0.5 | Zero-based stacking position, when known to this daemon. |
+
+### Rect (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `x` | number | 0.5 | Left edge as a fraction of the tab or window (0..1). |
+| `y` | number | 0.5 | Top edge as a fraction of the tab or window (0..1). |
+| `w` | number | 0.5 | Width as a fraction of the tab or window (0..1). |
+| `h` | number | 0.5 | Height as a fraction of the tab or window (0..1). |
+
+### Workspace tab (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `id` | string | 0.5 | Stable tab ID. |
+| `window` | string | 0.5 | ID of the window holding this tab. |
+| `name` | string | 0.5 | Tab name, when set. |
+| `color` | string | 0.5 | Tab palette color or RGB value, when set. |
+| `zoomed` | list of strings | 0.5 | Ordered tiled pane IDs shown while zoomed. Empty when unzoomed. |
+
+### Action menu options (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `menus` | list of strings | 0.5 | Use any of omni, pane, agent_row, and tab. Omit the list to use only omni. An empty list places the action in no menu. |
+| `when` | table | 0.5 | Show the action when every predicate matches the menu's target. See Action menu predicates. |
+| `run_on` | string | 0.5 | Pane runs on the target daemon. Workstation runs keybinding, omni bar and menu invocations on the workstation daemon. |
+
+### Action menu predicates (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `kind` | string | 0.5 | Pane kind, terminal, canvas, or conversation. |
+| `harness` | string or list of strings | 0.5 | Match any of these harness IDs. |
+| `state` | string or list of strings | 0.5 | Match any of these displayed pane states. |
+| `floating` | boolean | 0.5 | Whether the pane floats. |
+| `hidden` | boolean | 0.5 | Whether the tab is hidden. |
+| `quiet` | boolean | 0.5 | Whether the pane is quiet. |
+| `daemon` | string | 0.5 | Use local, remote, or a configured daemon name. |
+| `has_decoration` | string | 0.5 | Match a decoration key on the pane. |
+
 ### Action context (Lua)
 
 | Field | Type | Since | Meaning |
 |---|---|---|---|
 | `args` | map | 0.1 | Named action arguments. |
-| `pane` | Pane | 0.1 | Pane this action is about, when given. |
+| `pane` | Pane | 0.1 | Pane this action is about. For a workstation action, the focused or clicked pane. |
 | `caller_pane` | Pane | 0.2 | Pane the caller sits in, when known. |
+| `tab` | string | 0.5 | ID of the clicked tab or the tab holding a workstation action's pane. |
+| `daemon` | string | 0.5 | ID of the daemon holding the context pane or tab. |
+| `window` | string | 0.5 | ID of the window that invoked the workstation action. |
 | `interactive` | boolean | 0.1 | The caller can interact with the action. |
 | `caller` | string | 0.1 | Who invoked the action. |
+
+### Command spec (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `summary` | string | 0.1 | One line for `muster --help` and the command's own help. |
+| `flags` | map of command parameters | 0.1 | Flags by name. `json` and `help` are taken. |
+| `args` | list of command parameters | 0.1 | Positional arguments in order, each with a `name`. |
+| `run` | function | 0.1 | Handler, called with the command context. |
+| `subcommands` | map of command specs | 0.1 | Commands under this one, by name. |
+| `target` | pane or caller | 0.5 | Whose daemon runs it. `pane`, the default, is the daemon of the pane `--pane` names. `caller` is the daemon of the pane it is called from, and is what a repeatable `--pane` means. A subcommand takes its parent's unless it sets its own. |
+
+### Command parameter (Lua)
+
+| Field | Type | Since | Meaning |
+|---|---|---|---|
+| `type` | string | 0.1 | string, int, number, bool, duration, time, pane or enum. |
+| `values` | list of strings | 0.1 | The words an enum may be. |
+| `required` | boolean | 0.1 | Refuse the command line without it. |
+| `default` | value | 0.1 | What the handler gets when it is left out. A repeatable flag or a variadic argument has a list here. On a pane flag, but not on a positional argument, `current` is the pane the command is called from; a repeatable one writes { "current" }. |
+| `help` | string | 0.1 | Its line in the command's help. |
+| `repeatable` | boolean | 0.5 | On a flag: it may be given more than once. The handler gets a list, empty when it is left out. |
+| `variadic` | boolean | 0.5 | On the last positional argument: it takes every word the arguments before it did not, and everything after `--`, which never fills an earlier one. The handler gets a list, empty when there are none. |
 
 ### Command context (Lua)
 

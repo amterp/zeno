@@ -59,6 +59,7 @@
                   "epoch": "$epoch",
                   "snapshot": {
                     "epoch": "$epoch",
+                    "reopenablePanes": {},
                     "topics": [
                       "TOPIC_PANES"
                     ],
@@ -94,7 +95,7 @@
     },
     {
       "name": "a pane appearing and closing are an event each, and a close names only the pane",
-      "why": "A pane appears whole, and closing it sends its id and nothing else, since there is nothing left to describe (the header, Panes). Changes its shell makes in between are passed over: what this case is about is the two ends.",
+      "why": "A pane appears whole. Closing it sends its id and whether it can reopen. This case passes over changes its shell makes between those two events.",
       "given": {
         "daemon": {}
       },
@@ -195,7 +196,8 @@
                   "number": "*",
                   "source": "*",
                   "paneClosed": {
-                    "pane": "p1"
+                    "pane": "p1",
+                    "reopenable": true
                   }
                 }
               }
@@ -947,7 +949,7 @@
                   "number": "2",
                   "source": "$here",
                   "correlation": "3",
-                  "paneClosed": {"pane": "c1"}
+                  "paneClosed": {"pane": "c1", "reopenable": true}
                 }
               },
               {
@@ -1026,6 +1028,7 @@
                   "epoch": "$epoch",
                   "snapshot": {
                     "epoch": "$epoch",
+                    "reopenablePanes": {},
                     "topics": [
                       "TOPIC_PANES"
                     ],
@@ -1065,6 +1068,99 @@
                           "kind": "CANVAS_KIND_MARKDOWN",
                           "title": "Notes",
                           "bytes": "5"
+                        }
+                      }
+                    ]
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "a snapshot says a URL canvas is one",
+      "why": "A client drawing a pane has to tell a canvas that shows a web address from one that holds a document.",
+      "given": {
+        "daemon": {}
+      },
+      "expect": {
+        "conversation": [
+          {
+            "pane": "site",
+            "url_canvas": "https://example.com/docs"
+          },
+          {
+            "as": "a",
+            "hello": {
+              "kind": "KIND_API",
+              "api": "$api",
+              "client": {
+                "name": "corpus"
+              }
+            },
+            "heard": [
+              {
+                "welcome": {
+                  "api": "$api",
+                  "machine": {
+                    "source": {
+                      "daemon": "$home",
+                      "instance": "*"
+                    },
+                    "name": "*",
+                    "version": "*",
+                    "features": "*"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "as": "a",
+            "send": {
+              "correlation": "1",
+              "api": {
+                "subscribe": {
+                  "topics": [
+                    "TOPIC_PANES"
+                  ]
+                }
+              }
+            },
+            "heard": [
+              {
+                "answer": {
+                  "correlation": "1",
+                  "outcome": "OUTCOME_DONE",
+                  "epoch": "$epoch",
+                  "snapshot": {
+                    "epoch": "$epoch",
+                    "reopenablePanes": {},
+                    "topics": [
+                      "TOPIC_PANES"
+                    ],
+                    "sources": [
+                      {
+                        "source": "$here",
+                        "state": "SOURCE_STATE_CURRENT"
+                      }
+                    ],
+                    "panes": [
+                      {
+                        "pane": "site",
+                        "source": "$here",
+                        "callsign": "*",
+                        "state": "PANE_STATE_UNKNOWN",
+                        "stateSinceMs": "*",
+                        "adapter": "ADAPTER_UNSAID",
+                        "facts": {},
+                        "displayState": "DISPLAY_STATE_UNKNOWN",
+                        "canvas": {
+                          "revision": "1",
+                          "kind": "CANVAS_KIND_URL",
+                          "bytes": "24"
                         }
                       }
                     ]
