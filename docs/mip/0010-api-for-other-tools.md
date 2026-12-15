@@ -578,3 +578,8 @@ promises start at 1.0. Section 1 says how that applies to the API.
   output that cannot displace the window.
 - 2026-10-28 Accepted, with every decision as recommended. The API's compatibility promise starts at
   API 1.0, no earlier than Muster's own 1.0 (question E). Nothing is built yet.
+- 2026-12-14 Recorded MIP-10's remaining durable decisions in Fencil:
+  `public-api-own-schema-and-version`, `public-api-reads-every-linked-group`,
+  `public-api-client-via-attribution`, `cli-json-unstabilized-outside-api`,
+  `public-api-local-socket-and-cluster-relay`, `public-api-subscription-events-and-budgets`, and
+  `public-api-outcomes-idempotency-and-ack`.

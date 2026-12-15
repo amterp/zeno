@@ -1,0 +1,32 @@
+id = "public-api-own-schema-and-version"
+question = "Does Muster's public daemon API have its own protobuf schema and version, or expose a subset of the daemon's internal protocol?"
+tags = ["api", "protobuf", "schema", "versioning", "architecture"]
+paths = ["proto/muster_api.proto", "crates/muster-daemon/src/server.rs", "crates/muster-daemon/src/api/mod.rs", "docs/cli/api.md"]
+
+[[revisions]]
+id = "xml1za3o"
+date = 2026-12-15
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Muster's public daemon API for other tools has its own schema and version, separate from the daemon's internal protocol.
+'''
+why = '''
+Separating the public schema (`proto/muster_api.proto`) lets external tools generate bindings from one standalone file (`muster docs api --schema`, guarded by a baseline schema test and `corpus/api-baseline`) while the internal daemon protocol changes on its own clock for the app, bridges, and CLI (`protobuf-schema-split`; the API stays `0.x` before Muster 1.0 under `contracts-stay-0x`, and `server.rs` reads the connection kind before internal version checks). Rejected: exposing a marked subset of the internal protocol under the internal version couples outside tools to internal protocol churn and bridge controls.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-10-28
+  quote = '''
+Regarding A, yes.
+'''
+  note = "Answering MIP-10 Question A, put on its own: whether the public API should have its own schema and version separate from the daemon's internal protocol (recommended: yes)."
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-10-28
+  source = "docs/mip/0010-api-for-other-tools.md"
+  note = "MIP-10 section 1 and Question A record the standalone public API schema and version."

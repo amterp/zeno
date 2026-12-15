@@ -1,0 +1,24 @@
+id = "public-api-local-socket-and-cluster-relay"
+question = "Where is Muster's public API served, how is it secured, and how does one client reach linked machines?"
+tags = ["api", "architecture", "security", "linked", "daemon"]
+paths = ["crates/muster-daemon/src/server.rs", "crates/muster-daemon/src/api/mod.rs", "crates/muster-daemon/src/api/linked.rs", "crates/muster-daemon/src/api/over_link.rs", "crates/muster-daemon/src/api/plugins.rs", "proto/muster_api.proto", "docs/cli/api.md"]
+
+[[revisions]]
+id = "fp1jl7op"
+date = 2026-12-15
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+`muster-daemon` serves the public API locally on its user-only Unix socket with no network listener, no authentication layer of its own, and no mobile push delivery, leaving network exposure and user accounts to external clients. A client connects to one daemon to discover panes and groups from that daemon and every machine directly linked to it and to carry ordinary requests across those direct links. The API's reach tracks the CLI's rather than a narrow set of current integrations, forwarding window-only core actions through an attached window or refusing them when none is attached.
+'''
+why = '''
+The daemon owns live pane and message state even when Muster's app is closed, its user-only socket permissions already match what any local process running as the user can do through `muster`, and transport-neutral length-prefixed framing leaves room for a future external gateway. Relaying direct links through one daemon saves clients from rebuilding SSH supervision (`daemon-owns-ssh-links`, with older peers shown `too_old` under `linked-daemons-older-than-the-feed`). Later workspace verbs (`local-daemon-workspace-state`) update daemon-owned workspace state even with no attached window and can route through the workstation daemon to a second linked machine, while core actions run through `plugin.run_action` require an attached window (`api/plugins.rs`). Rejected: serving HTTP/JSON or mobile pushes from the daemon puts a network listener and threat model in the PTY host, serving the API from the app fails when Muster is closed, and dialing every remote daemon from each client duplicates SSH management.
+'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-10-28
+  source = "docs/mip/0010-api-for-other-tools.md"
+  note = "MIP-10 sections 1, 2, 6, and 7 record serving the public API locally on the daemon socket and relaying direct linked machines."

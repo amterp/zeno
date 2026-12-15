@@ -1,0 +1,24 @@
+id = "public-api-outcomes-idempotency-and-ack"
+question = "How does Muster's public API report uncertain outcomes, make creation retries safe, and synchronize the human's read position across clients?"
+tags = ["api", "reliability", "idempotency", "messaging"]
+paths = ["crates/muster-daemon/src/api/acting.rs", "crates/muster-daemon/src/api/pane.rs", "crates/muster-daemon/src/api/messages.rs", "proto/muster_api.proto", "docs/cli/api.md"]
+
+[[revisions]]
+id = "uhudvqvv"
+date = 2026-12-15
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A request whose fate the client cannot know (`UNKNOWN`) is reported apart from a refusal (`REFUSED`) and from a request that never left the daemon (`NOT_SENT`), and is never treated as refused (those outcome words are the wire contract alongside `DONE` and `ALREADY_SO`). Requests that create resources accept a client-chosen operation ID so a retry reusing that ID is deduplicated while the daemon remembers the operation, whereas a direct pane send request is never retried automatically. The human's shared read position moves only on an explicit acknowledgment and only forward, never as a side effect of fetching history, posting a reply, or dismissing a notification through the API.
+'''
+why = '''
+Distinguishing a request that never left from one that may have acted and deduplicating creation retries under a supplied client-scoped operation ID lets clients recover safely from dropped links while the operation record is retained (workspace creations generate a fresh ID if none is supplied, non-verb operation records can expire or be lost in a crash before saving, and queued typing verbs follow `plugin-submission-ids` and `program-requests-bind-operations`). Moving the human's shared read position monotonically through the last message shown (`msg.ack`, which Muster's own in-app banner invokes on a kept reply under `banner-reply-reads`) stops a phone client from marking newer unseen messages read. Rejected: a two-state sent-or-refused model either duplicates remote actions or hides lost replies, and advancing read state to the log's end on every fetch or reply clears unseen messages.
+'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-10-28
+  source = "docs/mip/0010-api-for-other-tools.md"
+  note = "MIP-10 sections 5 and 7 record five request outcomes, operation ID deduplication, and monotonic msg.ack."

@@ -1,0 +1,32 @@
+id = "public-api-reads-every-linked-group"
+question = "Can a public API client read every message group on the daemon and its linked machines, or only groups the human belongs to?"
+tags = ["api", "messaging", "linked", "visibility"]
+paths = ["crates/muster-daemon/src/api/followed.rs", "crates/muster-daemon/src/api/messages.rs", "proto/muster_api.proto", "docs/cli/api.md"]
+
+[[revisions]]
+id = "meleao4i"
+date = 2026-12-15
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A public API client can read every message group on the daemon and its linked machines, including agent-to-agent conversations the human is not a member of.
+'''
+why = '''
+External tools such as a team monitor or phone client need visibility into agent-to-agent groups to show what a team is doing, and the daemon's message logs on the user's socket are already readable by any local process running as the user. Linked machines' groups are followed without joining (`api/followed.rs`) so each group's home daemon stays its sole writer and `msg.history` fetches bodies on demand (linked daemons built before the feed show `too_old` under `linked-daemons-older-than-the-feed`). Rejected: restricting the API to groups the human belongs to hides agent conversations that clients need to display.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-10-28
+  quote = '''
+B, yes, I think so. There's no reason to hide this stuff, you know. It's the client can decide what they want to do, it's not like it's secret information.
+'''
+  note = "Answering MIP-10 Question B: whether a client should see every group's messages including agent-to-agent conversations on any linked machine, or only groups the human is a member of."
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-10-28
+  source = "docs/mip/0010-api-for-other-tools.md"
+  note = "MIP-10 sections 4 and 6 and Question B record reading every group across linked machines without joining."
