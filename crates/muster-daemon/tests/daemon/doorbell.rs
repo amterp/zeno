@@ -1922,6 +1922,7 @@ fn late_ring_after_claude_overlay(
     } else {
         "⏺ Interrupted · What should Claude do instead?"
     };
+    assert!(!overlay.contains(prompt), "the overlay already shows the composer's status line");
     let bars = "─".repeat(198);
     let composer = claude_prompt_frame(&format!("{prompt}\n{bars}\n❯\u{a0}\n{bars}\n"));
     let initial_state = if at_work { Working } else { Blocked };
