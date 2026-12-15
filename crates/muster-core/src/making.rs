@@ -6,7 +6,8 @@ pub const HIDDEN_AND_FOCUSED: &str = "a pane cannot be made hidden and take the 
      window shows a hidden pane, so there would be nothing for the keyboard to be on. Nothing was \
      made. Make it hidden, or make it with the keyboard and hide it later.";
 
-/// The name of the hidden tab a parent's helpers share, made with the first of them (MIP-7): the
+/// The name of the hidden tab a parent's helpers share, made with the first of them (MIP-7, Fencil:
+/// helpers-shared-hidden-tab): the
 /// parent's own name, as it was then.
 pub fn helpers_tab(parent: &str) -> String {
     format!("{parent}'s helpers")

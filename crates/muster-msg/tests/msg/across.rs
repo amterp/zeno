@@ -1,4 +1,5 @@
-//! A group shared by two machines (MIP-4, section 11): two services, a laptop's and a devenv's,
+//! A group shared by two machines (MIP-4, section 11; Fencil: messaging-across-machines): two
+//! services, a laptop's and a devenv's,
 //! joined by a wire that does what their daemons do with each call - send it, and settle the
 //! answer - and that can be cut.
 
@@ -2901,7 +2902,8 @@ fn a_replica_made_afresh_takes_a_log_that_begins_past_one() {
 
 /// Muster tells a helper's parent on another machine that the helper needs it, as that machine
 /// answered for the parent's pane: the two get a group kept on the helper's machine, the parent's
-/// machine rings it, and the helper's report to it is found there afterwards (MIP-7, section 4).
+/// machine rings it, and the helper's report to it is found there afterwards (MIP-7, section 4;
+/// Fencil: helper-notices-to-parent-and-escalation).
 #[test]
 fn a_parent_on_another_machine_is_told_of_its_helper_there() {
     let mut wire = Wire::new();
@@ -2981,7 +2983,8 @@ fn a_parent_sharing_no_group_with_its_helper_is_told_in_one_made_here() {
 }
 
 /// A far machine tells the person what Muster has to say as it tells any member on another
-/// machine: the person's home, the laptop, wakes the human (MIP-7, section 6).
+/// machine: the person's home, the laptop, wakes the human (MIP-7, section 6; Fencil:
+/// helpers-close-with-maker).
 #[test]
 fn the_person_is_told_from_a_machine_where_it_is_not_homed() {
     let mut wire = dialed();

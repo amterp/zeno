@@ -147,7 +147,8 @@ pub fn set_painting_deadline(deadline: Duration) {
     watchdog::set_painting_deadline(deadline);
 }
 
-/// Has the window treat `daemon` as speaking a protocol from before spanning trees (MIP-8), so it
+/// Has the window treat `daemon` as speaking a protocol from before spanning trees (MIP-8, Fencil:
+/// spanning-tab-replicated-tree-with-foreign-leaves), so it
 /// never writes one a tab's whole tree, until the next reset. The suite runs only daemons built
 /// from this commit, and this is how it reaches the arrangement a tab keeps when its machines
 /// are all older.

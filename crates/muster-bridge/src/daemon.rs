@@ -1,4 +1,4 @@
-//! Drawing a pane from its daemon (MIP-3, section 4).
+//! Drawing a pane from its daemon (MIP-3, section 4; Fencil: daemon-stream-flow-control).
 //!
 //! The daemon sends the program's own bytes, so this writes them to the surface as they come and
 //! acknowledges each piece, which is all that keeps the daemon sending. The surface's writes -

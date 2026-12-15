@@ -274,7 +274,8 @@ fn survey_of(
 ///
 /// So that the app answers from the window holding that pane's tab, which is not always the window
 /// the pane's socket reaches: a tab moved to another window keeps the socket it was started with,
-/// and one app can hold several windows (MIP-6). Left as it is when the request already says, or
+/// and one app can hold several windows (MIP-6, Fencil: window-routing-in-protobuf-and-one-socket).
+/// Left as it is when the request already says, or
 /// when this runs outside a pane.
 fn from_here<'a>(request: &'a Request, environment: &BTreeMap<String, String>) -> Cow<'a, Request> {
     match environment.get(environment::PANE_NAME).filter(|pane| !pane.is_empty()) {

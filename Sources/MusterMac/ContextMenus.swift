@@ -53,7 +53,8 @@ public enum ContextMenuModel {
     return [.separator] + actions.map { .item(.pluginAction($0)) }
   }
 
-  /// What a parent's row can do with its helpers (MIP-7, section 5): Show while any is hidden,
+  /// What a parent's row can do with its helpers (MIP-7, section 5; Fencil:
+  /// helpers-shared-hidden-tab): Show while any is hidden,
   /// Hide while a tab on screen holds nothing but them.
   public struct Helpers: Equatable, Sendable {
     public let canShow: Bool

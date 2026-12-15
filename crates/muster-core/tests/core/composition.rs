@@ -71,7 +71,9 @@ fn composition_conformance() {
                 )),
             ),
             // Only where a case asks: the tab's one tree over every machine it spans, merged
-            // from each machine's copy (MIP-8), which the view publishes beside its regions.
+            // from each machine's copy (MIP-8, Fencil:
+            // spanning-tab-replicated-tree-with-foreign-leaves), which the view publishes beside
+            // its regions.
             (
                 "tree",
                 given.get("tree").and_then(Value::as_bool).filter(|asked| *asked).map(|_| {

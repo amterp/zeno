@@ -2,7 +2,8 @@
 //!
 //! Only the one this install manages, found at its own socket. A socket named in the config is
 //! somebody's own daemon, run how and for what they chose, and replacing it is not Muster's call
-//! however old it is (MIP-3, section 10). The daemon asked is `older_daemon.rs`, a binary of its
+//! however old it is (MIP-3, section 10; Fencil: daemon-live-handoff). The daemon asked is
+//! `older_daemon.rs`, a binary of its
 //! own because it needs a scratch home; this one needs nothing but the config.
 
 use std::time::Duration;

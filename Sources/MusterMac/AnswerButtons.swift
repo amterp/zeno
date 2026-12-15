@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// The answers a question offers, one button each (mip/0009-group-conversation.md, section 6),
+/// The answers a question offers, one button each (mip/0009-group-conversation.md, section 6;
+/// Fencil: question-offered-answers-and-fill-reply),
 /// drawn the same under a banner and in a conversation. Picking one fills the reply rather than
 /// sending it. Space or Return picks the button holding the keyboard, and Tab and Shift-Tab move
 /// between them whatever the system's keyboard navigation setting, since a question is answered

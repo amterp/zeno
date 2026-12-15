@@ -104,7 +104,8 @@ impl Session {
         if heard { ParentHearing::Hears } else { ParentHearing::CannotHear }
     }
 
-    /// Whether a window is attending, which is what wakes the human (MIP-4, section 10).
+    /// Whether a window is attending, which is what wakes the human (MIP-4, section 10; Fencil:
+    /// messaging-human-participant-and-home).
     pub(crate) fn attended(&self) -> bool {
         self.subscribers.iter().any(|subscriber| self.attending.contains(&subscriber.id))
     }

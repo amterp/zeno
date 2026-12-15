@@ -1,4 +1,5 @@
-//! Acting through the API (MIP-10, section 5): `pane.new`, the five outcomes an answer can be,
+//! Acting through the API (MIP-10, section 5; Fencil: public-api-outcomes-idempotency-and-ack):
+//! `pane.new`, the five outcomes an answer can be,
 //! and operation ids, which make asking again after a lost answer safe across a reconnect, a
 //! handoff and a restart.
 

@@ -1,4 +1,5 @@
-//! A program's post under an operation id (MIP-10, section 5): asked again, it is never posted
+//! A program's post under an operation id (MIP-10, section 5; Fencil:
+//! public-api-outcomes-idempotency-and-ack): asked again, it is never posted
 //! twice, whatever happened to the group or the daemon between the two.
 
 use muster_msg::{

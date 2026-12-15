@@ -266,7 +266,8 @@ fn fold(given: &Value) -> Result<Run, CaseError> {
             run.backend.insert(pane, state);
             continue;
         }
-        // What a group's daemon says now waits for the human there (MIP-4, section 10), with
+        // What a group's daemon says now waits for the human there (MIP-4, section 10; Fencil:
+        // messaging-human-participant-and-home), with
         // `looking` when the group's conversation is shown in the focused window in front.
         if let Some(message) = event.get("message") {
             messaged(&mut run, event, message)?;

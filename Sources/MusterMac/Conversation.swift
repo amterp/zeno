@@ -329,7 +329,8 @@ final class MessageBox: ObservableObject {
   var sendable: Bool { !pending && draft.sendable }
 
   /// Picks question #`question`'s answer at `answer`, which fills the reply rather than sending
-  /// it (MIP-9, section 6), and puts the keyboard in the box for a note or the send chord
+  /// it (MIP-9, section 6; Fencil: question-offered-answers-and-fill-reply), and puts the keyboard
+  /// in the box for a note or the send chord
   /// (mine). Picking the picked answer again takes it back; the core says which.
   func pick(question: UInt64, answer: Int) {
     guard let group, !pending,
@@ -1050,7 +1051,8 @@ struct AnswerFocus: Hashable {
   let index: Int
 }
 
-/// A question's answers under it (MIP-9, section 6): buttons while the human may pick one, who
+/// A question's answers under it (MIP-9, section 6; Fencil:
+/// question-offered-answers-and-fill-reply): buttons while the human may pick one, who
 /// answered once somebody has, and otherwise - a question asked of somebody else - the answers
 /// listed, so the human still sees what was offered (mine).
 struct QuestionAnswersView: View {

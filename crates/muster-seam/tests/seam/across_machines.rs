@@ -337,7 +337,8 @@ fn freed(daemon: &Daemon, pane: &str) -> bool {
 }
 
 /// A helper's daemon cannot see a parent on another machine close, and the window can: it tells
-/// the helper's daemon, which stops the helper being quiet (MIP-7, section 6).
+/// the helper's daemon, which stops the helper being quiet (MIP-7, section 6; Fencil:
+/// helpers-close-with-maker).
 #[test]
 fn a_parent_closing_on_one_machine_frees_its_helper_on_the_other() {
     let _turn = muster::testing::fresh_session();
@@ -360,7 +361,8 @@ fn a_parent_closing_on_one_machine_frees_its_helper_on_the_other() {
 }
 
 /// A parent that closed while no window was open is told of when one opens: a helper whose parent
-/// neither machine holds, once both have answered (MIP-7, section 6).
+/// neither machine holds, once both have answered (MIP-7, section 6; Fencil:
+/// helpers-close-with-maker).
 #[test]
 fn a_window_opening_frees_a_helper_whose_parent_neither_machine_holds() {
     let _turn = muster::testing::fresh_session();
@@ -1009,7 +1011,8 @@ fn a_split_onto_another_machine_to_the_left_goes_left_of_the_pane_split() {
 
 /// `muster pane new --daemon devenv --down` from a laptop pane puts the devenv's pane below it:
 /// one tab interleaving two machines, which each machine keeps whole, its own pane and the
-/// other's (MIP-8, section 6). Then the two are moved about as any two panes are: dropped on
+/// other's (MIP-8, section 6; Fencil: spanning-tab-merge-and-window-writes). Then the two are moved
+/// about as any two panes are: dropped on
 /// another's edge, and traded.
 #[test]
 fn a_pane_made_on_another_machine_goes_below_the_pane_it_was_made_from() {
@@ -3057,7 +3060,7 @@ fn followed_panes() -> Vec<String> {
 
 /// The devenv was unreachable while the laptop's copy was rearranged, so its copy is older. The
 /// window merges the two as it attaches and catches the devenv up with the laptop's tree, at the
-/// laptop's generation (MIP-8, section 2).
+/// laptop's generation (MIP-8, section 2; Fencil: spanning-tab-merge-and-window-writes).
 #[test]
 fn a_lagging_machines_copy_of_a_tab_spanning_machines_is_caught_up_as_the_window_attaches() {
     let _turn = muster::testing::fresh_session();
@@ -3106,7 +3109,7 @@ fn a_zoom_on_another_machines_pane_reaches_a_lagging_copy() {
 /// Another window, whose config calls the laptop `mac`, wrote the devenv's copy last. This window
 /// catches the laptop up and leaves the devenv's copy as it is: a foreign leaf's name is only the
 /// writing window's, and rewriting it would have the other window rewrite it back, each a
-/// generation higher (MIP-8, section 1).
+/// generation higher (MIP-8, section 1; Fencil: spanning-tab-replicated-tree-with-foreign-leaves).
 #[test]
 fn a_copy_calling_a_machine_by_another_windows_name_is_not_rewritten() {
     let _turn = muster::testing::fresh_session();
@@ -3157,7 +3160,8 @@ fn a_pane_closing_on_one_machine_leaves_the_other_machines_copy() {
     );
 }
 
-/// A daemon that restarts brings its copy back whole, foreign leaf included (stage 1 of MIP-8),
+/// A daemon that restarts brings its copy back whole, foreign leaf included (stage 1 of MIP-8,
+/// Fencil: spanning-tab-replicated-tree-with-foreign-leaves),
 /// so the window that reconnects to it finds every copy already agreeing and writes nothing.
 #[test]
 fn a_machine_restarted_under_a_tab_spanning_machines_needs_nothing_written_back() {
@@ -3353,7 +3357,7 @@ fn check_catch_up_after_a_partial_spanning_write(restart: bool) {
 /// A daemon told to stop closes every pane it holds, saying first that it is stopping, and its
 /// next run brings them back. A change on the laptop while the devenv is on its way down keeps
 /// the devenv's pane in the laptop's copy, because the devenv's closes are not its word that the
-/// pane has gone (MIP-8, section 7).
+/// pane has gone (MIP-8, section 7; Fencil: spanning-tab-merge-and-window-writes).
 ///
 /// A pane on the devenv that ignores the hang-up holds the stopping daemon, still connected, for
 /// the grace it gives such a program before killing it. That is the moment a window used to
@@ -3622,7 +3626,8 @@ fn a_pane_placed_from_a_stale_tree_is_worked_out_again_and_made() {
 
 /// Once a tab's copies hold each other's panes, a daemon refuses a resize, zoom, swap or divider
 /// asked of it alone, so the window works each one out on the whole tree and writes it to both
-/// copies, one generation up (MIP-8, section 3). A divider here is named by the turns down the
+/// copies, one generation up (MIP-8, section 3; Fencil: spanning-tab-merge-and-window-writes). A
+/// divider here is named by the turns down the
 /// whole tree, where the shell will draw it.
 #[test]
 fn each_change_to_a_spanning_tabs_arrangement_is_written_to_both_copies_as_one_tree() {

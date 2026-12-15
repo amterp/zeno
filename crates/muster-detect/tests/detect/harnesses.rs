@@ -1,4 +1,5 @@
-//! The table in `docs/cli/harnesses.md` (MIP-5, section 5): which harness has which capability,
+//! The table in `docs/cli/harnesses.md` (MIP-5, section 5; Fencil:
+//! harness-capabilities-table-generated): which harness has which capability,
 //! for the capabilities Muster can tell from its own files - what a manifest reads and types, and
 //! what the hooks, statusline and plugins of each adapter call. The table is generated here and the test fails when the
 //! page says otherwise; `MUSTER_WRITE_HARNESSES=1` rewrites it.

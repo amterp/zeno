@@ -1,12 +1,14 @@
 //! What this app installs on another machine, and how it gets there.
 //!
 //! The app carries a daemon for every machine it can attach: its own arm64 daemon for a remote
-//! Mac, and a static Linux build for each of the two Linux architectures (MIP-3, section 12).
+//! Mac, and a static Linux build for each of the two Linux architectures (MIP-3, section 12;
+//! Fencil: bundled-static-linux-daemons).
 //! Nothing is downloaded, so there is no pin and no checksum file, and a machine with no
 //! internet access can still be installed to.
 //!
 //! One install is one archive on one ssh round trip: the daemon, the data directory its shells
-//! are given, the `muster` CLI an agent over there messages others with (MIP-4, section 13),
+//! are given, the `muster` CLI an agent over there messages others with (MIP-4, section 13; Fencil:
+//! muster-msg-cli-namespace, bundled-static-linux-daemons),
 //! and the harnesses' adapters. Every daemon links libghostty-vt statically, so a Mac is sent
 //! the same files as a Linux machine. The archive is built the same way every time from the
 //! same files, so its digest says whether what a machine has is what this app would send, and

@@ -154,7 +154,8 @@ pub struct MayStart<'a> {
 }
 
 /// [`connect_welcomed`], starting this machine's daemon first when nothing listens on `socket`
-/// (MIP-4, section 1). Tried only after a connection fails, so a daemon that is running costs
+/// (MIP-4, section 1; Fencil: muster-msg-in-daemon-crate). Tried only after a connection fails, so
+/// a daemon that is running costs
 /// nothing extra.
 pub fn connect_or_start(
     socket: &Path,

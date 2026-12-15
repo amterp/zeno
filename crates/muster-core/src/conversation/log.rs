@@ -49,7 +49,8 @@ pub struct Message {
     pub delivery_override: Option<Delivery>,
     /// The body's Markdown, parsed once.
     pub blocks: Vec<Block>,
-    /// The answers it offers, which make it a question (MIP-9, section 6).
+    /// The answers it offers, which make it a question (MIP-9, section 6; Fencil:
+    /// question-offered-answers-and-fill-reply).
     pub answers: Vec<String>,
     /// The offered answer its author recommends, as written in `answers`.
     pub recommended: Option<String>,

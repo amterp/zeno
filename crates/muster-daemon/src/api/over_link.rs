@@ -1,4 +1,5 @@
-//! The API carried over a link between daemons (MIP-10, section 6), which is how each daemon
+//! The API carried over a link between daemons (MIP-10, section 6; Fencil:
+//! public-api-local-socket-and-cluster-relay), which is how each daemon
 //! learns the other's panes and acts on them.
 //!
 //! Each side reads the other through the other's own API, as any program would: it opens a

@@ -1,4 +1,4 @@
-//! Which agent sent a report (MIP-3, section 8).
+//! Which agent sent a report (MIP-3, section 8; Fencil: daemon-agent-detection-and-reports).
 //!
 //! A report names its pane through `$MUSTER_PANE`, which every process started in the pane
 //! inherits: a `claude -p` the agent runs from its Bash tool, or an agent in a tmux server

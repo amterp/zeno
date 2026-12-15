@@ -1,4 +1,5 @@
-//! Posting and acknowledging through the API (MIP-10, sections 5 and 7): a program posts as the
+//! Posting and acknowledging through the API (MIP-10, sections 5 and 7; Fencil:
+//! public-api-outcomes-idempotency-and-ack): a program posts as the
 //! human under an operation id, so asking again never posts twice, and acknowledges only the
 //! messages it showed. A control connection stands in for the desk.
 
@@ -443,7 +444,8 @@ fn a_program_answering_in_words_tells_the_desk_the_question_is_answered() {
     assert_eq!((notice.answered, notice.count), (vec![question], 1));
 }
 
-/// MIP-9, section 6: an answer reads the same whichever door it came through. A program sends
+/// MIP-9, section 6 (Fencil: question-offered-answers-and-fill-reply): an answer reads the same
+/// whichever door it came through. A program sends
 /// the answer it picks and any note, and the daemon composes the body as `muster msg post
 /// --answer` does, for whoever asked unless the post names whom it is for.
 #[test]

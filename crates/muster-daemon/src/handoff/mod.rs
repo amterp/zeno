@@ -1,4 +1,5 @@
-//! Replacing a running daemon without ending a pane (MIP-3 section 10).
+//! Replacing a running daemon without ending a pane (MIP-3 section 10, Fencil:
+//! daemon-live-handoff).
 //!
 //! The daemon being replaced starts its successor with one end of a socket pair and hands it,
 //! in order, the socket, the session, the terminals and the canvases. Each terminal sends its

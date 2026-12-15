@@ -1,4 +1,5 @@
-//! The daemon's own log (MIP-3 section 1): a bounded file beside its socket, and the same
+//! The daemon's own log (MIP-3 section 1, Fencil: daemon-own-log-and-follow-stream): a bounded file
+//! beside its socket, and the same
 //! records for any control connection that follows them.
 
 use std::time::{Duration, Instant};

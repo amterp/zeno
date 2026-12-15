@@ -1,5 +1,5 @@
 //! A pane's name kept in step with the name its agent's harness gives the session (MIP-5,
-//! section 10), both ways.
+//! section 10; Fencil: pane-and-session-name-sync), both ways.
 //!
 //! A pane renamed by a person or a script hands its name to the session: the doorbell's thread
 //! types the line the agent's manifest gives for it (`[session] rename`) at its empty prompt

@@ -1,5 +1,5 @@
 //! Requests about another machine's panes, carried over the link to the daemon holding them
-//! (MIP-10, sections 5 and 6).
+//! (MIP-10, sections 5 and 6; Fencil: public-api-local-socket-and-cluster-relay).
 //!
 //! The daemon there carries the request out and answers it, by the same code a request of its
 //! own programs reaches. Its answer comes back as it was given, once every event the request

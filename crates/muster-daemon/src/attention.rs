@@ -1,5 +1,6 @@
 //! What waits on the human, kept whether or not a window is open, and the human's presence at the
-//! desk as the windows attending this daemon report it (MIP-10, section 4).
+//! desk as the windows attending this daemon report it (MIP-10, section 4; Fencil:
+//! public-api-subscription-events-and-budgets).
 //!
 //! Messages for the human are the other half of what waits on them, and are not here: the message
 //! service decides what waits in each group, and the session keeps it (`Session::human`). Which

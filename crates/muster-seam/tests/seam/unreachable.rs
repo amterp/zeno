@@ -66,7 +66,8 @@ fn a_pane_on_a_daemon_that_stops_answering_reads_unreachable_until_it_answers() 
 }
 
 /// A quiet helper whose parent's machine stops answering asks for the person, who is the only one
-/// left who can act, and goes quiet again once the parent can be reached (MIP-7, section 4).
+/// left who can act, and goes quiet again once the parent can be reached (MIP-7, section 4; Fencil:
+/// helper-notices-to-parent-and-escalation).
 #[test]
 fn a_quiet_helper_asks_for_the_person_while_its_parent_cannot_be_reached() {
     let _turn = muster::testing::fresh_session();
@@ -310,7 +311,8 @@ fn tells_a_parent_closed(request: &muster_daemon_proto::Request) -> bool {
 }
 
 /// A quiet helper whose parent's agent has left its pane asks for the person, since nothing there
-/// hears it, and goes quiet again once an agent is back (MIP-7, section 4).
+/// hears it, and goes quiet again once an agent is back (MIP-7, section 4; Fencil:
+/// helper-notices-to-parent-and-escalation).
 #[test]
 fn a_quiet_helper_asks_for_the_person_while_its_parent_has_no_agent() {
     let _turn = muster::testing::fresh_session();

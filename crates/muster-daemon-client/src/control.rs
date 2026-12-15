@@ -1,6 +1,7 @@
 //! A control connection: requests and their answers, the daemon's events in order, and its log.
 //!
-//! One per app per daemon (MIP-3, section 9). Asking never blocks the caller, since the core's
+//! One per app per daemon (MIP-3, section 9; Fencil: daemon-protocol-and-versioning). Asking never
+//! blocks the caller, since the core's
 //! writes to a daemon never block its main thread: a writer thread sends what is asked, and
 //! waiting for the answer is the caller's choice. A reader thread hands every event and log line
 //! to the caller in the order the daemon sent them, and an answer to its waiter only after the
@@ -304,7 +305,8 @@ impl Control {
     /// is delivered as [`Delivered::Subscribed`], and the answer carries it as well.
     ///
     /// `attends` is a window on the daemon's own machine, which tells the human what waits for
-    /// them there (MIP-4, section 10). `runs_core_actions` is an app that runs the `core.`
+    /// them there (MIP-4, section 10; Fencil: messaging-human-participant-and-home).
+    /// `runs_core_actions` is an app that runs the `core.`
     /// actions programs ask the daemon for, delivered as [`Delivered::RunCoreAction`].
     pub fn subscribe(&self, attends: bool, runs_core_actions: bool) -> Pending {
         self.requests.send(subscribe(attends, runs_core_actions), true)
@@ -327,7 +329,8 @@ impl Control {
     }
 
     /// Asks the daemon to hand every pane to `program`, started with `data` as its data
-    /// directory, or with whatever it finds for itself when there is none (MIP-3, section 10).
+    /// directory, or with whatever it finds for itself when there is none (MIP-3, section 10;
+    /// Fencil: daemon-live-handoff).
     pub fn replace(&self, program: &Path, data: Option<&Path>) -> Pending {
         self.ask(session(session_request::Request::Replace(session_request::Replace {
             program: Some(program.display().to_string()),
@@ -465,7 +468,7 @@ impl Control {
     }
 
     /// Says what a window attending this daemon knows of the person at the desk (MIP-10,
-    /// section 4).
+    /// section 4; Fencil: public-api-subscription-events-and-budgets).
     pub fn report_presence(&self, report: proto::ReportPresence) -> Pending {
         self.ask(session(session_request::Request::ReportPresence(report)))
     }
@@ -481,7 +484,8 @@ impl Control {
     }
 
     /// Reads a group's messages as the human, which is what the human looking at the group's
-    /// conversation is: the daemon then says nothing waits for them there (MIP-4, section 10).
+    /// conversation is: the daemon then says nothing waits for them there (MIP-4, section 10;
+    /// Fencil: messaging-human-participant-and-home).
     pub fn read_as_human(&self, group: &str) -> Pending {
         use proto::msg_request::{Read, Request};
         self.as_human(Request::Read(Read {

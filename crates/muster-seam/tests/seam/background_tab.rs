@@ -300,7 +300,8 @@ fn a_split_still_refuses_a_pane_no_daemon_holds() {
 ///
 /// The verb that was missing: emptying a tab one pane at a time was the only route to a thing
 /// people do (kan `a_2Ic6mB36E`). What it required was a region *showing* the tab, and that
-/// stopped being a usable rule when a window came to show one tab at a time (MIP-2): every tab
+/// stopped being a usable rule when a window came to show one tab at a time (MIP-2, Fencil:
+/// close-off-screen-tabs-and-panes): every tab
 /// but one would be unclosable, and `muster tab close --tab <t>` names one of those by design.
 ///
 /// The guard that remains is that this window holds the tab, which is what it was protecting

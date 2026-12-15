@@ -1,5 +1,6 @@
 //! A group kept on a linked machine, as this daemon's API shows it without joining it (MIP-10,
-//! section 6): the far daemon's own account of the group, in this daemon's names. It turns names
+//! section 6; Fencil: public-api-reads-every-linked-group): the far daemon's own account of the
+//! group, in this daemon's names. It turns names
 //! as the link turns a replica's (`muster_msg::Peer`), so a followed group and a replica of the
 //! same group read alike: the group is `name@machine`, the far machine's members gain its name,
 //! and this machine's lose theirs.

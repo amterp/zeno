@@ -692,7 +692,8 @@ fn weight_of(panes: usize) -> f32 {
 ///
 /// The two panes may be on different machines. Each stays on its own, since a pane is a PTY its
 /// daemon owns; what changes is where it sits in its tab's tree, which is worked out on the whole
-/// tree when the place is beside another machine's pane (MIP-8, section 6).
+/// tree when the place is beside another machine's pane (MIP-8, section 6; Fencil:
+/// spanning-tab-merge-and-window-writes).
 pub(crate) fn arrange_pane(
     window: WindowId,
     daemon: &DaemonId,
@@ -1030,7 +1031,8 @@ fn bring_back(
     Ok(())
 }
 
-/// A tab on one machine that holds a helper of some parent (MIP-7).
+/// A tab on one machine that holds a helper of some parent (MIP-7, Fencil:
+/// helpers-shared-hidden-tab).
 struct HelpersTab {
     daemon: DaemonId,
     tab: TabId,
@@ -1067,7 +1069,8 @@ fn helpers_tabs(parent: &PaneId) -> Vec<HelpersTab> {
 }
 
 /// Brings every hidden tab holding a helper of `parent` into this window, just after the tab
-/// holding the parent, with its panes arranged as they were (MIP-7, section 5), and puts the
+/// holding the parent, with its panes arranged as they were (MIP-7, section 5; Fencil:
+/// helpers-shared-hidden-tab), and puts the
 /// keyboard on the first helper when asked.
 ///
 /// Whole tabs rather than one pane each, so that a helper hidden by hand comes forward in its own

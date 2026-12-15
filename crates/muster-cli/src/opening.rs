@@ -1,7 +1,8 @@
 //! Opening another window: asked of the app that is running, or, with none, by starting it. And
 //! closing one, which is only ever asked of the app running.
 //!
-//! Every window of an install is a window of one process (mip/0006-one-process.md), so a running
+//! Every window of an install is a window of one process (mip/0006-one-process.md, Fencil:
+//! one-process-for-all-windows), so a running
 //! app is asked for a window (`AskForWindow`) and opens it beside the ones it has. Only when no
 //! app of this install answers - none is running, or the one running predates being asked - does
 //! this start one, and then wait for its endpoint. That half is a deliberate exception to "every

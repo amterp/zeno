@@ -167,7 +167,8 @@ pub(crate) fn close_window(window: WindowId) {
 /// `muster window close`.
 ///
 /// A window already closed has nothing to ask. The last window open is refused rather than
-/// asked for, because closing it is a quit (mip/0006-one-process.md, section 4): a script that
+/// asked for, because closing it is a quit (mip/0006-one-process.md, section 4; Fencil:
+/// quitting-is-not-closing): a script that
 /// meant to close one window should not end them all, and a person who means to quit has cmd+q.
 pub(crate) fn ask_to_close_window(window: WindowId) -> Result<(), String> {
     let (name, event) = {

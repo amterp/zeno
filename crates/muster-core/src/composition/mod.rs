@@ -10,11 +10,14 @@
 //! itself and structurally cannot describe a window spanning a laptop and a devenv, because
 //! neither daemon knows the other exists.
 //!
-//! A window holds an ordered list of Muster tabs and shows one of them (MIP-2). A tab holds a
+//! A window holds an ordered list of Muster tabs and shows one of them (MIP-2, Fencil:
+//! muster-units-window-tab-pane). A tab holds a
 //! region per machine that has panes in it, which is one region for every tab until somebody
 //! groups two: a region is that machine's part of the tab, and the pane its keyboard was on.
 //! How the tab is arranged is daemon truth, one tree over every machine it spans that each part
-//! keeps a copy of (MIP-8, `crate::spanning`). Muster owns no tree of its own, because owning one
+//! keeps a copy of (MIP-8, `crate::spanning`; Fencil:
+//! spanning-tab-replicated-tree-with-foreign-leaves). Muster owns no tree of its own, because
+//! owning one
 //! is what would make it a multiplexer (a non-goal); a region's weight arranges only a tab whose
 //! machines are too old to keep that tree.
 //!

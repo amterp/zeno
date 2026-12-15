@@ -174,7 +174,7 @@ pub(crate) struct Shared {
     pub(crate) instance: u64,
     pub(crate) socket: Socket,
     /// Every API connection and its subscription, which code holding either lock above publishes
-    /// to (MIP-10).
+    /// to (MIP-10, Fencil: public-api-own-schema-and-version).
     pub(crate) api: Arc<Api>,
     /// The Lua plugins, which both locks above tell what they accepted.
     pub(crate) plugins: crate::plugins::Plugins,
@@ -544,7 +544,8 @@ pub(crate) struct Session {
     /// message service decided it in: two posts decided one after the other can reach here the
     /// other way round, and the older must not overwrite the newer.
     human: BTreeMap<String, (u64, proto::msg_answer::Notice)>,
-    /// The panes asking for the human, and their presence (MIP-10, section 4).
+    /// The panes asking for the human, and their presence (MIP-10, section 4; Fencil:
+    /// public-api-subscription-events-and-budgets).
     attention: Attention,
     /// The agents that joined messaging by names of their own, which no pane is drawn, nor given
     /// while they are live, as messaging keeps them.

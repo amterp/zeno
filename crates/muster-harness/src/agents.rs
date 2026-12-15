@@ -1,7 +1,8 @@
 //! A pane's agent, driven the way a real one is: by what it paints.
 //!
 //! The daemon decides which agent a pane runs and what state it is in from the pane's
-//! foreground process and its screen (MIP-3, section 8), and nothing can set either through the
+//! foreground process and its screen (MIP-3, section 8; Fencil:
+//! daemon-agent-detection-and-reports), and nothing can set either through the
 //! protocol. So a test that needs a pane to be `working` or `blocked` runs the probe's fake
 //! agent in it, under the name `claude` or one a test chooses, with an override manifest that
 //! maps the markers the fake paints onto states - and tells the fake which state to paint.

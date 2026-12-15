@@ -3,7 +3,8 @@
 //!
 //! Everything a request did arrives as events before its answer, applied by the follower on
 //! the connection's reader, so by the time a submit returns the mirror already shows it
-//! (MIP-3, section 9). What a submit returns is only what no event can say: which of the
+//! (MIP-3, section 9; Fencil: daemon-protocol-and-versioning). What a submit returns is only what
+//! no event can say: which of the
 //! things that appeared this request made, and what a restart did.
 
 use std::collections::BTreeMap;

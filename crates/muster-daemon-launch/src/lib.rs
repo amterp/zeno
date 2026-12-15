@@ -1,4 +1,5 @@
-//! Reaching this machine's muster-daemon, and starting it when none answers (MIP-3, section 1).
+//! Reaching this machine's muster-daemon, and starting it when none answers (MIP-3, section 1;
+//! Fencil: daemon-protocol-and-versioning).
 //!
 //! A crate of its own so that both of the things that start a daemon here - the app, through
 //! `muster-daemon-client`, and the `muster` CLI when a `muster msg` verb finds none - share one

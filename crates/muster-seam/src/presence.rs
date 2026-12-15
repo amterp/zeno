@@ -1,4 +1,5 @@
-//! The person at the desk, as this app tells the daemons it attends (MIP-10, section 4): what
+//! The person at the desk, as this app tells the daemons it attends (MIP-10, section 4; Fencil:
+//! public-api-subscription-events-and-budgets): what
 //! `muster_core::presence` decides, fed from the requests the shell sends and read by each
 //! attended daemon's follower at every connect and heartbeat.
 //!

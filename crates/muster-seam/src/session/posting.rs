@@ -1,6 +1,7 @@
 //! Posting as the human, from a banner's reply or a conversation's message box: the one request
 //! both send, how an unanswered one is settled from the group's log, and how each outcome is
-//! answered (mip/0009-group-conversation.md, section 4). What the outcomes mean is the core's
+//! answered (mip/0009-group-conversation.md, section 4; Fencil: human-window-send-four-outcomes).
+//! What the outcomes mean is the core's
 //! (`muster_core::posting`); this asks the daemon.
 
 use muster_core::attention::GroupKey;

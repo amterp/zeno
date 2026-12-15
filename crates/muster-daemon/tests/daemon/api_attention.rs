@@ -1,4 +1,5 @@
-//! The API's attention topic (MIP-10, section 4): what waits on the human and their presence,
+//! The API's attention topic (MIP-10, section 4; Fencil:
+//! public-api-subscription-events-and-budgets): what waits on the human and their presence,
 //! read by a program through the API. A control connection stands in for Muster's app, as in
 //! `attention.rs`, and nothing here needs one to be open.
 

@@ -861,7 +861,8 @@ fn window_floating(window: &Window) -> &[muster_proto::RosterPane] {
 /// Tabs first because that is the window: it holds an ordered list of them and shows one, so a
 /// person reading this is reading the thing they navigate. The machines follow rather than
 /// heading the list, because a tab may hold panes on two of them and grouping by machine would
-/// describe a window that no longer exists (MIP-2).
+/// describe a window that no longer exists (MIP-2, Fencil: sidebar-machine-footer,
+/// muster-units-window-tab-pane).
 ///
 /// Which machine holds a pane is on the pane's own row, and only while more than one is
 /// attached. On one machine the answer is on every row and says nothing.

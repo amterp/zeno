@@ -1,5 +1,5 @@
 //! The operation ids programs name their posts by, so that asking again after a reply was lost
-//! never posts twice (MIP-10, section 5).
+//! never posts twice (MIP-10, section 5; Fencil: public-api-outcomes-idempotency-and-ack).
 //!
 //! The group's home is the authority: it keeps the id in the post's own log entry, so the log
 //! alone says what was posted under it, whatever a crash took from the state beside it, and a

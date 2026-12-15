@@ -3,7 +3,7 @@
 //! A bell, a title, a desktop notification, a clipboard write, and the answers to a
 //! program's queries all arrive in the middle of `write`, as libghostty-vt callbacks. The
 //! daemon is the only thing answering a pane's queries and the only source of its effects
-//! (MIP-3 section 7), so these are how it hears about them.
+//! (MIP-3 section 7, Fencil: daemon-sole-pty-writer), so these are how it hears about them.
 //!
 //! Every callback runs synchronously inside `ghostty_terminal_vt_write`, on the thread that
 //! is parsing the pane's output. A handler must not block, and cannot reach the terminal:

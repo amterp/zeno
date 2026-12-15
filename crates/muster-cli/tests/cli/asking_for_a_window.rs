@@ -1,6 +1,7 @@
 //! `muster window new` and `muster window reopen`, asked of the app that is running.
 //!
-//! Every window of an install is a window of one process (mip/0006-one-process.md), so the command
+//! Every window of an install is a window of one process (mip/0006-one-process.md, Fencil:
+//! one-process-for-all-windows), so the command
 //! asks the running app for a window and waits for it to be listed. The far end here is a listener
 //! standing in for that app, answering with the real schema: it opens a window when asked, and
 //! lists it afterwards, which is all the command can see of an app doing so.

@@ -1,4 +1,5 @@
-//! The API's panes topic (MIP-10 section 4): every pane in the snapshot, and an event when one
+//! The API's panes topic (MIP-10 section 4, Fencil: public-api-subscription-events-and-budgets):
+//! every pane in the snapshot, and an event when one
 //! appears, changes in something a client reads, or closes.
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};

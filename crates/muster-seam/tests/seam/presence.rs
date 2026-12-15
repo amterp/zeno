@@ -1,4 +1,5 @@
-//! The person at the desk, as a window tells the daemon on its machine (MIP-10, section 4):
+//! The person at the desk, as a window tells the daemon on its machine (MIP-10, section 4; Fencil:
+//! public-api-subscription-events-and-budgets):
 //! whether Muster is in front, when somebody last used it, and what it showed them.
 
 use std::cell::RefCell;

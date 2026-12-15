@@ -226,7 +226,8 @@ pub fn emit(level: LogLevel, event: &str, fields: BTreeMap<String, String>) {
 /// Appends a record a daemon wrote to this run's log, as the daemon wrote it.
 ///
 /// A daemon outlives the run that started it, so it writes a log of its own and each run
-/// follows it (MIP-3, section 1): its records arrive here already encoded. `daemon` names which
+/// follows it (MIP-3, section 1; Fencil: daemon-own-log-and-follow-stream): its records arrive here
+/// already encoded. `daemon` names which
 /// daemon wrote it, since a window may follow several. `received` is this machine's monotonic
 /// clock when the record arrived, for a daemon on another machine: two machines' monotonic
 /// clocks do not compare, so the record takes this one's and keeps its own as `daemon_mono_ns`.

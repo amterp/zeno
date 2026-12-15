@@ -63,7 +63,8 @@ public enum PaneNotification {
   public static let paneKey = "pane"
 }
 
-/// What a banner about messages for the human says (MIP-4, section 10): no pane asks it, so it
+/// What a banner about messages for the human says (MIP-4, section 10; Fencil:
+/// messaging-human-participant-and-home): no pane asks it, so it
 /// names the group they wait in and who wrote them.
 public enum MessageNotification {
   public static func title(group: String) -> String {
@@ -93,7 +94,8 @@ public enum MessageNotification {
   public static let groupKey = "group"
 
   /// Whether the operating system is asked to show a message at all. While Muster is in front it
-  /// draws its own banner, which takes a reply (mip/0009-group-conversation.md, section 5); the
+  /// draws its own banner, which takes a reply (mip/0009-group-conversation.md, section 5; Fencil:
+  /// muster-own-message-ui); the
   /// system's is only a pointer back to Muster for while it is not - or while Muster is in front
   /// with no window to draw the banner on, every one closed or minimized, when nothing else would
   /// say a message arrived.

@@ -1,4 +1,5 @@
-//! One app per install per Muster home (mip/0006-one-process.md, section 5).
+//! One app per install per Muster home (mip/0006-one-process.md, section 5; Fencil:
+//! one-process-for-all-windows).
 //!
 //! The first launch holds a lock; a second, from the Dock, `open -n` or an older `muster`, finds
 //! it held and hands what it was launched to do to the app holding it. Both halves run in this one

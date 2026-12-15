@@ -255,7 +255,8 @@ pub(crate) fn set_state_path(path: &str) {
 /// Says where every window writes which window holds each tab, and which window this is.
 ///
 /// Named after its arrangement, so a window that is reopened is the same window and comes back
-/// to its tabs (MIP-2). The socket is how other windows tell whether this one is open.
+/// to its tabs (MIP-2, Fencil: tab-belongs-to-one-window). The socket is how other windows tell
+/// whether this one is open.
 ///
 /// On the session rather than in a static, because it describes this launch: a test that reset
 /// the statics and not this would open its window as the last test's.
@@ -610,7 +611,8 @@ impl Session {
         if let Some(settings) = poison::lock(&SETTINGS, "daemon-settings").as_ref() {
             follower.configure(settings);
         }
-        // The human is homed on the machine the app runs on (MIP-4, section 11).
+        // The human is homed on the machine the app runs on (MIP-4, section 11; Fencil:
+        // messaging-human-participant-and-home).
         if reached.remote_host.is_none() {
             follower.report_presence_from(crate::presence::source());
         }
@@ -1339,7 +1341,8 @@ pub(crate) fn quitting(close_sessions: bool) {
     {
         let mut session = poison::lock(&SESSION, "session");
         // Quitting is not closing: every window stays open in the record, which is what the next
-        // launch reopens (mip/0006-one-process.md, section 4). Ending the sessions is the
+        // launch reopens (mip/0006-one-process.md, section 4; Fencil: quitting-is-not-closing).
+        // Ending the sessions is the
         // exception, because the tabs go with them, and a window brought back onto tabs that are
         // gone is an empty window asking for a fresh one.
         if close_sessions {

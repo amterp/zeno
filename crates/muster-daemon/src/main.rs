@@ -1,5 +1,5 @@
 //! muster-daemon: the process that owns every pane's PTY on one machine, and outlives the app
-//! (MIP-3).
+//! (MIP-3, Fencil: own-daemon-replacing-herdr).
 //!
 //! It runs in the foreground. Whoever starts it - Launch Services on the Mac, `setsid` over ssh,
 //! a test harness - decides how it is detached; this binary only serves its socket until it is

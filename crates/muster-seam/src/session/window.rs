@@ -53,7 +53,8 @@ pub(crate) struct Window {
 
     /// The machines this window followed when it was last open that its config no longer names:
     /// taken out of the config, so their panes leave every tab this window holds (MIP-8,
-    /// section 7). Each that is not followed again counts in every merge as a machine that has
+    /// section 7; Fencil: spanning-tab-departed-machine). Each that is not followed again counts in
+    /// every merge as a machine that has
     /// said it holds nothing ([`Window::count_departed`]), and is saved with the arrangement so
     /// that a tab none of whose machines answered this launch is written without it on a later
     /// one.
@@ -314,7 +315,8 @@ pub(crate) struct WindowId(u32);
 
 /// This process's windows.
 ///
-/// Never empty, and a window is never taken out: one that closes keeps its tabs (MIP-2), so it
+/// Never empty, and a window is never taken out: one that closes keeps its tabs (MIP-2, Fencil:
+/// tab-belongs-to-one-window), so it
 /// stays here to be reopened. That is what lets a [`WindowId`] index this without a lookup that
 /// can fail between one lock and the next.
 #[derive(Debug)]

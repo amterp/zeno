@@ -1,4 +1,5 @@
-//! One tree over a tab that spans machines, merged from the copy each machine keeps (MIP-8).
+//! One tree over a tab that spans machines, merged from the copy each machine keeps (MIP-8, Fencil:
+//! spanning-tab-replicated-tree-with-foreign-leaves, spanning-tab-merge-and-window-writes).
 //!
 //! Every daemon holding a part of a tab keeps the whole tab's tree, with the panes on other
 //! machines as foreign leaves it never runs. No daemon knows another exists, so only a window
@@ -279,7 +280,7 @@ fn side_by_side(parts: &[Part]) -> (Option<SpanNode>, Vec<PaneId>) {
 /// tab's other parts was written after `arriving`'s, and every pane it names is one of theirs.
 /// Only a window drops every pane of a machine from a tree - Remove from Tab, or the machine
 /// taken out of the config - so that part goes into a tab of its own rather than back into this
-/// one (MIP-8, section 7).
+/// one (MIP-8, section 7; Fencil: spanning-tab-departed-machine).
 ///
 /// Cautious on purpose: a pane the newer copy names that no other part runs may be one of this
 /// machine's, closed and replaced while apart, and the name the copy gives its machine is only
@@ -299,7 +300,8 @@ pub fn departed(arriving: &Part, others: &[Part]) -> bool {
 
 /// The panes of a merged `tree` a window draws: those a part holds, and those whose machine the
 /// window follows or is attaching but which no part holds, which it draws as unreachable in
-/// their places (MIP-8, section 7). A pane whose machine the window does not follow at all is
+/// their places (MIP-8, section 7; Fencil: spanning-tab-unreachable-machine). A pane whose machine
+/// the window does not follow at all is
 /// left out, as a window attached to only some of a tab's machines leaves it.
 pub fn drawable(
     tree: &SpanNode,
@@ -501,7 +503,8 @@ fn with_column(tree: SpanNode, leaf: SpanNode) -> SpanNode {
 
 /// A change to a tab's arrangement, worked out on the tab's whole tree rather than asked of one
 /// machine: a part holding other machines' panes refuses those requests, since a change it made
-/// on its own would race the window's next write (MIP-8, section 3).
+/// on its own would race the window's next write (MIP-8, section 3; Fencil:
+/// spanning-tab-merge-and-window-writes).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Change {
     /// The split at `path`, in the tab's tree as a window draws it ([`drawn`]), to `ratio`.
@@ -547,7 +550,8 @@ pub enum Change {
     },
     /// `pane` taken out of the tab without closing it: a pane on a machine that is not answering,
     /// which only that machine could close. Its machine keeps the pane, and its part of the tab
-    /// comes back as a tab of its own when it answers (MIP-8, section 7).
+    /// comes back as a tab of its own when it answers (MIP-8, section 7; Fencil:
+    /// spanning-tab-departed-machine).
     Remove {
         pane: PaneId,
     },
@@ -1118,7 +1122,8 @@ fn sibling<'a>(copy: &'a CopyNode, pane: &PaneId) -> Option<Beside<'a>> {
 /// rewrite the rest; one above it when a part already at that generation holds something else.
 ///
 /// A copy differs by its tree and its zoom, never by what it calls another machine: that name
-/// is only the writing window's (MIP-8, section 1), so two windows naming one machine
+/// is only the writing window's (MIP-8, section 1; Fencil:
+/// spanning-tab-replicated-tree-with-foreign-leaves), so two windows naming one machine
 /// differently would otherwise rewrite each other's copies, each a generation above the last.
 fn writes(parts: &[Part], merged: &Merged, written: u64) -> Vec<Write> {
     let wanted: Vec<_> = parts

@@ -1,4 +1,5 @@
-//! The doorbell (MIP-4, section 6): a wake typed into the pane an agent runs in, as one line and
+//! The doorbell (MIP-4, section 6; Fencil: doorbell-empty-prompt-guard): a wake typed into the pane
+//! an agent runs in, as one line and
 //! a Return, only once the pane allows - never while its agent is blocked, where the Return
 //! would answer a dialog, and never within a few seconds of anything typed there. The agent is
 //! the harness's fake, which paints the states detection reads and writes down every line it
@@ -829,7 +830,7 @@ fn a_ring_let_go_as_sent_and_then_found_unsent_is_sent_for_a_later_wake() {
 
 /// `muster pane new --run claude` and then a post to the pane it printed: the post comes before
 /// detection has found the agent, and is rung once it has and the agent is idle (MIP-4, section
-/// 14).
+/// 14; Fencil: messaging-participant-identity-and-panes).
 #[test]
 fn a_pane_addressed_before_its_agent_is_found_is_rung_once_it_is() {
     let mut agent = Agent::to_come();
@@ -1119,7 +1120,7 @@ fn a_daemon_that_took_over_rings_a_wake_still_unread() {
 }
 
 /// A paused group's posts ring nobody, and resuming it rings its agent once for everything it
-/// has unread (MIP-4, section 8).
+/// has unread (MIP-4, section 8; Fencil: messaging-group-policy-as-data).
 #[test]
 fn a_paused_group_rings_nobody_and_resuming_it_rings_once() {
     let mut agent = Agent::in_a_pane();
@@ -2845,7 +2846,8 @@ fn a_group_held_up_on_an_agent_that_ignored_its_ring_is_told_why() {
 }
 
 /// A helper that blocks tells the pane that made it, once, in a message from Muster in a group
-/// made for the two (MIP-7, section 4): a helper is quiet, and its parent is who can answer.
+/// made for the two (MIP-7, section 4; Fencil: helper-notices-to-parent-and-escalation): a helper
+/// is quiet, and its parent is who can answer.
 #[test]
 fn a_helper_at_a_dialog_tells_its_parent_once() {
     let mut agent = Agent::in_a_pane();
@@ -3765,7 +3767,8 @@ fn a_disabled_helper_plugin_leaves_an_orphan_open_and_stops_notices() {
 }
 
 /// A helper at work as its parent closes runs on, no longer quiet, and the person is told once
-/// that it closes when idle (MIP-7, section 6, as changed since). It closes once its agent has
+/// that it closes when idle (MIP-7, section 6, as changed since; Fencil: helpers-close-with-maker).
+/// It closes once its agent has
 /// been idle for the settle.
 #[test]
 fn a_helper_at_work_outlives_its_parent_until_it_is_idle() {
@@ -3940,7 +3943,8 @@ fn a_daemon_stopping_closes_no_parent() {
     assert!(!log.contains(r#""event":"daemon.parent.closed""#), "{log}");
 }
 
-/// A window that saw a parent on another machine close says so (MIP-7, section 6): its helpers
+/// A window that saw a parent on another machine close says so (MIP-7, section 6; Fencil:
+/// helpers-close-with-maker): its helpers
 /// here stop being quiet and are marked, the person is told once, and saying it again changes
 /// nothing. A parent open here has not closed.
 #[test]

@@ -1,4 +1,5 @@
-//! The message box's draft, and whom it addresses (MIP-9, section 3).
+//! The message box's draft, and whom it addresses (MIP-9, section 3; Fencil:
+//! conversation-reading-and-composer-addressing).
 //!
 //! A draft is kept whole per window and group: the text, the recipients and whether it goes
 //! against the group's delivery. It opens
@@ -19,7 +20,8 @@ pub struct Draft {
     /// Whether it is posted to reach its recipients the other way from how its group delivers.
     pub against_delivery: bool,
     pub addressed: Addressed,
-    /// The answer picked from a question in the thread, to go with the text (MIP-9, section 6).
+    /// The answer picked from a question in the thread, to go with the text (MIP-9, section 6;
+    /// Fencil: question-offered-answers-and-fill-reply).
     /// Kept whole, the question's number and the answer's words, so a draft written down never
     /// depends on a message the log may not hold when it is read back.
     pub picked: Option<Answering>,

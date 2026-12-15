@@ -8,15 +8,17 @@
 //!
 //! No daemon can hold this, because a daemon does not know which windows exist. So it is
 //! Muster's own record, kept by the one app of an install for all of its windows
-//! (mip/0006-one-process.md): read at launch, changed as tabs move, and written for the next
+//! (mip/0006-one-process.md; current ownership in Fencil: local-daemon-workspace-state): read at
+//! launch, changed as tabs move, and written for the next
 //! launch to read.
 //!
-//! A window here is its arrangement record rather than its process (MIP-2): `window-2` holds
+//! A window here is its arrangement record rather than its process (MIP-2, Fencil:
+//! tab-belongs-to-one-window): `window-2` holds
 //! its tabs across a quit, which is what lets `muster window reopen` come back onto them and
 //! stops two windows reopening onto one tab. The pid and socket are written when it opens and
 //! cleared when somebody closes it, and a quit or a crash leaves them: a row still carrying a pid
 //! at launch is a window that was open when Muster last ended, which the launch opens again
-//! (mip/0006-one-process.md, section 4).
+//! (mip/0006-one-process.md, section 4; Fencil: quitting-is-not-closing).
 //!
 //! Pure: no clock, no socket, no file. The time is the caller's to give.
 

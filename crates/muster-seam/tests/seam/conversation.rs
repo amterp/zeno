@@ -680,7 +680,8 @@ fn a_post_the_daemon_refuses_keeps_its_draft() {
     );
 }
 
-/// The box opens addressed to whoever last wrote to the human (MIP-9, section 3), and that can
+/// The box opens addressed to whoever last wrote to the human (MIP-9, section 3; Fencil:
+/// conversation-reading-and-composer-addressing), and that can
 /// change while the conversation is not shown: a box the human never touched opens afresh.
 #[test]
 fn a_reopened_conversation_addresses_whoever_wrote_to_the_human_last() {

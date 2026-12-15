@@ -2591,7 +2591,7 @@ fn arrange_pane(window: WindowId, arrange: &proto::ArrangePane) -> Response {
     };
     // The one destination that may cross machines, because it names a tab rather than a pane:
     // a Muster tab is a grouping Muster made, so a pane joining one from another machine moves
-    // no process anywhere (MIP-2, stage four).
+    // no process anywhere (MIP-2, stage four; Fencil: muster-units-window-tab-pane).
     if !arrange.tab_id.is_empty() {
         // Empty means the pane the keyboard is on, on the same terms as a tab of its own below:
         // this names one pane, so there is a "the focused one" to fall back to.
@@ -3964,7 +3964,8 @@ fn make_beside(
 
 /// Puts a new pane on another machine beside the pane being split, on the side asked for,
 /// whichever machine runs it: the tab is one tree over every machine it spans, so below a laptop
-/// pane is a place a devenv pane can go (MIP-8, section 6).
+/// pane is a place a devenv pane can go (MIP-8, section 6; Fencil:
+/// spanning-tab-merge-and-window-writes).
 ///
 /// A tab whose machines cannot keep such a tree, because one runs a daemon from before it, still
 /// grows the old way: the new pane splits the pane that machine's part is showing, or the machine

@@ -1,5 +1,6 @@
 //! A program acknowledging the human's messages through the one it showed them (MIP-10, section
-//! 5), and the human answering a question from somewhere other than the group's conversation.
+//! 5; Fencil: public-api-outcomes-idempotency-and-ack), and the human answering a question from
+//! somewhere other than the group's conversation.
 
 use muster_msg::{
     Answering, Caller, Draft, HUMAN, Memory, Messaging, Participant, Presence, Refusal, WakeSocket,

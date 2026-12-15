@@ -80,7 +80,8 @@ impl Branch {
 #[serde(rename_all = "snake_case")]
 pub(crate) enum Node {
     Pane(String),
-    /// A pane on another machine, in a tab that spans machines (MIP-8). Kept in its place and
+    /// A pane on another machine, in a tab that spans machines (MIP-8, Fencil:
+    /// spanning-tab-replicated-tree-with-foreign-leaves). Kept in its place and
     /// carried through every save, restore and handoff, and never run: `daemon` is the name the
     /// window that wrote it gives that machine, and only a window reads it.
     Foreign {

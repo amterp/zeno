@@ -1,7 +1,8 @@
 //! An agent on the laptop and one on the devenv, neither in a pane, share one group.
 //!
 //! A window attached to both machines links the laptop's daemon to the devenv's over the ssh
-//! connection it already holds (MIP-4, section 11, decision 4a), so a group made on the laptop
+//! connection it already holds (MIP-4, section 11, decision 4a; Fencil: messaging-across-machines),
+//! so a group made on the laptop
 //! can be joined from the devenv, a post on either wakes the other, and the stale-context guard
 //! holds across the link. With the window closed the link is gone: a post to the laptop's group
 //! from the devenv fails at once, naming the laptop, while a group kept on the devenv posts as

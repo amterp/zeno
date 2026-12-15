@@ -1,6 +1,7 @@
 //! What a program's output asks of the daemon: answers to its queries, and effects.
 //!
-//! The daemon is the only thing that answers a pane's queries (MIP-3 section 7), so a
+//! The daemon is the only thing that answers a pane's queries (MIP-3 section 7, Fencil:
+//! daemon-sole-pty-writer), so a
 //! query libghostty-vt stays silent on is a program waiting forever - and several use a
 //! device-attributes query as a fence, waiting on the answer before drawing anything.
 

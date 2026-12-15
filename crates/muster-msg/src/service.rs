@@ -59,7 +59,8 @@ impl PartialEq for WakeSocket {
     }
 }
 
-/// Who is asking, as far as its environment says (MIP-4, section 3).
+/// Who is asking, as far as its environment says (MIP-4, section 3; Fencil:
+/// messaging-participant-identity-and-panes).
 #[derive(Debug, Clone, Default)]
 pub struct Caller {
     /// `--as`, which outranks everything else.
@@ -108,7 +109,7 @@ pub struct Participant {
     #[serde(default)]
     pub woken: BTreeSet<String>,
     /// Of those, the groups it has been woken for a second time, having gone idle without
-    /// reading: never a third (MIP-4, section 5).
+    /// reading: never a third (MIP-4, section 5; Fencil: messaging-push-wakes-and-coalescing).
     #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
     pub rewoken: BTreeSet<String>,
     /// Groups it was removed from with messages by others unread, each with what it may still
@@ -214,14 +215,15 @@ pub trait Presence {
     }
 
     /// Whether `pane` names a pane with an agent in it, which identifies whoever runs a
-    /// command there (MIP-4, section 3).
+    /// command there (MIP-4, section 3; Fencil: messaging-participant-identity-and-panes).
     fn agent_in(&self, _pane: &str) -> bool {
         false
     }
 
     /// Whether `pane` names an open pane, which may be addressed by that name before it has run
     /// any command, and before its agent has even been found: a pane just made is addressed at
-    /// once (MIP-4, section 14). Its wakes wait until an agent there can take them.
+    /// once (MIP-4, section 14; Fencil: messaging-participant-identity-and-panes). Its wakes wait
+    /// until an agent there can take them.
     fn has_pane(&self, pane: &str) -> bool {
         self.agent_in(pane)
     }
@@ -266,7 +268,8 @@ pub trait Presence {
         Vec::new()
     }
 
-    /// Whether a window is attending, which is what wakes the human (MIP-4, section 10).
+    /// Whether a window is attending, which is what wakes the human (MIP-4, section 10; Fencil:
+    /// messaging-human-participant-and-home).
     fn attended(&self) -> bool {
         false
     }
@@ -276,7 +279,8 @@ pub trait Presence {
         false
     }
 
-    /// Whether the doorbell can reach whoever is in `pane` (MIP-4, section 6).
+    /// Whether the doorbell can reach whoever is in `pane` (MIP-4, section 6; Fencil:
+    /// doorbell-empty-prompt-guard).
     fn doorbell(&self, pane: &str) -> Ringable {
         if self.agent_in(pane) {
             Ringable::Rings
@@ -358,14 +362,15 @@ pub struct Draft<'a> {
     pub between: &'a [String],
     pub to: &'a [String],
     /// What each name in `to` that means nobody here means on a machine that said it has one
-    /// (MIP-4, section 11).
+    /// (MIP-4, section 11; Fencil: messaging-across-machines).
     pub found: &'a [Found],
     pub body: &'a str,
     /// When it reaches its recipients, against the group's own delivery; none for the group's.
     pub delivery: Option<Delivery>,
     /// Its author asks for no reply ([`What::Message`]'s `no_reply`).
     pub no_reply: bool,
-    /// Answers its author offers, which make it a question (MIP-9, section 6).
+    /// Answers its author offers, which make it a question (MIP-9, section 6; Fencil:
+    /// question-offered-answers-and-fill-reply).
     pub answers: &'a [String],
     /// The offered answer its author recommends, as written in `answers`.
     pub recommended: Option<&'a str>,
@@ -380,7 +385,8 @@ pub struct Draft<'a> {
     pub about_pane: Option<&'a str>,
 }
 
-/// A program's post under an operation id of its choosing (MIP-10, section 5). The group's home
+/// A program's post under an operation id of its choosing (MIP-10, section 5; Fencil:
+/// public-api-outcomes-idempotency-and-ack). The group's home
 /// keeps the id in the post's entry, so asking again under it never posts twice.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Operation {
@@ -451,7 +457,8 @@ impl Sole<'_> {
 }
 
 /// What a woken participant is told: never a body, since only its own `read` moves its cursor
-/// (MIP-4, section 5).
+/// (MIP-4, section 5; Fencil: messaging-push-wakes-and-coalescing; carried wakes in
+/// wake-carries-message, wake-carried-read).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Notice {
     pub group: String,
@@ -469,12 +476,14 @@ pub struct Notice {
 /// How a wake reaches its participant (MIP-4, section 6).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Via {
-    /// A line on a Claude Code session's wake socket.
+    /// A line on a Claude Code session's wake socket (Fencil: adapter-inbox).
     WakeSocket(WakeSocket),
-    /// A line typed into the pane the agent runs in, once its host's guards allow.
+    /// A line typed into the pane the agent runs in, once its host's guards allow (Fencil:
+    /// doorbell-empty-prompt-guard).
     Pane(String),
     /// Attention routing, for the human: the host tells the windows attending it what waits
-    /// for the human, which raise a notification (MIP-4, section 10).
+    /// for the human, which raise a notification (MIP-4, section 10; Fencil:
+    /// messaging-human-participant-and-home).
     Human,
 }
 
@@ -522,7 +531,8 @@ pub enum Reach {
     /// In a pane whose agent's prompt the host cannot read, so it is never rung, and with
     /// nothing else to wake it.
     NoDoorbell,
-    /// The group is paused: woken once it is resumed (MIP-4, section 8).
+    /// The group is paused: woken once it is resumed (MIP-4, section 8; Fencil:
+    /// messaging-group-policy-as-data).
     Paused,
     /// On another machine, which could not be told.
     Unreachable,
@@ -720,7 +730,8 @@ pub(crate) struct Group {
     pub(crate) members: BTreeSet<String>,
     pub(crate) log: Vec<Entry>,
     /// The machine the group is kept on, when that is not this one: this is its replica, which
-    /// the store never sees (MIP-4, sections 11 and 12).
+    /// the store never sees (MIP-4, sections 11 and 12; Fencil: messaging-across-machines,
+    /// messaging-log-persistence-and-privacy).
     pub(crate) home: Option<String>,
     /// The last number a group deleted under this name issued, which this one numbers on from.
     pub(crate) after: u64,
@@ -874,7 +885,8 @@ impl<S: Store> Messaging<S> {
         // A cursor past its log's head is what a log that lost entries leaves; the next entry
         // would take a number the reader has already passed. A replica's log is not kept, so its
         // cursors wait for the refetch instead, and the replica is held empty until then: the
-        // group answers as there, and behind, rather than as never heard of (MIP-4, section 12).
+        // group answers as there, and behind, rather than as never heard of (MIP-4, section 12;
+        // Fencil: messaging-log-persistence-and-privacy).
         // Its members here are those with a cursor on it, which leaving takes away. Being woken
         // for it is forgotten, since the refetch wakes each member afresh for what it has unread.
         let participants = saved
@@ -1361,7 +1373,8 @@ impl<S: Store> Messaging<S> {
 
     /// Appends a post by `author`, who had read `group` up to `cursor`, and reaches whoever it
     /// is for on this machine. The author's own daemon is where its cursor lives, so a post
-    /// forwarded from another machine brings the cursor with it (MIP-4, section 4). The
+    /// forwarded from another machine brings the cursor with it (MIP-4, section 4; Fencil:
+    /// messaging-shared-log-and-stale-guard). The
     /// group's policy binds here, where it is kept, whichever machine the post came from. That
     /// machine, `from`, learns of the entry from its answer, so it is not told it again.
     #[allow(clippy::too_many_arguments)]
@@ -1381,7 +1394,7 @@ impl<S: Store> Messaging<S> {
         let delivery = PostedDelivery::assigned(mode, policy.delivery);
         // The guard keeps a model from acting on context that has gone stale. A person is not a
         // model, and reads in a window the daemon cannot see, so a person's post is held to no
-        // cursor (MIP-4, section 4) - on any machine.
+        // cursor (MIP-4, section 4; Fencil: messaging-shared-log-and-stale-guard) - on any machine.
         let unread = if is_human(author) { 0 } else { self.unread_after(author, group, cursor) };
         if unread > 0 {
             return Err(Refusal::Unread { group: group.to_string(), count: unread });
@@ -1523,7 +1536,8 @@ impl<S: Store> Messaging<S> {
                 .collect();
         }
         for target in targets {
-            // A member on another machine is reached by its own daemon (MIP-4, section 11).
+            // A member on another machine is reached by its own daemon (MIP-4, section 11; Fencil:
+            // messaging-across-machines).
             if split_machine(&target).is_some() {
                 continue;
             }
@@ -1616,7 +1630,8 @@ impl<S: Store> Messaging<S> {
 
     /// Posts what Muster has to say to `to` about `about`, as [`MUSTER`]: a helper's parent told
     /// that the helper needs it, or the human told that a parent closed with helpers still
-    /// running (MIP-7, sections 4 and 6). Each is a pane, or the human, made a participant as a
+    /// running (MIP-7, sections 4 and 6; Fencil: helper-notices-to-parent-and-escalation,
+    /// helpers-close-with-maker). Each is a pane, or the human, made a participant as a
     /// post to it would make it; `about` may be a pane closed since, which never took part, and
     /// is then shown as `called`. `to` may also be somebody on another machine, as this machine
     /// writes them (`claude@lap`, what a `whom` call answers), and the human homed elsewhere is
@@ -2353,7 +2368,8 @@ impl<S: Store> Messaging<S> {
     }
 
     /// Whether `name`'s hooks will hand it what it is sent: its pane's hooks read at a tool call
-    /// within [`HOOKS_LIVE_MS`], and its agent is not idle (MIP-4, sections 6 and 7). While they
+    /// within [`HOOKS_LIVE_MS`], and its agent is not idle (MIP-4, sections 6 and 7; Fencil:
+    /// message-hook-delivery-design). While they
     /// will, the host rings nothing for it. An agent idle, or one whose hooks have not read
     /// lately, is rung as any other: the doorbell is what reaches an agent between turns.
     pub fn hooked(&self, name: &str, now_ms: u64, presence: &dyn Presence) -> bool {
@@ -2532,7 +2548,7 @@ impl<S: Store> Messaging<S> {
     }
 
     // ------------------------------------------------------------------------------------------
-    // Groups and their policy (MIP-4, section 8)
+    // Groups and their policy (MIP-4, section 8; Fencil: messaging-group-policy-as-data)
 
     pub fn groups(&self) -> Vec<GroupSummary> {
         self.groups
@@ -2777,7 +2793,8 @@ impl<S: Store> Messaging<S> {
         Ok(posted)
     }
 
-    /// Deletes a group kept here, with its log, letting every member go (MIP-4, section 8).
+    /// Deletes a group kept here, with its log, letting every member go (MIP-4, section 8; Fencil:
+    /// messaging-group-policy-as-data).
     /// Nothing unread holds it back: deleting is deliberate, and `log` reads a group first.
     /// The log goes before the saved state does, so a crash between the two leaves a policy
     /// with no log, which a restore drops, rather than a log whose policy went back to the
@@ -2917,7 +2934,8 @@ impl<S: Store> Messaging<S> {
     }
 
     /// The member of `group` that `name` means: that member, or else the one on another machine
-    /// going by it, which is not a participant here (MIP-4, section 11).
+    /// going by it, which is not a participant here (MIP-4, section 11; Fencil:
+    /// messaging-across-machines).
     fn member_named(&self, group: &str, name: &str) -> Result<Option<String>, Refusal> {
         let name = self.own(name);
         let members = &self.groups[group].members;
@@ -3130,9 +3148,11 @@ impl<S: Store> Messaging<S> {
     /// The participant `name` means in a post's `--to`: the one holding the pane of that name,
     /// whatever it calls itself; else a member of the group named, or of the author's groups, by
     /// exactly that name, or the one on another machine by that name, so `critic` reaches
-    /// `critic@devenv` (MIP-4, section 11); else a participant by that name; else, for a pane
+    /// `critic@devenv` (MIP-4, section 11; Fencil: messaging-across-machines); else a participant
+    /// by that name; else, for a pane
     /// here, a participant still to be made for it, named after the pane, which is what lets a
-    /// post reach an agent that never joined (MIP-4, section 3). The human is made on first
+    /// post reach an agent that never joined (MIP-4, section 3; Fencil:
+    /// messaging-participant-identity-and-panes). The human is made on first
     /// address too. Else the one another machine said the name means, in `found`.
     fn addressee(
         &self,
@@ -3387,7 +3407,8 @@ impl<S: Store> Messaging<S> {
     }
 
     /// The caller as far as its addresses identify it: a pane counts only while detection has
-    /// found an agent in it, since a person's own shell in a pane is the human (MIP-4, section 3).
+    /// found an agent in it, since a person's own shell in a pane is the human (MIP-4, section 3;
+    /// Fencil: human-posts-from-agent-panes).
     pub(crate) fn addressed(&self, caller: &Caller, presence: &dyn Presence) -> Caller {
         let mut caller = caller.clone();
         caller.pane = caller.pane.filter(|pane| presence.agent_in(pane));
@@ -3409,7 +3430,8 @@ impl<S: Store> Messaging<S> {
     }
 
     /// Refuses to make the caller `name` while `name` is a live participant in another
-    /// session: `join --name` and `--as` alike (MIP-4, section 3). The caller's addresses would
+    /// session: `join --name` and `--as` alike (MIP-4, section 3; Fencil:
+    /// messaging-participant-identity-and-panes). The caller's addresses would
     /// replace the live one's, and it would never be woken again. A caller carrying no address,
     /// such as a script, moves nothing, so it may act as anyone.
     ///
@@ -3461,7 +3483,8 @@ impl<S: Store> Messaging<S> {
     }
 
     /// The participant the caller is, registering it under a default name if it is new
-    /// (MIP-4, section 3). Refreshes an agent's delivery addresses.
+    /// (MIP-4, section 3; Fencil: messaging-participant-identity-and-panes). Refreshes an agent's
+    /// delivery addresses.
     pub(crate) fn identify(
         &mut self,
         caller: &Caller,
@@ -3678,7 +3701,8 @@ impl<S: Store> Messaging<S> {
     }
 
     /// The participant a post or `group add` made by naming the caller's pane (MIP-4, section
-    /// 3): named after the pane and holding it. Whatever runs in the pane is it, so the agent
+    /// 3; Fencil: messaging-participant-identity-and-panes): named after the pane and holding it.
+    /// Whatever runs in the pane is it, so the agent
     /// there that ran a command first, which gave it its wake socket, is it too. Only another session
     /// still running, such as an agent nested in the pane's own, keeps it.
     pub(crate) fn made_by_address(
@@ -3804,7 +3828,8 @@ impl<S: Store> Messaging<S> {
 
     /// The group a name means: a group kept here by that name, or a replica by that exact
     /// name, or else the one replica of a group by that name on another machine, so `review`
-    /// finds `review@devenv` when nothing here is called that (MIP-4, section 11).
+    /// finds `review@devenv` when nothing here is called that (MIP-4, section 11; Fencil:
+    /// messaging-across-machines).
     pub fn locate(&self, name: &str) -> Result<String, Refusal> {
         let name = self.own(name);
         if self.groups.contains_key(name) {
@@ -3983,7 +4008,8 @@ impl<S: Store> Messaging<S> {
         }
     }
 
-    /// Which group a post goes to (MIP-4, section 2). `group` is one [`Self::locate`] found.
+    /// Which group a post goes to (MIP-4, section 2; Fencil: messaging-shared-log-and-stale-guard).
+    /// `group` is one [`Self::locate`] found.
     pub(crate) fn resolve_group(
         &mut self,
         author: &str,
@@ -4086,7 +4112,8 @@ impl<S: Store> Messaging<S> {
     }
 
     /// The one group of the author's that every addressee is in, or with no addressees the
-    /// author's only group; nothing when there is none (MIP-4, section 2).
+    /// author's only group; nothing when there is none (MIP-4, section 2; Fencil:
+    /// messaging-shared-log-and-stale-guard).
     pub(crate) fn shared_group(
         &self,
         author: &str,
@@ -4157,7 +4184,8 @@ impl<S: Store> Messaging<S> {
         self.unread_after(name, group, self.cursor(name, group))
     }
 
-    /// Holds a reply to its question (MIP-9, section 6): a message in `group` offering answers,
+    /// Holds a reply to its question (MIP-9, section 6; Fencil:
+    /// question-offered-answers-and-fill-reply): a message in `group` offering answers,
     /// asked of `author` - not its own, and addressed to `author` when it names anybody - that
     /// offered the answer picked, unless the reply answers in its own words, and that nobody has
     /// answered yet, since a question takes one answer of either kind.
@@ -4241,7 +4269,7 @@ impl<S: Store> Messaging<S> {
     }
 
     /// Whom a message by `author` wakes: its addressees, or the ring set `policy` gives for its
-    /// author (MIP-4, section 5).
+    /// author (MIP-4, section 5; Fencil: messaging-group-policy-as-data).
     pub(crate) fn targets(
         &self,
         group: &str,
@@ -4324,7 +4352,8 @@ impl<S: Store> Messaging<S> {
         policy: &'a Policy,
     ) -> impl Iterator<Item = (&'a Entry, bool)> + 'a {
         let (cursor, until) = self.span(name, group);
-        // A paused group wakes nobody but the human, however it would (MIP-4, section 8).
+        // A paused group wakes nobody but the human, however it would (MIP-4, section 8; Fencil:
+        // messaging-group-policy-as-data).
         let log = match self.groups.get(group) {
             Some(kept) if !(policy.paused && name != HUMAN) => kept.log.as_slice(),
             _ => &[],
@@ -4354,7 +4383,8 @@ impl<S: Store> Messaging<S> {
     }
 
     /// Reaches a member a new message is for: as [`Self::reach`] does, unless the group is
-    /// paused, which wakes nobody but the human (MIP-4, section 8).
+    /// paused, which wakes nobody but the human (MIP-4, section 8; Fencil:
+    /// messaging-group-policy-as-data).
     pub(crate) fn reach_member(
         &mut self,
         name: &str,
@@ -4437,7 +4467,8 @@ impl<S: Store> Messaging<S> {
         // Every message that wakes the human is told to the windows, above, rather than once
         // per batch as an agent is woken: each replaces its group's banner, so the human sees
         // the newest whether or not they read the one before (MIP-4, section 10; MIP-9, section
-        // 5). It is told with no window attending too, so that the next window to attend finds
+        // 5; Fencil: messaging-human-participant-and-home, human-window-send-four-outcomes). It is
+        // told with no window attending too, so that the next window to attend finds
         // it.
         if name == HUMAN {
             return if presence.attended() { Reach::Woken } else { Reach::Waiting };
@@ -4487,7 +4518,8 @@ impl<S: Store> Messaging<S> {
     /// How to wake a participant. An agent in a pane is rung there even when it has a wake socket
     /// too: a session that bypasses permission prompts holds a wake socket message for a person's
     /// approval (`docs/observations/claude-code-2.1.283.md`), the host cannot tell which
-    /// sessions do, and the doorbell's guards make typing into a pane safe (MIP-4, section 6).
+    /// sessions do, and the doorbell's guards make typing into a pane safe (MIP-4, section 6;
+    /// Fencil: doorbell-empty-prompt-guard).
     ///
     /// When nothing can, says how the post reached it instead: a pane with no agent, one whose
     /// agent the doorbell cannot read, or nothing at all, so it reads the message when it next
@@ -4511,7 +4543,8 @@ impl<S: Store> Messaging<S> {
 
     /// What waits for this machine's human in `group` now, a count of 0 when nothing does: for
     /// a change other than a message or a read that can move it, since a policy decides which
-    /// messages ring the human (MIP-4, sections 8 and 10).
+    /// messages ring the human (MIP-4, sections 8 and 10; Fencil: messaging-group-policy-as-data,
+    /// messaging-human-participant-and-home).
     pub fn human_notice(&self, group: &str) -> Notice {
         let member = self.human_is_in(group);
         member.then(|| self.notice(HUMAN, group)).flatten().unwrap_or_else(|| Notice {
@@ -4655,7 +4688,8 @@ impl<S: Store> Messaging<S> {
     }
 
     /// Moves the human's place in `group` on to `through`, the last message a program showed
-    /// them, and never back (MIP-10, section 5): unlike [`Self::read`], what came after it stays
+    /// them, and never back (MIP-10, section 5; Fencil: public-api-outcomes-idempotency-and-ack):
+    /// unlike [`Self::read`], what came after it stays
     /// unread, and the wakes for it stand until the human's place reaches the newest message.
     pub fn ack(
         &mut self,
@@ -4736,7 +4770,8 @@ impl<S: Store> Messaging<S> {
     }
 
     /// What waits for the human in each group it is in, a count of 0 where nothing does, for a
-    /// host that is starting to tell the windows (MIP-4, section 10).
+    /// host that is starting to tell the windows (MIP-4, section 10; Fencil:
+    /// messaging-human-participant-and-home).
     pub fn human_notices(&self) -> Vec<Notice> {
         self.groups
             .iter()
@@ -4967,7 +5002,8 @@ impl<S: Store> Messaging<S> {
 
     /// Wakes `name` for `group` again, whose last wake never landed - its ring ended untaken, or
     /// was [`Self::not_tried`], so it is no longer counted woken - and which still has the group
-    /// unread. Not the wake a timer may never send (MIP-4, section 5): that one is for an agent
+    /// unread. Not the wake a timer may never send (MIP-4, section 5; Fencil:
+    /// messaging-push-wakes-and-coalescing): that one is for an agent
     /// that was reached and went on with something else, and this one is for an agent nothing
     /// reached. Saving is best effort, as for a wake.
     pub fn wake_again(&mut self, name: &str, group: &str, presence: &dyn Presence) -> Option<Wake> {
@@ -5018,7 +5054,8 @@ impl<S: Store> Messaging<S> {
     }
 
     /// `name`'s agent went idle. For each group it was woken for and has still not read, wake
-    /// it once more, saying so, and never again until it reads (MIP-4, section 5): the first
+    /// it once more, saying so, and never again until it reads (MIP-4, section 5; Fencil:
+    /// messaging-push-wakes-and-coalescing): the first
     /// wake may have landed while it was busy with something it then finished. A group it was
     /// marked woken for while its hooks were left to hand it over, and that they did not, is
     /// rung as new: nothing told the agent of it before.

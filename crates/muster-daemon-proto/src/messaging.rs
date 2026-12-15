@@ -4,7 +4,7 @@
 
 /// The command every messaging verb sits under.
 pub const COMMAND: &str = "muster";
-/// The namespace under `muster` (MIP-4, Decision 3).
+/// The namespace under `muster` (MIP-4, Decision 3; Fencil: muster-msg-cli-namespace).
 pub const NAMESPACE: &str = "msg";
 
 pub const JOIN: &str = "join";
@@ -13,7 +13,7 @@ pub const WHO: &str = "who";
 pub const POST: &str = "post";
 pub const READ: &str = "read";
 /// Moves the human's place in a group to a given message, never back, as a program that showed
-/// them that message does (MIP-10, section 5).
+/// them that message does (MIP-10, section 5; Fencil: public-api-outcomes-idempotency-and-ack).
 pub const ACK: &str = "ack";
 pub const LOG: &str = "log";
 pub const WAIT: &str = "wait";
@@ -64,7 +64,9 @@ pub fn offered_wake_sockets<'a>(
 /// command that reads them. It carries the range because Claude Code drops a message identical
 /// to one it received shortly before. It carries no body: [`wake_text_carrying`] is the wake
 /// that does, typed only where the agent's harness says which prompts it accepted, since only
-/// that, or the agent's own read, may move its cursor (MIP-4, section 5). One for a message
+/// that, or the agent's own read, may move its cursor (MIP-4, section 5; Fencil:
+/// messaging-push-wakes-and-coalescing, wake-carries-message, wake-carried-read). One for a
+/// message
 /// posted to reach it at once says to read now: it may land in the middle of a task, and a model
 /// told only how to read it finishes the task first. It does not count those messages, which
 /// are most of them, since a post reaches its recipients at once unless its group says

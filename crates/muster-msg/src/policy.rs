@@ -5,7 +5,8 @@ use serde::{Deserialize, Serialize};
 use crate::names::{HUMAN, check_addressee, check_group, is_human};
 use crate::{Action, Refusal};
 
-/// A group's rules (MIP-4, section 8), enforced by the service, since a rule a prompt carries
+/// A group's rules (MIP-4, section 8; Fencil: messaging-group-policy-as-data), enforced by the
+/// service, since a rule a prompt carries
 /// has faded by turn 40 (section 9). Names are participants' names, a member on another machine
 /// as `name@machine` in the group's home's name for it; `*` is anyone, and `@human` the human.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -29,7 +30,7 @@ pub struct Policy {
 
 /// When a post reaches an agent: at once, typed into its prompt or handed over by its hooks
 /// mid-turn, or once it is idle. A group sets its own; a post may ask for the other (MIP-4,
-/// section 8).
+/// section 8; Fencil: message-delivery-names).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Delivery {
@@ -264,7 +265,8 @@ impl Policy {
 }
 
 /// The name a policy knows a participant by: the human on another machine, `@human@laptop`,
-/// is `@human`, like `*` a role rather than a participant (MIP-4, section 11).
+/// is `@human`, like `*` a role rather than a participant (MIP-4, section 11; Fencil:
+/// messaging-human-participant-and-home).
 fn role(name: &str) -> &str {
     if is_human(name) { HUMAN } else { name }
 }

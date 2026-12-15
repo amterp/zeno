@@ -145,7 +145,8 @@ impl Session {
 
     /// Whether the person is told nothing about a pane: its daemon says it is quiet, and, for a
     /// helper, its parent can be reached to hear from it instead. A helper whose parent's machine
-    /// is not answering asks the person as if it were not quiet (MIP-7, section 4).
+    /// is not answering asks the person as if it were not quiet (MIP-7, section 4; Fencil:
+    /// helper-notices-to-parent-and-escalation).
     fn quiet(&self, pane: &PaneKey) -> bool {
         let Some(backend) = self.backends.get(&pane.daemon) else { return false };
         let (quiet, parent) = {
@@ -877,7 +878,8 @@ pub(super) fn announce_attention(pane: &PaneKey, attend: Attend) {
 }
 
 /// What waits for the human in a group moved: a message arrived for them, or they read it
-/// (MIP-4, section 10). The human already reading the group's conversation is the human reading
+/// (MIP-4, section 10; Fencil: messaging-human-participant-and-home). The human already reading the
+/// group's conversation is the human reading
 /// it, so the daemon is told that instead of anybody being interrupted.
 pub(super) fn human_noticed(daemon: &DaemonId, group: &str) {
     let key = GroupKey { daemon: daemon.clone(), group: group.to_string() };

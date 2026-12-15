@@ -1,4 +1,5 @@
-//! An API connection as a test drives one (MIP-10): the client every test of the daemon's API is
+//! An API connection as a test drives one (MIP-10, Fencil: public-api-own-schema-and-version): the
+//! client every test of the daemon's API is
 //! written with.
 //!
 //! Like [`crate::Control`], it shows a test every message in the order the daemon sent it,

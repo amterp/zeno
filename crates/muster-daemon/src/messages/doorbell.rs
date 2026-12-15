@@ -1,4 +1,5 @@
-//! The doorbell (MIP-4, section 6): a wake typed into the pane an agent runs in, as one line
+//! The doorbell (MIP-4, section 6; Fencil: doorbell-empty-prompt-guard): a wake typed into the pane
+//! an agent runs in, as one line
 //! and a Return, for an agent nothing else can wake - which, since a session that bypasses
 //! permission prompts holds what its wake socket is sent, is every agent in a pane.
 //!
@@ -1372,7 +1373,8 @@ fn ring_dropped(wake: &Wake, pane: &str, why: &str) {
 
 /// Wakes the participants of each pane whose agent could not be rung at the last look and can
 /// now, for what they still have unread: a wake for them while no agent was there was dropped,
-/// and nothing else would ring the agent started or found since (MIP-4, section 14).
+/// and nothing else would ring the agent started or found since (MIP-4, section 14; Fencil:
+/// messaging-participant-identity-and-panes).
 fn agents_found(messages: &mut Messages, panes: &Panes) {
     let now: HashMap<String, Ringable> =
         panes.open().map(|pane| (pane.clone(), panes.doorbell(pane))).collect();

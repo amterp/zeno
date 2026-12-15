@@ -1,4 +1,5 @@
-//! The person at the desk, as the app tells the daemons it attends (MIP-10, section 4): whether
+//! The person at the desk, as the app tells the daemons it attends (MIP-10, section 4; Fencil:
+//! public-api-subscription-events-and-budgets): whether
 //! Muster is in front, and when they last used it.
 //!
 //! A report stands at the daemon for [`LASTS`], and the app renews it every [`HEARTBEAT`], so a

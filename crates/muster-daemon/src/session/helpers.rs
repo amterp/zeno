@@ -120,7 +120,8 @@ impl Session {
 
     /// When `parent`, called `called` as it closed, was the parent of helpers still open here that
     /// are not yet marked, marks each and lets it ask for the person again, and keeps the parent
-    /// for the person to be told of (MIP-7, section 6): they go on running, and nobody is left
+    /// for the person to be told of (MIP-7, section 6; Fencil: helpers-close-with-maker): they go
+    /// on running, and nobody is left
     /// to hear from them. Says whether there were any.
     ///
     /// A daemon that is stopping orphans nothing: its helpers close with their parent, and both

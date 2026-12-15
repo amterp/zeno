@@ -34,7 +34,8 @@ use crate::mirror::backend::{PaneId, TabId};
 pub struct SavedRegion {
     pub daemon: DaemonId,
     /// Its share of the tab's width, for a tab the window arranges by region weights. `None` for
-    /// a tab its daemons keep as one tree (MIP-8), whose widths are in that tree.
+    /// a tab its daemons keep as one tree (MIP-8, Fencil:
+    /// spanning-tab-replicated-tree-with-foreign-leaves), whose widths are in that tree.
     pub weight: Option<f32>,
     /// The pane this region's keyboard was on. A wish like the rest: the pane may be gone,
     /// and a region restored without it simply starts wherever the tab's tree begins.
@@ -86,7 +87,8 @@ pub struct Saved {
 
     /// The panes this window took out of a tab with Remove from Tab while their machine was
     /// unreachable, by tab, until that machine answers and they are moved into a tab of their own
-    /// (MIP-8, section 7). Kept here because a machine with other panes left in the tab cannot be
+    /// (MIP-8, section 7; Fencil: spanning-tab-departed-machine). Kept here because a machine with
+    /// other panes left in the tab cannot be
     /// told a removed pane from one it made while apart from the copies alone.
     pub removed: Vec<(TabId, PaneId)>,
 

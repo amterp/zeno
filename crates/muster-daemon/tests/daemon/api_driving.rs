@@ -1,4 +1,5 @@
-//! Driving a pane through the API (MIP-10, section 5): typing into it with the read-back
+//! Driving a pane through the API (MIP-10, section 5; Fencil: shared-verbs): typing into it with
+//! the read-back
 //! `muster pane send --confirm` makes, closing it, and compacting and restarting its agent.
 
 use crate::restart::reported;

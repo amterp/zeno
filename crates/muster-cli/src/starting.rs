@@ -1,4 +1,5 @@
-//! Starting this machine's daemon when a `muster msg` verb finds none running (MIP-4, section 1).
+//! Starting this machine's daemon when a `muster msg` verb finds none running (MIP-4, section 1;
+//! Fencil: muster-msg-in-daemon-crate).
 //!
 //! Started the way the app starts it, by the same code (`muster-daemon-launch`), on the same
 //! socket and written down in the same records, so a window opened later adopts it rather than

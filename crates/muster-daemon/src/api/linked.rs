@@ -1,4 +1,5 @@
-//! The machines linked to this daemon, as its API shows them (MIP-10, section 6): each one's
+//! The machines linked to this daemon, as its API shows them (MIP-10, section 6; Fencil:
+//! public-api-local-socket-and-cluster-relay, public-api-reads-every-linked-group): each one's
 //! daemon, its state, its panes, and the groups kept there, as that daemon last said them over
 //! the link.
 //!

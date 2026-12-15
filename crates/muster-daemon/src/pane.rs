@@ -1,7 +1,8 @@
 //! A pane's record and the body that holds its content.
 //!
 //! [`Pane::start`] takes a PTY master, a terminal and its process. A pane handed over by a
-//! daemon being replaced (MIP-3, section 10) arrives with a terminal rebuilt from replay.
+//! daemon being replaced (MIP-3, section 10; Fencil: daemon-live-handoff) arrives with a terminal
+//! rebuilt from replay.
 //! Its process stays another daemon's child.
 //!
 //! Each terminal pane runs three threads: a reader that feeds every chunk of output to the pane's

@@ -1,6 +1,7 @@
 //! The thread a window shows: rows built from the shared log for that window's view of it.
 //!
-//! Built so the human finds what was for them without reading the rest (MIP-9, section 1).
+//! Built so the human finds what was for them without reading the rest (MIP-9, section 1; Fencil:
+//! core-builds-conversation-models-and-markdown).
 //! Messages that woke nobody but agents fold into one line when two or more run together;
 //! joins, leaves and changes to the group merge into one row; a line marks where the unread
 //! messages began when the conversation opened; and a date divider starts each day.
@@ -109,7 +110,8 @@ pub struct MessageRow {
     /// Whether Reply addresses its author: not Muster, not the human, and still a member.
     pub replyable: bool,
     pub from_muster: bool,
-    /// The answers it offers, which make it a question (MIP-9, section 6).
+    /// The answers it offers, which make it a question (MIP-9, section 6; Fencil:
+    /// question-offered-answers-and-fill-reply).
     pub answers: Vec<String>,
     /// Which of them its author recommends, by its place from 0.
     pub recommended: Option<usize>,

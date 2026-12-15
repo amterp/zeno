@@ -2,7 +2,8 @@
 //!
 //! A daemon is started and never stopped by a window quitting: sessions outlive the app, so the
 //! app adopts whatever daemon answers on its socket and starts one only when none does
-//! (MIP-3, section 1). The daemon's lock file settles two starters racing, and the loser exits
+//! (MIP-3, section 1; Fencil: daemon-protocol-and-versioning). The daemon's lock file settles two
+//! starters racing, and the loser exits
 //! at once, so a caller that finds its own daemon gone simply dials the winner.
 //!
 //! A bundle's daemon is started through Launch Services, and any other is spawned ([`Route`]).

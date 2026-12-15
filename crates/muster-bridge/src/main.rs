@@ -3,7 +3,8 @@
 //! libghostty gives a surface no way to be fed bytes, so the only channel into it is the
 //! command it spawns (docs/observations/libghostty-9f9b8d1d.md section 2). This is that
 //! command. It attaches to the pane's stream on the daemon that holds it and writes the
-//! program's own bytes to its stdout, which is the surface's PTY (MIP-3, section 4).
+//! program's own bytes to its stdout, which is the surface's PTY (MIP-3, section 4; Fencil:
+//! daemon-raw-byte-passthrough).
 //!
 //! Output only. Input goes from the window to the daemon on a connection of its own, and the
 //! daemon is the only writer to a pane; what the surface writes back is read and dropped.

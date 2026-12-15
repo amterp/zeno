@@ -297,7 +297,8 @@ pub(crate) fn publish(receiver: &Receiver<Report>, shared: &Weak<Shared>) {
         } else {
             shared.lock().reported(report);
         }
-        // An agent that went idle may be rung now, or woken again (MIP-4, sections 5 and 6); one
+        // An agent that went idle may be rung now, or woken again (MIP-4, sections 5 and 6; Fencil:
+        // messaging-push-wakes-and-coalescing, doorbell-empty-prompt-guard); one
         // whose program reads again may be rung, and one that stopped has a ring to end.
         if agent {
             shared.doorbell.nudge();

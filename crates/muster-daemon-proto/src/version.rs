@@ -124,7 +124,7 @@ pub const TRAILING_LOGS: u32 = 20;
 /// `wait --due` or `join --pull`.
 pub const HOOK_READS: u32 = 20;
 
-/// Delivery on a group's policy and on a post (MIP-4, section 8).
+/// Delivery on a group's policy and on a post (MIP-4, section 8; Fencil: message-delivery-names).
 pub const DELIVERY: u32 = 20;
 
 /// The first minor that reads the starting policy from a group's creation entry.
@@ -227,7 +227,8 @@ pub const RESTARTS: u32 = 6;
 pub const HELPERS: u32 = 6;
 
 /// The first minor whose daemon keeps a tree spanning machines: panes on other machines held as
-/// foreign leaves, and the tree written whole by `SetTree` (MIP-8). An older one knows neither
+/// foreign leaves, and the tree written whole by `SetTree` (MIP-8, Fencil:
+/// spanning-tab-replicated-tree-with-foreign-leaves). An older one knows neither
 /// the request nor the placement, so a client asks before sending either.
 pub const SPANNING: u32 = 7;
 
@@ -240,12 +241,14 @@ pub const ANSWERS: u32 = 8;
 pub const PAGED_LOG: u32 = 8;
 
 /// The first minor whose daemon keeps what waits on the human and their presence, and hears what
-/// the app showed them (MIP-10, section 4). An older one refuses both requests in its own words,
+/// the app showed them (MIP-10, section 4; Fencil: public-api-subscription-events-and-budgets). An
+/// older one refuses both requests in its own words,
 /// which do not say why, so a client asks before sending either.
 pub const ATTENTION: u32 = 9;
 
 /// The first minor whose daemon keeps a program's operation id and name on a post, and answers a
-/// repeat of the id with the first post (MIP-10, section 5). An older one drops both and posts the
+/// repeat of the id with the first post (MIP-10, section 5; Fencil:
+/// public-api-outcomes-idempotency-and-ack). An older one drops both and posts the
 /// repeat again, so a post carrying an id is refused rather than sent to one.
 pub const OPERATIONS: u32 = 9;
 

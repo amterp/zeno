@@ -152,7 +152,8 @@ impl std::fmt::Display for TabKey {
 
 /// The part of a Muster tab that one machine holds, as it sits on screen.
 ///
-/// A region divides a tab and not the window (MIP-2). A tab holding panes on one machine has one
+/// A region divides a tab and not the window (MIP-2, Fencil: muster-units-window-tab-pane). A tab
+/// holding panes on one machine has one
 /// region, which is every tab until somebody groups two; a tab holding a laptop pane beside a
 /// devenv pane has one for each, side by side in this order. What a region shows is that
 /// machine's part of the tab, which is one pane tree on that machine's daemon.
@@ -187,7 +188,8 @@ pub struct Region {
 
 /// One Muster tab this window holds, and how it is divided when it is on screen.
 ///
-/// A named set of panes a window shows together (MIP-2). Muster mints the name the way it mints
+/// A named set of panes a window shows together (MIP-2, Fencil: muster-units-window-tab-pane).
+/// Muster mints the name the way it mints
 /// a pane's, and each machine holding panes in the tab keeps its part under that same name
 /// (MIP-3, section 2) - so a tab holding panes on two machines is one name over two daemons'
 /// parts, and a tab holding panes on one is the same thing with one member, which is every tab
@@ -241,7 +243,8 @@ enum TabPlacement {
 
 /// Which daemons are attached, which tabs this window holds, and which of them is on screen.
 ///
-/// **A window holds an ordered list of Muster tabs and shows one of them** (MIP-2). Only its own:
+/// **A window holds an ordered list of Muster tabs and shows one of them** (MIP-2, Fencil:
+/// muster-units-window-tab-pane). Only its own:
 /// which window holds a tab is decided elsewhere, and this lists the ones it was told are its.
 /// Tabs arrive in the order the daemons describe them and a new one goes on the end, which is
 /// where every other tab strip puts one, unless it was held with a place beside another tab
@@ -493,7 +496,8 @@ impl Composition {
     /// the end where a tab opening goes.
     ///
     /// For a tab that belongs beside another, as a parent's helpers belong beside the tab holding
-    /// it (MIP-7). The place is used once, when the tab's first region opens, and then
+    /// it (MIP-7, Fencil: helpers-shared-hidden-tab). The place is used once, when the tab's first
+    /// region opens, and then
     /// forgotten: a tab that closes and opens again later goes on the end like any other. When
     /// `after` is not in the list by then, the tab goes on the end too. Nothing is brought on
     /// screen, for the reason [`Composition::open_region`] gives.

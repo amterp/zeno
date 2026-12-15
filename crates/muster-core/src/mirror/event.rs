@@ -1,7 +1,8 @@
 //! What a daemon tells Muster changed.
 //!
 //! The daemon's own events: whole records rather than deltas, numbered and delivered in order,
-//! from a snapshot onwards with nothing replayed from before it (MIP-3, section 9). So an event
+//! from a snapshot onwards with nothing replayed from before it (MIP-3, section 9; Fencil:
+//! daemon-protocol-and-versioning). So an event
 //! is applied as it stands, and a mirror never has to decide whether one is old news.
 
 use crate::AgentState;

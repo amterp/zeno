@@ -1,5 +1,5 @@
 //! Stream connections: a bridge attached to a pane gets a replay, then the pane's output, under
-//! credit (MIP-3 section 4).
+//! credit (MIP-3 section 4, Fencil: daemon-stream-flow-control).
 
 use crate::support::*;
 

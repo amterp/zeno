@@ -1,4 +1,5 @@
-//! `api.read_pane` (MIP-10 section 4): a pane's text in pages, the pages `muster pane read` reads.
+//! `api.read_pane` (MIP-10 section 4, Fencil: public-api-subscription-events-and-budgets): a pane's
+//! text in pages, the pages `muster pane read` reads.
 
 use crate::support::*;
 use crate::turn::say;

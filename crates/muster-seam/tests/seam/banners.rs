@@ -1,5 +1,6 @@
 //! The banner for a message to the human, through a real daemon (mip/0009-group-conversation.md,
-//! section 5): it shows the message fetched from the group's log, a reply goes to the author it
+//! section 5; Fencil: muster-own-message-ui): it shows the message fetched from the group's log, a
+//! reply goes to the author it
 //! shows and reads the group through that message and no further, a dismissal reads nothing,
 //! reading the group elsewhere takes it down, and a reply the daemon refuses or never answers stays
 //! in it.

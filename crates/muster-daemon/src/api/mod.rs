@@ -1,4 +1,5 @@
-//! The API for other programs (MIP-10): a connection's handshake, and the requests it serves.
+//! The API for other programs (MIP-10, Fencil: public-api-own-schema-and-version): a connection's
+//! handshake, and the requests it serves.
 //! `proto/muster_api.proto`'s header is the API's documentation; `hub.rs` keeps every
 //! connection's subscription, and `topics.rs` what each topic holds.
 

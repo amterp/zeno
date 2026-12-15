@@ -1,4 +1,5 @@
-//! What a post the human sent from a window came to (MIP-9, section 4).
+//! What a post the human sent from a window came to (MIP-9, section 4; Fencil:
+//! human-window-send-four-outcomes).
 //!
 //! A post has four outcomes, and each simpler scheme loses something: counting every failure as
 //! unsent sends a reply twice, and counting every finished request as delivered hides a reply
@@ -80,7 +81,8 @@ pub fn shown(name: &str, called: &std::collections::BTreeMap<String, String>) ->
 
 /// What a window calls the author of a post a program made for them: `shown`, with the program
 /// beside it, "you via lookout". The program's name is attribution, as MIP-10 decided (question
-/// D): an agent told something it did not expect can see where it came from.
+/// D; Fencil: public-api-client-via-attribution): an agent told something it did not expect can see
+/// where it came from.
 pub fn with_via(shown: String, via: Option<&str>) -> String {
     match via {
         Some(via) => format!("{shown} via {via}"),
@@ -166,7 +168,8 @@ pub fn said(reached: &[Reached], called: &std::collections::BTreeMap<String, Str
 
 /// The body of a reply that picks one of a question's offered answers: the answer first, so
 /// whoever asked reads it with no new parsing, then the note written with it, if any (MIP-9,
-/// section 6). Composed in one place, so no way of replying words it differently.
+/// section 6; Fencil: question-offered-answers-and-fill-reply). Composed in one place, so no way of
+/// replying words it differently.
 pub fn answer_body(answer: &str, note: &str) -> String {
     let note = note.trim();
     if note.is_empty() {

@@ -1,6 +1,7 @@
 //! Where an install's daemon listens.
 //!
-//! One daemon runs per machine per install (MIP-3, section 1). An install is a build that ships
+//! One daemon runs per machine per install (MIP-3, section 1; Fencil:
+//! daemon-protocol-and-versioning). An install is a build that ships
 //! as one unit: a release, or one checkout's development build. Each gets its own socket, so a
 //! development build never adopts the release daemon, two working trees never adopt each other's,
 //! and a release adopts the release daemon already running after an upgrade - which is what keeps

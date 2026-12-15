@@ -3,7 +3,8 @@
 //!
 //! The tab is `columns(A@local, rows(X@devenv, B@local))`: the devenv's one pane sits between two
 //! of the laptop's, so neither machine's part is a block the other's could be put back beside.
-//! Each daemon keeps the whole tree as its copy of the tab (MIP-8). The devenv's daemon is told
+//! Each daemon keeps the whole tree as its copy of the tab (MIP-8, Fencil:
+//! spanning-tab-replicated-tree-with-foreign-leaves). The devenv's daemon is told
 //! to stop, and the window starts it again over ssh, as it does for any daemon it manages that
 //! has gone. The restarted daemon reads its copy back from its own state, so X returns to its
 //! place, and neither copy is written without the other machine's panes on the way.

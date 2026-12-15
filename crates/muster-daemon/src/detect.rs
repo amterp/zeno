@@ -1,4 +1,5 @@
-//! Agent detection in each pane (MIP-3 section 8): muster-detect, driven by the pane's reader.
+//! Agent detection in each pane (MIP-3 section 8, Fencil: daemon-agent-detection-and-reports):
+//! muster-detect, driven by the pane's reader.
 //!
 //! The reader owns its pane's [`Detection`] and ticks it on the poll's timeout, so detection
 //! needs no thread of its own. A tick reads the pane's terminal under the pane's lock a piece at

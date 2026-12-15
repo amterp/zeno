@@ -1,4 +1,6 @@
-//! The API for other programs (MIP-10): its handshake, a subscription's snapshot and numbering,
+//! The API for other programs (MIP-10, Fencil: public-api-own-schema-and-version,
+//! public-api-subscription-events-and-budgets): its handshake, a subscription's snapshot and
+//! numbering,
 //! and how a connection ends.
 
 use std::time::Duration;

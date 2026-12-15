@@ -2,7 +2,7 @@
 //!
 //! The encoders are libghostty-vt's; what these pin is that the modes a program set reach
 //! them, which is the whole reason the daemon encodes input rather than the app guessing
-//! at a profile (MIP-3 section 6).
+//! at a profile (MIP-3 section 6, Fencil: daemon-sole-pty-writer).
 
 use muster_core::input::{Key, KeyAction, KeyEvent, Modifiers, OptionAsAlt};
 use muster_vt::{

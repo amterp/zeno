@@ -1,4 +1,5 @@
-//! Agents' messages to each other (MIP-4): who takes part, which groups they are in, each group's
+//! Agents' messages to each other (MIP-4, Fencil: muster-msg-in-daemon-crate): who takes part,
+//! which groups they are in, each group's
 //! log, what each participant has read, and whom a new message should wake.
 //!
 //! Everything here is a function of that state and what a caller asks. How to reach a
@@ -42,6 +43,6 @@ pub use store::{GroupRecord, Log, Memory, Operated, Saved, Sent, Store};
 pub const LARGEST_BODY: usize = 1024 * 1024;
 
 /// How many answers a question may offer, and how long each may be in bytes: each is drawn as a
-/// button under the message (MIP-9, section 6).
+/// button under the message (MIP-9, section 6; Fencil: question-offered-answers-and-fill-reply).
 pub const MOST_ANSWERS: usize = 6;
 pub const LONGEST_ANSWER: usize = 120;

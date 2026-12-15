@@ -1,5 +1,6 @@
 //! The operation ids a daemon remembers, so that a program that asks again for something it may
-//! already have got never gets it twice (MIP-10, section 5).
+//! already have got never gets it twice (MIP-10, section 5; Fencil:
+//! public-api-outcomes-idempotency-and-ack).
 //!
 //! A program names an operation with an id of its choosing, scoped by the client name its Hello
 //! gave. The daemon that carries the operation out keeps a record of it for [`RETENTION_MS`]

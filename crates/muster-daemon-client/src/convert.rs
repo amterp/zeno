@@ -227,7 +227,8 @@ fn plugin_actions(actions: Vec<proto::PluginActionSpec>) -> Vec<PluginAction> {
         .collect()
 }
 
-/// What the daemon says waits for the human in one group (MIP-4, section 10).
+/// What the daemon says waits for the human in one group (MIP-4, section 10; Fencil:
+/// messaging-human-participant-and-home).
 fn human(notice: proto::msg_answer::Notice) -> HumanNotice {
     HumanNotice {
         first: notice.first,
@@ -406,7 +407,8 @@ fn canvas_metadata(record: proto::Canvas) -> muster_core::canvas::CanvasMetadata
 
 /// A tab, or none when its tree does not read, which a daemon of this protocol never sends.
 ///
-/// `root` and `zoomed` are this daemon's panes only: a pane on another machine (MIP-8) is left
+/// `root` and `zoomed` are this daemon's panes only: a pane on another machine (MIP-8, Fencil:
+/// spanning-tab-replicated-tree-with-foreign-leaves) is left
 /// out, its split giving way to its sibling, so every region still draws the panes its daemon
 /// holds. `copy` and `copy_zoomed` keep the whole tree, for the merge.
 pub fn tab(record: proto::Tab) -> Option<Tab> {

@@ -1,6 +1,7 @@
 //! A message for the human, through a real daemon to the window: it raises exactly one
 //! notification, going to what asked shows the group's conversation, and chatter between agents
-//! raises nothing (MIP-4, section 10; mip/0009-group-conversation.md, section 1).
+//! raises nothing (MIP-4, section 10; mip/0009-group-conversation.md, section 1; Fencil:
+//! messaging-human-participant-and-home, conversation-replaces-transcript-pane).
 
 use crate::group_messages::{group_of_three, msg, named, post, posted, the_human};
 use muster::proto::{

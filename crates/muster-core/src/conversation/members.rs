@@ -1,4 +1,5 @@
-//! The conversation's members column and its header (MIP-9, section 1).
+//! The conversation's members column and its header (MIP-9, section 1; Fencil:
+//! core-builds-conversation-models-and-markdown).
 //!
 //! Who is in the group, whether messages wait on each member unread and why, come from the
 //! group's daemon (`Who`), which alone can say why a member has not read: whether its pane is at

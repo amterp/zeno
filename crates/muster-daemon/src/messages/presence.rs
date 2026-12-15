@@ -1,5 +1,6 @@
 //! Who is there, for the message service: an agent in a pane as this daemon's detection reads
-//! the pane, and anyone else by whether their wake socket still answers (MIP-4, section 7).
+//! the pane, and anyone else by whether their wake socket still answers (MIP-4, section 7; Fencil:
+//! adapter-inbox).
 //!
 //! The panes are read once per request, with the session held and then let go, before the
 //! message service's own lock is taken: the two locks are never held together.
@@ -71,7 +72,8 @@ impl Seen {
 
 /// How long after a pane is made, or its agent's resume typed by a restart, an agent is still
 /// expected in it: `muster pane new --run claude` and then a post to it come before detection
-/// has found the agent (MIP-4, section 14). A pane that has had no agent for longer has none
+/// has found the agent (MIP-4, section 14; Fencil: messaging-participant-identity-and-panes). A
+/// pane that has had no agent for longer has none
 /// coming.
 pub(crate) const AGENT_TO_COME: Duration = Duration::from_secs(30);
 
@@ -100,7 +102,8 @@ pub(crate) struct Panes {
     restoring: bool,
     /// The pane each pane a zoom hides is behind, by the hidden pane.
     zoomed: HashMap<String, (String, u32)>,
-    /// The pane each helper was made by, by the helper (MIP-7), while that has not closed: the
+    /// The pane each helper was made by, by the helper (MIP-7, Fencil:
+    /// helper-relation-explicit-on-pane), while that has not closed: the
     /// parent may be on another machine.
     parents: HashMap<String, String>,
     /// The helpers whose parent has closed and that nobody has taken over, which close once idle.

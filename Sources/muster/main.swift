@@ -66,7 +66,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     // nothing until it asks for a tab of its own.
     //
     // A plain launch comes back to every window that was open when Muster last ended - a quit, a
-    // crash, a reboot - each onto its own arrangement (mip/0006-one-process.md, section 4). The
+    // crash, a reboot - each onto its own arrangement (mip/0006-one-process.md, section 4; Fencil:
+    // quitting-is-not-closing). The
     // first becomes the window `Startup` describes, and the rest open beside it once it has. With
     // none to come back to, which is a first launch or the first after upgrading from a Muster
     // that closed every window on the way out, the launch takes one arrangement as it always did.
@@ -300,7 +301,7 @@ if ProcessInfo.processInfo.environment["MUSTER_HOME"] == nil,
 
 // Before the app runs, so a launch that is not the app never shows a Dock icon: one process is
 // the app of its install, and a second launch hands what it was asked to do to that one and exits
-// (mip/0006-one-process.md, section 5).
+// (mip/0006-one-process.md, section 5; Fencil: one-process-for-all-windows).
 var retiredAtLaunch = Retiring.Outcome()
 if let asking = handOver(arguments: launched) {
   switch Core.claimApp(

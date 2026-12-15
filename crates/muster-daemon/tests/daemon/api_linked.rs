@@ -1,4 +1,5 @@
-//! Other machines' panes through one daemon's API (MIP-10, section 6): a program connected to
+//! Other machines' panes through one daemon's API (MIP-10, section 6; Fencil:
+//! public-api-local-socket-and-cluster-relay): a program connected to
 //! the near daemon sees the far daemon's panes once the two are linked, drives them through the
 //! near one, and is told when the link is down that its requests were not sent, or, when the link
 //! went down after sending one, that whether it happened is unknown. Both daemons run here, linked

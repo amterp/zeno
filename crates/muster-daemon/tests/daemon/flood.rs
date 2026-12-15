@@ -1,4 +1,5 @@
-//! A pane flooding output cannot delay another pane's echo (MIP-3 sections 4 and 13).
+//! A pane flooding output cannot delay another pane's echo (MIP-3 sections 4 and 13, Fencil:
+//! daemon-stream-flow-control).
 //!
 //! What the gate asserts is the structure that makes that true: the flooding pane's bridge is
 //! behind and skipped, and another pane's keystroke still comes back as an echo, through a

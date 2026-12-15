@@ -1,4 +1,5 @@
-//! A pane's name typed into its agent's session (MIP-5, section 10): the line the agent's
+//! A pane's name typed into its agent's session (MIP-5, section 10; Fencil:
+//! harness-session-prompt-commands): the line the agent's
 //! manifest gives in `[session] rename`, typed as [`super::typist`] types any line.
 //!
 //! A rename is taken once the prompt is empty again, or once the harness reports the name, which

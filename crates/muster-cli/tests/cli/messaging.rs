@@ -362,7 +362,8 @@ fn place(from: &Path, to: &Path) {
     std::fs::copy(from, to).unwrap();
 }
 
-/// MIP-4 section 1: with no daemon running, a msg verb starts this install's, on the socket a
+/// MIP-4 section 1 (Fencil: muster-msg-in-daemon-crate): with no daemon running, a msg verb starts
+/// this install's, on the socket a
 /// window would look for it on and written down where a window writes its own, then asks it.
 #[test]
 fn a_msg_verb_with_no_daemon_running_starts_one() {
@@ -1104,7 +1105,8 @@ fn an_agents_post_as_its_pane_restarts_is_not_the_persons() {
     Command::new("kill").args(["-KILL", agent.trim()]).status().unwrap();
 }
 
-/// The preset a directed council is convened with (MIP-4, section 8).
+/// The preset a directed council is convened with (MIP-4, section 8; Fencil:
+/// messaging-group-policy-as-data).
 const DIRECTED: &str = include_str!("../../../../extras/skill/council/directed.toml");
 
 /// A council convened with a policy holds its members to it: a member may not leave on its own

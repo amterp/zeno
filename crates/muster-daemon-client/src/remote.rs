@@ -3,7 +3,8 @@
 //! The same rule as on this machine: whatever answers is adopted, and a daemon is started only
 //! when nothing does. It is started from where this version's daemon is installed over there,
 //! `~/.muster/daemon/<version>/`, with its data directory beside it, and listens on the install's
-//! socket (MIP-3, sections 1 and 12). What is installed there is checked first, and replaced
+//! socket (MIP-3, sections 1 and 12; Fencil: daemon-protocol-and-versioning,
+//! bundled-static-linux-daemons). What is installed there is checked first, and replaced
 //! with what this app carries (`crate::install`) when it is missing or is not the same build.
 
 use std::collections::BTreeMap;

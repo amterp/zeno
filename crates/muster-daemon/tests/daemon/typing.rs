@@ -1,5 +1,5 @@
 //! The input connection: what a pane's program receives for keys, clicks, wheel turns, pastes,
-//! `pane send` text and focus (MIP-3 section 6).
+//! `pane send` text and focus (MIP-3 section 6, Fencil: daemon-sole-pty-writer).
 //!
 //! Each pane here runs a program that puts its terminal in raw mode, sets whatever modes the
 //! test is about, and copies everything it receives to a file. Expected bytes come from

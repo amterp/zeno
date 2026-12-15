@@ -105,7 +105,8 @@ pub fn entries_text(entries: &msg_answer::Entries, say_when_empty: bool, shown: 
                         AuthorKind::Canvas => format!("{author} (canvas)"),
                         AuthorKind::Unspecified => author,
                     };
-                    // The program that posted it for its author, as MIP-10 decided it is shown, the
+                    // The program that posted it for its author, as MIP-10 decided (Fencil:
+                    // public-api-client-via-attribution) it is shown, the
                     // plugin that had Muster post it, or the agent's pane that posted as the human.
                     let via = message
                         .via

@@ -1,5 +1,6 @@
 //! A program connected to the laptop's daemon sees and drives the devenv's panes (MIP-10,
-//! section 6), over the link a window holds between the two daemons.
+//! section 6; Fencil: public-api-local-socket-and-cluster-relay), over the link a window holds
+//! between the two daemons.
 //!
 //! The program is this test speaking the API to the laptop's daemon alone. It sees the devenv's
 //! daemon and its panes, named by that daemon's identity, makes a shell there, types into it and

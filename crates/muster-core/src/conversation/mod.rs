@@ -1,4 +1,5 @@
-//! A group's conversation, as a window shows it in place of its panes (MIP-9, sections 1-4).
+//! A group's conversation, as a window shows it in place of its panes (MIP-9, sections 1-4; Fencil:
+//! core-builds-conversation-models-and-markdown).
 //!
 //! The core keeps one copy of each open group's log, shared by every window showing it, and
 //! builds from it what each window draws: the thread's rows, the members column, the header, and
@@ -148,7 +149,8 @@ pub struct Policy {
     pub delivery: Delivery,
 }
 
-/// When a post reaches an agent: at once, at work too, or once it is idle (MIP-4, section 8).
+/// When a post reaches an agent: at once, at work too, or once it is idle (MIP-4, section 8;
+/// Fencil: message-delivery-names).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Delivery {
     #[default]

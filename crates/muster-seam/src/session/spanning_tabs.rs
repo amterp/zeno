@@ -297,7 +297,8 @@ impl Session {
     }
 
     /// Whether `machine` speaks a protocol that keeps a tab's whole tree, other machines' panes
-    /// included (MIP-8), so a window may write one to it.
+    /// included (MIP-8, Fencil: spanning-tab-replicated-tree-with-foreign-leaves), so a window may
+    /// write one to it.
     fn holds_spanning_trees(&self, machine: &DaemonId) -> bool {
         !self.before_spanning.contains(machine)
             && self
@@ -347,7 +348,8 @@ impl Session {
     /// Why a pane `carrier` runs cannot be put into `tab` as a place in its one tree, or `None`
     /// when it can: the carrier has to answer and keep such a tree, and so does every part of the
     /// tab that answers. A part whose machine is unreachable does not stand in the way, since only
-    /// the parts that answer are written (MIP-8, section 6).
+    /// the parts that answer are written (MIP-8, section 6; Fencil:
+    /// spanning-tab-merge-and-window-writes).
     pub(super) fn tree_cannot_place(
         &self,
         window: WindowId,
@@ -653,7 +655,8 @@ pub(super) fn catch_up_tab_color(tab: &TabId) {
 }
 
 /// Owes each tab spanning machines a write to every part of it whose copy the merge of all of
-/// them has moved past, for the tabs `daemon` holds a part of (MIP-8, `muster_core::spanning`).
+/// them has moved past, for the tabs `daemon` holds a part of (MIP-8, `muster_core::spanning`;
+/// Fencil: spanning-tab-merge-and-window-writes).
 ///
 /// Owed rather than sent: each machine's own worker sends it (`tree_writes`), so this returns at
 /// once and the change that ran it is published without waiting on a machine slow to answer.
@@ -746,7 +749,8 @@ fn tree_catch_ups(
 
 /// Takes `pane` out of the tab of this window's that keeps a place for it, without closing it: a
 /// pane on a machine that is not answering, which only that machine could close (MIP-8,
-/// section 7). Every part that answers is written without it, and its machine keeps the pane.
+/// section 7; Fencil: spanning-tab-departed-machine). Every part that answers is written without
+/// it, and its machine keeps the pane.
 pub(crate) fn remove_from_tab(window: WindowId, pane: &PaneId) -> Result<(), String> {
     let tab = {
         let session = poison::lock(&SESSION, "session");
@@ -790,7 +794,8 @@ pub(crate) fn remove_from_tab(window: WindowId, pane: &PaneId) -> Result<(), Str
 ///
 /// Here, on the one path every request takes, so a chord, a menu and the CLI all reach it: a part
 /// holding another machine's panes refuses a resize, zoom or swap asked of it alone (MIP-8,
-/// section 3). A divider is named in the tree a window draws, so it is found before it gets here
+/// section 3; Fencil: spanning-tab-merge-and-window-writes). A divider is named in the tree a
+/// window draws, so it is found before it gets here
 /// (`set_split_ratio`).
 pub(super) fn rearranged_as_tree(
     window: WindowId,
@@ -1240,7 +1245,8 @@ pub(crate) fn reopen_pane(
 
 /// Puts a pane `daemon` runs into `tab` at `spot`, worked out on the tab's whole tree: the pane's
 /// own machine places it, made or moved in, with the tree as it leaves the tab, and then every
-/// other part that can take it is written the same tree (MIP-8, section 6). Nothing is written
+/// other part that can take it is written the same tree (MIP-8, section 6; Fencil:
+/// spanning-tab-merge-and-window-writes). Nothing is written
 /// to the others when the pane's machine refuses, so no copy names a pane that was never placed.
 ///
 /// Used for a place below another machine's pane and for splits that carry a new zoom set.

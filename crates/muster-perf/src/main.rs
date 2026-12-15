@@ -413,7 +413,8 @@ fn measure_everything() -> Vec<Cost> {
 /// What an agent's pane prints while it works.
 ///
 /// Every such byte is parsed twice, by the daemon's terminal for the pane and by the surface
-/// drawing it (MIP-3, section 4), and this is the cost of one of those.
+/// drawing it (MIP-3, section 4; Fencil: daemon-raw-byte-passthrough), and this is the cost of one
+/// of those.
 ///
 /// Built here rather than recorded, because the recordings in the corpus are herdr's repaints
 /// of a screen, which is not what muster-daemon relays: it sends a program's own bytes. So

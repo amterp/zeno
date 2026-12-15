@@ -1,4 +1,6 @@
-//! The banners Muster draws for messages to the human (MIP-9, section 5).
+//! The banners Muster draws for messages to the human (MIP-9, section 5; Fencil:
+//! muster-own-message-ui, core-builds-conversation-models-and-markdown; reply reading superseded
+//! by banner-reply-reads).
 //!
 //! A message that wakes the human raises a banner showing it, with a reply field addressed to
 //! its author. One banner stands per group, replaced by the group's next message; it stays until
@@ -39,7 +41,8 @@ pub struct Message {
     pub body: Vec<Block>,
     /// Whether the body went on past them.
     pub more: bool,
-    /// The answers it offers, which make it a question (MIP-9, section 6).
+    /// The answers it offers, which make it a question (MIP-9, section 6; Fencil:
+    /// question-offered-answers-and-fill-reply).
     pub answers: Vec<String>,
     /// Which of them its author recommends, by its place from 0.
     pub recommended: Option<usize>,

@@ -644,7 +644,7 @@ public final class RecentlyClosedMenu: NSObject, NSMenuDelegate {
 }
 
 /// Reopen, which lists each closed window by name as it is when the menu opens
-/// (mip/0006-one-process.md, section 4).
+/// (mip/0006-one-process.md, section 4; Fencil: quitting-is-not-closing).
 ///
 /// Reopen Closed Window brings back the one closed last; this reaches any of them, as `muster
 /// window reopen NAME` does. A closed window keeps its tabs and its agents keep running, so each

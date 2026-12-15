@@ -1,6 +1,7 @@
 //! The input connection: keystrokes, clicks, pastes and sends for every pane on one daemon.
 //!
-//! Never answered, and never allowed to hold up its caller (MIP-3, section 9). Events queue for
+//! Never answered, and never allowed to hold up its caller (MIP-3, section 9; Fencil:
+//! daemon-protocol-and-versioning). Events queue for
 //! a writer thread, and when the queue is full an event is dropped rather than waited for: the
 //! daemon drains this connection into each pane's own queue, so a full one here means the daemon
 //! itself is stalled, and a window that froze with it would be worse than lost keystrokes.

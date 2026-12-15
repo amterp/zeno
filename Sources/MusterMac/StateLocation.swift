@@ -30,7 +30,8 @@ public enum Arrangements {
   /// Muster comes back to - and, when another window is open, the one closed last.
   ///
   /// `open` is the arrangements this app's windows have open. Every window of the install is a
-  /// window of this app, so no other process can hold one (mip/0006-one-process.md, section 5).
+  /// window of this app, so no other process can hold one (mip/0006-one-process.md, section 5;
+  /// Fencil: one-process-for-all-windows).
   ///
   /// `nil` is a real answer and not a failure: the window opens fresh and remembers nothing,
   /// which is what every window did before any of this existed.
@@ -184,7 +185,8 @@ public func telemetryPath(state: URL? = InstallState.directory) -> String? {
 
 /// This install's own state directory under the Muster home: `state/<install>/`, where its window
 /// arrangements and its record of which window holds each tab are kept (mip/0006-one-process.md,
-/// section 5).
+/// section 5; Fencil: one-process-for-all-windows; current workspace ownership in
+/// local-daemon-workspace-state).
 ///
 /// Set once, from the claim on the app, before anything asks. The shell cannot name it itself,
 /// because the install is the core's to know.

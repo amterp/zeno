@@ -20,7 +20,8 @@
 //! shell only delivers: what a banner says and how it is posted is an OS question, and is
 //! not here.
 //!
-//! **And messages for the human** (MIP-4, section 10). A message addressed to the person, or
+//! **And messages for the human** (MIP-4, section 10; Fencil:
+//! messaging-human-participant-and-home). A message addressed to the person, or
 //! rung to them by its group, asks for them the way a blocked agent does, but no pane asks it:
 //! its daemon says what waits for the human in a group, and it asks by that group until the
 //! human reads it there, which the daemon then says too.
@@ -60,7 +61,8 @@ pub enum Alert {
 impl Alert {
     /// What an agent in `state` asks for by being in it, whoever is watching: `blocked` and
     /// `stuck`. A window adds what only it can know, such as `done` - a finish nobody has seen -
-    /// and a program's notification; a daemon keeps these two alone (MIP-10, section 4).
+    /// and a program's notification; a daemon keeps these two alone (MIP-10, section 4; Fencil:
+    /// public-api-subscription-events-and-budgets).
     #[must_use]
     pub fn asked_by(state: AgentState) -> Option<Alert> {
         match state {
@@ -414,7 +416,8 @@ impl Attention {
     /// is the human reading it, so it asks nothing and the caller reads it for them.
     ///
     /// Each message that waits announces again, as a program's notification does not, because
-    /// every one of them is an agent that chose to address the person (MIP-4, Decision 1a). A
+    /// every one of them is an agent that chose to address the person (MIP-4, Decision 1a; Fencil:
+    /// messaging-human-participant-and-home). A
     /// word that is not news - the same last message, from a daemon the window reconnected to -
     /// announces nothing, and the group keeps its place in the list, having waited since the
     /// first.

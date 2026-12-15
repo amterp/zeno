@@ -77,7 +77,8 @@ pub(super) enum Target {
         label: proto::Label,
     },
     /// At its leaf of `root`, a tree a window worked out over every machine the tab spans
-    /// (MIP-8). `makes` when this daemon holds no part of `tab` yet, which `label` and `hidden`
+    /// (MIP-8, Fencil: spanning-tab-replicated-tree-with-foreign-leaves). `makes` when this daemon
+    /// holds no part of `tab` yet, which `label` and `hidden`
     /// are for.
     InTree {
         tab: String,
@@ -353,7 +354,8 @@ impl Session {
     }
 
     /// Refuses a tree a window wrote for `tab` that would lose or invent one of this daemon's
-    /// panes, or was worked out from an older tree than this daemon holds (MIP-8, section 4).
+    /// panes, or was worked out from an older tree than this daemon holds (MIP-8, section 4;
+    /// Fencil: spanning-tab-merge-and-window-writes).
     /// `joining` is a pane being placed by the same request, which the tree names as this
     /// daemon's although it is in no tab here yet, or in another one.
     ///
@@ -604,7 +606,8 @@ impl Session {
 
     /// Takes a pane out of its tab's tree, closing the tab if that left none of this daemon's
     /// panes in it: a part holding only other machines' panes has nothing here to run, and their
-    /// own machines keep the tab (MIP-8). Returns the tab's event, for the caller to emit when
+    /// own machines keep the tab (MIP-8, Fencil: spanning-tab-replicated-tree-with-foreign-leaves).
+    /// Returns the tab's event, for the caller to emit when
     /// its own changes are done.
     pub(super) fn lift(&mut self, pane: &str) -> Payload {
         let index = self.tab_of(pane).expect("every pane is in a tab");
@@ -1196,7 +1199,8 @@ impl Session {
 
     /// The refusal for a change to the arrangement of a tab whose tree holds another machine's
     /// panes. A window writes that tab's tree whole (`SetTree`); a change made here would race
-    /// the window's next write and could be lost to it (MIP-8, section 3).
+    /// the window's next write and could be lost to it (MIP-8, section 3; Fencil:
+    /// spanning-tab-merge-and-window-writes).
     fn spans_machines(&self, index: usize) -> Option<Reply> {
         let tab = &self.tabs[index];
         tab.layout.has_foreign().then(|| {

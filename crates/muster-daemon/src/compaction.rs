@@ -1,4 +1,5 @@
-//! An agent's context compacted (MIP-5, section 10): asked for by `muster pane compact`, or by a
+//! An agent's context compacted (MIP-5, section 10; Fencil: harness-session-prompt-commands): asked
+//! for by `muster pane compact`, or by a
 //! plugin, as the shipped `compaction` plugin does once its agent reports a context past
 //! `compact_at` (`plugins/compaction/init.lua`).
 //!

@@ -2192,7 +2192,8 @@ fn lay_out(window: &mut muster_proto::Window, snapshot: &daemon_proto::Snapshot,
         .collect();
 }
 
-/// A daemon's tree with only its own panes in it: a pane on another machine (MIP-8) is one this
+/// A daemon's tree with only its own panes in it: a pane on another machine (MIP-8, Fencil:
+/// spanning-tab-replicated-tree-with-foreign-leaves) is one this
 /// daemon cannot describe, so its split gives way to its sibling, as a window's mirror does.
 fn own_panes(node: &daemon_proto::Node) -> Option<daemon_proto::Node> {
     match node.node.as_ref()? {

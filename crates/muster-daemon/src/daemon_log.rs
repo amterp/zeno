@@ -1,4 +1,5 @@
-//! The daemon's own log (MIP-3 section 1): a file beside its socket that it keeps bounded
+//! The daemon's own log (MIP-3 section 1, Fencil: daemon-own-log-and-follow-stream): a file beside
+//! its socket that it keeps bounded
 //! itself, and the same records handed to any control connection that follows them.
 //!
 //! Never a run's log. A daemon outlives the run that started it, so a run's file would stop

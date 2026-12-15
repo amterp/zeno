@@ -312,7 +312,8 @@ fn a_cursor_past_the_head_of_its_log_is_brought_back_to_it() {
 }
 
 /// Every save is a sync to the disk, under the lock every messaging request takes, and a hook
-/// may run `read --if-unread` after every tool call of every agent (MIP-4, section 12).
+/// may run `read --if-unread` after every tool call of every agent (MIP-4, section 12; Fencil:
+/// messaging-log-persistence-and-privacy).
 #[test]
 fn a_request_that_changes_nothing_saves_nothing() {
     let mut service = Messaging::new(Memory::default());

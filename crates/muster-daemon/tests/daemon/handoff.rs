@@ -1,4 +1,5 @@
-//! Replacing a running daemon (MIP-3 section 10): every pane goes to the new daemon with its
+//! Replacing a running daemon (MIP-3 section 10, Fencil: daemon-live-handoff): every pane goes to
+//! the new daemon with its
 //! process, its screen and its place, and a handoff that fails anywhere leaves the old daemon
 //! serving as it was.
 

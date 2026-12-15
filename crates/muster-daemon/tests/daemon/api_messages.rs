@@ -1,4 +1,5 @@
-//! The API's messages topic and `msg.history` (MIP-10, sections 3 and 4): every group this daemon
+//! The API's messages topic and `msg.history` (MIP-10, sections 3 and 4; Fencil:
+//! public-api-subscription-events-and-budgets): every group this daemon
 //! keeps, its changes and posts as events, and its log in pages, read by a program without moving
 //! anybody's place.
 

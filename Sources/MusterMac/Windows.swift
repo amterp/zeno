@@ -71,7 +71,8 @@ protocol CopyModeWindow: AnyObject {
   func toggleCopyMode(pane: PaneKey)
 }
 
-/// Every window this process has open, by the name the core gave each (mip/0006-one-process.md).
+/// Every window this process has open, by the name the core gave each (mip/0006-one-process.md,
+/// Fencil: one-process-for-all-windows).
 ///
 /// Holds them, rather than only knowing of them: a window is closed by taking it out of here,
 /// which is what lets go of its surfaces and their bridges.

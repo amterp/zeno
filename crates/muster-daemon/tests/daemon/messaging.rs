@@ -1025,7 +1025,8 @@ fn messages_are_kept_for_this_user_only_and_never_written_to_the_daemon_log() {
 
 const DONE: proto::Outcome = proto::Outcome::Done;
 
-/// A caller carrying no agent identity, which is the human (MIP-4, section 3).
+/// A caller carrying no agent identity, which is the human (MIP-4, section 3; Fencil:
+/// human-posts-from-agent-panes).
 fn the_human() -> msg_request::Caller {
     msg_request::Caller::default()
 }
@@ -1208,7 +1209,8 @@ fn a_wait_that_moves_a_member_invalidates_before_it_is_answered() {
 }
 
 /// A window attending the daemon hears of each message that wakes the human, once, and of
-/// nothing said between agents; the human reading clears it (MIP-4, section 10).
+/// nothing said between agents; the human reading clears it (MIP-4, section 10; Fencil:
+/// messaging-human-participant-and-home).
 #[test]
 fn a_window_hears_each_message_for_the_human_once_and_no_chatter() {
     let daemon = daemon();
@@ -1389,7 +1391,8 @@ fn default_policy() -> msg_request::Policy {
 
 /// With no window attending, the human is not woken, and what waits is in the snapshot of the
 /// window that attends next, a daemon that took over from this one included: messages to the
-/// human wait unread and notify at the next launch (MIP-4, section 10).
+/// human wait unread and notify at the next launch (MIP-4, section 10; Fencil:
+/// messaging-human-participant-and-home).
 #[test]
 fn what_waits_for_the_human_reaches_the_next_window_to_attend() {
     let mut daemon = daemon();

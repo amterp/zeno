@@ -1,6 +1,7 @@
 //! Muster's headless core: what a keystroke means, what an agent is doing, what happened.
 //!
-//! The core has no OS types or windowing (MIP-1, `docs/architecture.md`). The shell reports
+//! The core has no OS types or windowing (MIP-1, `docs/architecture.md`; Fencil:
+//! shell-core-language-split). The shell reports
 //! what happened, and the core decides what it means. The core can be tested without a
 //! daemon, window, or running app. Its cases live in `corpus/conformance/`.
 

@@ -1,4 +1,5 @@
-//! One app per install per Muster home (mip/0006-one-process.md, section 5).
+//! One app per install per Muster home (mip/0006-one-process.md, section 5; Fencil:
+//! one-process-for-all-windows).
 //!
 //! Every window of an install is a window of one process, so a second process of the same install
 //! must never start: it would follow the same daemon, fight the first for the same tabs, and write

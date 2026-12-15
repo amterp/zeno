@@ -65,7 +65,7 @@ public enum PaneDrop {
   /// window shares one core, which finds both panes wherever they are, and the pane joins the
   /// tab it was dropped in. From another machine, yes: the pane stays a process on its own
   /// machine, and what the drop changes is where it sits in the tab's tree, which spans machines
-  /// (MIP-8, section 6).
+  /// (MIP-8, section 6; Fencil: spanning-tab-merge-and-window-writes).
   public static func accepts(_ dragged: PaneKey, onto target: PaneKey, fromThisApp: Bool)
     -> Bool
   {

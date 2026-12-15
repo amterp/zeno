@@ -1,4 +1,5 @@
-//! What a daemon restart keeps (MIP-3 section 2): every tab's shape, each pane's name and
+//! What a daemon restart keeps (MIP-3 section 2, Fencil: daemon-state-file-persistence): every
+//! tab's shape, each pane's name and
 //! directory, and the settings an app gave. Never a process, a command, a title, or what an
 //! agent said about itself.
 

@@ -1,4 +1,5 @@
-//! Links to other machines' daemons (MIP-4, section 11), over which groups span machines.
+//! Links to other machines' daemons (MIP-4, section 11; Fencil: messaging-across-machines), over
+//! which groups span machines.
 //!
 //! The app holds each link: it tells this daemon, with a `msg.peer` request it keeps open,
 //! where another machine's daemon is forwarded on this one, and this daemon dials it for as

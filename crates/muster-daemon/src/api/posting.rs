@@ -1,5 +1,6 @@
 //! `msg.post` and `msg.ack`: a program posting and acknowledging as the human (MIP-10, section
-//! 5). A post is the post verb, bound under the program's name to its operation
+//! 5; Fencil: public-api-outcomes-idempotency-and-ack). A post is the post verb, bound under the
+//! program's name to its operation
 //! (`docs/contracts.md`, section 4), and answered when it ends. Both become the request `muster
 //! msg` sends and are handled as one, so a program's post is held to the policy, the guard and the
 //! question it answers as any post is, and reaches a group kept on another machine the same way.

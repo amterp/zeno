@@ -1271,7 +1271,8 @@ extension NSView {
 extension MusterWindow: NSWindowDelegate {
   /// Closes this window, or quits when it is the last one open.
   ///
-  /// The last window closing is a quit (mip/0006-one-process.md, section 4): otherwise it would be
+  /// The last window closing is a quit (mip/0006-one-process.md, section 4; Fencil:
+  /// quitting-is-not-closing): otherwise it would be
   /// marked closed, and the next launch would have nothing to open. Any other window tells the
   /// core it has closed, which keeps its tabs for a reopen, after saying once more where it was -
   /// the frame sender answers on a queue of its own, and a report still on its way when the window

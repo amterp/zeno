@@ -4,7 +4,8 @@
 //! One thread per daemon holds the connections and reconnects them. What the daemon says is
 //! applied on the control connection's own reader thread, in the order it was said, so an
 //! answer handed to a request's waiter always follows the events it produced (MIP-3, section
-//! 9) - a submit returns with its effect already in the mirror.
+//! 9; Fencil: daemon-protocol-and-versioning) - a submit returns with its effect already in the
+//! mirror.
 //!
 //! **A reconnect rebuilds rather than resumes.** A new subscribe answers with the daemon's
 //! whole state, so a gap, a daemon that restarted, or one that another daemon replaced are all
@@ -371,7 +372,7 @@ impl Follower {
 
     /// Reports the person at the desk to this daemon from `source`, now and at every connect and
     /// heartbeat after, for a daemon on the machine the app runs on: the human is homed there
-    /// (MIP-4, section 11).
+    /// (MIP-4, section 11; Fencil: messaging-human-participant-and-home).
     pub fn report_presence_from(&self, source: PresenceSource) {
         *lock(&self.connection.presence) = Some(source);
         self.report_presence_now();
@@ -611,7 +612,7 @@ fn connect(
     }
 
     // The human is homed on the machine the app runs on, so a window attends only the daemon
-    // there (MIP-4, sections 10 and 11).
+    // there (MIP-4, sections 10 and 11; Fencil: messaging-human-participant-and-home).
     let subscribed =
         control.subscribe(!following.remote, following.runs_core_actions).wait(following.patience);
     // Published by the snapshot's delivery, unless the subscribe failed.
@@ -697,7 +698,8 @@ fn delivery(
     let generation = connection.generation.load(Ordering::Relaxed);
     let mut reconnected = reconnecting;
     // The human is homed on the machine the app runs on, so only the daemon here says what
-    // waits for the human (MIP-4, section 10). One over ssh that no link has dialed yet still has
+    // waits for the human (MIP-4, section 10; Fencil: messaging-human-participant-and-home). One
+    // over ssh that no link has dialed yet still has
     // a human of its own, and hearing it would raise a second banner.
     move |delivered, requests| match delivered {
         Delivered::Subscribed(snapshot) => {

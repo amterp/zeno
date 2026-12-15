@@ -1,4 +1,6 @@
-//! A tab whose tree holds panes on other machines (MIP-8): what a window may write, what this
+//! A tab whose tree holds panes on other machines (MIP-8, Fencil:
+//! spanning-tab-replicated-tree-with-foreign-leaves, spanning-tab-merge-and-window-writes): what a
+//! window may write, what this
 //! daemon still changes on its own, and what survives a restart and a handoff.
 
 use crate::persistence::{state_file, stop, until_restored, until_saved};

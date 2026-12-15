@@ -1,4 +1,5 @@
-//! The person at a shell on a machine whose human is homed on another (MIP-4, section 10). A
+//! The person at a shell on a machine whose human is homed on another (MIP-4, section 10; Fencil:
+//! messaging-human-participant-and-home). A
 //! request the service refuses them for acting as the human, for changing a group kept where
 //! the human is homed, or for naming a group this machine does not hold, is carried there over
 //! the link and done as the human, and that machine's answer, in its names, is theirs.

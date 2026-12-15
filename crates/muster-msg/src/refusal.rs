@@ -76,14 +76,15 @@ pub enum Refusal {
         machine: String,
     },
     /// The group is kept on another machine, whose daemon changes its policy and members: this
-    /// one holds a replica (MIP-4, section 11).
+    /// one holds a replica (MIP-4, section 11; Fencil: messaging-across-machines).
     KeptElsewhere {
         group: String,
         machine: String,
     },
     /// The caller is the person at the window, whose messages are kept on `machine`, where the
     /// app runs: this machine's daemon was dialed from there, so it has no human of its own
-    /// (MIP-4, section 10). `calls_us` is what that machine calls this one.
+    /// (MIP-4, section 10; Fencil: messaging-human-participant-and-home). `calls_us` is what that
+    /// machine calls this one.
     HumanElsewhere {
         machine: String,
         calls_us: String,
@@ -125,7 +126,8 @@ pub enum Refusal {
     BodyTooLarge {
         bytes: usize,
     },
-    /// The group's policy does not let the author address this participant (MIP-4, section 8).
+    /// The group's policy does not let the author address this participant (MIP-4, section 8;
+    /// Fencil: messaging-group-policy-as-data).
     NotAllowed {
         addressee: String,
         group: String,

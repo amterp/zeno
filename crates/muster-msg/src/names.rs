@@ -1,7 +1,8 @@
 use crate::Refusal;
 
 /// The person at the window. A caller that carries no agent identity is the human (MIP-4,
-/// section 10); the `@` keeps the name out of reach of any participant's own.
+/// section 10; Fencil: messaging-human-participant-and-home); the `@` keeps the name out of reach
+/// of any participant's own.
 pub const HUMAN: &str = "@human";
 
 /// Muster itself, as the author of what it says in a group about the group: that a message waits
@@ -27,7 +28,7 @@ pub fn check_participant(name: &str) -> Result<(), Refusal> {
 }
 
 /// Who a post may be addressed to: a participant's name, or one on another machine as
-/// `name@machine` (MIP-4, section 11).
+/// `name@machine` (MIP-4, section 11; Fencil: messaging-across-machines).
 pub(crate) fn check_addressee(name: &str) -> Result<(), Refusal> {
     match split_machine(name) {
         Some((base, machine)) if check_participant(base).is_ok() && is_machine(machine) => Ok(()),

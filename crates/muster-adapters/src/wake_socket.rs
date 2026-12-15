@@ -1,5 +1,6 @@
 //! The bounded Unix wake socket: how Muster wakes a session it reaches by a socket rather than a pane
-//! (MIP-4, section 6). A harness declares which environment variable carries a session's socket
+//! (MIP-4, section 6; Fencil: adapter-inbox). A harness declares which environment variable carries
+//! a session's socket
 //! and what one wake is, in its `adapter.toml`; everything else here is the transport's, the same
 //! for every harness. A wake is one line, on a connection opened only once the line is ready,
 //! within a second, and written within a second; a session is there while its socket accepts a

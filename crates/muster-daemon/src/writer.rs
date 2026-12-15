@@ -7,7 +7,8 @@
 //! queries while not reading its input from wedging the daemon.
 //!
 //! Input is encoded here, against the pane's modes as the reader last left them in
-//! [`Encoding`], so encoding never waits for a parse or a replay (MIP-3 section 6). The mouse and
+//! [`Encoding`], so encoding never waits for a parse or a replay (MIP-3 section 6, Fencil:
+//! daemon-sole-pty-writer). The mouse and
 //! wheel decisions are Ghostty's, from `Surface.zig`, made once by the side that writes.
 
 use std::collections::VecDeque;

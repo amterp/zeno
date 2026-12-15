@@ -2,7 +2,8 @@
 //!
 //! A surface attaching to a pane, and a daemon taking a pane over from another, both start
 //! from a terminal that has seen none of the pane's output, and the replay is what they parse
-//! first. MIP-3 section 5 gives the order. This is Muster's composition of it from the
+//! first. MIP-3 section 5 (Fencil: daemon-vt-replay-and-catchup) gives the order. This is Muster's
+//! composition of it from the
 //! formatter's pieces, because the formatter's own all-in-one output replays content in
 //! whatever insert and wrap modes the program left behind, leaves the cursor wherever its
 //! tabstops put it, and reaches only the active screen

@@ -1,7 +1,8 @@
 //! What Muster sends a pane's program, in Muster's own words.
 //!
 //! The core does not encode a keystroke: the daemon does, against the pane's own terminal
-//! modes, and is the only writer to the pane (MIP-3, section 6). So what leaves here is the
+//! modes, and is the only writer to the pane (MIP-3, section 6; Fencil: daemon-sole-pty-writer). So
+//! what leaves here is the
 //! keystroke itself, as libghostty carried it, and an adapter spells it in the daemon's
 //! protocol.
 

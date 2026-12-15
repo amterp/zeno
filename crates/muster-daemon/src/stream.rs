@@ -6,7 +6,7 @@
 //! output is unacknowledged, the reader waits for credit for a grace period, so a burst reaches a
 //! bridge that keeps up whole. A bridge still short of room after the grace falls behind, stops
 //! receiving output, and is caught up with the screen once its acknowledgements free half its
-//! window (MIP-3 section 4).
+//! window (MIP-3 section 4, Fencil: daemon-stream-flow-control).
 
 use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
@@ -44,7 +44,7 @@ const WINDOWS: std::ops::RangeInclusive<u64> = 64 * 1024..=4 * 1024 * 1024;
 /// up its grace partway through and lost the middle. The cost is that a far bridge holds its
 /// program to about a window per round trip, which is why a bridge may ask for a larger window;
 /// and a bridge whose credit takes longer than this to come back stalls its program this long,
-/// then falls behind, once per window (MIP-3 section 4).
+/// then falls behind, once per window (MIP-3 section 4, Fencil: daemon-stream-flow-control).
 pub(crate) const GRACE: Duration = Duration::from_millis(100);
 
 /// The window a bridge asked for, within what the daemon allows.

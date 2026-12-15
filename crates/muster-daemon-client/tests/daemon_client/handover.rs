@@ -1,4 +1,5 @@
-//! An older daemon hands its panes to this build's (MIP-3, section 10).
+//! An older daemon hands its panes to this build's (MIP-3, section 10; Fencil:
+//! daemon-live-handoff).
 //!
 //! Today's daemon is the only one a test can build, so the older one is it saying an older
 //! version (`MUSTER_DAEMON_VERSION_SAID`, read only by a debug build).

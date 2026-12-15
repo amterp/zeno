@@ -495,7 +495,8 @@ pub struct Panes {
     pub clipboard_write: ClipboardWrite,
 
     /// Whether naming a pane names its agent's session too, by typing the harness's rename at
-    /// the agent's prompt (MIP-5, section 10). On unless the file says `false`. A session renamed
+    /// the agent's prompt (MIP-5, section 10; Fencil: pane-and-session-name-sync). On unless the
+    /// file says `false`. A session renamed
     /// in its harness renames the pane either way, since that types nothing.
     pub name_sessions: bool,
 

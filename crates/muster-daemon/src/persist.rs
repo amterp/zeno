@@ -1,4 +1,5 @@
-//! What a daemon restart needs, kept on disk (MIP-3 section 2): the shape of every tab, whether it
+//! What a daemon restart needs, kept on disk (MIP-3 section 2, Fencil:
+//! daemon-state-file-persistence): the shape of every tab, whether it
 //! is hidden and the parent it was made for the helpers of, each pane's name, directory, whether it
 //! is quiet, its parent and whether that has closed, the command that starts its agent's session
 //! again, and the settings an app last gave. Never a title, an agent's state or facts, or whether
@@ -24,7 +25,8 @@
 //!   protocol's enums are stored as their numbers, which a renamed value leaves alone; a split's
 //!   axis is stored as a word, and follows the rule for fields.
 //! - Anything else bumps [`VERSION`], and [`load`] goes on reading every earlier version.
-//!   Version 2 is the first that can hold a pane on another machine in a tab's tree (MIP-8),
+//!   Version 2 is the first that can hold a pane on another machine in a tab's tree (MIP-8, Fencil:
+//!   spanning-tab-replicated-tree-with-foreign-leaves),
 //!   which a version-1 daemon's parser cannot read. A file is written at the oldest version
 //!   that holds it ([`version_for`]), so a daemon downgraded before anybody made a tab spanning
 //!   machines still reads its file; one with such a tab refuses a version-2 file and saves
@@ -1848,7 +1850,7 @@ mod tests {
         // No setting: the first to hold a tab made for a parent's helpers.
         ("state-v1-helpers-tab.json", &[]),
         // No setting: version 2, the first to hold a pane on another machine and a tab's layout
-        // generation (MIP-8).
+        // generation (MIP-8, Fencil: spanning-tab-replicated-tree-with-foreign-leaves).
         ("state-v2-foreign-leaves.json", &[]),
         // Also the first to hold closed panes a reopen can bring back, and a helper's quiet from
         // before its parent closed.

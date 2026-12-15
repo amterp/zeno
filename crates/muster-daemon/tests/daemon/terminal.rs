@@ -1,5 +1,6 @@
 //! Each pane's headless terminal: what `pane read` reads, what answers a program's queries,
-//! and what turns its output's effects into events (MIP-3 section 7).
+//! and what turns its output's effects into events (MIP-3 section 7, Fencil:
+//! daemon-sole-pty-writer).
 
 use crate::support::*;
 use proto::event::Event as Payload;

@@ -1,6 +1,7 @@
 //! What Muster tells each daemon about itself, from the config file.
 //!
-//! A daemon reads no config of Muster's (MIP-3, section 9), so everything it needs arrives over
+//! A daemon reads no config of Muster's (MIP-3, section 9; Fencil: daemon-protocol-and-versioning),
+//! so everything it needs arrives over
 //! the protocol: at connect, and again whenever the config changes. The shell a pane runs and
 //! how much history it keeps are the daemon's to act on; the palette and the cursor are what
 //! the daemon tells programs that ask, so they must be what the window draws.

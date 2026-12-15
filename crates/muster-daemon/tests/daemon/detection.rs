@@ -1,4 +1,5 @@
-//! Agent detection in the daemon (MIP-3 section 8): which agent each pane runs and what state
+//! Agent detection in the daemon (MIP-3 section 8, Fencil: daemon-agent-detection-and-reports):
+//! which agent each pane runs and what state
 //! it is in, published on the pane's record.
 //!
 //! The first test is the herdr probe's `detection` scenario (recorded in

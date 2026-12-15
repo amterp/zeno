@@ -167,7 +167,7 @@ fn in_no_tab<'a>(mut panes: impl Iterator<Item = &'a str>, tabs: &[Tab]) -> Opti
 
 impl Session {
     // -----------------------------------------------------------------------------------------
-    // Handoff (MIP-3 section 10)
+    // Handoff (MIP-3 section 10, Fencil: daemon-live-handoff)
 
     /// Checks the daemon can be replaced now, and names the program to replace it with. The
     /// handoff runs with the session unlocked ([`crate::handoff::hand_over`]), and marks the

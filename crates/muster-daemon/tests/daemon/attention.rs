@@ -1,5 +1,6 @@
 //! What waits on the human, kept by the daemon whether or not a window is open, and the human's
-//! presence as a window reports it (MIP-10, section 4). A control connection stands in for the
+//! presence as a window reports it (MIP-10, section 4; Fencil:
+//! public-api-subscription-events-and-budgets). A control connection stands in for the
 //! app throughout: one subscribing as attending is a window on this machine, and one subscribing
 //! plainly is a client that reads and tells nobody anything.
 
@@ -18,7 +19,8 @@ pub(crate) fn named(name: &str) -> msg_request::Caller {
     msg_request::Caller { as_name: Some(name.to_string()), ..msg_request::Caller::default() }
 }
 
-/// A caller carrying no agent identity, which is the human (MIP-4, section 3).
+/// A caller carrying no agent identity, which is the human (MIP-4, section 3; Fencil:
+/// human-posts-from-agent-panes).
 pub(crate) fn the_human() -> msg_request::Caller {
     msg_request::Caller::default()
 }
@@ -243,7 +245,8 @@ fn what_the_app_showed_reaches_every_subscriber() {
 
 /// A quiet helper asks for nobody while its parent holds an agent to hear from it, asks as an
 /// unheard helper once the parent's agent leaves, and asks plainly once the parent's pane closes,
-/// which makes it no longer quiet (MIP-7, sections 4 and 6).
+/// which makes it no longer quiet (MIP-7, sections 4 and 6; Fencil:
+/// helper-notices-to-parent-and-escalation, helpers-close-with-maker).
 #[test]
 fn a_quiet_helper_asks_for_the_human_only_while_its_parent_cannot_hear_it() {
     let daemon = Daemon::start_detecting();

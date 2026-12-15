@@ -1,5 +1,6 @@
 //! The banners for messages to the human, as the app keeps them (mip/0009-group-conversation.md,
-//! section 5): the core's model, fed by the daemons' notices, filled by fetching each message from
+//! section 5; Fencil: muster-own-message-ui): the core's model, fed by the daemons' notices, filled
+//! by fetching each message from
 //! its group's log as the human, and told what the human did - a reply posted as the human, a
 //! dismissal, a reply being written.
 //!

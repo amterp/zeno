@@ -83,7 +83,8 @@ pub enum MoveDestination {
     /// Into a Muster tab that exists, wherever in it this pane's machine lands.
     ///
     /// **The one destination that can cross machines**, and the whole of what makes a tab hold a
-    /// laptop pane beside a devenv pane (MIP-2, stage four). The pane does not move machines -
+    /// laptop pane beside a devenv pane (MIP-2, stage four; Fencil: muster-units-window-tab-pane).
+    /// The pane does not move machines -
     /// it is a process and stays where it is - what moves is which Muster tab it belongs to, and
     /// a tab is a grouping Muster made rather than anything a daemon holds.
     ///
@@ -99,12 +100,13 @@ pub enum MoveDestination {
 
     /// Into a tab at the place a tree the window worked out over every machine the tab spans
     /// gives it: beside a pane on another machine, or as a column at the right of the whole tab
-    /// (MIP-8, section 6).
+    /// (MIP-8, section 6; Fencil: spanning-tab-merge-and-window-writes).
     InTree(InTree),
 }
 
 /// A tab's whole tree as a pane being placed leaves it, written to the machine running that pane
-/// (MIP-8, section 4). The tree names the pane as that machine's, so a pane being made is named
+/// (MIP-8, section 4; Fencil: spanning-tab-merge-and-window-writes). The tree names the pane as
+/// that machine's, so a pane being made is named
 /// before it is asked for.
 #[derive(Debug, Clone, PartialEq)]
 pub struct InTree {
@@ -134,7 +136,8 @@ pub enum Branch {
     Second,
 }
 
-/// The pane a new pane is made as a helper of (MIP-7), and what that pane is called: the hidden
+/// The pane a new pane is made as a helper of (MIP-7, Fencil: helper-relation-explicit-on-pane),
+/// and what that pane is called: the hidden
 /// tab a parent's helpers share is named for it, and a parent on another machine is named by nothing
 /// that machine's daemon holds.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -415,7 +418,8 @@ pub enum BackendIntent {
 
     /// Writes a tab's whole tree on one machine holding part of it, other machines' panes
     /// included: how a window catches a machine's copy up with the tab it merged from every
-    /// copy (MIP-8, `crate::spanning`). The daemon refuses one worked out from an older copy
+    /// copy (MIP-8, `crate::spanning`; Fencil: spanning-tab-merge-and-window-writes). The daemon
+    /// refuses one worked out from an older copy
     /// than it holds, or one that would lose or invent a pane of its own.
     SetTabTree {
         tab: TabId,
@@ -452,7 +456,8 @@ pub enum BackendIntent {
     },
 
     /// Hides a tab from every window, or brings it back, its panes arranged as they were: how a
-    /// parent's helpers come forward together and go back (MIP-7, section 5).
+    /// parent's helpers come forward together and go back (MIP-7, section 5; Fencil:
+    /// helpers-shared-hidden-tab).
     SetTabHidden {
         tab: TabId,
         hidden: bool,
@@ -462,7 +467,8 @@ pub enum BackendIntent {
     },
 
     /// Tells a daemon that a parent its helpers there name has closed on another machine, which
-    /// only a window sees: they stop being quiet, and the person is told (MIP-7, section 6).
+    /// only a window sees: they stop being quiet, and the person is told (MIP-7, section 6; Fencil:
+    /// helpers-close-with-maker).
     ParentClosed {
         parent: PaneId,
         /// What the parent was called as it closed, for the person's notice.
@@ -470,7 +476,8 @@ pub enum BackendIntent {
         closing: Option<crate::mirror::backend::Closing>,
     },
 
-    /// Makes a helper the helper of another pane, as `muster pane adopt` asks (MIP-7).
+    /// Makes a helper the helper of another pane, as `muster pane adopt` asks (MIP-7, Fencil:
+    /// helper-parent-changes).
     ///
     /// The daemon holding the helper's to do, because it holds the helper's record and its tab,
     /// which it moves among the new parent's helpers when the helper was in its old parent's.

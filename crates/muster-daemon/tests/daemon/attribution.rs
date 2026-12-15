@@ -1,4 +1,5 @@
-//! A report taken only from the pane's own agent (MIP-3, section 8). The fake agent, under
+//! A report taken only from the pane's own agent (MIP-3, section 8; Fencil:
+//! daemon-agent-detection-and-reports). The fake agent, under
 //! `claude`'s manifest, runs a report as a hook would, a child in its own process group, or
 //! through a copy of itself started in a group of its own, as an agent's Bash tool starts a
 //! nested `claude -p`. What each report said is told by the pane's facts, and whether the daemon

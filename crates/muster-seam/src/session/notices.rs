@@ -540,7 +540,8 @@ fn restarted(daemon: &DaemonId, restart: &Restart) {
 
 /// Tells every other daemon holding helpers of `parent`, which `daemon` just closed, that it has
 /// closed: a helper's daemon cannot see a parent on another machine close, and a window attached
-/// to both can (MIP-7, section 6). `daemon` freed its own helpers as the parent closed.
+/// to both can (MIP-7, section 6; Fencil: helpers-close-with-maker). `daemon` freed its own helpers
+/// as the parent closed.
 ///
 /// Not while `daemon` may bring the parent back: it closes every pane as it stops, and holds none
 /// as it starts again. [`tell_closed_parents`] says so later of one that does not come back.

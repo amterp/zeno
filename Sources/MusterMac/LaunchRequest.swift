@@ -95,7 +95,7 @@ private func valueOf(_ flag: String, in arguments: [String]) -> String? {
 }
 
 /// Whether this launch reopens every window that was open when Muster last ended, rather than
-/// opening one (mip/0006-one-process.md, section 4).
+/// opening one (mip/0006-one-process.md, section 4; Fencil: quitting-is-not-closing).
 ///
 /// A plain launch does: from the Dock, from Spotlight, or by opening the bundle. One that was told
 /// what to be does not - a window somebody asked for, a closed window by name, a pane to start
@@ -107,7 +107,8 @@ public func launchReopensEveryWindow(arguments: [String], environment: [String: 
 }
 
 /// What this launch asks of the app when another process of its install already is the app, or
-/// nil for a launch that claims no app at all (mip/0006-one-process.md, section 5).
+/// nil for a launch that claims no app at all (mip/0006-one-process.md, section 5; Fencil:
+/// one-process-for-all-windows).
 ///
 /// A launch asking for nothing in particular - the Dock, Finder, a second `open` - means any
 /// window will do, which brings the one in front forward. `--renderer-check` runs no daemon and is

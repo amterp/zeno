@@ -5,7 +5,8 @@
 //! the clock.
 //!
 //! Every window of an install is a window of this one process, and no second process of the
-//! install can run beside it (mip/0006-one-process.md, section 5). So the record is this
+//! install can run beside it (mip/0006-one-process.md, section 5; Fencil:
+//! one-process-for-all-windows). So the record is this
 //! process's alone: read once at startup, written whole whenever it changes, and kept for the
 //! next launch to read. Nothing else writes it while this process runs, so nothing is locked and
 //! nothing is read back.

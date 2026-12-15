@@ -1,4 +1,5 @@
-//! An agent's context compacted at its prompt (MIP-5, section 10): the line the agent's manifest
+//! An agent's context compacted at its prompt (MIP-5, section 10; Fencil:
+//! harness-session-prompt-commands): the line the agent's manifest
 //! gives in `[session] compact`, typed as [`super::typist`] types any line. A compaction asked
 //! for mid-turn waits for the turn to end, which is also when a harness could act on it.
 //!

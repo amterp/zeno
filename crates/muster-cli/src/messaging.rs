@@ -1,4 +1,5 @@
-//! `muster msg`: agents posting to each other through the daemon on this machine (MIP-4).
+//! `muster msg`: agents posting to each other through the daemon on this machine (MIP-4, Fencil:
+//! muster-msg-cli-namespace).
 //!
 //! These verbs talk to muster-daemon directly rather than to a window, because messaging has to
 //! work with no window open - a Claude session in a plain terminal takes part the same way as
@@ -582,7 +583,8 @@ fn question(
 
 /// Makes `post` the reply picking `pick` from `question`: the pick as a field, and its words at
 /// the top of the body, above whatever note was written, for an agent to read with no new
-/// parsing (MIP-9, section 6). A pick of no answer makes the message itself the answer, under the
+/// parsing (MIP-9, section 6; Fencil: question-offered-answers-and-fill-reply). A pick of no answer
+/// makes the message itself the answer, under the
 /// same `Answer:`. Addressed to whoever asked, unless --to says otherwise.
 fn answering(
     post: &mut msg_request::Post,
@@ -703,7 +705,7 @@ fn read_body(from: &TextSource, input: &mut impl Read) -> Result<String, Trouble
 }
 
 /// A policy file as a person writes it: any field left out keeps the default's value, which
-/// lets anyone do anything (MIP-4, section 8).
+/// lets anyone do anything (MIP-4, section 8; Fencil: messaging-group-policy-as-data).
 #[derive(Debug, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 struct PolicyFile {
@@ -1811,7 +1813,7 @@ mod tests {
     }
 
     /// A post a program made for its author shows the program beside the author, as MIP-10
-    /// decided (question D), and `--json` says it.
+    /// decided (question D; Fencil: public-api-client-via-attribution), and `--json` says it.
     #[test]
     fn a_programs_post_shows_the_program_beside_its_author() {
         let message = msg_answer::Message {

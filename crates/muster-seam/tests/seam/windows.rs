@@ -1,4 +1,4 @@
-//! Several windows in one process (MIP-6).
+//! Several windows in one process (MIP-6, Fencil: one-process-for-all-windows).
 //!
 //! What a window is to the core: a name the events it is sent carry, a target a request can name,
 //! and a share of the tabs. Every test here holds two real windows in one session against a real

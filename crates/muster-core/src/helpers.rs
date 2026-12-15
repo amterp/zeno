@@ -1,8 +1,11 @@
-//! Which helpers a list of panes shows under their parent (MIP-7, section 3), decided once for
+//! Which helpers a list of panes shows under their parent (MIP-7, section 3; Fencil:
+//! shown-helper-stays-nested, helper-pills), decided once for
 //! the agent list and for `muster window`, so that the two never disagree about where a helper
 //! is. And whether a quiet helper asks for the person after all, decided once for a window and
-//! for the daemon keeping what waits on the human (MIP-10, section 4). And which parents have
-//! closed, for a window to tell the machines that cannot see it (MIP-7, section 6).
+//! for the daemon keeping what waits on the human (MIP-10, section 4; Fencil:
+//! public-api-subscription-events-and-budgets). And which parents have
+//! closed, for a window to tell the machines that cannot see it (MIP-7, section 6; Fencil:
+//! helpers-close-with-maker).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -29,7 +32,7 @@ pub enum ParentHearing {
 
 /// Whether a pane asks for nobody: it is quiet, and it is not a helper whose parent cannot hear
 /// it. Such a helper asks for the person as if it were not quiet, since nobody else can act
-/// (MIP-7, section 4).
+/// (MIP-7, section 4; Fencil: helper-notices-to-parent-and-escalation).
 #[must_use]
 pub fn quiet_in_effect(quiet: bool, parent: ParentHearing) -> bool {
     quiet && parent != ParentHearing::CannotHear

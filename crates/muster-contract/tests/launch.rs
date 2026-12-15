@@ -799,7 +799,8 @@ fn a_pane_can_drive_the_window_it_is_drawn_in() {
 fn a_message_for_the_human_raises_musters_own_banner() {
     // A message that wakes the human reaches the real app's banner: the daemon's notice, the
     // core fetching the message from the group's log as the human, and the shell being told
-    // (mip/0009-group-conversation.md, section 5). The seam's suite proves each step against a
+    // (mip/0009-group-conversation.md, section 5; Fencil: muster-own-message-ui). The seam's suite
+    // proves each step against a
     // daemon with no app; this proves they meet in the app a person runs.
     let scratch = Scratch::new("banner");
     scratch.write_config(SHELL_CONFIG);
@@ -1011,7 +1012,8 @@ fn a_refused_config_opens_the_roster_it_would_have_had_nowhere_to_appear_in() {
 #[ignore = "needs a logged-in GUI session: ./dev --contract"]
 fn a_second_window_opens_in_the_same_app() {
     // `muster window new` with the app running opens a window in that app rather than starting
-    // another one (mip/0006-one-process.md): one process, one command socket, two windows.
+    // another one (mip/0006-one-process.md, Fencil: one-process-for-all-windows,
+    // window-routing-in-protobuf-and-one-socket): one process, one command socket, two windows.
     let scratch = Scratch::new("two-windows");
     let daemon = holding_one_pane();
     scratch.point_at(&daemon);
@@ -1340,7 +1342,8 @@ fn tabs_of(scratch: &Scratch, window: &str) -> Vec<String> {
 fn a_second_launch_opens_its_window_in_the_running_app() {
     // A second launch of the same install and home - `open -n`, Finder, an older `muster window
     // new` - hands what it was asked to do to the app already running, and exits without
-    // becoming a second app (mip/0006-one-process.md, section 5).
+    // becoming a second app (mip/0006-one-process.md, section 5; Fencil:
+    // one-process-for-all-windows).
     let scratch = Scratch::new("second-launch");
     let daemon = holding_one_pane();
     scratch.point_at(&daemon);
@@ -1371,7 +1374,8 @@ fn a_second_launch_opens_its_window_in_the_running_app() {
 #[test]
 #[ignore = "needs a logged-in GUI session: ./dev --contract"]
 fn every_window_open_at_quit_comes_back() {
-    // Quitting is not closing (mip/0006-one-process.md, section 4, kan a_2KAFWbZBa): a quit ends
+    // Quitting is not closing (mip/0006-one-process.md, section 4, kan a_2KAFWbZBa; Fencil:
+    // quitting-is-not-closing): a quit ends
     // every window at once, so the next launch opens every one of them again.
     every_window_comes_back("quit-relaunch", Running::stop, &[]);
 }

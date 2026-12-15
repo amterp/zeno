@@ -1,4 +1,5 @@
-//! What Muster tells one participant about another (MIP-7): a helper's parent that its helper
+//! What Muster tells one participant about another (MIP-7, Fencil:
+//! helper-notices-to-parent-and-escalation): a helper's parent that its helper
 //! needs it, and the human that a parent closed with its helpers still running. Which group it
 //! lands in, who it reaches, and whether a helper has posted to its parent.
 

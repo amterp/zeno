@@ -74,7 +74,8 @@ public struct Roster: Equatable {
     /// not said.
     public let home: String
 
-    /// The id of the pane that made it as its helper, empty for a pane nobody made (MIP-7).
+    /// The id of the pane that made it as its helper, empty for a pane nobody made (MIP-7, Fencil:
+    /// helper-relation-explicit-on-pane).
     public let parent: String
 
     /// The id of the row it is listed beneath rather than where its tab puts it, as the core
@@ -559,7 +560,7 @@ public enum SidebarModel {
     ///
     /// Here rather than in the view so the rule is testable, and because it is the visible half
     /// of the flattening: with no heading per machine, this is the only thing that says a pane
-    /// is on the devenv (MIP-2).
+    /// is on the devenv (MIP-2, Fencil: sidebar-machine-footer).
     public let machine: MachineMark?
 
     /// Whether this row's pane press is the second press of a chord already begun.
@@ -694,7 +695,8 @@ public enum SidebarModel {
   ///
   /// **Flat, because the window is.** A window holds an ordered list of tabs and shows one, so
   /// the list reads the way ⌘1 to ⌘9 and next-tab walk it. Grouping by machine is what this
-  /// stopped doing (MIP-2): a tab may hold panes on two, so a heading over it would be wrong for
+  /// stopped doing (MIP-2, Fencil: sidebar-machine-footer, muster-units-window-tab-pane): a tab may
+  /// hold panes on two, so a heading over it would be wrong for
   /// some of its panes, and the list would no longer describe the window beside it.
   ///
   /// **The machine goes on the pane row, and only with more than one attached.** On one machine
@@ -1283,7 +1285,8 @@ public enum SidebarModel {
   ///
   /// **A drop on a pane row or a tab caption may cross machines.** The pane stays a process on
   /// its own machine; what changes is where it sits, beside the row's pane or in the caption's
-  /// tab, and a tab is one tree over every machine it spans (MIP-8, section 6).
+  /// tab, and a tab is one tree over every machine it spans (MIP-8, section 6; Fencil:
+  /// spanning-tab-merge-and-window-writes).
   ///
   /// A machine's row is not a place a pane can go: it names no tab, and dropping onto a machine
   /// that already holds the pane would mean nothing at all.

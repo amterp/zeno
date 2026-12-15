@@ -301,7 +301,8 @@ struct Cli {
     //
     // Every window of an app answers on one socket, so a command names its window here when
     // nothing else does: a pane's tab decides inside a pane, and outside every pane the window in
-    // front would answer (mip/0006-one-process.md, Open Questions). A window the app has not got,
+    // front would answer (mip/0006-one-process.md, Open Questions; Fencil:
+    // window-routing-in-protobuf-and-one-socket). A window the app has not got,
     // or one that is closed, is refused rather than guessed at.
     //
     // For `tab move` the window a move is about is where the tab goes, so this fills the move's
@@ -1152,7 +1153,8 @@ enum AboutWindows {
     /// Close a window, keeping its tabs for `muster window reopen`, and print its name
     //
     // The window closes as its close button closes it. The last window open is refused rather
-    // than closed, because closing it would quit Muster (mip/0006-one-process.md, section 4).
+    // than closed, because closing it would quit Muster (mip/0006-one-process.md, section 4;
+    // Fencil: quitting-is-not-closing).
     Close {
         /// The window, as `muster window list` names it: window-2. Omit for the window this
         /// command is about

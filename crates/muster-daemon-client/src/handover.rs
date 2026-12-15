@@ -1,4 +1,5 @@
-//! Asking an older daemon to hand its panes to this build's (MIP-3, section 10).
+//! Asking an older daemon to hand its panes to this build's (MIP-3, section 10; Fencil:
+//! daemon-live-handoff).
 //!
 //! A newer app used to adopt whatever daemon answered, so a daemon fix reached a machine only
 //! when that daemon restarted, which ends every agent in it. The app asks instead, once, when it

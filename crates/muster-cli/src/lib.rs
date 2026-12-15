@@ -78,7 +78,8 @@ pub enum Trouble {
     /// waiting again is harmless.
     TimedOut(String),
     /// Done, with nobody there to hear it: a message posted that woke no live participant
-    /// (MIP-4, section 4). The answer is printed as any other, so a script that only wants it
+    /// (MIP-4, section 4; Fencil: messaging-push-wakes-and-coalescing). The answer is printed as
+    /// any other, so a script that only wants it
     /// posted reads it the same way, and one that wants it heard branches on the code.
     Unheard(String),
 }

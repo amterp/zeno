@@ -22,7 +22,8 @@
 //! rather than rebuilt by each reader for the same reason the order is: it is a decision, and
 //! the sidebar, the CLI and an agent must not each make their own.
 //!
-//! **The machine is not a level of it.** A tab may hold panes on two machines (MIP-2), so
+//! **The machine is not a level of it.** A tab may hold panes on two machines (MIP-2, Fencil:
+//! sidebar-machine-footer, muster-units-window-tab-pane), so
 //! grouping by machine would be a list that no longer describes the window beside it. Which
 //! machine holds a pane is on the pane, and a machine holding no panes at all is in `machines`
 //! below - a state that would otherwise have nowhere to be said.
@@ -271,7 +272,8 @@ pub struct RosterPane {
     pub resumes_as: Option<String>,
     /// Whether it raises nothing for the person, as its daemon says.
     pub quiet: bool,
-    /// The pane that made it as its helper, as its daemon says (MIP-7).
+    /// The pane that made it as its helper, as its daemon says (MIP-7, Fencil:
+    /// helper-relation-explicit-on-pane).
     pub parent: Option<PaneId>,
     /// The parent's row this helper is listed beneath ([`crate::helpers::nest`]).
     pub under: Option<PaneId>,
@@ -1193,7 +1195,7 @@ fn ordered_panes<'a>(mirror: &'a Mirror, tab: &TabId) -> Vec<&'a Pane> {
 /// **A name somebody gave it wins**, because it is the only line here that was written by a
 /// person for this pane rather than derived from where it happens to be. It also survives a
 /// daemon restart, which the harness below does not: the daemon writes a name down (MIP-3,
-/// section 2).
+/// section 2; Fencil: daemon-state-file-persistence).
 ///
 /// Failing that, the directory first, because for a window full of coding agents that is
 /// what tells two panes apart - the names are `p1w3r07bsd` and `p1w3r0ab2n`, which say

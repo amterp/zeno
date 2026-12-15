@@ -3,7 +3,8 @@
 //! Under herdr this was the price of agent state: its per-pane status event took a pane id and
 //! nothing session-wide carried the same thing, so an overview of N panes was N held-open
 //! connections and N threads. muster-daemon's subscription carries every pane's state on one
-//! connection (MIP-3, section 9), so the per-pane column should now read zero threads and zero
+//! connection (MIP-3, section 9; Fencil: daemon-protocol-and-versioning), so the per-pane column
+//! should now read zero threads and zero
 //! descriptors, with memory growing only by what the mirror holds per pane. This is the check
 //! that it does.
 //!

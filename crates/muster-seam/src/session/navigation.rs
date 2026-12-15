@@ -97,7 +97,8 @@ pub(crate) struct Resolved {
     pub(crate) to: WindowId,
 }
 
-/// Which windows a request is for, in MIP-6's order.
+/// Which windows a request is for, in MIP-6's order (Fencil:
+/// window-routing-in-protobuf-and-one-socket).
 ///
 /// What a request is about comes first, because a tab is in exactly one window and acting on it
 /// from any other is refused: a notification clicked in one window, or a `muster` command run in

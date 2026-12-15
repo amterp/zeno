@@ -1,4 +1,5 @@
-//! A message's Markdown, parsed once into a small tree any shell can draw (MIP-9, section 7).
+//! A message's Markdown, parsed once into a small tree any shell can draw (MIP-9, section 7;
+//! Fencil: core-builds-conversation-models-and-markdown).
 //!
 //! Agents write Markdown, and the human reads it in views the shell draws rather than in a
 //! terminal, so somebody has to decide what `**done**` or a fenced block is. That is decided

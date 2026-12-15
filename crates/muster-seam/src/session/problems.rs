@@ -208,7 +208,8 @@ fn announce_problems() {
 }
 
 /// A remedy as the shell sends it back: the request whole, with its pane or machine named. No window
-/// is named, because the core finds the window from a pane (`mip/0006-one-process.md`).
+/// is named, because the core finds the window from a pane (`mip/0006-one-process.md`, Fencil:
+/// window-routing-in-protobuf-and-one-socket).
 fn remedy_message(remedy: &Remedy) -> problem::Remedy {
     let payload = match remedy {
         Remedy::Reattach(pane) => request::Payload::ReattachPane(ReattachPane {

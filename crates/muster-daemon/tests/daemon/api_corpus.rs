@@ -218,7 +218,8 @@ fn ending() {
 /// version skips: fields its schema did not have, and features its Welcome did not list. The corpus is played green above, so an answer can only change by editing its case, and
 /// this is what makes that edit come with a break the daemon admits to: the rule until the API's
 /// 1.0, under which a break moves the oldest version served up to the new one and updates the
-/// conversations in the same change (MIP-10, section 1). Raising the minor alone is not enough,
+/// conversations in the same change (MIP-10, section 1; Fencil: contracts-stay-0x,
+/// public-api-own-schema-and-version). Raising the minor alone is not enough,
 /// since every change to the schema does that and a client of the old minor is still welcomed.
 #[test]
 fn the_conversations_a_release_shipped_stand_while_its_clients_are_served() {

@@ -210,7 +210,8 @@ fn brief(nonce: &str) -> String {
     brief
 }
 
-/// The doorbell rings a pane only once the agent's prompt reads empty (MIP-4, section 6), and
+/// The doorbell rings a pane only once the agent's prompt reads empty (MIP-4, section 6; Fencil:
+/// doorbell-empty-prompt-guard), and
 /// a newly started Claude Code's prompt is not empty as text: it shows a suggestion,
 /// `❯ Try "..."`, that nobody typed. What tells them apart is how it is drawn: faint, with the
 /// first letter inverse when Claude Code draws its own caret there (2.1.283 draws none in a
@@ -287,7 +288,8 @@ fn a_new_claude_prompt_draws_what_nobody_typed_faint() {
     assert!(rest.iter().all(|cell| cell.style.faint), "a cell is not faint: {drawn:?}");
 }
 
-/// A post reaches a Claude Code at work (MIP-4, section 6): the doorbell types the wake
+/// A post reaches a Claude Code at work (MIP-4, section 6; Fencil: doorbell-empty-prompt-guard):
+/// the doorbell types the wake
 /// into its prompt box while a long command runs, and Claude Code queues it and takes it into
 /// the running turn once that command returns, as a reminder to address it before going on.
 /// Claude Code's own transcript says how it took the line, which is what tells "taken into the

@@ -26,10 +26,13 @@ use crate::spanning::{self, SpanNode};
 pub struct View {
     /// The Muster tab on screen, or nothing when this window holds none it may open onto.
     ///
-    /// One at a time, which is what a window holding an ordered list of tabs means (MIP-2).
+    /// One at a time, which is what a window holding an ordered list of tabs means (MIP-2, Fencil:
+    /// muster-units-window-tab-pane).
     pub tab: Option<TabId>,
     /// The tab's one tree over every machine it spans, as a window draws it: merged from each
-    /// machine's copy (`crate::spanning`, MIP-8) without the panes no part this window holds runs,
+    /// machine's copy (`crate::spanning`, MIP-8; Fencil:
+    /// spanning-tab-replicated-tree-with-foreign-leaves) without the panes no part this window
+    /// holds runs,
     /// and a tab on one machine taking its one copy. Zoom leaves just its tiles in the tree.
     ///
     /// `None` while no machine has said how the tab is arranged. A real state rather than a
@@ -117,7 +120,8 @@ pub enum ViewTree {
     /// A pane whose machine this window follows or is attaching, and which no part of the tab it
     /// can reach runs: a window opened while that machine was down, or one still restoring. It
     /// keeps its place, drawn as unreachable, and becomes its pane when its machine answers, so
-    /// nothing else in the tab moves (MIP-8, section 7). No surface, so no keyboard and no place
+    /// nothing else in the tab moves (MIP-8, section 7; Fencil: spanning-tab-unreachable-machine).
+    /// No surface, so no keyboard and no place
     /// among [`View::places`].
     Unreachable {
         daemon: DaemonId,

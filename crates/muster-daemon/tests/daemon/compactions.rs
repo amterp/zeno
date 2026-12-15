@@ -1,4 +1,5 @@
-//! An agent's context compacted at its prompt (MIP-5, section 10). The agent is the harness's
+//! An agent's context compacted at its prompt (MIP-5, section 10; Fencil:
+//! harness-session-prompt-commands). The agent is the harness's
 //! fake, under `claude`'s manifest, whose `[session] compact` is `/compact {focus}`: it writes
 //! down every line it reads, so what the daemon typed into it is on disk. Its context reaches the
 //! daemon as a report, as Claude Code's statusline sends it.

@@ -1,5 +1,6 @@
 //! A group's conversation, as the app keeps it (mip/0009-group-conversation.md, sections 1-4 and
-//! 7): one followed log per visible group and a view and message box for each conversation pane.
+//! 7; Fencil: core-builds-conversation-models-and-markdown): one followed log per visible group and
+//! a view and message box for each conversation pane.
 //!
 //! The rules - what folds, where the unread line goes, whom a draft addresses - are the core's
 //! (`muster_core::conversation`). This asks the daemons, keeps what they answered, and tells the
@@ -235,7 +236,8 @@ impl Following {
 
 impl Session {
     /// Whether the human is reading `group` in its conversation: shown in the window in front,
-    /// while that window is focused (MIP-9, section 2), once its log has arrived. A second
+    /// while that window is focused (MIP-9, section 2; Fencil:
+    /// conversation-reading-and-composer-addressing), once its log has arrived. A second
     /// window showing it while another is in front reads nothing until it comes to the front, and
     /// a conversation still fetching, or failing to fetch, shows the human no message to read.
     pub(super) fn looking_at_conversation(&self, group: &GroupKey) -> bool {
@@ -1280,7 +1282,8 @@ fn tell_box(told: Option<(String, proto::MessageBoxChanged)>) {
 }
 
 /// Picks answer `answer` of question `question` for `window`'s message box in `group`, or takes
-/// the pick back, and answers with the draft (MIP-9, section 6). Nothing is sent.
+/// the pick back, and answers with the draft (MIP-9, section 6; Fencil:
+/// question-offered-answers-and-fill-reply). Nothing is sent.
 pub(crate) fn pick(
     window: WindowId,
     daemon: &str,
@@ -1317,7 +1320,8 @@ pub(crate) fn pick(
     Response { payload: Some(response::Payload::Draft(answered)) }
 }
 
-/// Posts `window`'s draft for `group` as the human (MIP-9, sections 3 and 4).
+/// Posts `window`'s draft for `group` as the human (MIP-9, sections 3 and 4; Fencil:
+/// conversation-reading-and-composer-addressing, human-window-send-four-outcomes).
 pub(crate) fn post(window: WindowId, daemon: &str, group: &str) -> Response {
     let key = GroupKey { daemon: DaemonId::new(daemon), group: group.to_string() };
     let (pane, draft, after, delivery) = {

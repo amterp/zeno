@@ -1,5 +1,6 @@
 //! Whether a screen is its agent at its prompt, idle or at work, and what the prompt holds, as
-//! the doorbell reads it before typing (MIP-4, section 6). Cases and their reasoning live in
+//! the doorbell reads it before typing (MIP-4, section 6; Fencil: doorbell-empty-prompt-guard).
+//! Cases and their reasoning live in
 //! corpus/conformance/agent-prompt.json.
 
 use conformance::{CaseError, Conformance, fields};

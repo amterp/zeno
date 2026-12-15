@@ -42,7 +42,8 @@ fn main() {
     // in the bundle loads a libghostty-vt from beside itself. The app's process holds two copies
     // of libghostty - GhosttyKit's, linked into the app, and this one inside libmuster - and that
     // is safe only because libmuster is a cdylib of its own that exports nothing but
-    // `include/muster.h`'s symbols (MIP-1): the two archives define hundreds of the same strong
+    // `include/muster.h`'s symbols (MIP-1, Fencil: shell-core-seam): the two archives define
+    // hundreds of the same strong
     // symbols, and cannot be linked into one image
     // (docs/observations/libghostty-0fa3d577.md, section 8).
     //
@@ -102,7 +103,8 @@ fn library_dir(target: &str) -> String {
     }
 }
 
-/// Zig's name for a Linux target the daemon is built for (MIP-3, section 12).
+/// Zig's name for a Linux target the daemon is built for (MIP-3, section 12; Fencil:
+/// bundled-static-linux-daemons).
 fn linux_target(target: &str) -> Option<&'static str> {
     match target {
         "x86_64-unknown-linux-musl" => Some("x86_64-linux-musl"),

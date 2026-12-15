@@ -7,7 +7,8 @@ import SwiftProtobuf
 // The shell's side of the seam. Everything the shell asks of the core goes through here,
 // and every request it builds is a message from proto/muster.proto - so a shell operation
 // the schema cannot express shows up as a missing message rather than hiding as a call
-// into another Swift module (mip/0001-portable-core.md).
+// into another Swift module (mip/0001-portable-core.md, Fencil: shell-core-seam,
+// protobuf-schema-split).
 //
 // Logging is the whole of what crosses today. Deliberately: it is high-volume and its
 // failures are visible and cheap, which makes it the right first passenger for a boundary
@@ -78,7 +79,8 @@ public enum Core {
     return reopening.arrangements
   }
 
-  /// What claiming the app came to (mip/0006-one-process.md, section 5).
+  /// What claiming the app came to (mip/0006-one-process.md, section 5; Fencil:
+  /// one-process-for-all-windows).
   public enum AppClaim: Equatable {
     /// This process is the app of its install, and keeps its state in this directory - or
     /// nowhere, when there is no Muster home.

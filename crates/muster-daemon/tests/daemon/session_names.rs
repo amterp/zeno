@@ -1,4 +1,5 @@
-//! A pane's name kept in step with its agent's session name (MIP-5, section 10). The agent is
+//! A pane's name kept in step with its agent's session name (MIP-5, section 10; Fencil:
+//! pane-and-session-name-sync). The agent is
 //! the harness's fake, under `claude`'s manifest, whose `[session] rename` is `/rename {name}`:
 //! it writes down every line it reads, so what the daemon typed into it is on disk. What the
 //! harness calls its session reaches the daemon as a report, as Claude Code's statusline sends

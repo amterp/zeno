@@ -32,7 +32,8 @@ pub enum What {
         /// ask whom it is for for work, so a turn it starts is not their going to work.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         no_reply: bool,
-        /// Answers its author offers, which make it a question (MIP-9, section 6).
+        /// Answers its author offers, which make it a question (MIP-9, section 6; Fencil:
+        /// question-offered-answers-and-fill-reply).
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         answers: Vec<String>,
         /// The offered answer its author recommends, as written in `answers`.
@@ -42,7 +43,8 @@ pub enum What {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         answering: Option<Answering>,
         /// The program that posted it for its author, by the name the program gave itself
-        /// (MIP-10, section 5): attribution, not identity.
+        /// (MIP-10, section 5; Fencil: public-api-client-via-attribution): attribution, not
+        /// identity.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         via: Option<String>,
         /// The operation id that program named the post by, kept in the post's own entry so

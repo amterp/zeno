@@ -1,7 +1,8 @@
 //! Which divider a resize moves, and how far: one rule for every tree a pane sits in.
 //!
 //! A daemon resizes its own tree, and a window resizes the whole tree of a tab spanning machines
-//! (MIP-8), which the daemons refuse to change one machine at a time. Both ask here, so a chord
+//! (MIP-8, Fencil: spanning-tab-merge-and-window-writes), which the daemons refuse to change one
+//! machine at a time. Both ask here, so a chord
 //! moves a divider the same way whether one machine holds the tab or several. Neither tree's
 //! type is named: the caller describes the way down to the pane, and gets back which split on
 //! that way moves and the ratio it moves to.

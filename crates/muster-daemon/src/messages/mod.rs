@@ -1,4 +1,5 @@
-//! Messages between agents (MIP-4), hosted: `muster-msg`'s service over this daemon's disk and
+//! Messages between agents (MIP-4, Fencil: muster-msg-in-daemon-crate), hosted: `muster-msg`'s
+//! service over this daemon's disk and
 //! Claude Code's wake sockets, answering `msg` requests.
 //!
 //! It has a lock of its own rather than the session's, because a post waits on the disk and a
@@ -796,7 +797,8 @@ impl Messages {
         })
     }
 
-    /// A group made or changed, or the groups listed (MIP-4, section 8).
+    /// A group made or changed, or the groups listed (MIP-4, section 8; Fencil:
+    /// messaging-group-policy-as-data).
     fn group(
         &mut self,
         caller: &Caller,
@@ -915,7 +917,8 @@ pub(crate) fn connection_closed(shared: &Shared, connection: u64) {
 /// operations keep the connection's request order. `hung_up` ends waits whose caller has gone.
 ///
 /// A person's request this machine refuses because the human is homed elsewhere is carried
-/// there, when a link to it is up, and answered as that machine answers it (MIP-4, section 10).
+/// there, when a link to it is up, and answered as that machine answers it (MIP-4, section 10;
+/// Fencil: messaging-human-participant-and-home).
 /// So is the human's own delete, pause or resume of a group kept on another machine, to that
 /// machine.
 pub(crate) fn handle(
@@ -1493,7 +1496,8 @@ fn respond(
     reply
 }
 
-/// Deletes a group kept here (MIP-4, section 8). Its follows are woken to find it gone, the
+/// Deletes a group kept here (MIP-4, section 8; Fencil: messaging-group-policy-as-data). Its
+/// follows are woken to find it gone, the
 /// waits kept to it end, the windows hear nothing waits for the human there, and each machine
 /// with a member is told to forget its replica.
 fn deleting(shared: &Arc<Shared>, caller: &Caller, group: &str, panes: &Panes) -> Reply {
@@ -2459,7 +2463,8 @@ fn membering(
 
 /// Runs `act` with the names other machines said they have. Each time it is refused for a name
 /// that means nobody here, asks the machines linked to this one whom that name means there
-/// (MIP-4, section 11) and runs it again, until it is refused for a name already asked about,
+/// (MIP-4, section 11; Fencil: messaging-across-machines) and runs it again, until it is refused
+/// for a name already asked about,
 /// or for anything else. Returns what was found with the outcome, for a later step of the same
 /// request to take.
 ///

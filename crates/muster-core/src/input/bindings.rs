@@ -31,7 +31,8 @@ pub enum Action {
     /// Opens another window, onto tabs of its own.
     ///
     /// An action the core does not carry out: the shell makes the platform's window
-    /// and then asks the core to open one onto a fresh arrangement (mip/0006-one-process.md). It
+    /// and then asks the core to open one onto a fresh arrangement (mip/0006-one-process.md,
+    /// Fencil: one-process-for-all-windows). It
     /// is an action rather than a plain menu item so that it can be rebound and unbound like
     /// everything else, on the same terms as `show_shortcuts`, which the shell also answers alone.
     NewWindow,
@@ -43,7 +44,7 @@ pub enum Action {
     ReopenWindow,
     /// Closes the window, which keeps its tabs: their agents keep running, and going to one of
     /// them brings the window back. Closing the last window quits instead, so the next launch has
-    /// something to open (mip/0006-one-process.md, section 4).
+    /// something to open (mip/0006-one-process.md, section 4; Fencil: quitting-is-not-closing).
     ///
     /// Answered by the shell, like `new_window`: closing a window is the platform's act, and the
     /// shell tells the core once the window is going.

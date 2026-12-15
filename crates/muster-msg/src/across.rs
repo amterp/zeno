@@ -1,4 +1,5 @@
-//! Groups that span machines (MIP-4, section 11). A group is kept on one daemon, its home, which
+//! Groups that span machines (MIP-4, section 11; Fencil: messaging-across-machines). A group is
+//! kept on one daemon, its home, which
 //! numbers and stores its log; a daemon with a member of a group kept elsewhere holds a replica
 //! of it under `name@machine`, forwards its members' changes to the home, and wakes only its own
 //! members. How the calls travel is the host's: this is what each side does with them.
@@ -35,7 +36,8 @@ pub struct Peer {
 }
 
 /// The machine the human is homed on, as a daemon there that dialed this one introduced it
-/// (MIP-4, section 10): the app runs there, and its daemon is the one that dials.
+/// (MIP-4, section 10; Fencil: messaging-human-participant-and-home): the app runs there, and its
+/// daemon is the one that dials.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct HumanHome {
     /// What this machine calls it.
@@ -754,7 +756,8 @@ impl<S: Store> Messaging<S> {
 
     /// Groups kept on `machine` that this one replicates, with each replica's head: what to
     /// refetch when a link to it comes up. A cursor alone counts, with a head of nothing, since
-    /// replicas are not kept and a restart leaves only the cursors (MIP-4, section 12).
+    /// replicas are not kept and a restart leaves only the cursors (MIP-4, section 12; Fencil:
+    /// messaging-log-persistence-and-privacy).
     pub fn replicas_of(&self, machine: &str) -> Vec<(String, u64)> {
         let mut found: BTreeMap<String, u64> = BTreeMap::new();
         let keys = self.participants.values().flat_map(|participant| participant.cursors.keys());
@@ -937,7 +940,7 @@ impl<S: Store> Messaging<S> {
 
     /// Where `post` is answered. A post to a group kept elsewhere is checked here against the
     /// replica, then forwarded with its author's cursor, which the home's guard compares with
-    /// the log as it appends (MIP-4, section 4).
+    /// the log as it appends (MIP-4, section 4; Fencil: messaging-shared-log-and-stale-guard).
     ///
     /// A `--to` name that means nobody here is refused as [`Refusal::NoSuchParticipant`]; the
     /// host asks linked machines with [`Call::Whom`] and routes again with what they said in
@@ -1082,7 +1085,8 @@ impl<S: Store> Messaging<S> {
             Some(group) => vec![self.locate(group)?],
             None => self.memberships(&name),
         };
-        // A leave from every group is refused whole (MIP-4, section 8), so each group's policy
+        // A leave from every group is refused whole (MIP-4, section 8; Fencil:
+        // messaging-group-policy-as-data), so each group's policy
         // is asked before any group elsewhere is left. A replica holds its home's policy.
         if group.is_none() {
             for key in &keys {
@@ -1520,7 +1524,8 @@ impl<S: Store> Messaging<S> {
 
     /// Where the human is homed, when the caller is this machine's person and that is elsewhere:
     /// a request the service refuses them as `human_elsewhere`, or as `kept_elsewhere` for a
-    /// group kept there, is carried there and done as the human (MIP-4, section 10).
+    /// group kept there, is carried there and done as the human (MIP-4, section 10; Fencil:
+    /// messaging-human-participant-and-home).
     pub fn person_elsewhere(&self, caller: &Caller, presence: &dyn Presence) -> Option<HumanHome> {
         let home = self.human_elsewhere(presence)?;
         self.is_person(caller, presence).then(|| home.clone())
@@ -2262,7 +2267,8 @@ fn policy_at(entries: &[Entry], fallback: &Policy) -> Policy {
 }
 
 /// Keeps only the last of `wakes` that tells the windows what waits for the human: it holds the
-/// whole batch, and one per message would raise the notice again for each (MIP-4, section 10).
+/// whole batch, and one per message would raise the notice again for each (MIP-4, section 10;
+/// Fencil: messaging-human-participant-and-home).
 fn keep_last_human_wake(wakes: &mut Vec<Wake>) {
     if let Some(last) = wakes.iter().rposition(|wake| wake.via == Via::Human) {
         let mut index = 0;

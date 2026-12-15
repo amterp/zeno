@@ -1,6 +1,6 @@
 //! Stopping a thread that polls at a point where it has finished what it was doing, and
 //! starting it again: a pane's reader while its terminal is handed to another daemon, and the
-//! accept loop while the socket is (MIP-3 section 10).
+//! accept loop while the socket is (MIP-3 section 10, Fencil: daemon-live-handoff).
 //!
 //! The thread polls [`Hold::polled`] beside its own descriptors, so a hold reaches it however
 //! long its poll would otherwise sleep, and calls [`Hold::park`] each time round its loop.

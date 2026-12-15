@@ -1,4 +1,5 @@
-//! Two daemons linked the way a window links a laptop's daemon to a devenv's (MIP-4, section 11).
+//! Two daemons linked the way a window links a laptop's daemon to a devenv's (MIP-4, section 11;
+//! Fencil: messaging-across-machines).
 //! Here both run on this machine: the near one is told the far one's socket, as the app tells
 //! it the local end of the ssh forward, and cutting the link is hanging up the request that
 //! holds it, as a window that quits does.
@@ -1171,7 +1172,8 @@ fn a_peer_acting_as_this_machines_own_is_refused() {
     );
 }
 
-/// The human is homed on the machine the app runs on (MIP-4, section 10), which is the one whose
+/// The human is homed on the machine the app runs on (MIP-4, section 10; Fencil:
+/// messaging-human-participant-and-home), which is the one whose
 /// daemon dials the link. The daemon it dials has no human of its own: a person's shell there
 /// is the near machine's human, whose cursors and notices are kept on the near daemon, and an
 /// agent there that asks for the human reaches the near one, which alone tells its windows.
@@ -1755,7 +1757,8 @@ pub(crate) fn in_pane(pane: &str) -> msg_request::Caller {
 }
 
 /// A helper on the far machine whose parent is a pane on the near one tells it there when it
-/// blocks (MIP-7, section 4): the far daemon asks the near one who the parent's pane is, as a
+/// blocks (MIP-7, section 4; Fencil: helper-notices-to-parent-and-escalation): the far daemon asks
+/// the near one who the parent's pane is, as a
 /// post `--to` it would. Its report to the parent counts, so going idle after it tells nobody.
 #[test]
 fn a_helper_tells_its_parent_on_the_linked_machine() {
@@ -2326,7 +2329,8 @@ fn linked_parent(near: &Daemon) -> Option<api::Pane> {
 
 /// A parent that closes on the far machine while no link is up leaves its helpers' notice for
 /// the person waiting there, since the person is homed on the near machine; once the link is
-/// back the near daemon has it, with Muster's words for the banner (MIP-7, section 6).
+/// back the near daemon has it, with Muster's words for the banner (MIP-7, section 6; Fencil:
+/// helpers-close-with-maker).
 #[test]
 fn a_parent_closing_on_the_linked_machine_reaches_the_person_once_linked() {
     let near = daemon();

@@ -1,4 +1,5 @@
-//! What the doorbell reads before it types into a pane (MIP-4, section 6): whether the agent it
+//! What the doorbell reads before it types into a pane (MIP-4, section 6; Fencil:
+//! doorbell-empty-prompt-guard): whether the agent it
 //! is ringing is still the pane's foreground, and whether the screen, read now rather than as
 //! detection last published it, is that agent at its prompt - idle, or for an urgent wake at
 //! work too - and what the prompt holds.

@@ -1,7 +1,8 @@
 import AppKit
 import MusterRenderer
 
-/// Opens this app's windows, and keeps hold of them while they are open (mip/0006-one-process.md).
+/// Opens this app's windows, and keeps hold of them while they are open (mip/0006-one-process.md,
+/// Fencil: one-process-for-all-windows).
 ///
 /// Every window of an install is a window of one process, so ⌘N, Reopen Closed Window, going to
 /// a closed window's tab and `muster window new` all end here: an arrangement chosen, the core

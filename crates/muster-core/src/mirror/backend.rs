@@ -138,11 +138,13 @@ pub struct Pane {
     /// The compaction thresholds applying to the pane, and what set each. None from a daemon
     /// that applies one percent to every pane and says nothing of it.
     pub thresholds: Option<crate::compaction::Applied>,
-    /// The pane that made this one as its helper, which may be on another machine (MIP-7). The
+    /// The pane that made this one as its helper, which may be on another machine (MIP-7, Fencil:
+    /// helper-relation-explicit-on-pane). The
     /// daemon's fact, set when the pane is made and never changed.
     pub parent: Option<PaneId>,
     /// Its parent has closed, here or on another machine, so it is no longer quiet on its parent's
-    /// behalf (MIP-7, section 6). Set once by its daemon, never cleared.
+    /// behalf (MIP-7, section 6; Fencil: helpers-close-with-maker). Set once by its daemon, never
+    /// cleared.
     pub parent_closed: bool,
     /// When its daemon saw the agent enter the state [`Pane::state`] reads, in milliseconds
     /// since the Unix epoch by that daemon's clock. None when the daemon did not see it begin,
@@ -511,7 +513,8 @@ pub struct Tab {
     /// No window shows it: its panes are hidden, listed apart and brought back from there. The
     /// daemon's fact, set when the tab is made.
     pub hidden: bool,
-    /// The daemon's whole tree for the tab, other machines' panes included (MIP-8). `root` is
+    /// The daemon's whole tree for the tab, other machines' panes included (MIP-8, Fencil:
+    /// spanning-tab-replicated-tree-with-foreign-leaves). `root` is
     /// this tree with only this machine's panes left in it, which is what a region draws; this
     /// is what a window merges across the machines a tab spans (`crate::spanning`).
     pub copy: CopyLayout,
@@ -811,7 +814,8 @@ pub struct Snapshot {
     /// is new. False for a run that took its panes over running, or had nothing saved.
     pub restored_from_file: bool,
     /// What waits for the human, by group, in each group with anything waiting (MIP-4,
-    /// section 10). Empty from a daemon over ssh, since the human is homed where the app runs.
+    /// section 10; Fencil: messaging-human-participant-and-home). Empty from a daemon over ssh,
+    /// since the human is homed where the app runs.
     pub human: BTreeMap<String, HumanNotice>,
     /// The closed panes a reopen can still bring back, newest first.
     pub closed: Vec<ClosedPane>,

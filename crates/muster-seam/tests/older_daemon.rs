@@ -1,7 +1,8 @@
 //! A daemon an older Muster left running is handed to this build's daemon, agents and all.
 //!
 //! A newer app used to adopt it as it was, so a daemon fix reached a machine only when that
-//! daemon restarted, which ends every agent in it (MIP-3, section 10). The older daemon here is
+//! daemon restarted, which ends every agent in it (MIP-3, section 10; Fencil: daemon-live-handoff).
+//! The older daemon here is
 //! today's saying an older version (`MUSTER_DAEMON_VERSION_SAID`, read only by a debug build),
 //! found where this install's daemon listens, which is the only socket Muster hands over.
 //!

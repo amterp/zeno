@@ -4,7 +4,8 @@
 //! fresh terminal B, and compare everything either one can be asked - every row of the
 //! screen with its styles, the cursor, every mode, the colors - and then feed both the same
 //! bytes afterwards and compare again. Nothing here states what a replay's bytes should be,
-//! so the cases outlive any one way of composing it (MIP-3 sections 5 and 13).
+//! so the cases outlive any one way of composing it (MIP-3 sections 5 and 13, Fencil:
+//! daemon-vt-replay-and-catchup).
 //!
 //! Cases live in corpus/conformance/replay.json.
 

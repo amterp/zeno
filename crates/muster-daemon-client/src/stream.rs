@@ -3,7 +3,8 @@
 //! A bridge attaches to a pane, writes what the daemon sends to its surface, and acknowledges
 //! the output it wrote, which is what keeps the daemon sending: the daemon holds at most a window
 //! of unacknowledged output per pane, and a bridge that stops acknowledging falls behind and is
-//! caught up with the screen once it credits again (MIP-3, section 4).
+//! caught up with the screen once it credits again (MIP-3, section 4; Fencil:
+//! daemon-stream-flow-control).
 
 use std::io::Write;
 use std::os::unix::net::UnixStream;

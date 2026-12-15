@@ -1,6 +1,7 @@
 //! Where the message service's state lives on disk: beside the socket, in a directory named for
 //! it, holding one append-only log per group and one file for everything else (MIP-4, section
-//! 12). Both are readable by this user only, since a log holds whatever agents wrote. A deleted
+//! 12; Fencil: messaging-log-persistence-and-privacy). Both are readable by this user only, since a
+//! log holds whatever agents wrote. A deleted
 //! group's log is replaced by one line saying the last number it issued, which a group made again
 //! under the name numbers on from and appends after.
 
