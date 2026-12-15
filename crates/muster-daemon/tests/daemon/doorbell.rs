@@ -1146,6 +1146,67 @@ fn from_the_pane(asked: Asked) -> Service {
     Service::Msg(proto::MsgRequest { caller: Some(caller), request: Some(asked) })
 }
 
+#[test]
+fn a_hook_read_drops_held_wakes_only_for_the_groups_it_acknowledges() {
+    let mut agent = Agent::in_a_pane_with(&[("MUSTER_DAEMON_HOOKS_LIVE_MS", "10000")]);
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    agent.type_in("half typed", false);
+    agent.until_shows("PROBE-PROMPT> half typed");
+    agent.daemon.advance(QUIET);
+
+    let first = agent.post_urgently("p1", "first read by the hook");
+    let second = agent.posting_as("critic", "p1", "second read by the hook", true);
+    let unread = agent.posting_as("watcher", "p1", "still unread", true);
+    for posted in [&first, &second, &unread] {
+        assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Deferred);
+        assert_eq!(posted.reached[0].until(), msg_answer::Until::Prompt);
+    }
+
+    let mut hook = agent.daemon.connect();
+    let read = expect(
+        &mut hook,
+        from_the_pane(Asked::Read(msg_request::Read {
+            hook: msg_request::read::Hook::AtWork as i32,
+            held: true,
+            ..Default::default()
+        })),
+        proto::Outcome::Done,
+    );
+    let Some(proto::answer::Detail::Msg(proto::MsgAnswer {
+        answer: Some(Answer::Entries(entries)),
+        ..
+    })) = read.answer.detail
+    else {
+        panic!("expected the hook to read its held posts");
+    };
+    for posted in [&first, &second, &unread] {
+        assert!(entries.groups.iter().any(|group| group.group == posted.group
+            && group.entries.iter().any(|entry| entry.number == posted.seq)));
+    }
+    for posted in [first, second] {
+        expect(
+            &mut hook,
+            from_the_pane(Asked::Ack(msg_request::Ack {
+                group: posted.group,
+                through: posted.seq,
+                hook: true,
+            })),
+            proto::Outcome::Done,
+        );
+    }
+    drop(hook);
+
+    agent.type_in("", true);
+    agent.until_heard("half typed");
+    agent.pass(LOOK_AGAIN, 3);
+    let last = agent.pass(AT_WORK_SETTLE, 2);
+    assert_eq!(agent.rings(last), 1, "only the unacknowledged group should ring");
+    let rung = agent.until_rung(1);
+    assert!(rung[0].starts_with(&format!("[muster] {}: ", unread.group)), "{rung:?}");
+    assert!(rung[0].contains("Read it now"), "{rung:?}");
+    assert_eq!(agent.read_in_its_pane(), ["watcher: still unread"]);
+}
+
 /// The agent's hooks read at a tool call while it works, and it is sent a post they do not hand
 /// over at work: nothing is typed into its pane while it works.
 fn at_work_with_a_post_left_to_its_hooks() -> Agent {
