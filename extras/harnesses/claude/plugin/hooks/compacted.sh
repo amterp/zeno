@@ -16,14 +16,14 @@
 
 [ -n "$MUSTER_DAEMON" ] || exit 0
 
-# Defines `object(text)`: true when `text` is one whole JSON object, its top-level keys then in
-# `key` and each top-level string value, still escaped, in `field`; and `unescape(value)`, which
-# makes a malformed or NUL escape the empty string, since no path or id holds one. The text
-# is split at its quotes and each string is taken whole, so a long string nested in a tool's
-# result costs one pass however often this looks. Run in the C locale, so text is bytes.
+# object(text, member) checks for one whole JSON object and leaves its top-level keys in key
+# and escaped string values in field. If member names a top-level object, its JSON goes in
+# member_json. unescape(value) gives an empty string for a malformed or NUL escape, since no
+# path or id holds one. Splitting at quotes lets the reader scan a long string in a tool result
+# once. Run in the C locale so text is bytes.
 reader='
-function object(text,    n, s, k, j, c, len, depth, quoted, expect, name, start, at) {
-    split("", key); split("", field)
+function object(text, member,    n, s, k, j, c, len, depth, quoted, expect, name, start, at, member_at) {
+    split("", key); split("", field); member_json = ""
     n = split(text, s, "\"")
     depth = 0; quoted = 0; at = 1
     for (k = 1; k <= n; k++) {
@@ -44,11 +44,17 @@ function object(text,    n, s, k, j, c, len, depth, quoted, expect, name, start,
             c = substr(s[k], j, 1)
             if (c == "{" || c == "[") {
                 if (depth == 0 && c != "{") return 0
+                if (depth == 1 && expect == "value" && name == member && c == "{")
+                    member_at = at + j - 1
                 if (depth == 1) expect = "comma"
                 depth++
                 if (depth == 1) expect = "key"
             } else if (c == "}" || c == "]") {
                 if (--depth == 0) return k == n && substr(s[k], j + 1) !~ /[^ \t\r\n]/
+                if (depth == 1 && member_at) {
+                    member_json = substr(text, member_at, at + j - member_at)
+                    member_at = 0
+                }
             } else if (depth == 1 && c == ":") expect = "value"
             else if (depth == 1 && c == ",") expect = "key"
             else if (depth == 0 && c !~ /[ \t\r\n]/) return 0
@@ -118,14 +124,16 @@ before=$(($(date -u +%s) - 1))
 since=$(date -u -r "$before" +%Y-%m-%dT%H:%M:%S 2>/dev/null ||
     date -u -d "@$before" +%Y-%m-%dT%H:%M:%S 2>/dev/null) || exit 0
 
-# The id of the first boundary in the transcript's last megabyte from `since` on. A record is under
-# a kilobyte, and what follows it by the time this looks is the compaction's summary.
+# Read the first recent boundary in the transcript's last megabyte. Its trigger belongs to
+# that boundary even if another compaction's asynchronous hook finds it.
 boundary() {
     tail -c 1048576 "$transcript" 2>/dev/null | LC_ALL=C awk -v since="$since" "$reader"'
-        index($0, "compact_boundary") && object($0) &&
+        index($0, "compact_boundary") && object($0, "compactMetadata") &&
             unescape(field["subtype"]) == "compact_boundary" &&
             unescape(field["timestamp"]) >= since && unescape(field["uuid"]) != "" {
-            print unescape(field["uuid"])
+            id = unescape(field["uuid"])
+            manual = object(member_json) && unescape(field["trigger"]) == "manual"
+            print (manual ? "manual" : "context"), id
             exit
         }'
 }
@@ -133,9 +141,14 @@ boundary() {
 # Five seconds, measured in tens of milliseconds on a harness with a large transcript to write.
 tries=50
 while [ "$tries" -gt 0 ]; do
-    id=$(boundary)
-    if [ -n "$id" ]; then
-        exec "$MUSTER_DAEMON" report --agent claude --context-compacted --context-change-id "$id"
+    record=$(boundary)
+    if [ -n "$record" ]; then
+        set --
+        case "$record" in
+            "manual "*) set -- --fact compacting=false ;;
+        esac
+        exec "$MUSTER_DAEMON" report --agent claude --context-compacted \
+            --context-change-id "${record#* }" "$@"
     fi
     tries=$((tries - 1))
     sleep 0.1

@@ -71,14 +71,12 @@ at the end of a turn, so Muster can still resume the session if it missed the st
 Both reports read the id from the hook input. If the startup report fails, the session continues.
 Run Claude Code with `--debug` to see the report's error and exit status in its debug log.
 
-`PreCompact` for a compaction Claude Code starts by itself (`auto`) tells Muster of it, and when
-that compaction is the whole of a turn nothing typed began, as an idle Claude Code's is before its
-prompt cache expires, the turn is not the agent going to work, so a helper is not reported to its
-parent as having gone idle without posting. A compaction that comes when the context fills partway
-through a turn leaves that turn work. A `/compact` typed at the prompt, as `muster pane compact`
-types it, fires none of the hooks that report a state, so the idle the last turn's `Stop` reported
-would stand while it ran: the daemon reads the pane working itself from when Claude Code takes the
-line until `PostCompact` reports the compaction, or the screen shows it running and then finished.
+`PreCompact` reports the start of a manual or automatic compaction. If Claude Code compacts while
+idle before its prompt cache expires, Muster treats the compaction as a chore. A helper's parent
+then receives no notice that the helper went idle without posting. An automatic compaction during
+a turn leaves that turn working. A typed `/compact` runs no `Stop` hook. Its `PostCompact` report
+ends an old working report even if the status line keeps repainting. If a queued prompt has
+already started a turn, that turn's working report stays in force.
 
 `SessionStart`'s `source` and `PostCompact` tell Muster the agent's context was cleared or compacted,
 which the API gives a client on the pane (`muster docs api`). `PreCompact` and `PostCompact` also
