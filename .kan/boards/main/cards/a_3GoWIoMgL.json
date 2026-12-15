@@ -147,6 +147,12 @@
       "body": "2026-12-15 gate on f3aae878d at load 31-35, each passed on the one-test rerun: carried_intents::a_post_to_a_parent_whose_answer_is_lost_reaches_the_parent_once (carried_intents.rs:867, left 'told:line:unknown:no_answer', right 'told:line:done::already'); plugins::a_plugin_hears_what_a_member_holds_unread_until_it_reads (60 s waiting for a wake held for the agent at work). The same gate's seam hang is a_3I3pT2m8O.",
       "author": "Alexander Terp",
       "created_at_millis": 1797378458680
+    },
+    {
+      "id": "c_3I3qG8PzO",
+      "body": "2026-12-15: landed 7f9007f0f, a76ad4814, dd4a3d4b0. program_resume: an echoing reporter let the second typed fragment land inside the split report, reproducing the 60 s state-file timeout; the fixture now execs the reporter and requires stty -echo before readiness. compactions: not reproduced in 60 stress runs at load 22-48; the timeout now prints the agent's input, screen text and process states. Card stays open for captured failures.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797378484164
     }
   ],
   "created_at_millis": 1797194204754,
@@ -157,7 +163,7 @@
   "provenance": "agent-approved",
   "title": "🎲 Four daemon tests failed once under four workers' load and passed alone",
   "type": "bug",
-  "updated_at_millis": 1797378458680,
+  "updated_at_millis": 1797378484164,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797194204754},
     {"field":"column","value":"in-progress","at":1797275945558},
