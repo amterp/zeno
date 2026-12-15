@@ -656,13 +656,29 @@ impl Writer {
         }
     }
 
+    fn skip_wake_key(&self, input: &Input) -> bool {
+        let (key, ring_typed_at) = match input {
+            Input::RingReturn { ring_typed_at } => ("return", *ring_typed_at),
+            Input::TakeBack { ring_typed_at, .. } => ("backspace", *ring_typed_at),
+            _ => return false,
+        };
+        if !self
+            .io
+            .upgrade()
+            .is_some_and(|io| io.someone_typed_at().is_some_and(|typed| typed >= ring_typed_at))
+        {
+            return false;
+        }
+        log::info(
+            "msg.ring.key_skipped",
+            fields! { "pane" => self.pane, "key" => key, "reason" => "newer_input" },
+        );
+        true
+    }
+
     /// Encodes one input and writes it. False once the pane can take no more.
     fn write_one(&mut self, seq: u64, input: Input, master: &OwnedFd, wake: &OwnedFd) -> bool {
-        if let Input::RingReturn { ring_typed_at } | Input::TakeBack { ring_typed_at, .. } = &input
-            && self.io.upgrade().is_some_and(|io| {
-                io.someone_typed_at().is_some_and(|typed| typed >= *ring_typed_at)
-            })
-        {
+        if self.skip_wake_key(&input) {
             return true;
         }
         let mut notify_written = None;

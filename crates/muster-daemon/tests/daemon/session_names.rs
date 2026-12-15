@@ -24,8 +24,8 @@ const PRESSES: usize = 6;
 const NAME_TYPED: &str = r#""event":"session.name.typed""#;
 const LINE_TYPED: &str = r#""event":"plugin.line.typed""#;
 
-/// Return pressed for a line left in the prompt, and the last of them pressed in vain.
-const LEFT_SENT: &str = r#""event":"msg.line.left_sent""#;
+/// A Return queued for a line left in the prompt.
+const LEFT_RETURN_QUEUED: &str = r#""event":"msg.line.left_return_queued""#;
 const LEFT_UNSENT: &str = r#""event":"msg.line.left_unsent""#;
 
 struct Pane {
@@ -434,12 +434,12 @@ fn a_rename_left_in_the_prompt_as_its_agent_went_to_work_is_sent_once_it_is_idle
     // By the log alone: the agent discards whatever Return reaches it.
     let given_up = r#""event":"session.name.given_up""#;
     assert_eq!(logging.count_logged(at_work, &[given_up]), 1);
-    assert_eq!(logging.count_logged(at_work, &[LEFT_SENT]), 0, "a Return pressed at work");
+    assert_eq!(logging.count_logged(at_work, &[LEFT_RETURN_QUEUED]), 0, "a Return pressed at work");
 
     p1.daemon.end_turn_unasked();
     p1.daemon.until_agent("p1", proto::AgentState::Idle);
     let idle = p1.daemon.advance(QUIET);
-    assert_eq!(logging.count_logged(idle, &[LEFT_SENT]), 1);
+    assert_eq!(logging.count_logged(idle, &[LEFT_RETURN_QUEUED]), 1);
     p1.until_renamed("/rename cxp");
     assert_eq!(p1.renames_heard(), ["/rename cxp"], "typed again");
 }
@@ -457,12 +457,16 @@ fn a_rename_whose_returns_ran_out_is_sent_when_a_later_post_finds_it() {
 
     p1.daemon.end_turn_unasked();
     let later = p1.pass(ANSWER, 2);
-    assert_eq!(logging.count_logged(later, &[LEFT_SENT]), 0, "sent with its Returns spent");
+    assert_eq!(
+        logging.count_logged(later, &[LEFT_RETURN_QUEUED]),
+        0,
+        "sent with its Returns spent"
+    );
     assert_eq!(p1.renames_heard(), Vec::<String>::new(), "sent with its Returns spent");
 
     p1.posts("the brief", proto::Delivery::WhenIdle);
     let found = p1.daemon.settle();
-    assert_eq!(logging.count_logged(found, &[LEFT_SENT]), 1);
+    assert_eq!(logging.count_logged(found, &[LEFT_RETURN_QUEUED]), 1);
     p1.until_renamed("/rename cxp");
 }
 

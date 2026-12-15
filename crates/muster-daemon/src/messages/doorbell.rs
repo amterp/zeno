@@ -673,7 +673,7 @@ fn settle_left(
             continue;
         };
         if read {
-            match take_back_left(shared, seen, &left) {
+            match take_back_left(shared, &pane, seen, &left) {
                 TakenBack::Typed => {
                     typed_into.insert(pane.clone());
                     settled.push((pane, left.typed, None));
@@ -781,7 +781,7 @@ fn press_left(
         left.known_unsent = false;
     }
     left.pressed = Some(clock::now());
-    left_sent(pane, &left, at_work);
+    left_return_queued(pane, &left, at_work);
     sooner(next, clock::now() + ANSWER);
     (Some(left), true)
 }
@@ -892,7 +892,7 @@ fn find_left(messages: &mut Messages, pane: &str, seen: &Seen, held: &str, by: (
 
 /// Takes back a ring left in a prompt whose messages were read, at a prompt holding it and nothing
 /// else.
-fn take_back_left(shared: &Shared, seen: &Seen, left: &Left) -> TakenBack {
+fn take_back_left(shared: &Shared, pane: &str, seen: &Seen, left: &Left) -> TakenBack {
     match prompt::look(&seen.io, &seen.agent, &shared.detecting, true) {
         AtPrompt::Holds(held) if prompt::is_only(&held, &left.text) => {
             let chars = prompt::as_typed(&left.text).chars().count();
@@ -900,8 +900,11 @@ fn take_back_left(shared: &Shared, seen: &Seen, left: &Left) -> TakenBack {
                 && let LeftOf::Ring { name, group } = &left.of
             {
                 log::info(
-                    "msg.ring.taken_back",
-                    fields! { "name" => name, "group" => group, "chars" => chars, "left" => true },
+                    "msg.ring.erase_queued",
+                    fields! {
+                        "pane" => pane, "name" => name, "group" => group,
+                        "chars" => chars, "left" => true,
+                    },
                 );
             }
             TakenBack::Typed
@@ -1083,10 +1086,10 @@ pub(crate) fn read_accepted(shared: &Shared) {
     }
 }
 
-fn left_sent(pane: &str, left: &Left, at_work: bool) {
+fn left_return_queued(pane: &str, left: &Left, at_work: bool) {
     match &left.of {
         LeftOf::Ring { name, group } => log::info(
-            "msg.ring.left_sent",
+            "msg.ring.left_return_queued",
             fields! {
                 "name" => name,
                 "group" => group,
@@ -1095,9 +1098,10 @@ fn left_sent(pane: &str, left: &Left, at_work: bool) {
                 "at_work" => at_work,
             },
         ),
-        LeftOf::Line => {
-            log::info("msg.line.left_sent", fields! { "pane" => pane, "presses" => left.presses });
-        }
+        LeftOf::Line => log::info(
+            "msg.line.left_return_queued",
+            fields! { "pane" => pane, "presses" => left.presses },
+        ),
     }
 }
 
@@ -1733,15 +1737,16 @@ fn press_again(shared: &Shared, pressing: Vec<Pressing>) -> bool {
                 }
                 let event = if rung.returned {
                     rung.presses += 1;
-                    "msg.ring.pressed_again"
+                    "msg.ring.retry_return_queued"
                 } else {
-                    "msg.ring.returned"
+                    "msg.ring.return_queued"
                 };
                 rung.returned = true;
                 rung.at = clock::now();
                 log::info(
                     event,
                     fields! {
+                        "pane" => pane_of(&rung.wake),
                         "name" => rung.wake.name,
                         "group" => rung.wake.notice.group,
                         "presses" => rung.presses,
@@ -1850,8 +1855,9 @@ fn take_back(
                 return;
             }
             log::info(
-                "msg.ring.taken_back",
+                "msg.ring.erase_queued",
                 fields! {
+                    "pane" => pane_of(&rung.wake),
                     "name" => rung.wake.name,
                     "group" => rung.wake.notice.group,
                     "chars" => chars,
