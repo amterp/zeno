@@ -190,6 +190,16 @@ refused them. A plugin action registered with
 from the omni bar or a key, and is refused `needs_window` when the CLI, the API or another plugin
 asks for it.
 
+Register an action with `muster.action(name, spec, handler)`. Set `spec.args` to a table keyed by
+argument name. Each entry is a table with a `type` of `string`, `int`, `number`, `bool`, `duration`,
+`time`, `pane` or `enum`. An `enum` also needs a nonempty `values` list of strings. A `duration`
+such as `2m` reaches the handler as milliseconds. A `time` such as `17:15` reaches it as the next
+occurrence of that local clock time, in milliseconds since the Unix epoch.
+
+Each argument can have a `help` string, a `default` value and `required = true`. If the caller
+omits an argument, Muster passes its default as written. With no default, a required argument must
+be supplied and an optional argument is absent from `ctx.args`.
+
 A handler's `ctx` holds `args`, `pane` (the record of the pane acted on), `caller_pane` (the record
 of the pane the caller sits in, when it has one and this machine can see it), `interactive` (true
 only for a person at a window), and `caller`: `omni`, `key`, `cli`, `api`, `plugin` or `canvas`.
@@ -199,10 +209,34 @@ is at the window the page is in. An action
 for a pane on another machine runs on that machine's daemon with the same `caller`, `caller_pane`
 and `interactive`.
 
-The CLI interprets each value using the plugin's declared argument type and returns the action's
-exit status. With `--json`, the run prints `stdout`, `stderr`, `exit`, and the plugin's optional
-`json` result. The same action can run from the omni bar, a keybinding, or the daemon API. If the CLI reports
-an unknown outcome, the invocation may already have run.
+Return a string to write to stdout, or return `nil` or nothing to succeed with no output. A result
+table accepts four optional fields.
+
+| Field | What it returns |
+| --- | --- |
+| `text` | Stdout as a string. Defaults to empty. |
+| `stderr` | Stderr as a string. Defaults to empty. |
+| `json` | A value that can be converted to JSON. Omit it when there is no structured result. |
+| `exit` | A signed 32-bit integer exit status. Defaults to `0`. |
+
+This action in the `standup` plugin takes one duration and returns both text and structured output.
+
+```lua
+muster.action("describe_delay", {
+  title = "Describe a delay",
+  args = { delay = { type = "duration", required = true, help = "Delay to describe" } },
+}, function(ctx)
+  local delay_ms = ctx.args.delay
+  return { text = string.format("Wait %d ms", delay_ms), json = { delay_ms = delay_ms } }
+end)
+```
+
+    muster action run standup.describe_delay delay=2m --json
+
+The CLI interprets each value using its declared type and returns the action's exit status. With
+`--json`, it prints `text` as `stdout`, alongside `stderr`, `exit` and the optional `json` result.
+The omni bar, keybindings and daemon API can invoke actions too. If the CLI reports an unknown
+outcome, the invocation may already have run.
 
 `muster events --json` prints the daemon's current plugin records in its first snapshot, then
 record changes and custom events. A plugin can keep a record through a restart or handoff by
