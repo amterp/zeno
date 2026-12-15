@@ -1883,7 +1883,12 @@ fn claude_with_screen(
 
 /// Shows the ring after a dismissal, a lost Return and an intervening blank frame. Holds the
 /// daemon's clock where it first sees the ring again.
-fn late_ring_after_claude_overlay(overlay: &str, dismiss: &str, at_work: bool) -> (Agent, String) {
+fn late_ring_after_claude_overlay(
+    overlay: &str,
+    dismiss: &str,
+    at_work: bool,
+    empty_looks: usize,
+) -> (Agent, String) {
     use proto::AgentState::{Blocked, Idle, Working};
 
     let prompt = if at_work {
@@ -1908,6 +1913,7 @@ printf '%s\n' "$wake" > "$HOME/pending-wake"
 while [ ! -f "$HOME/paint-wake" ]; do sleep 0.05; done
 printf '%s' "$wake"
 while IFS= read -r line; do
+    if [ -f "$HOME/swallow-returns" ]; then continue; fi
     printf '%s\n' "$line" >> "$HOME/fake-agent-heard"
     cat "$HOME/composer"
 done
@@ -1951,7 +1957,7 @@ done
         let screen = screen_text(&mut agent.control, "p1");
         (screen.contains('❯') && !screen.contains(&ring)).then_some(())
     });
-    agent.daemon.advance(ANSWER);
+    agent.pass(ANSWER, empty_looks);
 
     // Show the unsent ring only after the daemon has looked at the empty frame.
     std::fs::write(home.join("paint-wake"), "").unwrap();
@@ -1975,28 +1981,62 @@ fn assert_late_ring_sent(mut agent: Agent, ring: &str) {
     assert_eq!(agent.heard(), [""], "expected exactly one more Return");
 }
 
-#[test]
-fn an_urgent_ring_that_appears_late_after_declining_a_claude_dialog_is_sent() {
+fn claude_bash_dialog() -> String {
     let border = "─".repeat(198);
-    let dialog = format!(
+    format!(
         "\x1b[2J\x1b[H{border}\n Bash command\n\n   printf hello\n\n Do you want to proceed?\n \
          ❯ 1. Yes\n   2. Yes, and always allow\n   3. No\n\n Esc to cancel · Tab to amend\n"
-    );
-    let (agent, ring) = late_ring_after_claude_overlay(&dialog, "escape", false);
+    )
+}
+
+#[test]
+fn an_urgent_ring_that_appears_late_after_declining_a_claude_dialog_is_sent() {
+    let (agent, ring) = late_ring_after_claude_overlay(&claude_bash_dialog(), "escape", false, 1);
     assert_late_ring_sent(agent, &ring);
 }
 
 #[test]
 fn an_urgent_ring_that_reappears_after_dismissing_claude_heads_up_is_sent() {
     let overlay = claude_prompt_frame(&claude_heads_up_at_work());
-    let (agent, ring) = late_ring_after_claude_overlay(&overlay, "0", true);
+    let (agent, ring) = late_ring_after_claude_overlay(&overlay, "0", true, 1);
     assert_late_ring_sent(agent, &ring);
+}
+
+#[test]
+fn after_two_empty_looks_a_claude_dialog_wake_is_still_submitted() {
+    let (agent, ring) = late_ring_after_claude_overlay(&claude_bash_dialog(), "escape", false, 2);
+    assert_late_ring_sent(agent, &ring);
+}
+
+#[test]
+fn after_two_empty_looks_a_claude_heads_up_wake_is_retried_and_reported_unsent() {
+    let overlay = claude_prompt_frame(&claude_heads_up_at_work());
+    let (mut agent, ring) = late_ring_after_claude_overlay(&overlay, "0", true, 2);
+    let home = agent.daemon.root().join("home");
+    std::fs::write(home.join("swallow-returns"), "").unwrap();
+
+    let looked = agent.daemon.advance(ANSWER);
+    let sent = [r#""event":"msg.ring.left_sent""#, r#""at_work":"true""#];
+    assert_eq!(agent.logged(looked, &sent), 1);
+    agent.daemon.advance(ANSWER);
+    let unread = agent.unread();
+    assert!(unread.iter().any(|why| why.contains("not been sent")), "{unread:?}");
+    assert!(screen_text(&mut agent.control, "p1").contains(&ring));
+
+    agent.daemon.advance(GROUP_TOLD);
+    let notices = agent.read_as("integrator");
+    assert!(
+        notices.iter().any(|notice| {
+            notice.contains("without a break") && notice.contains("has not been sent")
+        }),
+        "{notices:?}"
+    );
 }
 
 #[test]
 fn a_late_claude_ring_is_held_if_a_draft_has_yet_to_paint() {
     let overlay = claude_prompt_frame(&claude_heads_up_at_work());
-    let (mut agent, ring) = late_ring_after_claude_overlay(&overlay, "0", true);
+    let (mut agent, ring) = late_ring_after_claude_overlay(&overlay, "0", true, 2);
     agent.send(proto::pane_request::Send {
         pane: "p1".to_string(),
         text: "my draft".to_string(),
