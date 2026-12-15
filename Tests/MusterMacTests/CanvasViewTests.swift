@@ -54,8 +54,12 @@ private func address(_ text: String) throws -> URL {
 @Suite("canvas view", .ownsTheSeam)
 @MainActor
 struct CanvasViewTests {
-  @Test("moving a canvas between windows keeps its live page", arguments: [true, false])
-  func movesLiveCanvas(destinationFirst: Bool) async throws {
+  enum CanvasMoveOrder: CaseIterable {
+    case destinationFirst, sourceFirst, destinationOpensLast
+  }
+
+  @Test("moving a canvas between windows keeps its live page", arguments: CanvasMoveOrder.allCases)
+  func movesLiveCanvas(order: CanvasMoveOrder) async throws {
     _ = NSApplication.shared
     let renderer = try sharedRenderer(installAsCurrent: false)
     let revision = OSAllocatedUnfairLock(initialState: UInt64(1))
@@ -84,7 +88,19 @@ struct CanvasViewTests {
       RecordingDispatcher { request in
         switch request.payload {
         case .readWindow:
-          return .window(.with { if request.window == destinationName { $0.roster = wireRoster } })
+          return .window(
+            .with {
+              if request.window == destinationName {
+                $0.roster = wireRoster
+              } else if order == .destinationOpensLast && request.window == originName {
+                $0.windows = [
+                  .with {
+                    $0.name = destinationName
+                    $0.tabs = wireRoster.tabs
+                  }
+                ]
+              }
+            })
         case .canvasPage:
           let current = revision.withLock { $0 }
           return .canvasRendered(
@@ -107,7 +123,7 @@ struct CanvasViewTests {
     let origin = MusterWindow(renderer: renderer, executable: "/unused")
     let destination = MusterWindow(renderer: renderer, executable: "/unused")
     origin.opened(as: originName)
-    destination.opened(as: destinationName)
+    if order != .destinationOpensLast { destination.opened(as: destinationName) }
     defer {
       for window in [origin, destination] {
         Windows.remove(window)
@@ -138,11 +154,12 @@ struct CanvasViewTests {
       "document.getElementById('value').value = 'Live state';",
       arguments: [:], in: nil, contentWorld: .defaultClient)
 
-    if destinationFirst { destination.apply(showing) }
+    if order == .destinationFirst { destination.apply(showing) }
     origin.apply(empty)
     origin.apply(Roster(tabs: []))
+    if order == .destinationOpensLast { destination.opened(as: destinationName) }
     destination.apply(roster)
-    if !destinationFirst { destination.apply(showing) }
+    if order != .destinationFirst { destination.apply(showing) }
 
     let movedCanvas = try #require(destination.keyboardChrome()?.content as? CanvasView)
     try #require(movedCanvas === originalCanvas)
