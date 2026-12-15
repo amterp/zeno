@@ -9,6 +9,12 @@
       "body": "agent-approved: fixes a defect (a flaky test that may share a root cause with a restart change).",
       "author": "Alexander Terp",
       "created_at_millis": 1797303261630
+    },
+    {
+      "id": "c_3HzPMf4Bc",
+      "body": "Deleted a_3HYHB3qzW, an untyped duplicate of this card with the same description.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797367917210
     }
   ],
   "created_at_millis": 1797303257798,
@@ -19,7 +25,7 @@
   "provenance": "agent-approved",
   "title": "Flaky: verbs::a_line_done_before_a_restart_is_done_already_after_it_and_typed_once times out waiting for Idle",
   "type": "bug",
-  "updated_at_millis": 1797303261630,
+  "updated_at_millis": 1797367917210,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797303257798}
   ]
