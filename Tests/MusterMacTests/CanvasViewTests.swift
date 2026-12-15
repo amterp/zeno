@@ -55,7 +55,7 @@ private func address(_ text: String) throws -> URL {
 @MainActor
 struct CanvasViewTests {
   enum CanvasMoveOrder: CaseIterable {
-    case destinationFirst, sourceFirst, destinationOpensLast
+    case destinationFirst, sourceFirst, destinationOpensLast, canvasClosesBeforeDestinationOpens
   }
 
   @Test("moving a canvas between windows keeps its live page", arguments: CanvasMoveOrder.allCases)
@@ -63,6 +63,9 @@ struct CanvasViewTests {
     _ = NSApplication.shared
     let renderer = try sharedRenderer(installAsCurrent: false)
     let revision = OSAllocatedUnfairLock(initialState: UInt64(1))
+    let destinationHasCanvas = OSAllocatedUnfairLock(initialState: true)
+    let destinationOpensLast =
+      order == .destinationOpensLast || order == .canvasClosesBeforeDestinationOpens
     let destinationName = "window-canvas-destination"
     let originName = "window-canvas-origin"
     let info = CanvasInfo(revision: 1, kind: .html, title: "Document")
@@ -90,9 +93,9 @@ struct CanvasViewTests {
         case .readWindow:
           return .window(
             .with {
-              if request.window == destinationName {
+              if request.window == destinationName && destinationHasCanvas.withLock({ $0 }) {
                 $0.roster = wireRoster
-              } else if order == .destinationOpensLast && request.window == originName {
+              } else if destinationOpensLast && request.window == originName {
                 $0.windows = [
                   .with {
                     $0.name = destinationName
@@ -123,7 +126,7 @@ struct CanvasViewTests {
     let origin = MusterWindow(renderer: renderer, executable: "/unused")
     let destination = MusterWindow(renderer: renderer, executable: "/unused")
     origin.opened(as: originName)
-    if order != .destinationOpensLast { destination.opened(as: destinationName) }
+    if !destinationOpensLast { destination.opened(as: destinationName) }
     defer {
       for window in [origin, destination] {
         Windows.remove(window)
@@ -157,7 +160,15 @@ struct CanvasViewTests {
     if order == .destinationFirst { destination.apply(showing) }
     origin.apply(empty)
     origin.apply(Roster(tabs: []))
-    if order == .destinationOpensLast { destination.opened(as: destinationName) }
+    if order == .canvasClosesBeforeDestinationOpens {
+      #expect(originalPage.superview != nil)
+      destinationHasCanvas.withLock { $0 = false }
+      destination.opened(as: destinationName)
+      #expect(originalPage.superview == nil)
+      #expect(pageRequests() == [originName])
+      return
+    }
+    if destinationOpensLast { destination.opened(as: destinationName) }
     destination.apply(roster)
     if order != .destinationFirst { destination.apply(showing) }
 

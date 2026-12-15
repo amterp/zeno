@@ -58,6 +58,14 @@ public final class MusterWindow: NSObject {
   private var surfaces: PaneSurfaces!
   private lazy var canvasPages = CoreCanvasPageSource(window: name)
 
+  private struct PendingCanvas {
+    let canvas: CanvasView
+    let destination: String
+    let expiry: Task<Void, Never>
+  }
+
+  private static var pendingCanvases: [PaneKey: PendingCanvas] = [:]
+
   /// Whether this window was opened with no daemon behind it on purpose.
   ///
   /// The one empty window that is not worth explaining a way out of, because there is none:
@@ -424,6 +432,7 @@ public final class MusterWindow: NSObject {
     guard let name, !name.isEmpty else { return false }
     self.name = name
     Windows.register(self)
+    claimPendingCanvases()
     if window.isKeyWindow { Windows.cameToTheFront(self) }
     return true
   }
@@ -534,6 +543,10 @@ public final class MusterWindow: NSObject {
   }
 
   func makeCanvas(for pane: PaneKey, showing info: CanvasInfo) -> CanvasView {
+    if let canvas = Self.takePendingCanvas(pane) {
+      adopt(canvas, showing: info)
+      return canvas
+    }
     for case let origin as MusterWindow in Windows.all where origin !== self {
       if let canvas = origin.takeCanvas(pane) {
         adopt(canvas, showing: info)
@@ -592,6 +605,24 @@ public final class MusterWindow: NSObject {
     return surfaces.takeCanvas(pane)
   }
 
+  private static func takePendingCanvas(_ pane: PaneKey) -> CanvasView? {
+    let pending = pendingCanvases.removeValue(forKey: pane)
+    pending?.expiry.cancel()
+    return pending?.canvas
+  }
+
+  private func claimPendingCanvases() {
+    for (pane, pending) in Self.pendingCanvases where pending.destination == name {
+      guard let canvas = Self.takePendingCanvas(pane) else { continue }
+      if let info = Core.canvas(pane, in: name) {
+        adopt(canvas, showing: info)
+        surfaces.park(canvas)
+      } else {
+        canvas.tearDown()
+      }
+    }
+  }
+
   private func keepOrMoveCanvas(_ pane: PaneKey) -> Bool {
     let windows = Windows.all.compactMap { $0 as? MusterWindow }
     // The source can lose its roster entry before the destination receives a view or roster.
@@ -605,7 +636,20 @@ public final class MusterWindow: NSObject {
       destination.surfaces.park(canvas)
       return true
     }
-    return false
+    // Workspace sync may publish the departure before asking AppKit to open the destination.
+    guard let destination = Core.unopenedCanvasWindow(pane, from: name),
+      let canvas = takeCanvas(pane)
+    else { return false }
+    Self.takePendingCanvas(pane)?.tearDown()
+    let expiry = Task { @MainActor in
+      // A saved tab can belong to a window that never opens.
+      try? await Task.sleep(for: .seconds(10))
+      guard !Task.isCancelled else { return }
+      Self.pendingCanvases.removeValue(forKey: pane)?.canvas.tearDown()
+    }
+    Self.pendingCanvases[pane] = PendingCanvas(
+      canvas: canvas, destination: destination, expiry: expiry)
+    return true
   }
 
   /// Carries out what a canvas's page asked for through `window.muster`. A question its action

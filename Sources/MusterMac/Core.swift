@@ -2924,6 +2924,17 @@ public enum Core {
     return Roster(shown.roster).panes.first { $0.key == pane }?.canvas
   }
 
+  static func unopenedCanvasWindow(_ pane: PaneKey, from window: String) -> String? {
+    read(window: window, through: dispatcher)?.windows.first { other in
+      other.pid == 0
+        && other.tabs.contains { tab in
+          tab.panes.contains {
+            $0.daemonID == pane.daemon && $0.paneID == pane.pane && $0.hasCanvas
+          }
+        }
+    }?.name
+  }
+
   private static func keyboardPlace(window: String, through dispatcher: Dispatcher)
     -> WindowLane.KeyboardPlace?
   {
