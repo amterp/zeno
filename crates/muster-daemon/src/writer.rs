@@ -662,11 +662,8 @@ impl Writer {
             Input::TakeBack { ring_typed_at, .. } => ("backspace", *ring_typed_at),
             _ => return false,
         };
-        if !self
-            .io
-            .upgrade()
-            .is_some_and(|io| io.someone_typed_at().is_some_and(|typed| typed >= ring_typed_at))
-        {
+        let typed = self.io.upgrade().and_then(|io| io.someone_typed_at());
+        if typed.is_none_or(|typed| typed < ring_typed_at) {
             return false;
         }
         log::info(
