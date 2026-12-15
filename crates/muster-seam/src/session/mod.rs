@@ -990,10 +990,14 @@ impl Session {
         daemon: &DaemonId,
         pane: &PaneId,
     ) -> Option<RegionId> {
+        let tab = self.pane_tab(daemon, pane)?;
+        self.windows[window].composition.region_of(daemon, &tab)
+    }
+
+    fn pane_tab(&self, daemon: &DaemonId, pane: &PaneId) -> Option<TabId> {
         let backend = self.backends.get(daemon)?;
         let held = poison::lock(&backend.mirror, "mirror");
-        let tab = held.pane(pane)?.tab.clone();
-        self.windows[window].composition.region_of(daemon, &tab)
+        Some(held.pane(pane)?.tab.clone())
     }
 
     /// Where a window's keyboard is, as the pane it feeds.

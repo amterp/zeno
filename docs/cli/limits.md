@@ -456,20 +456,16 @@ rename too.
 
 ## Closing with no --pane closes the pane you are in
 
-`muster pane close` acts on the pane it is running in unless told otherwise, like every other
-command here - which kills the shell that ran it. It is listed here because it is the one
-command whose default destroys something. It does not ask first, which the window does for a
-pane that runs an agent: an agent drives this verb, and nobody is there to answer.
+Run `muster pane close` inside a pane without `--pane` to close that pane, ending the shell that ran
+the command. The CLI closes the pane immediately, even if it runs an agent. In the window,
+closing a pane that runs an agent asks first.
 
-It reaches a pane wherever it is, including one in a tab the window is not showing. That used to
-be refused, and the rule stopped being usable when a window came to show one tab at a time: every
-pane but the handful on screen is in a background tab, so refusing them would refuse nearly every
-`--pane` a script could name. What it still refuses is a pane in a session this window is not
-attached to.
+`muster pane close --pane <pane>` reaches the daemon holding the named pane, including one in a
+background tab or a tab belonging to a closed window. The window stays closed. Muster refuses
+targets that no attached daemon holds.
 
-`muster tab close` is the same verb one level up and follows the same rule. It ends every pane
-in the tab in one request, and it reaches any tab the window holds. With no `--tab` it closes the
-tab the keyboard is in, which is what the menu item means.
+`muster tab close --tab <tab>` follows the same rule and closes every pane in the tab. With no
+`--tab`, it closes the tab the keyboard is in.
 
 ## A reopened pane keeps its conversation and its scrollback, not its screen
 

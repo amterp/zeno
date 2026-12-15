@@ -178,27 +178,22 @@ pub(crate) fn submit_from(
             // most needed for - an agent told to make panes, whose own pane is in a tab
             // somebody moved off screen - and the way through was taking the keyboard off
             // whatever a person was doing in the tab that is on screen.
-            //
-            // Closing deliberately stays below. Its argument is the same on paper and its
-            // risk is not: it destroys something, and `muster docs limits` already singles
-            // it out as the one command whose default destroys the pane it runs in.
             BackendIntent::CreatePane { placement: PanePlacement::Beside { pane, .. }, .. } => {
                 session.region_holding(window, daemon, pane)
             }
-            BackendIntent::ClosePane { pane, .. }
-            | BackendIntent::ResizePane { pane, .. }
+            BackendIntent::ClosePane { pane, .. } => {
+                let tab = session
+                    .pane_tab(daemon, pane)
+                    .ok_or_else(|| Refusal::Declined(not_showing(daemon)))?;
+                session.region_for_tab(window, daemon, &tab, true)?
+            }
+            BackendIntent::ResizePane { pane, .. }
             | BackendIntent::ZoomPane { pane }
             | BackendIntent::SetZoom { pane, .. } => Some(
                 session
                     .region_holding(window, daemon, pane)
                     .ok_or_else(|| Refusal::Declined(not_showing(daemon)))?,
             ),
-            // Both keep the region requirement, which now means the window holds this tab
-            // rather than that it is the tab on screen. A window shows one tab at a time, so
-            // the old reading would refuse closing any tab but the one you are looking at -
-            // and `muster tab close --tab <t>` naming another is the ordinary case. What it
-            // still refuses is a tab in a session this window is not attached to, which is
-            // what the guard was protecting against.
             BackendIntent::CloseTab { tab } | BackendIntent::SetSplitRatio { tab, .. } => session
                 .region_for_tab(
                 window,
