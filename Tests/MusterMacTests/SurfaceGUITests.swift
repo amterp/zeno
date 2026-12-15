@@ -1083,10 +1083,9 @@ private func shiftDragSelects(programAsked: Bool) async throws -> Bool {
 @MainActor private var shared: Renderer?
 
 @MainActor
-private func sharedRenderer() throws -> Renderer {
-  if let shared { return shared }
-  let renderer = try Renderer(configPath: NSTemporaryDirectory() + "muster-surface.conf")
-  Renderer.current = renderer
+func sharedRenderer(installAsCurrent: Bool = true) throws -> Renderer {
+  let renderer = try shared ?? Renderer(configPath: NSTemporaryDirectory() + "muster-surface.conf")
+  if installAsCurrent { Renderer.current = renderer }
   shared = renderer
   return renderer
 }

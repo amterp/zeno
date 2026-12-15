@@ -2,6 +2,7 @@ import AppKit
 import MusterRenderer
 import Testing
 import WebKit
+import os
 
 @testable import MusterMac
 
@@ -53,6 +54,113 @@ private func address(_ text: String) throws -> URL {
 @Suite("canvas view", .ownsTheSeam)
 @MainActor
 struct CanvasViewTests {
+  @Test("moving a canvas between windows keeps its live page", arguments: [true, false])
+  func movesLiveCanvas(destinationFirst: Bool) async throws {
+    _ = NSApplication.shared
+    let renderer = try sharedRenderer(installAsCurrent: false)
+    let revision = OSAllocatedUnfairLock(initialState: UInt64(1))
+    let destinationName = "window-canvas-destination"
+    let originName = "window-canvas-origin"
+    let info = CanvasInfo(revision: 1, kind: .html, title: "Document")
+    let wireRoster = Muster_RosterChanged.with {
+      $0.tabs = [
+        .with {
+          $0.tabID = "canvas-tab"
+          $0.panes = [
+            .with {
+              $0.daemonID = canvasPane.daemon
+              $0.paneID = canvasPane.pane
+              $0.canvas = .with {
+                $0.kind = .html
+                $0.revision = 1
+                $0.title = info.title
+              }
+            }
+          ]
+        }
+      ]
+    }
+    let recording = seam(
+      RecordingDispatcher { request in
+        switch request.payload {
+        case .readWindow:
+          return .window(.with { if request.window == destinationName { $0.roster = wireRoster } })
+        case .canvasPage:
+          let current = revision.withLock { $0 }
+          return .canvasRendered(
+            .with {
+              $0.kind = .html
+              $0.revision = current
+              $0.html = "<input id='value' value='Document \(current)'>"
+              $0.loadSchemes = ["muster-canvas", "data", "blob", "about"]
+            })
+        default: return nil
+        }
+      })
+    func pageRequests() -> [String] {
+      recording.requests.compactMap { request in
+        if case .canvasPage = request.payload { return request.window }
+        return nil
+      }
+    }
+    let previousWindow = Core.windowInFront
+    let origin = MusterWindow(renderer: renderer, executable: "/unused")
+    let destination = MusterWindow(renderer: renderer, executable: "/unused")
+    origin.opened(as: originName)
+    destination.opened(as: destinationName)
+    defer {
+      for window in [origin, destination] {
+        Windows.remove(window)
+        window.windowWillClose(Notification(name: NSWindow.willCloseNotification))
+        window.window.delegate = nil
+        window.window.close()
+      }
+      Core.windowInFront = previousWindow
+    }
+
+    let showing = WindowContents(
+      tab: "canvas-tab",
+      tree: .pane(
+        .init(
+          daemon: canvasPane.daemon, paneID: canvasPane.pane,
+          linkSocketPath: nil, canvas: info)),
+      keyboard: canvasPane)
+    let empty = WindowContents(tab: nil, tree: nil, keyboard: nil)
+    let roster = Roster(wireRoster)
+    origin.apply(showing)
+    origin.apply(roster)
+    try await eventually("the origin to focus its loaded page") {
+      origin.window.firstResponder is WKWebView
+    }
+    let originalCanvas = try #require(origin.keyboardChrome()?.content as? CanvasView)
+    let originalPage = try #require(origin.window.firstResponder as? WKWebView)
+    _ = try await originalPage.callAsyncJavaScript(
+      "document.getElementById('value').value = 'Live state';",
+      arguments: [:], in: nil, contentWorld: .defaultClient)
+
+    if destinationFirst { destination.apply(showing) }
+    origin.apply(empty)
+    origin.apply(Roster(tabs: []))
+    destination.apply(roster)
+    if !destinationFirst { destination.apply(showing) }
+
+    let movedCanvas = try #require(destination.keyboardChrome()?.content as? CanvasView)
+    try #require(movedCanvas === originalCanvas)
+    #expect(originalPage.window === destination.window)
+    let value =
+      try await originalPage.callAsyncJavaScript(
+        "return document.getElementById('value').value;",
+        arguments: [:], in: nil, contentWorld: .defaultClient) as? String
+    #expect(value == "Live state")
+    #expect(pageRequests() == [originName])
+
+    revision.withLock { $0 = 2 }
+    destination.apply(pane: canvasPane, canvasRevision: 2, reset: false)
+    await until("the moved canvas to request a revision") {
+      pageRequests() == [originName, destinationName]
+    }
+  }
+
   @Test("the find bar selects canvas text with scripts off")
   func findInCanvas() async throws {
     _ = NSApplication.shared
