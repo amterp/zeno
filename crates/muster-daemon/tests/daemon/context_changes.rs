@@ -171,6 +171,66 @@ fn claude_codes_recorded_clear_and_compaction_reach_the_pane() {
     assert_eq!(played(CLAUDE_HOOKS, "--agent claude", CLAUDE_ASKED), [Compacted, Cleared]);
 }
 
+#[test]
+fn claude_codes_recorded_compaction_ends_working_only_for_its_manual_command() {
+    use proto::AgentState::{Idle, Working};
+    use serde_json::Value;
+
+    let hooks: Value = serde_json::from_str(CLAUDE_HOOKS).unwrap();
+    let recorded = |events: &str, event: &str, detail: &str, value: &str| {
+        events
+            .lines()
+            .map(|line| serde_json::from_str::<Value>(line).unwrap())
+            .find(|row| row["hook_event_name"] == event && row[detail] == value)
+            .unwrap()
+    };
+    for (events, trigger, queued, expected) in [
+        (CLAUDE_ASKED, "manual", false, Idle),
+        (CLAUDE_ASKED, "manual", true, Working),
+        (CLAUDE_AUTOMATIC, "auto", false, Working),
+    ] {
+        let daemon = Daemon::start_held();
+        let mut control = daemon.connect();
+        make(&mut control, create("p1", in_new_tab("t1")));
+        daemon.run_agent("p1");
+        let scratch = Scratch::new("claude-recorded-compaction-state");
+        let transcript = scratch.0.join("transcript.jsonl");
+        let play = |event: &str, mut row: Value| {
+            row["transcript_path"] = transcript.display().to_string().into();
+            for command in commands(&hooks, event, &row) {
+                run_report_hook(&command, &row, &daemon);
+            }
+        };
+        let mut working = report(ContextChangeKind::None);
+        working.set_state(Working);
+        said(&mut control, working.clone());
+        daemon.until_agent("p1", Working);
+
+        play("PreCompact", recorded(events, "PreCompact", "trigger", trigger));
+        let started = record(&snapshot(&mut control), "p1").compacting_itself;
+        play("SessionStart", recorded(events, "SessionStart", "source", "compact"));
+        if queued {
+            said(&mut control, working);
+        }
+
+        let mut post = recorded(events, "PostCompact", "trigger", trigger);
+        let mut boundary = own_boundary(&post).unwrap();
+        boundary["timestamp"] = format_iso8601((now_ms() + AHEAD_MS).cast_signed()).into();
+        std::fs::write(&transcript, format!("{boundary}\n")).unwrap();
+        // An older sub-agent hook can find the parent's boundary with a different trigger.
+        post["trigger"] = "manual".into();
+        play("PostCompact", post);
+        daemon.settle();
+
+        let panes = snapshot(&mut control);
+        let pane = record(&panes, "p1");
+        let change = pane.context_change.as_ref().unwrap();
+        assert_eq!(change.kind(), Compacted);
+        assert_eq!(change.id.as_deref(), boundary["uuid"].as_str());
+        assert_eq!((started, pane.agent_state()), (true, expected), "{trigger}, queued={queued}");
+    }
+}
+
 /// Three compactions fired the hooks, the middle one a sub-agent's, which its parent's transcript
 /// does not record. Starting and resuming change nothing.
 #[test]
