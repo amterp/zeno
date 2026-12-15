@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use muster::proto::{
-    CloseWindow, CreateTab, Event, FocusPane, FocusTab, MoveTab, OpenWindow, ReadWindow,
+    CloseWindow, CreateTab, Event, FocusPane, FocusTab, MoveTab, OpenWindow, Quitting, ReadWindow,
     ReportDisplays, Request, Response, RunAction, SetWindowFrame, SplitPane, Startup, WindowFrame,
     WindowFrameChanged, WindowRect, event, report_displays, request, response,
 };
@@ -534,6 +534,42 @@ fn a_daemon_from_before_workspaces_is_asked_nothing_and_the_file_is_still_writte
     );
     let mut control = daemon.connect();
     assert!(get(&mut control).windows.is_empty(), "an older daemon was sent workspace requests");
+}
+
+#[test]
+fn upgrading_to_a_daemon_with_workspaces_keeps_every_open_window() {
+    let turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let relay = daemon.saying_protocol_minor(daemon_proto::version::WORKSPACES - 1);
+    let (first, second) = two_windows(&daemon, &relay.muster_config());
+    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
+        state_path: arrangement(&daemon, "window-3").to_string_lossy().into_owned(),
+        ..OpenWindow::default()
+    }))));
+    assert_ok(&answer(&in_window("window-3", request::Payload::CloseWindow(CloseWindow {}))));
+    assert_ok(&answer(&Request::new(request::Payload::Quitting(Quitting::default()))));
+    let mut control = daemon.connect();
+    assert!(get(&mut control).windows.is_empty());
+
+    turn.relaunch();
+    assert_eq!(one_window(&daemon, &daemon.muster_config()), first);
+    // The daemon can import the saved windows before the shell opens the second one.
+    until_workspace(&mut control, "the daemon to import all three windows", |workspace| {
+        workspace.windows.len() == 3
+    });
+    assert_ok(&answer(&Request::new(request::Payload::OpenWindow(OpenWindow {
+        state_path: arrangement(&daemon, "window-2").to_string_lossy().into_owned(),
+        ..OpenWindow::default()
+    }))));
+
+    let settled = quiet(&mut control);
+    assert!(window(&settled, "window-1").open);
+    let shut = |event: &event::Payload| matches!(event, event::Payload::ShutWindow(_));
+    assert_eq!(window_events("window-2", shut), 0, "the daemon shut the second window on launch");
+    assert!(window(&settled, "window-2").open);
+    assert_eq!(tabs_of(&settled, "window-2"), [second]);
+    assert!(!window(&settled, "window-3").open, "the daemon reopened a window closed before quit");
+    assert!(!asked_to_open("window-3"));
 }
 
 /// Once the daemon holds a window, what it holds wins over what the window's file says when the
