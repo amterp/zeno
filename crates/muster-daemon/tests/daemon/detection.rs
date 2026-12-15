@@ -251,6 +251,36 @@ fn the_herdr_probe_detection_scenario_settles_with_and_without_a_viewer() {
     println!("settled with a viewer:  {:?} (herdr: {HERDR_VIEWED:?})", seconds(&viewed));
 }
 
+#[test]
+fn a_fake_agent_held_in_the_background_fails_before_painting() {
+    let daemon = Daemon::start_detecting();
+    let launch = daemon.root().join("launch-background-agent");
+    // Keep the shell in the foreground. Ignoring SIGTTIN makes a premature read fail,
+    // so the test can observe the child exit.
+    std::fs::write(
+        &launch,
+        "set -m\n(trap '' TTIN; exec \"$1\" </dev/tty) &\nwait \"$!\"\n\
+         printf '\\nbackground agent exited %s\\n' \"$?\"\nIFS= read -r release\n",
+    )
+    .unwrap();
+    let mut control = daemon.connect();
+    make(
+        &mut control,
+        proto::pane_request::Create {
+            command: Some(format!(
+                "exec /bin/dash '{}' '{}'",
+                launch.display(),
+                daemon.agent_path().display()
+            )),
+            ..create("p1", in_new_tab("t1"))
+        },
+    );
+    let screen = until_text(&mut control, "p1", "background agent exited");
+    assert!(screen.contains("timed out waiting for the terminal foreground"), "{screen}");
+    assert!(screen.contains("background agent exited 1"), "{screen}");
+    assert!(!screen.contains("PROBE-PROMPT>"), "{screen}");
+}
+
 /// An agent's first state is what its screen reads, never an idle from before the screen counted.
 /// Claude Code opens on its folder-trust dialog, and Codex given a first prompt opens at work:
 /// `muster pane wait --until idle,blocked` straight after starting either would have returned
