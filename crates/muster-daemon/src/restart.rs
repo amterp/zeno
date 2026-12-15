@@ -319,7 +319,7 @@ impl Target for Live {
     }
 
     fn running(&self) -> bool {
-        self.group.is_some_and(pty::group_exists)
+        self.group.is_some_and(|group| group_in_session(group, self.shell))
     }
 
     fn shell_holds(&self) -> bool {
@@ -654,6 +654,8 @@ mod tests {
         kill_takes: Duration,
         looks_since_kill: Cell<usize>,
         shell_never: bool,
+        shell_checks_before_foreground: usize,
+        shell_checks: Cell<usize>,
         refused: Cell<bool>,
     }
 
@@ -696,7 +698,9 @@ mod tests {
         }
 
         fn shell_holds(&self) -> bool {
-            !self.shell_never && !self.running()
+            let checks = self.shell_checks.get();
+            self.shell_checks.set(checks + 1);
+            checks >= self.shell_checks_before_foreground && !self.shell_never && !self.running()
         }
 
         fn agent_left(&self) -> bool {
@@ -758,6 +762,14 @@ mod tests {
         let fake = Fake { ends_after: 1, shell_never: true, ..Fake::default() };
         assert_eq!(restart(&fake, "claude --resume s-4", FAST), Err(Failed::ShellAway));
         assert_eq!(fake.steps(), ["refuse", "flush", "term", "accept"]);
+    }
+
+    #[test]
+    fn after_the_agent_exits_the_resume_waits_for_the_shell_to_take_the_foreground() {
+        let fake = Fake { ends_after: 1, shell_checks_before_foreground: 1, ..Fake::default() };
+        let timing = Timing { look_every: Duration::ZERO, ..FAST };
+        assert_eq!(restart(&fake, "claude --resume s-4", timing), Ok(Ended::Asked));
+        assert_eq!(fake.shell_checks.get(), 2);
     }
 
     /// A shell drawing on and on says nothing of its prompt either way, and the resume is typed
