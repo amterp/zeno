@@ -5,7 +5,7 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "review",
   "comments": [
     {
       "id": "c_33UlpzeNW",
@@ -36,20 +36,26 @@
       "body": "2026-12-14: landed 46262c3f9's successor (fix) with daemon replays that failed before it: a ring whose prompt read empty before the screen showed its text was let go as sent and never looked at again unless a later wake came. It now gets another look and a Return while the prompt holds only its text and nothing was typed since. Kept open: the replay reproduces a plausible path, but the original incident left no capture to confirm it was this one.",
       "author": "Alexander Terp",
       "created_at_millis": 1797299010917
+    },
+    {
+      "id": "c_3I3CMF8oM",
+      "body": "Landed on main as 4f4c4f3ef (failing repro: the fake Claude Code agent declines a Bash dialog, swallows Return, and draws the wake after Muster has twice read an empty prompt), 377fd9b71 (fix), c5609f4be and d3a4560ea. Muster keeps one bounded follow-up window (30 s) after a second empty read; if the prompt then shows exactly its own wake it presses Return, and input order is checked at the PTY writer so a keystroke typed in between cancels the automatic Return. Reviewed by Gemini 4 Neon (high): four P2s, all fixed. Full ./dev gate green. The original incident had no capture, so this reproduces a failure mode that fits the report rather than the incident itself; reopen if a live capture shows another path.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797376950352
     }
   ],
   "created_at_millis": 1795226187049,
   "creator": "Alexander Terp",
   "description": "On 0.28.0 with Claude Code 2.1.329 in a remote Linux pane, an urgent post reached a Claude Code pane while it waited at a Bash permission dialog. Once the person declined the command, Muster typed its wake line into the prompt and never pressed Return, so the pane sat idle. The sender's `msg who` said the wake was held because the prompt held typed, unsent text, and that text was Muster's own wake. One `muster pane send --enter` submitted it and the agent read the message.\n\nThis is the case a_2vgam6tPd fixed for a notice cleared by hand (cf8e5c31 looks at an at-work ring's prompt again after each Return), reached by a different path: the ring follows a dialog closing rather than a turn ending. When the idle prompt holds exactly the wake text Muster typed, Muster should submit it; when anything else is in the prompt, it should keep holding. From tooling feedback a_33FVFKUiK.",
   "id": "a_33UlB0ewk",
-  "position": "Za",
+  "position": "Yy4",
   "provenance": "agent-approved",
   "related": [
     "a_2vgam6tPd"
   ],
   "title": "A wake typed into a Claude Code prompt after a declined permission dialog is left unsent",
   "type": "bug",
-  "updated_at_millis": 1797299010917,
+  "updated_at_millis": 1797376950352,
   "history": [
     {"field":"column","value":"backlog-hi","at":1795226187049},
     {"field":"column","value":"next","at":1795227096972},
@@ -57,6 +63,7 @@
     {"field":"column","value":"next","at":1795528552617},
     {"field":"column","value":"backlog-hi","at":1797171510650},
     {"field":"column","value":"in-progress","at":1797267515605},
-    {"field":"column","value":"backlog-lo","at":1797268254063}
+    {"field":"column","value":"backlog-lo","at":1797268254063},
+    {"field":"column","value":"review","at":1797376950189}
   ]
 }

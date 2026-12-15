@@ -12,6 +12,12 @@
       "body": "Landed on main as 23430175e (failing repro with a checkpoint older than the message log), e6c25fee1 (fix), 9d1cad50c and 8acf63369 (both checkpoint orders, and the stale entry checked on disk). A cold restart or reopen keeps work the daemon knows was reported, and new work must begin before a restored pane can raise idle-without-posting; a live handoff still carries the taken-over process's work. A later typed turn without a post still notifies. Reviewed by a fresh Claude Opus helper; its P2 that a helper whose work was truly interrupted by a cold restart is no longer reported is a deliberate trade (keeping it would bring back this false notice), and is a separate product question. Full ./dev gate green.",
       "author": "Alexander Terp",
       "created_at_millis": 1797371383638
+    },
+    {
+      "id": "c_3I3COu9wY",
+      "body": "Follow-up from a cross-feature review, landed as 47e8e4b30 (failing) and 87e00e7a2 (fix): a live handoff right after a cold restore now keeps the restored helper's suppression, via an optional handoff_restored bool in the live episode snapshot only (cold checkpoints unchanged; an older receiver ignores it and loses only that bit; absence accepted). Checked with the pre- and post-fix binaries handing off in both directions. Full ./dev gate green.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797376952003
     }
   ],
   "created_at_millis": 1797365545510,
@@ -22,7 +28,7 @@
   "provenance": "agent-approved",
   "title": "A daemon restart reports a helper idle for days as idle without posting",
   "type": "bug",
-  "updated_at_millis": 1797371383638,
+  "updated_at_millis": 1797376952003,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797365545510},
     {"field":"column","value":"review","at":1797371383469}

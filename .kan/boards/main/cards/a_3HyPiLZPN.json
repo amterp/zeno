@@ -12,6 +12,12 @@
       "body": "Landed on main as 6e09a0ff3 (failing test, both window update orders) and 285752434 (fix): a canvas moving windows hands its live CanvasView and WKWebView to the destination, which builds its own chrome and callbacks; if the source releases first it reads the destination from the core and parks the view there. The page, its DOM state and history survive; a later document revision still reloads as before. Reviewed by a fresh Claude Opus helper: no findings. Full ./dev gate green. Check: type into a form in an HTML canvas, move the canvas to another window, and the text is still there.",
       "author": "Alexander Terp",
       "created_at_millis": 1797372141866
+    },
+    {
+      "id": "c_3I3CPEmdO",
+      "body": "Follow-up from a cross-feature review, landed as 63cb307aa (failing), 51c36c875 and 01803b663: a canvas whose tab moves into a window that is still opening (the daemon's window.new) is held up to 10 s for that window to claim it, then torn down if it never does or the pane closes. A further review finding (a policy reset while the canvas is held) is being fixed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797376952204
     }
   ],
   "created_at_millis": 1797365547481,
@@ -22,7 +28,7 @@
   "provenance": "agent-approved",
   "title": "Moving a canvas to another window rebuilds its web view and reloads the page",
   "type": "bug",
-  "updated_at_millis": 1797372141866,
+  "updated_at_millis": 1797376952204,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797365547481},
     {"field":"column","value":"review","at":1797372141665}

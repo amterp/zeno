@@ -5,25 +5,32 @@
   "area": [
     "testing"
   ],
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3I1C1AJNT",
       "body": "agent-approved: fixes a defect (a flaky test).",
       "author": "Alexander Terp",
       "created_at_millis": 1797372170724
+    },
+    {
+      "id": "c_3I3COZGHb",
+      "body": "Landed on main as 9784fc5b7 (reproduction: holds the far daemon after its introduction, the missing p1@far entry appears) and 13b5c64d2 (fix): the test waits for the far daemon's own link event, which follows its human-home update, before posting. Passed on macOS and arm64 Linux. Full ./dev gate green.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797376951796
     }
   ],
   "created_at_millis": 1797372170490,
   "creator": "Alexander Terp",
   "description": "linked::the_persons_requests_on_the_dialed_machine_are_carried_to_the_near_one failed once in a full Linux arm64 daemon run at RUST_TEST_THREADS=8 under --cpus 4 (2026-12-15): at crates/muster-daemon/tests/daemon/linked.rs:1560 the post returned Done and the expected group, but the reply's called map had no p1@far key where the test expected Some(\"drum@far\"). It passed two exact reruns in the same configuration.\n\nThe test waits for the near daemon's link event, then posts from the far daemon. The far daemon sends its introduction before it registers the link and declares the person's home, so the post can run locally and return the group without the remote alias. If so, wait for the far daemon's own link event before posting, as bb410fd78 did for a_3HU4QOYpq. This blocks raising the Linux shards to 8 threads (a_3DnKTFPT9).",
   "id": "a_3I1C0YxHf",
-  "position": "b4H",
+  "position": "Yy1",
   "provenance": "agent-approved",
   "title": "The carried human post test sometimes gets no remote callsign in its reply",
   "type": "bug",
-  "updated_at_millis": 1797372170724,
+  "updated_at_millis": 1797376951796,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797372170490}
+    {"field":"column","value":"backlog-hi","at":1797372170490},
+    {"field":"column","value":"review","at":1797376951586}
   ]
 }
