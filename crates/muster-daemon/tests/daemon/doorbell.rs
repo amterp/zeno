@@ -1054,7 +1054,8 @@ fn a_ring_is_not_pressed_again_over_words_the_agent_has_not_painted_yet() {
 #[test]
 fn a_retried_wake_with_later_user_input_is_not_reported_unsent() {
     let mut agent = heedless(Agent::in_a_pane());
-    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    agent.daemon.start_turn_unasked();
+    agent.daemon.until_agent("p1", proto::AgentState::Working);
     agent.post_urgently("p1", "a brief");
     agent.daemon.advance(QUIET);
     agent.until_ring_shows();
@@ -1063,10 +1064,14 @@ fn a_retried_wake_with_later_user_input_is_not_reported_unsent() {
     let pressed = r#""event":"msg.ring.pressed_again""#;
     assert_eq!(agent.logged(tried, &[pressed]), 1);
 
-    agent.type_in(" and more", false);
-    agent.until_shows("and more");
+    agent.send(proto::pane_request::Send {
+        pane: "p1".to_string(),
+        text: " and more".to_string(),
+        ..Default::default()
+    });
     let stopped = agent.daemon.advance(ANSWER);
     assert_eq!(agent.logged(stopped, &[pressed]), 1);
+    agent.logged_once(stopped, r#""why":"something was typed into its pane after it was rung""#);
     let unread = agent.unread();
     assert_eq!(unread.len(), 1, "{unread:?}");
     assert!(unread[0].contains("at work") && !unread[0].contains("not been sent"), "{unread:?}");
