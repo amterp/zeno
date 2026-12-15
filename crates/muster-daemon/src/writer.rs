@@ -69,17 +69,23 @@ pub(crate) enum Input {
     /// One key of a send, paced so the program reads it on its own (`SEND_KEY_GAP`).
     Press(KeyEvent),
     /// What the doorbell's thread types for somebody's work - a wake, the prompt a compaction is
-    /// followed by - or its Return pressed again: written as a send is, and told apart from it
+    /// followed by - written as a send is, and told apart from it
     /// only so a pane knows whether anyone else has typed since.
     Ring {
         text: String,
         enter: bool,
+    },
+    /// A Return for a wake whose prompt the doorbell checked. User input may already be queued
+    /// ahead of it and reach the program before this Return.
+    RingReturn {
+        ring_typed_at: clock::Moment,
     },
     BracketedPrompt(String),
     /// The doorbell taking back a ring of its own that nobody needs any more: Backspace pressed
     /// once for each character it typed, at a prompt seen holding that ring and nothing else.
     TakeBack {
         chars: usize,
+        ring_typed_at: clock::Moment,
     },
     /// A line the daemon types for itself rather than for anyone's work - a pane's name typed into
     /// its agent's session, or its Return pressed again: written as a ring is, and told apart so
@@ -136,6 +142,7 @@ impl Input {
                 | Input::Send { .. }
                 | Input::Press(_)
                 | Input::Ring { .. }
+                | Input::RingReturn { .. }
                 | Input::BracketedPrompt(_)
                 | Input::TakeBack { .. }
                 | Input::Chore { .. }
@@ -148,9 +155,10 @@ impl Input {
         match self {
             _ if self.is_pointer() => None,
             Input::Chore { .. } | Input::RestartLine { .. } => Some(TypedBy::Chore),
-            Input::Ring { .. } | Input::BracketedPrompt(_) | Input::TakeBack { .. } => {
-                Some(TypedBy::Doorbell)
-            }
+            Input::Ring { .. }
+            | Input::RingReturn { .. }
+            | Input::BracketedPrompt(_)
+            | Input::TakeBack { .. } => Some(TypedBy::Doorbell),
             _ => Some(TypedBy::Someone),
         }
     }
@@ -208,6 +216,7 @@ impl Input {
                 | Input::Send { .. }
                 | Input::Press(_)
                 | Input::Ring { .. }
+                | Input::RingReturn { .. }
                 | Input::BracketedPrompt(_)
         )
     }
@@ -649,6 +658,13 @@ impl Writer {
 
     /// Encodes one input and writes it. False once the pane can take no more.
     fn write_one(&mut self, seq: u64, input: Input, master: &OwnedFd, wake: &OwnedFd) -> bool {
+        if let Input::RingReturn { ring_typed_at } | Input::TakeBack { ring_typed_at, .. } = &input
+            && self.io.upgrade().is_some_and(|io| {
+                io.someone_typed_at().is_some_and(|typed| typed >= *ring_typed_at)
+            })
+        {
+            return true;
+        }
         let mut notify_written = None;
         let input = match input {
             Input::RestartLine { text, written } => {
@@ -858,6 +874,7 @@ impl Writer {
             Input::Send { text, enter, .. }
             | Input::Ring { text, enter }
             | Input::Chore { text, enter } => self.text_and_return(&mut encoding, text, enter),
+            Input::RingReturn { .. } => self.enter(&mut encoding),
             Input::RestartLine { text, .. } => {
                 // Readline may already have read bytes that the terminal flush cannot remove.
                 // End of line and kill line go outside the command's bracketed paste.
@@ -866,7 +883,7 @@ impl Writer {
                 bytes.push(b'\r');
                 bytes
             }
-            Input::TakeBack { chars } => {
+            Input::TakeBack { chars, .. } => {
                 let backspace = self.pressed(&mut encoding, &KeyEvent::press(Key::Backspace));
                 backspace.repeat(chars)
             }
@@ -1258,6 +1275,20 @@ mod tests {
         assert_eq!(result.recv_timeout(Duration::from_secs(2)), Ok(RestartWrite::ShellAway));
         assert_eq!(writing.io.input_at(), None);
         assert_eq!(writing.written(key("x")), b"x");
+    }
+
+    #[test]
+    fn finishing_a_wake_leaves_user_input_queued_ahead_of_it_alone() {
+        let mut writing = Writing::new();
+        let ring_typed_at = clock::now();
+        writing.send(Input::Bound(b"draft".to_vec()));
+        writing.send(Input::RingReturn { ring_typed_at });
+        writing.send(Input::TakeBack { chars: 5, ring_typed_at });
+        assert_eq!(writing.written(key("!")), b"draft!");
+
+        let ring_typed_at = clock::now();
+        writing.send(Input::RingReturn { ring_typed_at });
+        assert_eq!(writing.written(key("!")), b"\r!");
     }
 
     /// Input someone typed is what a program echoes, and detection takes the echo for it rather

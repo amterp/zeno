@@ -810,8 +810,8 @@ fn a_ring_let_go_as_sent_and_then_found_unsent_is_sent_for_a_later_wake() {
     agent.daemon.until_agent_drafted();
     let let_go = agent.daemon.advance(ANSWER);
     assert_eq!(agent.logged(let_go, &[r#""event":"msg.ring.pressed_again""#]), 0);
-    // Keep the prompt blank through the extra look so only the later wake can find the line.
-    agent.daemon.advance(ANSWER);
+    // Keep the prompt blank through the retry window so only the later wake can find the line.
+    agent.pass(ANSWER, PRESSES + 1);
 
     agent.daemon.paint_agent();
     agent.until_ring_shows();
@@ -1049,6 +1049,27 @@ fn a_ring_is_not_pressed_again_over_words_the_agent_has_not_painted_yet() {
         matches!(heard.as_slice(), [ring] if ring.starts_with("[muster]") && ring.ends_with(" and moreend")),
         "Return pressed over typed words: {heard:?}"
     );
+}
+
+#[test]
+fn a_retried_wake_with_later_user_input_is_not_reported_unsent() {
+    let mut agent = heedless(Agent::in_a_pane());
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    agent.post_urgently("p1", "a brief");
+    agent.daemon.advance(QUIET);
+    agent.until_ring_shows();
+    agent.daemon.advance(AT_WORK_SETTLE);
+    let tried = agent.daemon.advance(ANSWER);
+    let pressed = r#""event":"msg.ring.pressed_again""#;
+    assert_eq!(agent.logged(tried, &[pressed]), 1);
+
+    agent.type_in(" and more", false);
+    agent.until_shows("and more");
+    let stopped = agent.daemon.advance(ANSWER);
+    assert_eq!(agent.logged(stopped, &[pressed]), 1);
+    let unread = agent.unread();
+    assert_eq!(unread.len(), 1, "{unread:?}");
+    assert!(unread[0].contains("at work") && !unread[0].contains("not been sent"), "{unread:?}");
 }
 
 /// A suggestion drawn faint in an empty prompt is not something anybody typed.
@@ -2005,6 +2026,24 @@ fn an_urgent_ring_that_reappears_after_dismissing_claude_heads_up_is_sent() {
 #[test]
 fn after_two_empty_looks_a_claude_dialog_wake_is_still_submitted() {
     let (agent, ring) = late_ring_after_claude_overlay(&claude_bash_dialog(), "escape", false, 2);
+    assert_late_ring_sent(agent, &ring);
+}
+
+#[test]
+fn a_wake_drawn_after_the_prompt_check_deadline_is_left_alone() {
+    let (mut agent, ring) =
+        late_ring_after_claude_overlay(&claude_bash_dialog(), "escape", false, PRESSES + 2);
+    let looked = agent.daemon.advance(ANSWER);
+    assert_eq!(agent.logged(looked, &[r#""event":"msg.ring.left_sent""#]), 0);
+    assert!(screen_text(&mut agent.control, "p1").contains(&ring));
+    assert!(agent.heard().is_empty());
+}
+
+#[test]
+fn a_wake_drawn_before_the_final_prompt_check_is_submitted_even_if_the_check_runs_late() {
+    let (agent, ring) =
+        late_ring_after_claude_overlay(&claude_bash_dialog(), "escape", false, PRESSES);
+    agent.daemon.advance(Duration::from_millis(1));
     assert_late_ring_sent(agent, &ring);
 }
 

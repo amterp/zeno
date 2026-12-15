@@ -38,8 +38,8 @@
 //! exactly its text, up to the same few presses in all, and those again each time a later wake
 //! finds it there, so a prompt the doorbell filled never reads as somebody's draft for good. A
 //! ring let go as sent, at a prompt that read empty before its screen showed the text, gets
-//! another look without waiting for a later wake to find it. An unsent ring typed at work is
-//! meant for the turn it went into, so its Return is pressed
+//! a short period of further checks without waiting for a later wake to find it. An unsent ring
+//! typed at work is meant for the turn it went into, so its Return is pressed
 //! while that turn runs too, ever further apart, its prompt read before each press as before its
 //! first. A session's name the doorbell's thread typed and gave up is left the same way. A ring
 //! whose message its agent reads while its text may still be in the prompt is erased instead:
@@ -146,6 +146,7 @@ pub(crate) struct Rung {
     wait: Option<waits::MessageWait>,
     /// When its text was typed, after which anything else typed into the pane sits beside it.
     typed: Moment,
+    agent_pid: Option<u32>,
     /// When it was rung, or Return last pressed for it, or its prompt last looked at.
     at: Moment,
     presses: u8,
@@ -181,6 +182,7 @@ impl Rung {
             wake,
             wait: None,
             typed: at,
+            agent_pid: None,
             at,
             presses: 0,
             at_work: false,
@@ -199,6 +201,7 @@ pub(crate) struct Left {
     text: String,
     /// When it was typed: anything typed into the pane after it sits beside it.
     typed: Moment,
+    agent_pid: Option<u32>,
     of: LeftOf,
     /// How many times Return has been pressed for it since it was left.
     presses: u8,
@@ -213,10 +216,10 @@ pub(crate) struct Left {
     /// counted apart from the presses once it is idle.
     at_work: bool,
     presses_at_work: u8,
-    /// When its prompt was last looked at while its agent works without a Return pressed: a press
-    /// is looked after [`ANSWER`] later, to forget a ring that was taken, while the next press
-    /// waits for [`at_work_spacing`].
+    /// The last prompt check without a Return. This spaces checks independently of presses.
     looked: Option<Moment>,
+    /// How long to keep checking for a returned wake after its prompt first reads empty.
+    check_paint_until: Option<Moment>,
     /// Whether it has been said that the Returns pressed for it while its agent works ran out.
     unsent_said: bool,
     /// Whether it is known to sit unsent: found alone in its prompt after a Return pressed for it,
@@ -241,6 +244,7 @@ impl Left {
         Left {
             text: text.to_string(),
             typed,
+            agent_pid: None,
             of: LeftOf::Line,
             presses,
             pressed: None,
@@ -248,6 +252,7 @@ impl Left {
             at_work: false,
             presses_at_work: 0,
             looked: None,
+            check_paint_until: None,
             unsent_said: false,
             known_unsent: false,
         }
@@ -258,6 +263,7 @@ impl Left {
         Left {
             text: rung.text.clone(),
             typed: rung.typed,
+            agent_pid: rung.agent_pid,
             of: LeftOf::Ring { name: wake.name.clone(), group: wake.notice.group.clone() },
             presses: rung.presses,
             // At work, where its last Return was just pressed or its prompt just looked at; idle,
@@ -267,6 +273,7 @@ impl Left {
             at_work: rung.at_work,
             presses_at_work: 0,
             looked: None,
+            check_paint_until: None,
             unsent_said: false,
             known_unsent,
         }
@@ -291,7 +298,7 @@ impl Left {
     /// A Return for it, typed as what it is.
     fn press(&self) -> Input {
         match self.of {
-            LeftOf::Ring { .. } => Input::Ring { text: String::new(), enter: true },
+            LeftOf::Ring { .. } => Input::RingReturn { ring_typed_at: self.typed },
             LeftOf::Line => Input::Chore { text: String::new(), enter: true },
         }
     }
@@ -514,6 +521,8 @@ enum Tried {
 
 /// Rings one pane if its agent is at an empty prompt.
 fn ring_one(shared: &Shared, wake: Wake, seen: &Seen) -> Tried {
+    let typed = clock::now();
+    let agent_pid = seen.io.agent_pid();
     match prompt::look(&seen.io, &seen.agent, &shared.detecting, is_urgent(&wake)) {
         AtPrompt::Empty { at_work } => {
             let (line, carried) = ring_line(shared, &wake, seen, at_work);
@@ -558,7 +567,8 @@ fn ring_one(shared: &Shared, wake: Wake, seen: &Seen) -> Tried {
                 wake,
                 text: line,
                 wait: Some(wait),
-                typed: at,
+                typed,
+                agent_pid,
                 at,
                 presses: 0,
                 at_work,
@@ -636,17 +646,29 @@ fn settle_left(
     next: &mut Option<Moment>,
 ) -> HashSet<String> {
     let mut typed_into = HashSet::new();
-    let due = left_due(&shared.messages());
+    let (due, deferred) = {
+        let mut messages = shared.messages();
+        let mut due = left_due(&messages);
+        let count = due.len();
+        due.retain(|(pane, _, _)| claim(&mut messages, pane));
+        let deferred = due.len() < count;
+        (due, deferred)
+    };
+    if deferred {
+        sooner(next, clock::now() + LOOK_AGAIN);
+    }
     if due.is_empty() {
         return typed_into;
     }
+    let claims = due.iter().map(|(pane, _, _)| pane.clone()).collect();
     let now = clock::now();
     let mut kept = false;
     let mut settled: Vec<(String, Moment, Option<Left>)> = Vec::new();
     for (pane, mut left, read) in due {
-        let typed_after =
-            |seen: &Seen| seen.io.someone_typed_at().is_some_and(|at| at > left.typed);
-        let Some(seen) = panes.get(&pane).filter(|seen| !typed_after(seen)) else {
+        let Some(seen) = panes.get(&pane).filter(|seen| {
+            !seen.io.someone_typed_at().is_some_and(|at| at >= left.typed)
+                && left.agent_pid.is_none_or(|pid| seen.io.agent_pid() == Some(pid))
+        }) else {
             settled.push((pane, left.typed, None));
             continue;
         };
@@ -666,11 +688,20 @@ fn settle_left(
         // and as a ring is rung, once nobody has typed into the pane for a while and its screen
         // has settled.
         let at_work = seen.activity == Some(Activity::Working) && left.looks_at_work();
+        let paint_expired = left.check_paint_until.is_some_and(|until| now >= until);
         if !at_work && waits_for(seen.activity, false).is_some() {
-            kept = true;
+            if paint_expired {
+                settled.push((pane, left.typed, None));
+            } else {
+                kept = true;
+            }
             continue;
         }
-        let looked = if at_work { left.pressed.max(left.looked) } else { left.pressed };
+        let looked = if at_work || left.check_paint_until.is_some() {
+            left.pressed.max(left.looked)
+        } else {
+            left.pressed
+        };
         if let Some(due) = looked.map(|at| at + ANSWER).filter(|due| *due > now) {
             sooner(next, due);
             continue;
@@ -689,6 +720,7 @@ fn settle_left(
         }
         match prompt::look(&seen.io, &seen.agent, &shared.detecting, at_work) {
             AtPrompt::Holds(held) if prompt::is_only(&held, &left.text) => {
+                left.check_paint_until = None;
                 left.known_unsent = true;
                 let spaced = press_due.filter(|due| *due > now);
                 if at_work && (!left.presses_at_work() || spaced.is_some()) {
@@ -723,13 +755,19 @@ fn settle_left(
                 sooner(next, clock::now() + ANSWER);
                 settled.push((pane, left.typed, Some(left)));
             }
-            AtPrompt::Holds(_) | AtPrompt::Empty { .. } => {
+            AtPrompt::Empty { .. } if left.check_paint_until.is_some() && !paint_expired => {
+                left.known_unsent = false;
+                left.looked = Some(now);
+                sooner(next, now + ANSWER);
+                settled.push((pane, left.typed, Some(left)));
+            }
+            AtPrompt::Not(..) if !paint_expired => kept = true,
+            AtPrompt::Holds(_) | AtPrompt::Empty { .. } | AtPrompt::Not(..) => {
                 settled.push((pane, left.typed, None));
             }
-            AtPrompt::Not(..) => kept = true,
         }
     }
-    keep_settled(shared, settled);
+    keep_settled(shared, settled, claims);
     if kept {
         sooner(next, clock::now() + LOOK_AGAIN);
     }
@@ -747,8 +785,12 @@ fn left_due(messages: &Messages) -> Vec<(String, Left, bool)> {
 }
 
 /// Puts back each line left in a prompt as a look settled it, by its pane and when it was typed,
-/// or forgets it; unless a later line has been left there meanwhile.
-fn keep_settled(shared: &Shared, settled: Vec<(String, Moment, Option<Left>)>) {
+/// or forgets it. Release the pane after the decision so a post cannot ring it during the check.
+fn keep_settled(
+    shared: &Shared,
+    settled: Vec<(String, Moment, Option<Left>)>,
+    claims: Vec<String>,
+) {
     let mut messages = shared.messages();
     for (pane, typed, keep) in settled {
         if messages.left.get(&pane).is_some_and(|left| left.typed == typed) {
@@ -757,6 +799,9 @@ fn keep_settled(shared: &Shared, settled: Vec<(String, Moment, Option<Left>)>) {
                 None => messages.left.remove(&pane),
             };
         }
+    }
+    for pane in claims {
+        messages.ringing.remove(&pane);
     }
 }
 
@@ -821,9 +866,10 @@ fn find_left(messages: &mut Messages, pane: &str, seen: &Seen, held: &str, by: (
         return;
     }
     let Some(last) = messages.last_rung.get_mut(pane) else { return };
-    let typed_since = seen.io.someone_typed_at().is_some_and(|at| at > last.typed);
+    let typed_since = seen.io.someone_typed_at().is_some_and(|at| at >= last.typed);
+    let replaced = last.agent_pid.is_some_and(|pid| seen.io.agent_pid() != Some(pid));
     let found_by = last.rearmed_by.get(by.0) == Some(&by.1);
-    if typed_since || found_by || !prompt::is_only(held, &last.text) {
+    if typed_since || replaced || found_by || !prompt::is_only(held, &last.text) {
         return;
     }
     last.rearmed_by.insert(by.0.to_string(), by.1);
@@ -838,7 +884,7 @@ fn take_back_left(shared: &Shared, seen: &Seen, left: &Left) -> TakenBack {
     match prompt::look(&seen.io, &seen.agent, &shared.detecting, true) {
         AtPrompt::Holds(held) if prompt::is_only(&held, &left.text) => {
             let chars = prompt::as_typed(&left.text).chars().count();
-            if seen.io.queue(Input::TakeBack { chars })
+            if seen.io.queue(Input::TakeBack { chars, ring_typed_at: left.typed })
                 && let LeftOf::Ring { name, group } = &left.of
             {
                 log::info(
@@ -1649,8 +1695,16 @@ fn press_again(shared: &Shared, pressing: Vec<Pressing>) -> bool {
     for Pressing { mut rung, seen, unneeded } in pressing {
         // Before the screen, which can lag what was typed: an agent slow to paint, or this
         // daemon's copy behind, shows the ring alone over words that a Return would send.
-        if seen.io.someone_typed_at().is_some_and(|typed| typed > rung.typed) {
-            ending.push((rung, "something was typed into its pane after it was rung".into()));
+        if seen.io.someone_typed_at().is_some_and(|typed| typed >= rung.typed) {
+            end_wake(
+                &mut shared.messages(),
+                &rung,
+                "something was typed into its pane after it was rung",
+            );
+            continue;
+        }
+        if rung.agent_pid.is_some_and(|pid| seen.io.agent_pid() != Some(pid)) {
+            end_wake(&mut shared.messages(), &rung, "its pane is running a different agent");
             continue;
         }
         let text = rung.text.clone();
@@ -1661,7 +1715,7 @@ fn press_again(shared: &Shared, pressing: Vec<Pressing>) -> bool {
         }
         match looked {
             AtPrompt::Holds(held) if prompt::is_only(&held, &text) => {
-                if !seen.io.queue(Input::Ring { text: String::new(), enter: true }) {
+                if !seen.io.queue(Input::RingReturn { ring_typed_at: rung.typed }) {
                     ending.push((rung, "its pane would not take the Return".into()));
                     continue;
                 }
@@ -1696,10 +1750,15 @@ fn press_again(shared: &Shared, pressing: Vec<Pressing>) -> bool {
             }
             // An empty prompt can mean the agent took the ring or has yet to paint it. Bytes
             // still waiting in the terminal keep the ring in flight. Otherwise let the next
-            // wake through and look once more for the old line.
+            // wake through and check for a late draw during one retry window.
             AtPrompt::Empty { .. } => {
                 if seen.io.unread_bytes().is_none_or(|bytes| bytes == 0) {
-                    let left = Left { pressed: Some(clock::now()), ..Left::ring(&rung, false) };
+                    let now = clock::now();
+                    let left = Left {
+                        pressed: Some(now),
+                        check_paint_until: Some(now + ANSWER * u32::from(PRESSES)),
+                        ..Left::ring(&rung, false)
+                    };
                     left_after_empty.push((pane_of(&rung.wake).to_string(), left));
                     if let Some(wait) = rung.wait {
                         wait.finish(shared);
@@ -1774,7 +1833,7 @@ fn take_back(
     match looked {
         AtPrompt::Holds(held) if prompt::is_only(&held, text) => {
             let chars = prompt::as_typed(text).chars().count();
-            if !seen.io.queue(Input::TakeBack { chars }) {
+            if !seen.io.queue(Input::TakeBack { chars, ring_typed_at: rung.typed }) {
                 ending.push((rung, "its pane would not take the Backspaces that erase it".into()));
                 return;
             }
@@ -1824,6 +1883,10 @@ fn ended(messages: &mut Messages, rung: &Rung, why: &str) {
         // Pressed again only once its prompt was found holding it alone after its Return.
         messages.left.insert(pane.clone(), Left::ring(rung, rung.presses > 0));
     }
+    end_wake(messages, rung, why);
+}
+
+fn end_wake(messages: &mut Messages, rung: &Rung, why: &str) {
     if rung.at_work {
         log::info(
             "msg.ring.left",

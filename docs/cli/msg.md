@@ -296,8 +296,8 @@ is not proof it took the ring, since a turn can start from a hook or a backgroun
 ring still in the prompt: so a ring that ended, or whose agent went to work, is looked at again
 once the agent is idle, and if its text is still alone in the prompt, with nothing typed into the
 pane since, Return is pressed for it again, without typing it again, until it has had the same few
-Returns in all. If a prompt reads empty after Return, Muster lets later wakes through and
-checks again in case the screen was slow to show the ring. A later post that finds the ring
+Returns in all. If a prompt reads empty after Return, Muster lets later wakes through and keeps
+checking briefly in case the screen was slow to show the ring. A later post that finds the ring
 still alone in the prompt can also give it those Returns again, as long as nobody has typed
 into the pane since the ring. A pane's name Muster typed into the agent's session and gave up
 on is sent the same way. A ring whose Return never reached the agent is erased from a prompt
