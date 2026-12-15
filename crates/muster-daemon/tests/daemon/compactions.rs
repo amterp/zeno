@@ -101,15 +101,14 @@ impl Pane {
         let tick = format!("tick {lines}");
         let heard_file = self.heard_file();
         let control = RefCell::new(&mut self.control);
-        let text = || read_text(&mut control.borrow_mut(), "p1", 0, 0).text;
         until(
             &format!("pane p1 to show {tick:?}"),
-            || text().contains(&tick),
+            || read_text(&mut control.borrow_mut(), "p1", 0, 0).text.contains(&tick),
             || {
                 format!(
                     "What the fake agent read\n{:?}\n{}\n{}",
                     std::fs::read_to_string(&heard_file),
-                    text(),
+                    screen_text(&mut control.borrow_mut(), "p1"),
                     muster_harness::descendant_process_states()
                 )
             },
