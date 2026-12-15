@@ -1,0 +1,32 @@
+id = "muster-own-message-ui"
+question = "Does Muster let the human read and answer messages through operating-system notification banners, or in Muster's own UI?"
+tags = ["ui", "banner", "conversation", "notifications", "architecture"]
+paths = ["crates/muster-core/src/banners.rs", "crates/muster-seam/src/session/banners.rs", "Sources/MusterMac/Banners.swift", "Sources/MusterMac/Conversation.swift", "Sources/MusterMac/Notifications.swift"]
+
+[[revisions]]
+id = "gm3sfqc0"
+date = 2026-12-15
+recorded_by = "other"
+level = "owner-decided"
+proposed_by = "owner"
+reversibility = "two-way"
+answer = '''
+A person reads and answers messages in Muster's own UI, never through operating-system notification banners.
+'''
+why = '''
+Keeping interactive message UI inside Muster gives full control over layout, Markdown rendering, and offered-answer buttons that fill a reply before sending. In a hedged follow-up ("Yeah, I think we'd keep the macOS notification as a pointer"), the owner left room for a system notification pointer without ruling on it. Today Muster posts that system notification when it is not in front or has no window drawing banners, and may show a lone `@muster` message's text as its preview. Rejected: operating-system notification reply banners cannot prefill a picked answer and tie interaction to OS notification limits.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-10-24
+  quote = '''
+I don't want macOS banners, like notification banners, to be how we interact with this. I think the more vertically integrated we are, the better an experience we can deliver with Muster, as we learned when we got rid of Herdr.
+'''
+  note = "Clarifying that message interaction belongs in Muster's own UI."
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-10-24
+  source = "docs/mip/0009-group-conversation.md"
+  note = "MIP-9 section 5 records Muster's own interactive message banner and conversation UI."

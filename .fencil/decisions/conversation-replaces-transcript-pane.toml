@@ -1,0 +1,32 @@
+id = "conversation-replaces-transcript-pane"
+question = "Does Muster keep the terminal transcript pane beside the native conversation view?"
+tags = ["messaging", "conversation", "cli"]
+paths = ["crates/muster-cli/src/messaging.rs", "crates/muster-seam/src/session/conversation.rs", "docs/cli/msg.md"]
+
+[[revisions]]
+id = "ed6qfd1x"
+date = 2026-12-15
+recorded_by = "other"
+level = "owner-nodded"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Muster removes the dedicated terminal transcript pane once the native conversation view exists rather than keeping both. `muster msg log` remains an ordinary CLI command for agents, scripts, and terminals, and running it in a terminal pane does not mark messages read for the human.
+'''
+why = '''
+Maintaining a second way to read a group in the window adds pre-1.0 compatibility debt when `muster msg log` already covers scripts and terminals, and conversations later became real panes in tabs (`pane-body`, `conversation-pane-target`). Rejected: adding a `--transcript` flag or keeping the legacy transcript pane preserves redundant code.
+'''
+
+  [[revisions.evidence]]
+  by = "owner"
+  date = 2026-10-24
+  quote = '''
+we 100% do not need to carry technical debts or avoid breaking changes. So I would just be fine with this and I don't think we need the transcript view, do we?
+'''
+  note = "Responding to whether MIP-9 should add a --transcript flag to keep the legacy transcript pane; the owner then confirmed MIP-9's updated summary removing the transcript pane while keeping muster msg log as an ordinary CLI command (\"Yes, let's do it, let's commit\")."
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-10-24
+  source = "docs/mip/0009-group-conversation.md"
+  note = "MIP-9 records removing the legacy transcript pane while keeping muster msg log as an ordinary CLI command."

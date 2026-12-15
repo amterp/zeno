@@ -461,3 +461,7 @@ terminals behind them today.
   Urgent mark and toggle follow the group: a message is marked only when delivered against its
   group's current delivery, the toggle asks for the other way, and the banner carries no mark,
   since a message for the human notifies at once either way (sections 1, 3 and 5).
+- 2026-12-14 Recorded MIP-9's remaining durable decisions in Fencil: `muster-own-message-ui`,
+  `conversation-replaces-transcript-pane`, `question-offered-answers-and-fill-reply`,
+  `core-builds-conversation-models-and-markdown`, `conversation-reading-and-composer-addressing`,
+  and `human-window-send-four-outcomes`.

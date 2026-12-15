@@ -1,0 +1,24 @@
+id = "question-offered-answers-and-fill-reply"
+question = "How does an agent offer pickable answers on a question, and how does the human answer one?"
+tags = ["messaging", "questions", "cli", "ui"]
+paths = ["crates/muster-cli/src/messaging.rs", "crates/muster-core/src/posting.rs", "crates/muster-msg/src/lib.rs", "crates/muster-msg/src/service.rs", "crates/muster-core/src/banners.rs", "Sources/MusterMac/Banners.swift", "Sources/MusterMac/Conversation.swift", "docs/cli/msg.md"]
+
+[[revisions]]
+id = "92fa46km"
+date = 2026-12-15
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A post becomes a question by attaching up to six short answers (each at most 120 bytes) with `--option`, optionally marking one with `--recommend`. Terminals print offered answers as a numbered list, while banners and conversations draw clickable buttons only for questions the human can answer (leaving questions asked of other members as a numbered list). Picking a button fills the reply box rather than sending immediately so the human can add a note, while Tab reaches a banner's buttons or the conversation's newest answerable question and digits stay ordinary text. Submitting a picked answer from the UI or with `--answer` writes `Answer: <choice>` at the top of the reply body alongside a structured link to the question, and `--answer` with a question number alone settles it in its own words under the same `Answer:` prefix. The home daemon accepts at most one answer of either kind per question, rejects answers from ineligible participants, and forbids attaching options to a reply that answers a question.
+'''
+why = '''
+Filling the reply before sending prevents accidental submits and lets the human qualify a choice, while keeping digits as plain text stops replies starting with "1." from triggering buttons. Carrying the answer in both plain text and a structured link lets agents read answers without new parsing while views track settled questions (`MOST_ANSWERS`, `LONGEST_ANSWER`, `posting::answer_body`, `posting::words_body`, and `check_answering`; replying to `@muster`'s own question from a banner also attaches an in-words link). Rejected: `--answer` as the option flag reads as the agent answering, `--choice` was less natural than `--option` for offered answers, and sending immediately on click leaves no room for a note.
+'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-10-24
+  source = "docs/mip/0009-group-conversation.md"
+  note = "MIP-9 section 6 records offered answers, Tab focus, fill-before-send, and one-answer enforcement."

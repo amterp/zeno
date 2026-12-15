@@ -1,0 +1,24 @@
+id = "core-builds-conversation-models-and-markdown"
+question = "Where does Muster build conversation threads, banners, and Markdown rendering, and how are open group logs shared across windows?"
+tags = ["architecture", "conversation", "banner", "markdown", "portability"]
+paths = ["crates/muster-core/src/conversation/mod.rs", "crates/muster-core/src/conversation/log.rs", "crates/muster-core/src/markdown.rs", "crates/muster-core/src/banners.rs", "crates/muster-seam/src/session/conversation.rs", "Sources/MusterMac/Conversation.swift", "Sources/MusterMac/Banners.swift"]
+
+[[revisions]]
+id = "fgl57t5h"
+date = 2026-12-15
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The portable Rust core builds every conversation thread, message fold, unread divider, banner stack, and Markdown block tree, leaving each platform shell to draw native views and handle key capture and input-method composition. The core parses each fetched message's Markdown into reusable platform-neutral blocks when decoding it rather than relying on each platform's UI toolkit. The app keeps one followed log per visible group shared across every window showing it, loading the newest page first and fetching older pages on request.
+'''
+why = '''
+Keeping thread rules and CommonMark parsing (`pulldown-cmark` in `markdown::parse`, run when `conversation::log::Message::new` decodes a fetched message) in Rust makes behavior testable in the headless suite and avoids rewriting rules for other platforms. Sharing one followed log per displayed group avoids duplicate daemon traffic across windows, and explicit "Load earlier" paging avoids pulling long histories up front. Rejected: parsing Markdown in Swift ties formatting rules to Apple's parser, and embedding a web view brings a second UI stack into a native shell.
+'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-10-24
+  source = "docs/mip/0009-group-conversation.md"
+  note = "MIP-9 sections 2, 5, and 7 record core-built models, Markdown parsing, shared followed logs, and paging."

@@ -1,0 +1,24 @@
+id = "conversation-reading-and-composer-addressing"
+question = "When does a conversation pane mark messages read for the human, and how does its message box address recipients?"
+tags = ["conversation", "messaging", "attention", "ui"]
+paths = ["crates/muster-seam/src/session/conversation.rs", "crates/muster-core/src/conversation/draft.rs", "docs/cli/msg.md"]
+
+[[revisions]]
+id = "ubk9f4wd"
+date = 2026-12-15
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A conversation pane marks a group read for the human only while that pane has keyboard focus in the front, focused window and its first page of messages has loaded. The message box opens addressed to the author of the newest loaded message for the human (either addressed to the human or unaddressed under the group's current policy) when that author is still an addressable member, or leaves routing to group policy otherwise. At the start of the message box, typing `@` and a member's name followed by whitespace or accepting a completion adds that member as a recipient, while completing an `@` later in the message leaves the name in the text. Only the message box interprets leading `@` mentions; the daemon never parses `@` inside a message body.
+'''
+why = '''
+Requiring front-window keyboard focus plus a loaded log (`looking_at_conversation`) stops unseen or failed-to-load groups from clearing unread messages, and deriving the opening recipient from the loaded log against current policy (`conversation::draft::opening` and `Group::woke_human`) keeps addressing consistent without daemon-side reply tracking. Keeping `@` parsing strictly in the composer (`conversation::draft`) avoids hijacking literal `@` text in CLI or agent posts. Rejected: marking read before the log loads can clear messages the person never saw, and parsing `@` in the daemon would misaddress pasted text or code.
+'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-10-24
+  source = "docs/mip/0009-group-conversation.md"
+  note = "MIP-9 sections 2 and 3 record conversation reading conditions and composer addressing."
