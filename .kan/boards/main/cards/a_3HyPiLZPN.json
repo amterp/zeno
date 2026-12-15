@@ -5,17 +5,26 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3I1BGcaqv",
+      "body": "Landed on main as 6e09a0ff3 (failing test, both window update orders) and 285752434 (fix): a canvas moving windows hands its live CanvasView and WKWebView to the destination, which builds its own chrome and callbacks; if the source releases first it reads the destination from the core and parks the view there. The page, its DOM state and history survive; a later document revision still reloads as before. Reviewed by a fresh Claude Opus helper: no findings. Full ./dev gate green. Check: type into a form in an HTML canvas, move the canvas to another window, and the text is still there.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797372141866
+    }
+  ],
   "created_at_millis": 1797365547481,
   "creator": "Alexander Terp",
   "description": "Each `MusterWindow` makes its own `CanvasView` and `WKWebView` (`makeCanvas` in `Sources/MusterMac/MusterWindow.swift`). Moving a canvas pane to another window destroys the old web view and builds a new one from the daemon's document, so a heavy URL canvas goes blank for seconds and an HTML canvas loses any state its page held in the DOM. Hand the live `CanvasView` to the new window instead.\n\nRaised from tooling feedback a_3HtKdbxA0 (2026-12-15).",
   "id": "a_3HyPiLZPN",
-  "position": "b6i",
+  "position": "Yy6",
   "provenance": "agent-approved",
   "title": "Moving a canvas to another window rebuilds its web view and reloads the page",
   "type": "bug",
-  "updated_at_millis": 1797365547481,
+  "updated_at_millis": 1797372141866,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797365547481}
+    {"field":"column","value":"backlog-lo","at":1797365547481},
+    {"field":"column","value":"review","at":1797372141665}
   ]
 }

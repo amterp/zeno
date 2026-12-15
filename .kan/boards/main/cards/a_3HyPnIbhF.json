@@ -5,17 +5,26 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-lo",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3I1BFnBxw",
+      "body": "Landed on main as a6c04a2da (failing test: the bar stayed closed over a canvas) and 7f9a607b4 (fix): Cmd+F and Find Next/Previous open the pane's own find bar over a canvas; WebKit's find selects and steps through matches, the bar says No matches on a miss, and an open bar reruns its query when the page changes. The canvas reference documents it. Reviewed by a fresh Claude Opus helper: no findings. Full ./dev gate green. Check: open a Markdown canvas, press Cmd+F, search a repeated word, step with Cmd+G.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797372141351
+    }
+  ],
   "created_at_millis": 1797365550551,
   "creator": "Alexander Terp",
   "description": "Cmd+F opens the find bar in a terminal pane and does nothing in a canvas pane, so text in a Markdown, HTML or URL canvas cannot be searched. Open a find bar there too that searches and highlights matches in the `WKWebView`.\n\nAgent-approved as a defect: the find chord should work in every pane.\n\nRaised from tooling feedback a_3Hy00ze2s (2026-12-15).",
   "id": "a_3HyPnIbhF",
-  "position": "b6q",
+  "position": "Yy7",
   "provenance": "agent-approved",
   "title": "Cmd+F does not search a canvas",
   "type": "feature",
-  "updated_at_millis": 1797365550551,
+  "updated_at_millis": 1797372141351,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797365550551}
+    {"field":"column","value":"backlog-lo","at":1797365550551},
+    {"field":"column","value":"review","at":1797372141121}
   ]
 }
