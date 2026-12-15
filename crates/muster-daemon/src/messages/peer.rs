@@ -777,6 +777,7 @@ pub(crate) fn serve(mut stream: UnixStream, shared: &Arc<Shared>, speaks: proto:
     if connection::send(&mut stream, &PeerFrame { frame: Some(Frame::Introduce(us)) }).is_err() {
         return;
     }
+    crate::test_hold::wait(crate::test_hold::PEER_REGISTRATION);
     let peer = Peer { name: theirs.name, calls_us: theirs.you };
     let attended = Attended { here: attended, there: theirs.home_attended };
     let Ok(link) = Link::new(peer, speaks, &stream, attended, None) else { return };

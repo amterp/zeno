@@ -1539,7 +1539,13 @@ fn messages_of(asked: &muster_harness::Asked) -> Vec<String> {
 /// there is no link to carry it over.
 #[test]
 fn the_persons_requests_on_the_dialed_machine_are_carried_to_the_near_one() {
-    let (near, far) = (daemon(), Daemon::start_detecting());
+    let near = daemon();
+    let hold = near.root().join("hold-far-peer-registration");
+    std::fs::write(&hold, "").unwrap();
+    let far = Daemon::start_detecting_with(&[(
+        "MUSTER_DAEMON_PEER_REGISTRATION_HOLD",
+        hold.to_str().unwrap(),
+    )]);
     let mut far_control = far.connect();
     make(&mut far_control, create("p1", in_new_tab("t1")));
     far.run_agent("p1");
@@ -1549,6 +1555,7 @@ fn the_persons_requests_on_the_dialed_machine_are_carried_to_the_near_one() {
 
     let posted =
         expect(&mut far_control, post(&person, None, &["p1"], "carry on"), proto::Outcome::Done);
+    std::fs::remove_file(&hold).unwrap();
     let Some(Answer::Posted(answer)) = &msg_answer(&posted).answer else { panic!("{posted:?}") };
     let p1_callsign = callsign(&mut far_control, "p1");
     assert_eq!(
