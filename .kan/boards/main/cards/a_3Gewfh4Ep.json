@@ -24,6 +24,12 @@
       "body": "2026-12-15: a worker reading timber's pane saw four wakes from different groups joined in timber's Claude Code prompt while a background task row hid the real prompt from detection (see a_3HGBAzsyk), on the running 0.33.1-dev/0.34.0 build. Not checked against main.",
       "author": "Alexander Terp",
       "created_at_millis": 1797372887816
+    },
+    {
+      "id": "c_3I30HhKQK",
+      "body": "2026-12-15, timber, installed Muster 0.33.1-dev. The live daemon started at 10:44 CST on December 13, before `395d1d4a6` and `57b856c67` landed at 14:35 CST.\n\nAt 16:02:10 CST the daemon logged four `msg.rang` events for timber in 21 ms. The four notices stayed in the Claude Code composer, and newer posts were held as drafts. At 17:11:52, one `muster pane send --pane timber --enter --confirm` started a turn. The daemon then rang six groups in 4 ms. It logged `its prompt holds more than the ring` for all six. Timber read all six groups via its hooks, confirmed that all five workers were done, and started the next assignments. The six duplicate notices remained in the composer. One Ctrl+C cleared that draft after the groups showed no unread messages. The full gate process was still running afterward.\n\nLocal evidence in `/private/tmp/muster-timber-watch.oLfidT9s/` includes the second composer capture (`timber.screen`) and the daemon events for both bursts (`timber-wakes.jsonl`).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797376486259
     }
   ],
   "created_at_millis": 1797171385406,
@@ -37,7 +43,7 @@
   ],
   "title": "ring_all queues multiple wakes into one pane in a single pass, stacking them unsent",
   "type": "bug",
-  "updated_at_millis": 1797372887816,
+  "updated_at_millis": 1797376486259,
   "history": [
     {"field":"column","value":"backlog-hi","at":1797171385406},
     {"field":"column","value":"next","at":1797171510933},
