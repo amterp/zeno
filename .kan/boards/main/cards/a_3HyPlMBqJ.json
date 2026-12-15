@@ -5,17 +5,26 @@
   "area": [
     "backend"
   ],
-  "column": "backlog-lo",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3I0cQB5tk",
+      "body": "Landed on main as 88d1bb418 (docs/cli/plugins.md: an action's args spec, its types and defaults, the handler's return value and result table, with a worked example). The example ran through muster plugin check, two headless plugin tests and the built CLI. Reviewed by a fresh Claude Opus helper: no findings. Full ./dev gate green. Check: muster docs plugins, 'Actions and publications'.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797370802399
+    }
+  ],
   "created_at_millis": 1797365549454,
   "creator": "Alexander Terp",
   "description": "`muster docs plugins` covers an action's menu options, its `ctx` and the command spec, but not the action spec passed to `muster.action(name, spec, fn)`: how `args` are declared, and which keys a handler's return table may hold. An agent writing an action hit \"takes no argument\" and \"where only text, stderr, json and exit are read\" (`crates/muster-lua/src/runtime.rs`) and had to read `crates/muster-lua/src/command.rs` to find the `args` shape.\n\nRaised from tooling feedback a_3Hx40RcCM (2026-12-15).",
   "id": "a_3HyPlMBqJ",
-  "position": "b6n",
+  "position": "YyE",
   "provenance": "agent-approved",
   "title": "muster docs plugins does not say how an action declares args or what a handler returns",
   "type": "docs",
-  "updated_at_millis": 1797365549454,
+  "updated_at_millis": 1797370802399,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797365549454}
+    {"field":"column","value":"backlog-lo","at":1797365549454},
+    {"field":"column","value":"review","at":1797370802220}
   ]
 }

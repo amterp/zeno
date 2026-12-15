@@ -36,6 +36,12 @@
       "body": "2026-12-13: not reproduced, no product code changed. A new --ssh test (devenv_spanning.rs) replaces the laptop's daemon under a real SSH link, then both daemons, and every pane stayed in its tab. Still untested: an upgrade from a real older release. Keep open for evidence from the next upgrade that shows it.",
       "author": "Alexander Terp",
       "created_at_millis": 1797199067523
+    },
+    {
+      "id": "c_3I0cRC1HT",
+      "body": "2026-12-15: not reproduced. Four trials of the signed v0.25.0 and v0.26.0 bundles, with scratch Mac state and the checkout's real Linux SSH fixture: a normal swap and relaunch; SSH paused while the laptop handed off; SSH disconnected before the old app quit; SSH disconnected after the new app asked for the remote handoff. Both daemons switched versions every time, and all eight pane ids, three tab ids, their order, split trees and four saved regions survived. The last trial logged daemon.handover.gone, yet the new remote daemon started with --handoff and the window kept every pane in place. To pin a future occurrence, keep both daemons' state files from before and after the swap, the window's TOML and the relaunch's app log: window.machines.departed or tab.part.departed before the topology change points to the app removing the panes; singleton tabs already in the remote state before either event point to the daemon's handoff or restore. Left open.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797370803022
     }
   ],
   "created_at_millis": 1795147690854,
@@ -46,7 +52,7 @@
   "provenance": "agent-approved",
   "title": "An upgrade's daemon handoff puts each devenv pane in a tab of its own",
   "type": "bug",
-  "updated_at_millis": 1797199067523,
+  "updated_at_millis": 1797370803022,
   "history": [
     {"field":"column","value":"backlog-hi","at":1795147690854},
     {"field":"column","value":"in-progress","at":1796800420508},
