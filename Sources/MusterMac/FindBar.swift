@@ -317,6 +317,10 @@ public final class FindBar {
     if let closed { onClose?(closed) }
   }
 
+  func close(over chrome: PaneChrome) {
+    if self.chrome === chrome { close() }
+  }
+
   /// Puts the keyboard in the bar's field, selecting what is already typed there so that typing
   /// replaces it - which taking the keyboard does for a text field by itself.
   private func focusField() {

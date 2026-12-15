@@ -7,6 +7,9 @@ open when its opener closes.
 Press `cmd+f` in a canvas to search the page's text. Use `cmd+g` or `cmd+shift+g` to
 select the next or previous match. Press Escape to close the Find bar.
 
+Moving a canvas between open Muster windows keeps its live page, including what you typed
+into a form and where you are in the page's navigation history.
+
 ```sh
 muster canvas open report.md --title "Test results"
 muster canvas open http://localhost:5173/

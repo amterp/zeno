@@ -70,7 +70,7 @@ public final class PaneSurfaces {
   private let parking = NSView(frame: .zero)
 
   private var held: [PaneKey: Held] = [:]
-  /// The panes the last roster named, or nil before one has arrived.
+  /// The last roster plus canvases just handed over by another window.
   private var alive: Set<PaneKey>?
   private var windowIsVisible = true
   private var windowIsKey = false
@@ -81,6 +81,9 @@ public final class PaneSurfaces {
 
   /// Shows a pane dropped on another whose move the core refused.
   public var refused: ContextMenus.Refused?
+
+  /// Gives a canvas that left the roster a chance to move before teardown.
+  var keepCanvas: ((PaneKey) -> Bool)?
 
   public init(
     parkedIn container: NSView,
@@ -147,6 +150,10 @@ public final class PaneSurfaces {
           || (existing.linkSocketPath == leaf.linkSocketPath
             && existing.bridgeRestarts == leaf.bridgeRestarts && !neverDialed))
       {
+        if existing.chrome.onFocusRequested == nil {
+          existing.chrome.onFocusRequested = focus
+          existing.chrome.onPointerRequested = pointer
+        }
         existing.chrome.content.apply(parked: false)
         return (existing.chrome, false)
       }
@@ -166,13 +173,20 @@ public final class PaneSurfaces {
       release(key)
     }
 
-    let content = makeContent(leaf)
+    let chrome = makeChrome(for: key, content: makeContent(leaf))
+    chrome.onFocusRequested = focus
+    chrome.onPointerRequested = pointer
+    held[key] = Held(
+      chrome: chrome, linkSocketPath: leaf.linkSocketPath, daemonSocket: daemonSocket,
+      bridgeRestarts: leaf.bridgeRestarts)
+    return (chrome, true)
+  }
+
+  private func makeChrome(for key: PaneKey, content: any PaneContent) -> PaneChrome {
     let chrome = PaneChrome(frame: .zero, content: content)
     content.apply(windowIsVisible: windowIsVisible)
     content.apply(windowIsKey: windowIsKey)
-    chrome.attach(paneID: leaf.paneID)
-    chrome.onFocusRequested = focus
-    chrome.onPointerRequested = pointer
+    chrome.attach(paneID: key.pane)
     let menu: @MainActor () -> NSMenu? = { [weak self, weak chrome] in
       self?.menu?(key, chrome?.side(nearest: NSApp.currentEvent) ?? .right)
     }
@@ -185,10 +199,24 @@ public final class PaneSurfaces {
         if let why { self?.refused?(PaneRefusal.move, why) }
       }
     }
+    return chrome
+  }
+
+  func takeCanvas(_ key: PaneKey) -> CanvasView? {
+    guard let chrome = held[key]?.chrome, let canvas = chrome.canvas else { return nil }
+    held.removeValue(forKey: key)
+    canvas.removeFromSuperview()
+    chrome.removeFromSuperview()
+    return canvas
+  }
+
+  func park(_ canvas: CanvasView) {
+    let key = canvas.pane
+    let chrome = makeChrome(for: key, content: canvas)
     held[key] = Held(
-      chrome: chrome, linkSocketPath: leaf.linkSocketPath, daemonSocket: daemonSocket,
-      bridgeRestarts: leaf.bridgeRestarts)
-    return (chrome, true)
+      chrome: chrome, linkSocketPath: nil, daemonSocket: nil, bridgeRestarts: 0)
+    alive?.insert(key)
+    parking.addSubview(chrome)
   }
 
   /// Asks the core to put a dropped pane beside `onto`, as the window the drop landed in.
@@ -260,14 +288,14 @@ public final class PaneSurfaces {
     self.alive = alive
     for (key, entry) in held
     where !alive.contains(key) && entry.chrome.superview === parking {
-      release(key)
+      release(key, checkCanvasPlacement: true)
     }
   }
 
   /// Drops every pane's chrome, on screen or parked, when the window holding them closes.
   public func releaseAll() {
     for key in Array(held.keys) {
-      release(key)
+      release(key, checkCanvasPlacement: true)
     }
   }
 
@@ -279,8 +307,10 @@ public final class PaneSurfaces {
     Set(held.filter { $0.value.chrome.superview === parking }.keys)
   }
 
-  private func release(_ key: PaneKey) {
-    guard let chrome = held.removeValue(forKey: key)?.chrome else { return }
+  private func release(_ key: PaneKey, checkCanvasPlacement: Bool = false) {
+    guard let chrome = held[key]?.chrome else { return }
+    if checkCanvasPlacement, chrome.canvas != nil, keepCanvas?(key) == true { return }
+    held.removeValue(forKey: key)
     chrome.removeFromSuperview()
     chrome.content.tearDown()
   }

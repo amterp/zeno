@@ -246,10 +246,11 @@ final class CanvasView: NSView, PaneContent {
   }
 
   let pane: PaneKey
-  private let source: any CanvasPageSource
+  private var source: any CanvasPageSource
+  private var sourceGeneration: UInt64 = 0
   private let browser: any CanvasBrowser
   private let now: () -> ContinuousClock.Instant
-  let openLink: (URL) -> Void
+  var openLink: (URL) -> Void
   private let errorLabel = NSTextField(wrappingLabelWithString: "")
   let strip = CanvasStrip(frame: .zero)
   let errorBanner = CanvasErrorBanner(frame: .zero)
@@ -334,7 +335,7 @@ final class CanvasView: NSView, PaneContent {
     pane: PaneKey, revision: UInt64, title: String, source: any CanvasPageSource,
     terminalAppearance: MusterRenderer.Appearance, browser: any CanvasBrowser = WKCanvasBrowser(),
     now: @escaping () -> ContinuousClock.Instant = { .now },
-    openLink: @escaping (URL) -> Void
+    openLink: @escaping (URL) -> Void = { _ in }
   ) {
     self.pane = pane
     self.source = source
@@ -394,10 +395,18 @@ final class CanvasView: NSView, PaneContent {
       self?.scriptFailed(error, revision: revision)
     }
 
+    setPageSource(source)
+    request(revision)
+  }
+
+  func setPageSource(_ source: any CanvasPageSource) {
+    stopObserving?()
+    self.source = source
+    sourceGeneration &+= 1
     stopObserving = source.observeRevisions(for: pane) { [weak self] revision, reset in
       self?.request(revision, reset: reset)
     }
-    request(revision)
+    if readFailed { fetchIfIdle() }
   }
 
   required init?(coder: NSCoder) {
@@ -606,6 +615,7 @@ final class CanvasView: NSView, PaneContent {
     }
     readFailed = false
     let source = self.source
+    let sourceGeneration = self.sourceGeneration
     let pane = self.pane
     let generation = self.generation
     let started = ContinuousClock.now
@@ -617,6 +627,11 @@ final class CanvasView: NSView, PaneContent {
         fetch.cancel()
       }
       guard let self, !Task.isCancelled else { return }
+      if case .failure = result, self.sourceGeneration != sourceGeneration {
+        self.work = nil
+        self.fetchIfIdle()
+        return
+      }
       await self.render(result, requested: revision, generation: generation, started: started)
     }
   }

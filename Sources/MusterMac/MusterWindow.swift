@@ -413,6 +413,7 @@ public final class MusterWindow: NSObject {
     }
     surfaces.menu = { [weak self] pane, side in self?.menu(forPane: pane, splitSide: side) }
     surfaces.refused = { [weak self] in self?.tell($0, $1) }
+    surfaces.keepCanvas = { [weak self] pane in self?.keepOrMoveCanvas(pane) ?? false }
     applyTitle()
   }
 
@@ -533,10 +534,22 @@ public final class MusterWindow: NSObject {
   }
 
   func makeCanvas(for pane: PaneKey, showing info: CanvasInfo) -> CanvasView {
+    for case let origin as MusterWindow in Windows.all where origin !== self {
+      if let canvas = origin.takeCanvas(pane) {
+        adopt(canvas, showing: info)
+        return canvas
+      }
+    }
     let canvas = CanvasView(
       pane: pane, revision: info.revision, title: info.title, source: canvasPages,
-      terminalAppearance: Core.appearance().pane,
-      openLink: { [weak self] url in self?.open(canvasLink: url, in: pane) })
+      terminalAppearance: Core.appearance().pane)
+    bindCanvas(canvas)
+    return canvas
+  }
+
+  private func bindCanvas(_ canvas: CanvasView) {
+    let pane = canvas.pane
+    canvas.openLink = { [weak self] url in self?.open(canvasLink: url, in: pane) }
     canvas.sendKey = { [weak self] event in
       self?.speaking { Core.sendCanvasKey(event, to: pane) } ?? false
     }
@@ -562,7 +575,37 @@ public final class MusterWindow: NSObject {
       guard let self else { return answered(.refused("this canvas's window has closed")) }
       Core.canvasForward(url, from: pane, window: self.name, then: answered)
     }
-    return canvas
+  }
+
+  private func adopt(_ canvas: CanvasView, showing info: CanvasInfo) {
+    bindCanvas(canvas)
+    canvas.setPageSource(canvasPages)
+    canvas.apply(canvas: info)
+    if canvas.titleIsFromPage { sidebar.apply(pageTitle: canvas.title, for: canvas.pane) }
+    canvas.request(info.revision)
+  }
+
+  private func takeCanvas(_ pane: PaneKey) -> CanvasView? {
+    guard let chrome = surfaces.chrome(for: pane), chrome.canvas != nil else { return nil }
+    findBar?.close(over: chrome)
+    sidebar.apply(pageTitle: nil, for: pane)
+    return surfaces.takeCanvas(pane)
+  }
+
+  private func keepOrMoveCanvas(_ pane: PaneKey) -> Bool {
+    let windows = Windows.all.compactMap { $0 as? MusterWindow }
+    // The source can lose its roster entry before the destination receives a view or roster.
+    // Read the core's current placement before tearing down a canvas that disappeared here.
+    for destination in windows {
+      guard let info = Core.canvas(pane, in: destination.name) else { continue }
+      if destination === self { return true }
+      guard destination.surfaces.chrome(for: pane) == nil, let canvas = takeCanvas(pane)
+      else { return false }
+      destination.adopt(canvas, showing: info)
+      destination.surfaces.park(canvas)
+      return true
+    }
+    return false
   }
 
   /// Carries out what a canvas's page asked for through `window.muster`. A question its action

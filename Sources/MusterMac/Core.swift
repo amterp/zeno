@@ -2919,6 +2919,11 @@ public enum Core {
     return answer
   }
 
+  static func canvas(_ pane: PaneKey, in window: String) -> CanvasInfo? {
+    guard let shown = read(window: window, through: dispatcher), shown.hasRoster else { return nil }
+    return Roster(shown.roster).panes.first { $0.key == pane }?.canvas
+  }
+
   private static func keyboardPlace(window: String, through dispatcher: Dispatcher)
     -> WindowLane.KeyboardPlace?
   {
