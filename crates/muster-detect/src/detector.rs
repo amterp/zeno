@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 use crate::identify::probe;
 use crate::manifest::{Detection, Prompt};
 use crate::process::{Processes, homebrew_upgrade};
-use crate::{Agent, Input, Manifests, Moment, State, osc, screen_text, title};
+use crate::{Agent, Input, Manifests, Moment, State, screen_text, title};
 
 pub(crate) mod reporting;
 
@@ -729,11 +729,13 @@ impl Detector {
             let progress = pane.progress();
             let input = Input { screen: &content, title: &title, progress: &progress };
             let detection = manifests.detect(agent.as_ref(), input);
+            let progress_cleared = agent.is_some() && self.reporting.progress_cleared(&progress);
             if detection.skip_state_update {
                 return self.covered_prompt(agent, &detection, manifests).or(emitted);
             }
             if let Some(agent) = agent.as_ref() {
-                let idle = detection.state == State::Idle && detection.rule.is_some();
+                let idle =
+                    progress_cleared && detection.state == State::Idle && detection.rule.is_some();
                 let idle = idle.then_some((input, content_seq));
                 self.weigh_prompt(agent, idle, pane, manifests, now);
             }
@@ -811,9 +813,8 @@ impl Detector {
     /// content count at it, has stayed at an empty prompt for long enough
     /// ([`Reporting::at_prompt`]): the turn ended and no hook said so.
     ///
-    /// Typed text keeps the report, and so does a progress bar still running. While Claude Code
-    /// streams text, a draft in its prompt or a narrow pane hides all that the rules could read,
-    /// so a working agent looks idle there (`docs/observations/claude-code-2.1.347.md`).
+    /// A narrow Claude Code pane can look idle during a stalled stream. The caller requires a
+    /// progress bar that ran and cleared before an empty prompt can end the report.
     fn weigh_prompt(
         &mut self,
         agent: &Agent,
@@ -824,7 +825,7 @@ impl Detector {
     ) {
         let working = self.reporting.last().is_some_and(|(state, _)| state == State::Working);
         let at_prompt = idle
-            .filter(|(input, _)| working && !osc::in_progress(input.progress))
+            .filter(|_| working)
             .and_then(|(input, seq)| Some((input, seq, manifests.above_prompt(agent, input)?)));
         let Some((input, content_seq, above)) = at_prompt else {
             self.reporting.left_prompt();

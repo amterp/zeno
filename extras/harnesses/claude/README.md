@@ -45,13 +45,13 @@ after the session's `Stop`, when the session shows `Waiting for 1 background age
 input. A sub-agent's `PermissionRequest` still reports waiting on you, since somebody has to
 answer it.
 
-A working state with nothing moving on the screen for ten seconds is let go, since pressing Esc
-mid-turn fires no hook, and Muster reads the screen again. A status line that shows the time never
-sits still, so a working state is let go too once Claude Code has been at an empty prompt for ten
-seconds with nothing above it changing. Two things hold that off, since Claude Code streaming text can
-look idle (`docs/observations/claude-code-2.1.347.md`, section 2): a draft in the prompt, until it is
-sent or cleared, and the progress Claude Code reports to its terminal, until it is cleared. In a pane
-where Muster's screen rules have never read it working, the state is kept. It is also set aside while Muster's
+A working report expires after ten seconds without terminal output. Pressing Esc mid-turn can end
+the turn without firing a hook. Once Muster has seen Claude Code's terminal progress bar run and
+clear, ten seconds at an empty prompt with nothing above it changing can also end the report. This
+requires the screen rules to have read the agent working at least once. If terminal progress is
+disabled, the screen-based fallback requires quiet output. A stalled stream can look idle in a
+narrow pane while its status line keeps updating (`docs/observations/claude-code-2.1.347.md`,
+section 2). The working report is also set aside while Muster's
 screen rules read a permission prompt that was up before it came, or has been for two seconds, since one sub-agent's tool calls go
 on reporting working while another's prompt waits on you. Waiting on you or idle is let go once
 Muster's screen rules, having read it the same way, read something else for two seconds: Esc or

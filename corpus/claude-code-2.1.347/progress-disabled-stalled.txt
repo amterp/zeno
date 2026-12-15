@@ -1,0 +1,24 @@
+   Example 7 is another
+  line of the result.
+   Example 8 is another
+  line of the result.
+   Example 9 is another
+  line of the result.
+   Example 10 is another
+  line of the result.
+   Example 11 is another
+  line of the result.
+   Example 12 is another
+  line of the result.
+   Example 13 is another
+  line of the result.
+   Example 14 is another
+  line of the result.
+   Example 15 is another
+  line of the result.
+
+────────────────────────
+❯ 
+────────────────────────
+  17:55:27
+  ⏵⏵ bypass      · es…

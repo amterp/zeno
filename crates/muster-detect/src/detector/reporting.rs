@@ -19,8 +19,8 @@ use crate::{Agent, Moment, State};
 /// rule match it, so it holds when the rules do not.
 ///
 /// A status line that shows the time moves the screen for as long as the pane lives, so a working
-/// report also stops counting after this long at an empty prompt with nothing above it changing
-/// ([`Reporting::at_prompt`]).
+/// report can also stop counting after this long at an unchanging empty prompt, once the agent
+/// has shown running progress and cleared it ([`Reporting::at_prompt`]).
 pub(crate) const QUIET: Duration = Duration::from_secs(10);
 
 /// A blocked or idle report the rules have read the same way stops counting once they have read
@@ -128,6 +128,7 @@ pub(crate) struct Reporting {
     unmatched_since: Option<Moment>,
     /// Whether the rules have read this agent as working.
     read_working: bool,
+    saw_running_progress: bool,
     at_prompt: Option<PromptWait>,
     /// Since when a working report has counted without a break.
     working_since: Option<Moment>,
@@ -209,6 +210,11 @@ impl Reporting {
         }
     }
 
+    pub(crate) fn progress_cleared(&mut self, progress: &str) -> bool {
+        self.saw_running_progress |= crate::osc::in_progress(progress);
+        self.saw_running_progress && progress.split(';').take(2).eq(["4", "0"])
+    }
+
     /// Takes the rows above the agent's prompt, and the text shown in it, each time the rules read
     /// it idle there, and answers whether nothing but the status lines below has changed for
     /// [`QUIET`] since the last report. The text counts because a draft just cleared may have been
@@ -255,6 +261,7 @@ impl Reporting {
         self.blocker_since = None;
         self.unmatched_since = None;
         self.read_working = false;
+        self.saw_running_progress = false;
         self.at_prompt = None;
         self.working_since = None;
         self.active_seconds.clear();

@@ -80,9 +80,11 @@ if the status line keeps repainting. The completion leaves a newer turn's workin
 force, including a turn started by queued input. An automatic compaction can happen mid-turn,
 so its hook reports the context change alone.
 
-A turn can also end with no hook to say so. Muster then lets the working state go once Codex has
-been at an empty composer for ten seconds with nothing above it changing, whatever the status line
-does.
+A turn can end without a hook. Muster lets a working report expire after ten seconds without
+terminal output. If Muster has seen the terminal progress bar run and clear, ten seconds at an
+empty composer with nothing above it changing can also end the report. This requires the screen
+rules to have read the agent working at least once. A session that never shows terminal progress
+needs ten seconds of quiet output for the screen-based fallback.
 
 `SessionStart` also reports the session's id, which lets Muster resume it after a restart. It
 needs nothing installed, since `muster-daemon report` reads the id out of the hook's input itself.

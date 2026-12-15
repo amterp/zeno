@@ -53,7 +53,10 @@ impl Screen {
             typed: given("typed").map_or_else(|| drawn.clone(), str::to_string),
             drawn,
             title: given("title").unwrap_or_default().to_string(),
-            progress: given("progress").unwrap_or_default().to_string(),
+            progress: given("progress")
+                .filter(|text| !text.is_empty())
+                .unwrap_or("4;0;")
+                .to_string(),
         }
     }
 
@@ -129,7 +132,10 @@ impl Turn {
 }
 
 fn claude_at_work() -> Screen {
-    named(&recorded(), "claude 2.1.283: working on a request")
+    Screen {
+        progress: "4;3;".to_string(),
+        ..named(&recorded(), "claude 2.1.283: working on a request")
+    }
 }
 
 /// Streaming text with a draft typed, and nothing but its progress to say it is at work.
@@ -146,6 +152,30 @@ fn without_the_draft(screen: &Screen) -> Screen {
 
 fn claude_idle() -> Screen {
     named(&prompts(), "claude 2.1.347: idle after a turn in a 24-column pane")
+}
+
+#[test]
+fn a_stalled_claude_stream_with_progress_disabled_keeps_the_report() {
+    let frame = |text: &str| Screen {
+        drawn: text.trim_end().to_string(),
+        typed: text.trim_end().to_string(),
+        title: String::new(),
+        progress: String::new(),
+    };
+    let working = frame(include_str!(
+        "../../../../../corpus/claude-code-2.1.347/progress-disabled-working.txt"
+    ));
+    let stalled = frame(include_str!(
+        "../../../../../corpus/claude-code-2.1.347/progress-disabled-stalled.txt"
+    ));
+    let mut turn = Turn::begun("claude", &working);
+    for second in 27..40 {
+        turn.show(&stalled.map(|text| text.replace("17:55:27", &format!("17:55:{second}"))));
+        turn.run.run_for(Duration::from_secs(1), None);
+    }
+    assert!(turn.reads_working_by_report());
+    turn.run.run_for(LONGER_THAN_QUIET, None);
+    assert!(!turn.reads_working_by_report(), "the older rule still expires a quiet report");
 }
 
 /// Whether a recorded screen is the agent idle at an empty prompt with some of its turn above it
@@ -170,16 +200,18 @@ fn turn_has_ended(case: &Value) -> bool {
     at_empty_prompt && !only_the_prompt_box && !screen.progress.starts_with("4;3")
 }
 
-/// Replays every screen recorded from `harness` under a working report.
+/// Replays every screen recorded from `harness` after progress has run, using a clear for
+/// recordings without progress of their own so the prompt decides whether the report ends.
 fn only_an_ended_turn_ends_the_report(harness: &'static str) {
     let recorded = recorded();
     let of_harness = |case: &&Value| case["given"]["agent"] == harness;
-    let at_work = recorded
+    let mut at_work = recorded
         .iter()
         .filter(of_harness)
         .find(|case| case["expect"]["state"] == "working")
         .map(Screen::of)
         .unwrap();
+    at_work.progress = "4;3;".to_string();
     let (mut ended, mut kept, mut wrong) = (0, 0, Vec::new());
     for case in recorded.iter().chain(&prompts()).filter(of_harness) {
         let mut turn = Turn::begun(harness, &at_work);
@@ -284,6 +316,8 @@ fn a_turn_that_moves_as_its_prompt_is_read_keeps_the_report() {
 #[test]
 fn rules_that_never_read_the_agent_at_work_leave_its_report_alone() {
     let mut turn = Turn::unread("claude");
+    let prompt_with_progress = Screen { progress: "4;3;".to_string(), ..claude_idle() };
+    turn.sit(&prompt_with_progress, Duration::from_secs(1));
     turn.sit(&claude_idle(), Duration::from_secs(40));
     assert!(turn.reads_working_by_report());
 }
@@ -309,7 +343,7 @@ fn a_menu_or_a_newer_report_starts_the_wait_over() {
 }
 
 #[test]
-fn a_turn_that_ended_before_a_handoff_ends_after_it() {
+fn a_handoff_without_progress_history_falls_back_to_output_quiet() {
     let mut turn = Turn::begun("claude", &claude_at_work());
     turn.run.run_for(Duration::from_secs(1), None);
     let idle = claude_idle();
@@ -317,8 +351,8 @@ fn a_turn_that_ended_before_a_handoff_ends_after_it() {
     let run = &mut turn.run;
     let carried = run.detector.carried(run.now);
     run.detector = Detector::resumed(SHELL, carried, run.now, run.machine, run.pane.title_writes);
-    turn.sit(&idle, Duration::from_secs(7));
+    turn.sit(&idle, LONGER_THAN_QUIET);
     assert!(turn.reads_working_by_report());
-    turn.sit(&idle, Duration::from_secs(7));
+    turn.run.run_for(LONGER_THAN_QUIET, None);
     assert!(!turn.reads_working_by_report());
 }
