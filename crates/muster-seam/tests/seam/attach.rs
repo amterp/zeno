@@ -64,6 +64,13 @@ fn a_window_onto_two_shells() -> Open {
 /// Builds the session, lets `before` add to it while Muster has heard of none of it, and starts
 /// a window on it.
 fn a_window_onto(before: impl FnOnce(&Daemon)) -> Open {
+    a_window_onto_with_startup(before, |_| Startup::default())
+}
+
+fn a_window_onto_with_startup(
+    before: impl FnOnce(&Daemon),
+    startup: impl FnOnce(&Daemon) -> Startup,
+) -> Open {
     // Detecting, so a test can run an agent the daemon recognises. Nothing detects anything in a
     // pane that runs no agent, so the others pay nothing for it.
     let daemon = Daemon::start_detecting();
@@ -80,7 +87,7 @@ fn a_window_onto(before: impl FnOnce(&Daemon)) -> Open {
     watch();
     assert_ok(&answer(request::Payload::Startup(Startup {
         config_path: config.to_string_lossy().into_owned(),
-        ..Startup::default()
+        ..startup(&daemon)
     })));
     // Attaching finds a pane in what the window has heard from its daemons, so every test starts
     // once the window has heard of both. Asked rather than waited for in a roster, because a
@@ -552,6 +559,50 @@ fn zooming_two_tiles_shares_the_tree_for_focus_resize_and_even() {
         || snapshot(&mut daemon.connect()).tabs[0].zoomed_panes == [SECOND, FIRST],
         || format!("{:?}", snapshot(&mut daemon.connect()).tabs),
     );
+}
+
+#[test]
+fn the_run_log_lists_every_zoomed_pane_in_order() {
+    use muster::proto::ZoomMode;
+
+    const THIRD: &str = "p3";
+    let _turn = muster::testing::fresh_session();
+    let log_path = |daemon: &Daemon| daemon.root().join("zoom.jsonl");
+    let Open { daemon } = a_window_onto_with_startup(
+        |daemon| {
+            make(&mut daemon.connect(), create(THIRD, beside(SECOND, Side::Down)));
+        },
+        |daemon| Startup {
+            log_path: log_path(daemon).to_string_lossy().into_owned(),
+            ..Startup::default()
+        },
+    );
+    attach(FIRST);
+    until(
+        "the three tiles to be drawn",
+        || settled(3).is_some(),
+        || format!("{:?}", latest_view()),
+    );
+    let zoomed_in_log = || {
+        let log = std::fs::read_to_string(log_path(&daemon)).expect("the run log was opened");
+        let published = log
+            .lines()
+            .rev()
+            .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
+            .find(|record| record["event"] == "view.published")
+            .expect("a view was published");
+        published["zoomed"].as_str().expect("zoomed is a string").to_owned()
+    };
+    assert_eq!(zoomed_in_log(), "");
+    assert_ok(&answer(request::Payload::ZoomPane(ZoomPane::default())));
+    assert_eq!(zoomed_in_log(), format!("{FIRST}@local"));
+
+    assert_ok(&answer(request::Payload::ZoomPane(ZoomPane {
+        pane_ids: [THIRD, SECOND].map(str::to_string).to_vec(),
+        mode: ZoomMode::Set.into(),
+        ..Default::default()
+    })));
+    assert_eq!(zoomed_in_log(), format!("{THIRD}@local,{SECOND}@local"));
 }
 
 #[test]
