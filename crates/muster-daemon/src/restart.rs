@@ -17,7 +17,7 @@ use muster_core::fields;
 use muster_core::telemetry::event::PaneEvent;
 
 use crate::clock;
-use crate::kill::kill_groups;
+use crate::kill::{group_in_session, kill_unowned_group};
 use crate::pane::PaneIo;
 use crate::pty;
 use muster_daemon_proto as proto;
@@ -306,7 +306,7 @@ impl Target for Live {
     }
 
     fn terminate(&self) {
-        if let Some(group) = self.group {
+        if let Some(group) = self.group.filter(|group| group_in_session(*group, self.shell)) {
             self.io.discards().set_ended_by_restart(true);
             pty::terminate_group(group);
         }
@@ -314,7 +314,7 @@ impl Target for Live {
 
     fn kill(&self) {
         if let Some(group) = self.group {
-            kill_groups(&[group], KILLED_WITHIN, &format!("the restarted agent of {}", self.pane));
+            kill_unowned_group(group, self.shell);
         }
     }
 
@@ -579,21 +579,30 @@ mod tests {
     use std::cell::{Cell, RefCell};
 
     use super::*;
-    use crate::kill::testing;
+    use crate::kill::{kill_groups, testing};
 
     #[test]
-    fn killing_an_agent_ends_a_child_the_first_kill_missed() {
+    fn a_shell_owned_group_gets_only_one_forced_signal() {
         testing::first_kill_reaches_the_leader_alone();
         let (mut leader, child) = testing::stubborn();
-        let live = Live {
-            pane: "p1".to_string(),
-            io: PaneIo::idle(0),
-            group: Some(leader.id().cast_signed()),
-            shell: 0,
-        };
+        let group = leader.id().cast_signed();
+        let mut live =
+            Live { pane: "p1".to_string(), io: PaneIo::idle(0), group: Some(group), shell: 0 };
         live.kill();
-        testing::assert_gone(child);
+        assert!(pty::process_started(group).is_some(), "the group is in another session");
+
+        live.shell = pty::process_session(group).expect("the group belongs to a session");
+        live.kill();
+        let until = Instant::now() + Duration::from_secs(5);
+        while pty::process_started(group).is_some() && Instant::now() < until {
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let ended = pty::process_started(group).is_none();
+        let survived = pty::process_started(child).is_some();
+        kill_groups(&[group], KILLED_WITHIN, "the test fixture");
         leader.wait().expect("the leader is reaped");
+        assert!(ended, "the signal reached the group in the pane's session");
+        assert!(survived, "the group leader could have been reaped between signals");
     }
 
     /// What the Restart sheet and the CLI print is one line with single spaces: a string that

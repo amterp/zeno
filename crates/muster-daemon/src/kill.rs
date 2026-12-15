@@ -9,7 +9,7 @@ use std::time::Duration;
 use muster_core::diagnostics::log;
 use muster_core::fields;
 
-use crate::{clock, process};
+use crate::{clock, process, pty};
 
 const FIRST_LOOK_AGAIN: Duration = Duration::from_millis(1);
 const LOOK_AGAIN_AT_MOST: Duration = Duration::from_millis(10);
@@ -17,8 +17,8 @@ const LOOK_AGAIN_AT_MOST: Duration = Duration::from_millis(10);
 /// Kills every process in `groups`, again and again until each is empty, for at most `within`.
 /// Returns the groups that still hold a living process, having logged each as `owner`'s.
 ///
-/// A group is never signaled again once it was seen empty, since its number can then be reused.
-/// For the same reason a caller that reaps a group's leader itself does so after this, not before.
+/// The caller must own each group's leader and keep it unreaped until this returns. Even a
+/// successful signal can leave an empty group with a reusable number if its leader is reaped.
 pub(crate) fn kill_groups(groups: &[i32], within: Duration, owner: &str) -> Vec<i32> {
     let deadline = clock::machine_now() + within;
     let mut left = groups.to_vec();
@@ -48,6 +48,22 @@ pub(crate) fn kill_groups(groups: &[i32], within: Duration, owner: &str) -> Vec<
         );
     }
     left
+}
+
+/// A shell or another daemon can reap the leader as soon as this signal lands. Send one
+/// SIGKILL and leave the caller to wait for the group to go.
+pub(crate) fn kill_unowned_group(group: i32, session: i32) -> bool {
+    group_in_session(group, session) && send(group)
+}
+
+/// Checks the terminal session even when the group's leader has exited and only a child is left.
+pub(crate) fn group_in_session(group: i32, session: i32) -> bool {
+    pty::group_exists(group)
+        && process::living_members(group).into_iter().any(|pid| {
+            // SAFETY: getpgid only reads the process's group.
+            let belongs = unsafe { libc::getpgid(pid) == group };
+            belongs && pty::process_session(pid) == Some(session)
+        })
 }
 
 /// Sends SIGKILL to `group`, and says whether a living process may still be in it.

@@ -29,7 +29,7 @@ use crate::compaction::Compaction;
 use crate::detect::{self, Detecting, Detection};
 use crate::effects::{self, Happened, Reported, Reports};
 use crate::hold::{Hold, Leaving};
-use crate::kill::kill_groups;
+use crate::kill::{group_in_session, kill_groups, kill_unowned_group};
 use crate::messages::Block;
 use crate::persist::Persister;
 use crate::process;
@@ -55,9 +55,7 @@ pub(crate) type Ended = Arc<dyn Fn(u64, Option<i32>) + Send + Sync>;
 /// shell that does not report it with OSC 7. Checked at most this often during a flood.
 const CWD_CADENCE: Duration = Duration::from_millis(100);
 
-/// How long what runs in a closed pane has to end after its hang-up before it is killed. A group
-/// id reused within it would be killed too, which the kernel makes unlikely: it hands out ids in
-/// order, and a group lives while any of its processes do.
+/// How long what runs in a closed pane has to end after its hang-up before it is killed.
 pub(crate) const KILL_GRACE: Duration = Duration::from_secs(3);
 
 /// How long a closed pane's processes are killed for. With [`KILL_GRACE`] it stays under what a
@@ -76,6 +74,40 @@ static RESIZES: AtomicU64 = AtomicU64::new(0);
 
 static KILLING: Killing = Killing { outstanding: Mutex::new(0), done: Condvar::new() };
 
+#[derive(Debug, Default)]
+enum ReapState {
+    #[default]
+    Available,
+    Held,
+    Reaped,
+}
+
+#[derive(Debug, Default)]
+struct Reaping {
+    state: Mutex<ReapState>,
+    released: Condvar,
+}
+
+struct ReapHold(Arc<Reaping>);
+
+impl Reaping {
+    fn hold(self: &Arc<Self>) -> Option<ReapHold> {
+        let mut state = poison::lock(&self.state, "daemon.pane.reaping");
+        if !matches!(*state, ReapState::Available) {
+            return None;
+        }
+        *state = ReapState::Held;
+        Some(ReapHold(Arc::clone(self)))
+    }
+}
+
+impl Drop for ReapHold {
+    fn drop(&mut self) {
+        *poison::lock(&self.0.state, "daemon.pane.reaping") = ReapState::Available;
+        self.0.released.notify_one();
+    }
+}
+
 /// Waits until every process group hung up so far is gone or killed, at most `within`.
 pub(crate) fn wait_for_kills(within: Duration) {
     let outstanding = poison::lock(&KILLING.outstanding, "daemon.pane.killing");
@@ -84,7 +116,7 @@ pub(crate) fn wait_for_kills(within: Duration) {
 
 /// Kills whatever of `groups` is still running [`KILL_GRACE`] after its hang-up: a program that
 /// ignores SIGHUP would otherwise outlive its pane for as long as the machine runs.
-fn kill_after_grace(groups: Vec<i32>, pane: &str) {
+fn kill_after_grace(groups: Vec<i32>, shell: Option<i32>, held: Option<ReapHold>, pane: &str) {
     if groups.is_empty() {
         return;
     }
@@ -96,7 +128,8 @@ fn kill_after_grace(groups: Vec<i32>, pane: &str) {
     let name = format!("kill {pane}");
     let killing = pane.to_string();
     let spawned = std::thread::Builder::new().name(name).spawn(move || {
-        kill_what_outlasts(KILL_GRACE, groups, &killing);
+        kill_what_outlasts(KILL_GRACE, groups, shell, held.as_ref(), &killing);
+        drop(held);
         finished();
     });
     if let Err(error) = spawned {
@@ -113,10 +146,25 @@ fn kill_after_grace(groups: Vec<i32>, pane: &str) {
     }
 }
 
-fn kill_what_outlasts(grace: Duration, mut groups: Vec<i32>, pane: &str) {
+fn kill_what_outlasts(
+    grace: Duration,
+    mut groups: Vec<i32>,
+    shell: Option<i32>,
+    held: Option<&ReapHold>,
+    pane: &str,
+) {
+    let owned = shell.filter(|_| held.is_some());
     let deadline = clock::machine_now() + grace;
     loop {
-        groups.retain(|&group| pty::group_exists(group));
+        groups.retain(|&group| {
+            if Some(group) == owned {
+                pty::group_exists(group)
+                    && (pty::process_started(group).is_some()
+                        || !process::living_members(group).is_empty())
+            } else {
+                shell.is_some_and(|session| group_in_session(group, session))
+            }
+        });
         if groups.is_empty() {
             return;
         }
@@ -125,8 +173,16 @@ fn kill_what_outlasts(grace: Duration, mut groups: Vec<i32>, pane: &str) {
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    let left = kill_groups(&groups, KILL_WITHIN, &format!("the closed pane {pane}"));
-    for group in groups.iter().filter(|group| !left.contains(group)) {
+    for group in groups {
+        if Some(group) != owned {
+            if shell.is_some_and(|session| kill_unowned_group(group, session)) {
+                log::info("daemon.pane.kill_sent", fields! { "pane" => pane, "group" => group });
+            }
+            continue;
+        }
+        if !kill_groups(&[group], KILL_WITHIN, &format!("the closed pane {pane}")).is_empty() {
+            continue;
+        }
         log::warn(
             "daemon.pane.killed",
             fields! {
@@ -1281,8 +1337,8 @@ pub(crate) struct TerminalPane {
     wake: OwnedFd,
     /// The pane's process, the leader of its own session.
     process: Option<i32>,
-    /// Whether that process is another daemon's child, which this one never reaps.
-    adopted: bool,
+    /// Absent for a pane adopted from another daemon, which never reaps its original child here.
+    reaping: Option<Arc<Reaping>>,
     /// Taken as the pane closes, when a reopen or a restart can bring it back: its scrollback is
     /// then worth saving as it goes.
     pub(crate) last_save: Option<LastSave>,
@@ -1454,14 +1510,16 @@ pub(crate) struct Watching<'a> {
 }
 
 /// Starts the thread that waits for a pane's child to end, and says how it ended.
-fn reap(pid: i32, pane: String, serial: u64, ended: Ended) -> io::Result<()> {
+fn reap(pid: i32, pane: String, serial: u64, ended: Ended) -> io::Result<Arc<Reaping>> {
+    let reaping = Arc::new(Reaping::default());
+    let waiter = Arc::clone(&reaping);
     std::thread::Builder::new()
         .name(format!("wait {pane}"))
         .spawn(move || {
-            let status = wait(pid, &pane);
+            let status = wait(pid, &pane, &waiter);
             ended(serial, status);
         })
-        .map(drop)
+        .map(|_| reaping)
 }
 
 impl Pane {
@@ -1635,9 +1693,11 @@ impl Pane {
             })
             .map_err(failed)?;
 
-        if let Some(pid) = process.filter(|_| child) {
-            reap(pid, pane, serial, Arc::clone(watching.ended)).map_err(failed)?;
-        }
+        let reaping = process
+            .filter(|_| child)
+            .map(|pid| reap(pid, pane, serial, Arc::clone(watching.ended)))
+            .transpose()
+            .map_err(failed)?;
 
         // A pane handed over comes with its record, and starts its compaction empty as every pane
         // does, so the record says nothing is queued.
@@ -1658,7 +1718,7 @@ impl Pane {
                 io,
                 wake,
                 process,
-                adopted: !child && process.is_some(),
+                reaping,
                 last_save: None,
                 turns: watching.turns,
                 seen_command: None,
@@ -1789,9 +1849,10 @@ impl TerminalPane {
         {
             last_save.fill(saved);
         }
+        let held = self.reaping.as_ref().and_then(Reaping::hold);
         self.io.close(reason);
         let foreground = self.io.foreground_group().filter(|group| Some(*group) != self.process);
-        let theirs = self.adopted
+        let theirs = held.is_none()
             && self.process.is_some_and(|pid| {
                 !adopted_group_is_ours(
                     pty::session_of(self.io.master()) == Some(pid),
@@ -1812,9 +1873,13 @@ impl TerminalPane {
             self.process.into_iter().chain(foreground).collect()
         };
         for &group in &groups {
-            pty::hang_up(group);
+            if (held.is_some() && Some(group) == self.process)
+                || self.process.is_none_or(|session| group_in_session(group, session))
+            {
+                pty::hang_up(group);
+            }
         }
-        kill_after_grace(groups, pane);
+        kill_after_grace(groups, self.process, held, pane);
         drop(self.wake);
     }
 }
@@ -1823,7 +1888,7 @@ impl TerminalPane {
 /// While the shell lives it leads the session the pane's terminal belongs to. Once it has ended,
 /// its group keeps the id while any process of the pane is still in it, and the kernel reuses no
 /// id still in use, so a process that has the pid while not leading the pane's session is a
-/// stranger's. Past this check the reuse left is within the kill grace, as for any pane.
+/// stranger's.
 fn adopted_group_is_ours(leads_the_terminal: bool, pid_in_use: bool) -> bool {
     leads_the_terminal || !pid_in_use
 }
@@ -2481,17 +2546,12 @@ fn publish_agent(
 
 /// Waits for a pane's process to end, and says how it ended as a shell reports it in `$?`: its
 /// exit code, or 128 plus the signal that ended it.
-fn wait(pid: i32, pane: &str) -> Option<i32> {
+fn wait(pid: i32, pane: &str, reaping: &Reaping) -> Option<i32> {
     use std::os::unix::process::ExitStatusExt;
-    let mut status = 0;
-    loop {
-        // SAFETY: waitpid on this daemon's own child, writing one int.
-        if unsafe { libc::waitpid(pid, &raw mut status, 0) } == pid {
-            let status = std::process::ExitStatus::from_raw(status);
-            return status.code().or_else(|| status.signal().map(|signal| 128 + signal));
-        }
-        let error = io::Error::last_os_error();
-        if error.kind() != io::ErrorKind::Interrupted {
+    let status = wait_status(pid, reaping);
+    match status {
+        Ok(status) => status.code().or_else(|| status.signal().map(|signal| 128 + signal)),
+        Err(error) => {
             log::error(
                 "daemon.pane.wait_failed",
                 fields! {
@@ -2501,7 +2561,44 @@ fn wait(pid: i32, pane: &str) -> Option<i32> {
                                  be left unreaped",
                 },
             );
-            return None;
+            None
+        }
+    }
+}
+
+fn wait_status(pid: i32, reaping: &Reaping) -> io::Result<std::process::ExitStatus> {
+    use std::os::unix::process::ExitStatusExt;
+    let mut exited = std::mem::MaybeUninit::<libc::siginfo_t>::uninit();
+    // SAFETY: waitid observes this daemon's child without reaping it. The siginfo buffer is writable.
+    let observed = retry_wait(|| unsafe {
+        libc::waitid(
+            libc::P_PID,
+            pid.cast_unsigned(),
+            exited.as_mut_ptr(),
+            libc::WEXITED | libc::WNOWAIT,
+        )
+    });
+    let state = poison::lock(&reaping.state, "daemon.pane.reaping");
+    let mut state = reaping
+        .released
+        .wait_while(state, |state| matches!(state, ReapState::Held))
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut status = 0;
+    // SAFETY: waitid observed this child exit, and only this waiter reaps it.
+    let result =
+        observed.and_then(|()| retry_wait(|| unsafe { libc::waitpid(pid, &raw mut status, 0) }));
+    *state = ReapState::Reaped;
+    result.map(|()| std::process::ExitStatus::from_raw(status))
+}
+
+fn retry_wait(mut wait: impl FnMut() -> i32) -> io::Result<()> {
+    loop {
+        if wait() >= 0 {
+            return Ok(());
+        }
+        let error = io::Error::last_os_error();
+        if error.kind() != io::ErrorKind::Interrupted {
+            return Err(error);
         }
     }
 }
@@ -2610,12 +2707,53 @@ mod tests {
     #[test]
     fn closing_a_pane_ends_a_child_its_first_kill_missed() {
         testing::first_kill_reaches_the_leader_alone();
-        let (mut leader, child) = testing::stubborn();
+        let (leader, child) = testing::stubborn();
         let group = leader.id().cast_signed();
+        let (ended, receive) = std::sync::mpsc::channel();
+        let reaping = reap(
+            group,
+            "p1".into(),
+            1,
+            Arc::new(move |_, status| {
+                ended.send(status).unwrap();
+            }),
+        )
+        .unwrap();
+        let held = reaping.hold().expect("the leader is still ours to reap");
         pty::hang_up(group);
-        kill_what_outlasts(Duration::ZERO, vec![group], "p1");
+        kill_what_outlasts(Duration::ZERO, vec![group], Some(group), Some(&held), "p1");
         testing::assert_gone(child);
-        leader.wait().expect("the leader is reaped");
+        drop(held);
+        assert_eq!(receive.recv_timeout(Duration::from_secs(5)).unwrap(), Some(137));
+    }
+
+    #[test]
+    #[expect(clippy::zombie_processes, reason = "the pane waiter reaps this child")]
+    fn a_pane_leader_stays_unreaped_while_its_group_can_be_signaled() {
+        let leader = std::process::Command::new("/bin/sleep").arg("60").spawn().unwrap();
+        let pid = leader.id().cast_signed();
+        let (ended, receive) = std::sync::mpsc::channel();
+        let reaping = reap(
+            pid,
+            "p1".into(),
+            1,
+            Arc::new(move |_, status| {
+                ended.send(status).unwrap();
+            }),
+        )
+        .unwrap();
+        let held = reaping.hold().expect("the leader is still ours to reap");
+        // SAFETY: pid is the child the test started and holds unreaped.
+        assert_eq!(unsafe { libc::kill(pid, libc::SIGKILL) }, 0);
+        let until = Instant::now() + Duration::from_secs(5);
+        while pty::process_started(pid).is_some() {
+            assert!(Instant::now() < until, "the child did not exit");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(pty::process_exists(pid), "the exited child still owns its pid");
+        assert!(receive.try_recv().is_err());
+        drop(held);
+        assert_eq!(receive.recv_timeout(Duration::from_secs(5)).unwrap(), Some(137));
     }
 
     #[test]
