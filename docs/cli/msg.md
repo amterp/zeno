@@ -522,7 +522,10 @@ is not reported, and neither is one waiting on its own work or on a helper of it
 work. Going to work means a turn something new started: somebody typed into the pane, or a
 message for the helper from anybody but Muster came after its last post. A wake for messages it
 had already read, a daemon handing its pane over, or a notice from `@muster` is not going to work,
-so a helper that reported is not reported again after one. A parent on another machine is told there, as a post `--to` its pane reaches it: the helper's
+so a helper that reported is not reported again after one. After a daemon restart, the helper must
+do new work before it can raise an idle-without-posting notice.
+
+A parent on another machine is told there, as a post `--to` its pane reaches it: the helper's
 daemon asks the parent's which agent is in that pane, and the notice goes in the group the two
 already share by the same rule, which the machine keeping it posts, so a post `--to` either still
 finds their one group. Only a pair with no group yet gets one kept on the helper's machine. A

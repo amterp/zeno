@@ -3414,6 +3414,9 @@ fn an_idle_helper_that_posted_does_not_notify_its_parent_on_daemon_restart() {
     until_restored(&mut agent.control, 2);
     agent.daemon.until_agent_started("p1", proto::AgentState::Idle);
     agent.daemon.until_agent_started("p2", proto::AgentState::Idle);
+    let turn = agent.control.ask(turn_request("p2"));
+    assert_eq!(turn.outcome(), proto::Outcome::Refused);
+    assert!(turn.answer.reason.contains("no turn has started"), "{turn:?}");
     agent.pass(PARENT_TOLD, 2);
     let read = agent.read_in_its_pane();
     assert!(read.is_empty(), "the restored idle helper sent a notice: {read:?}");

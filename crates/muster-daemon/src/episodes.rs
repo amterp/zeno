@@ -163,6 +163,7 @@ pub(crate) struct Episodes {
     posts_generation: u64,
     last_post_turn: Option<u64>,
     recovered: Option<Saved>,
+    restored: bool,
     /// The date of the state that was last looked at for what it opens.
     state_seen_ms: Option<u64>,
 }
@@ -211,7 +212,9 @@ impl Episodes {
     pub(crate) fn restore(mut saved: Saved, pane: &mut proto::Pane) -> Self {
         pane.reopened_after = saved.reopened_after();
         pane.turn = saved.turn;
-        pane.work = saved.work;
+        // The prior process cannot finish its turn here. The saved flag can also predate a
+        // report that is already durable in the conversation.
+        pane.work = saved.work.filter(|work| work.reported);
         pane.wait.clone_from(&saved.wait);
         pane.orphan.clone_from(&saved.orphan);
         // The daemon that looked for its report is gone, and this one does not start again.
@@ -222,6 +225,7 @@ impl Episodes {
             post_log: saved.take_post_log(),
             posts_used: std::mem::take(&mut saved.posts_used),
             recovered: Some(saved),
+            restored: true,
             ..Self::default()
         }
     }
@@ -437,7 +441,7 @@ impl Episodes {
             return false;
         }
         self.sampled_turn = serial;
-        let first_work = pane.work.is_none();
+        let first_work = pane.work.is_none() && !self.restored;
         pane.turn = Some(proto::PaneTurn {
             number: next(&mut self.numbers.turn),
             since_ms: now_ms,
@@ -543,6 +547,17 @@ mod tests {
         episodes.woken_for(&mut pane, (1, 1), [post]);
         episodes.turn(&mut pane, 2, Some(TypedBy::Doorbell), 425);
         assert_eq!(pane.work, Some(proto::PaneWork { reported: true, ..work }));
+    }
+
+    #[test]
+    fn a_restored_pane_needs_a_prompt_to_begin_work() {
+        let mut pane = proto::Pane::default();
+        let mut episodes = Episodes::restore(Saved::default(), &mut pane);
+        assert!(episodes.turn(&mut pane, 1, None, 420));
+        assert_eq!(pane.work, None);
+
+        assert!(episodes.turn(&mut pane, 2, Some(TypedBy::Someone), 430));
+        assert_eq!(pane.work.unwrap().since_ms, 430);
     }
 
     #[test]

@@ -167,7 +167,7 @@ handoff, number included.
 | `state`, `state_since_ms` | detection, with `stuck`, `waiting`, `crashed` and `done` applied on top. `state_since_ms` dates the value published, where today it dates the detector's state before `waiting` and `done` | always | yes | `pane.state` |
 | `in_reach` | true unless the agent is `working`, `blocked` or `stuck` and its harness's hook is not live (below) | when the pane has an agent | computed | `pane.state` |
 | `turn` | what was typed into the pane and what detection saw, with or without a harness that reports its prompts | from an agent's first turn | yes | `pane.turn` |
-| `work` | `turn` and the pane's conversations | from the first turn somebody asked for | yes | `pane.turn` |
+| `work` | `turn` and the pane's conversations | from the first turn somebody asked for | through a live handoff, and across a daemon restart or reopen once reported | `pane.turn` |
 | `rest` | `state` being `idle` or `done`, with no agent starting or being restarted in the pane. In a pane with no agent, its shell having been up past the startup grace with nothing in the foreground | while that holds | yes | `pane.state` |
 | `block` | the terminal's dialog | while a dialog blocks the pane | yes | `pane.state` |
 | `wait` | the agent's declared wait, or a screen rule | while it waits, and after a wait ran out until the next turn | yes | `pane.state` |
@@ -215,7 +215,8 @@ Notes on single rows:
   `reported` is true once the agent has posted since the stretch began. The pane's daemon decides
   both from what it did itself, in the order it did it: the posts it woke the pane for and the posts
   it took from the pane, wherever their groups are kept. A correction to `turn.by` corrects `work`
-  with it.
+  with it. After a daemon restart or pane reopen, a restored pane starts a new stretch only when
+  somebody types or a new post starts a turn. Startup can redraw the prior session's output.
 - **`rest`** keeps its number for as long as the pane stays at rest, through `idle` and `done`,
   so two reads with the same number mean the agent did nothing between them.
 - **`block`.** A new number is given each time the pane becomes blocked, and each time one dialog
