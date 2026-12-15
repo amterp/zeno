@@ -1,0 +1,24 @@
+id = "messaging-log-persistence-and-privacy"
+question = "How does muster-daemon persist group logs and messaging state on disk, and how are message bodies kept out of diagnostic logs?"
+tags = ["messaging", "persistence", "privacy"]
+paths = ["crates/muster-daemon/src/messages/store.rs", "crates/muster-msg/src/store.rs", "crates/muster-msg/src/service.rs", "crates/muster-msg/src/names.rs"]
+
+[[revisions]]
+id = "21s2egq1"
+date = 2026-12-15
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Each home daemon persists one synced append-only log per group and an atomic state file beside its socket. Replicas of remote groups are not persisted on disk and refetch when their link returns. Group names are unique case-insensitively because log filenames match group names on case-insensitive filesystems. An unusable state file (corrupt, unreadable, or newer version) is moved aside while groups, members, policies, and pauses rebuild from the logs. Message bodies never enter the daemon's diagnostic log.
+'''
+why = '''
+Syncing group logs on append makes answered posts durable (logging a directory-sync failure when durability is uncertain), while rebuilding group metadata from logs keeps recovery resilient if the state file is lost. Case-insensitive uniqueness avoids filename collisions on macOS without opaque encoding. Keeping message bodies out of diagnostic logs prevents secrets pasted into briefs from leaking into run timelines. Rejected: case-encoding filenames makes the store opaque, and overwriting unusable state files risks losing recoverable state.
+'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-09-28
+  source = "docs/mip/0004-agent-messaging.md"
+  note = "MIP-4 section 12 defines per-group synced logs, atomic state storage, case-insensitive group names, non-persisted replicas, and keeping bodies out of daemon logs."

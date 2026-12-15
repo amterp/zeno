@@ -1,0 +1,24 @@
+id = "messaging-human-participant-and-home"
+question = "How is the human modeled in messaging, how do notifications avoid chatter, and how do remote daemons handle the person?"
+tags = ["messaging", "human", "attention"]
+paths = ["crates/muster-msg/src/across.rs", "crates/muster-msg/src/names.rs", "crates/muster-daemon/src/messages/peer.rs", "crates/muster-daemon/src/messages/carry.rs", "crates/muster-daemon/src/messages/mod.rs", "crates/muster-daemon/src/machine_links.rs", "crates/muster-seam/src/session/banners.rs"]
+
+[[revisions]]
+id = "3kr3goty"
+date = 2026-12-15
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The human is one participant (@human) homed on one daemon, typically the laptop running the app. Only messages that wake @human notify via attention routing, held as uncoalesced waiting state on that home daemon so notifications survive a closed app. Linked daemons negotiate which side is human_home so remote daemons do not create a separate human and match @human in policies to the same person. Requests from a non-home machine that need the human's cursors or a home-kept group carry over the peer link to human_home.
+'''
+why = '''
+Modeling the person as a single participant with attention routing prevents agents from waiting forever on an unrepresented moderator while isolating the person from agent chatter. Keeping waiting state on the home daemon ensures notifications survive a closed app and never duplicate across machines. Carrying remote human requests preserves one set of cursors and groups across laptop and remote shells. Rejected: giving each SSH host an independent human splits cursors and drops remote notifications.
+'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-09-28
+  source = "docs/mip/0004-agent-messaging.md"
+  note = "MIP-4 section 10 defines @human as a single participant with attention routing and a single human_home across machines."

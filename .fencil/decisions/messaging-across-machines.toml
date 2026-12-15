@@ -1,0 +1,24 @@
+id = "messaging-across-machines"
+question = "How do messaging groups span local and SSH-attached daemons, and what happens when a machine link drops?"
+tags = ["messaging", "ssh", "distributed"]
+paths = ["crates/muster-msg/src/across.rs", "crates/muster-daemon/src/messages/peer.rs", "crates/muster-daemon/src/messages/carry.rs", "crates/muster-daemon/src/machine_links.rs"]
+
+[[revisions]]
+id = "02odp0t2"
+date = 2026-12-15
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Each group has one home daemon that assigns sequence numbers, stores the log, and enforces policy. Other daemons with members in that group hold non-persisted replicas over direct bidirectional peer links (daemon-owns-ssh-links), with no multi-hop forwarding, and wake only their own local participants. Each machine translates name@machine on arrival and queries remote presence on demand. When the link is down, posts and mutations to a remote-homed group fail loudly rather than queuing while local groups keep working. Delete, pause, and resume requests for a far-kept group carry to its home.
+'''
+why = '''
+One writer per log preserves a single sequence order so the stale-context guard holds across machines without distributed consensus. Waking participants only on their own daemon is required because panes and wake sockets are local to that machine. Failing loudly on a partition avoids queuing posts behind unseen messages. Rejected: merged multi-writer logs break sequence ordering and the guard, and an external relay service is disallowed on restricted networks.
+'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-09-28
+  source = "docs/mip/0004-agent-messaging.md"
+  note = "MIP-4 section 11 defines single-home logs, non-persisted replicas, on-arrival name translation, loud partition failures, and direct peer links (link ownership later moved to daemon-owns-ssh-links)."

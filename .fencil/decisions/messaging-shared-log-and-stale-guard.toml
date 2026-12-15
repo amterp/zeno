@@ -1,0 +1,24 @@
+id = "messaging-shared-log-and-stale-guard"
+question = "Are messages private to addressees or shared in a group log, and how does Muster stop an agent from posting on stale context?"
+tags = ["messaging", "groups", "guard"]
+paths = ["crates/muster-msg/src/service.rs", "crates/muster-msg/src/names.rs", "crates/muster-msg/src/entry.rs"]
+
+[[revisions]]
+id = "33zp6cgn"
+date = 2026-12-15
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Every message belongs to one group's append-only log, and private messages do not exist: addressing decides who is woken, never who may read. A post without --group routes to the sole shared group of its author and addressees, creates a pair group if they share none, and refuses if ambiguous. Joining places a member's cursor at its join entry, and after joining the cursor advances only on explicit read or acknowledgment. muster msg post refuses while an agent has unread messages from others in that group, with no override flag. @human is exempt from the guard, and membership, policy, or @muster notices addressed to someone else do not count as unread.
+'''
+why = '''
+One shared log lets late joiners and the human follow the full conversation while controlling noise through wakes rather than hiding text. Refusing posts on unread messages prevents models from replying past newer context, while exempting @human avoids blocking banner replies over unopened chatter. Rejected: private messages break observability and are hard to remove once relied on, and an override flag invites models to bypass the guard.
+'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-09-26
+  source = "docs/mip/0004-agent-messaging.md"
+  note = "MIP-4 Decision 2 and sections 2 and 4 define shared append-only group logs, ungrouped routing, read cursors, and the stale-context guard."

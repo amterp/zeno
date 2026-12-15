@@ -1,0 +1,24 @@
+id = "doorbell-empty-prompt-guard"
+question = "When is the doorbell allowed to type a wake into an agent's pane, and how does it avoid answering dialogs or submitting user drafts?"
+tags = ["messaging", "doorbell", "detection"]
+paths = ["crates/muster-daemon/src/messages/doorbell.rs", "crates/muster-daemon/src/messages/prompt.rs", "crates/muster-detect/src/manifest.rs"]
+
+[[revisions]]
+id = "7vqcvs6m"
+date = 2026-12-15
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+The doorbell uses an allowlist rather than a blocklist, typing into a pane only after its harness manifest's prompt rule positively reads an empty prompt (ignoring faint placeholder text). It verifies the agent is still foreground and the pane is quiet before writing. It never rings a blocked agent, a stuck agent, an unrecognized screen, a prompt holding a draft, or a harness with no prompt rule. For an immediate wake typed while an agent works, it writes the line first and sends Return only if nobody has typed since the ring and the prompt holds only that line.
+'''
+why = '''
+Typing Return into a dialog, menu, or half-typed prompt would silently accept a dialog or submit a person's draft. Positively reading an empty prompt just before writing - and checking both recent input and prompt text before sending Return at work - keeps rings safe across harness UI changes. Rejected: blacklisting only blocked panes still rang unrecognized menus, startup trust prompts, and user drafts.
+'''
+
+  [[revisions.evidence]]
+  by = "other"
+  date = 2026-09-28
+  source = "docs/mip/0004-agent-messaging.md"
+  note = "MIP-4 section 6 defines the empty-prompt doorbell allowlist and two-step at-work Return verification."

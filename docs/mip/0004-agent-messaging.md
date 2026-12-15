@@ -1290,3 +1290,9 @@ bind.
   last five minutes is not rung while its agent works; `join --pull`, `wait --due` and the
   `Stop` hook are gone (sections 3 and 6). Fencil: `message-delivery-path`,
   `message-urgency-default`.
+- 2026-12-14 Recorded MIP-4's remaining durable decisions in Fencil: `muster-msg-cli-namespace`,
+  `muster-msg-in-daemon-crate`, `messaging-shared-log-and-stale-guard`,
+  `messaging-participant-identity-and-panes`, `messaging-push-wakes-and-coalescing`,
+  `doorbell-empty-prompt-guard`, `messaging-group-policy-as-data`, `messaging-across-machines`,
+  `messaging-human-participant-and-home`, `messaging-log-persistence-and-privacy`, and
+  `messaging-stuck-panes-and-muster-author`.
