@@ -105,7 +105,8 @@ pub fn probe(
             let agent_process = topmost(&job, process, |child, parent| {
                 hint(parent.pid).as_ref() == Some(&agent)
                     && (runs_the_same(child, parent)
-                        || identify_process(child, manifests).as_ref() != Some(&agent))
+                        || !identify_process(child, manifests)
+                            .is_some_and(|named| manifests.speaks_for(&agent, named.id())))
             });
             Some((agent, agent_process.pid))
         })
@@ -469,6 +470,27 @@ fn is_generic_runtime_or_shell(name: &str) -> bool {
 mod tests {
     use super::*;
 
+    struct Wrapped {
+        members: Vec<Process>,
+        hinted: Vec<u32>,
+        hint: &'static str,
+    }
+
+    impl Processes for Wrapped {
+        fn leader(&self, group: u32) -> Option<Job> {
+            let leader = self.members.iter().find(|process| process.pid == group)?.clone();
+            Some(Job { group, processes: vec![leader] })
+        }
+
+        fn job(&self, _shell: u32, group: u32) -> Option<Job> {
+            Some(Job { group, processes: self.members.clone() })
+        }
+
+        fn agent_hint(&self, pid: u32) -> Option<String> {
+            self.hinted.contains(&pid).then(|| self.hint.to_string())
+        }
+    }
+
     /// Codex re-runs its own binary as its Linux sandbox, so the kernel names the helper `codex`
     /// and only its argv[0] says otherwise; macOS reports that argv[0] apart, as a basename.
     #[test]
@@ -553,27 +575,12 @@ mod tests {
     /// the group: a renamed binary its `MUSTER_AGENT` hint names, or one named for the agent.
     #[test]
     fn a_probe_says_which_process_its_agent_is() {
-        struct Wrapped {
-            members: Vec<Process>,
-            hinted: Vec<u32>,
-        }
-        impl Processes for Wrapped {
-            fn leader(&self, group: u32) -> Option<Job> {
-                let leader = self.members.iter().find(|process| process.pid == group)?.clone();
-                Some(Job { group, processes: vec![leader] })
-            }
-            fn job(&self, _shell: u32, group: u32) -> Option<Job> {
-                Some(Job { group, processes: self.members.clone() })
-            }
-            fn agent_hint(&self, pid: u32) -> Option<String> {
-                self.hinted.contains(&pid).then(|| "claude".to_string())
-            }
-        }
         let manifests = crate::manifests::shipped_in_checkout();
         let wrapper = process(10, "rad", &["rad", "/home/a/bin/start-agent"]);
         let renamed = Wrapped {
             members: vec![wrapper.clone(), process(11, "my-claude", &["my-claude"])],
             hinted: vec![11],
+            hint: "claude",
         };
         let found = probe(1, Some(10), &renamed, &manifests);
         assert_eq!(
@@ -583,6 +590,7 @@ mod tests {
         let named = Wrapped {
             members: vec![wrapper.clone(), process(12, "claude", &["claude"])],
             hinted: vec![],
+            hint: "claude",
         };
         let found = probe(1, Some(10), &named, &manifests);
         assert_eq!(
@@ -597,6 +605,7 @@ mod tests {
                 wrapper.clone(),
             ],
             hinted,
+            hint: "claude",
         };
         let found = probe(1, Some(10), &twice(vec![11, 12]), &manifests);
         assert_eq!(found.pid, Some(11), "the agent, not the process it forked");
@@ -611,6 +620,7 @@ mod tests {
                 wrapper.clone(),
             ],
             hinted: vec![11, 12, 13],
+            hint: "claude",
         };
         let found = probe(1, Some(10), &with_tool, &manifests);
         assert_eq!(found.pid, Some(11), "the agent, not a tool that inherited its hint");
@@ -623,9 +633,39 @@ mod tests {
                 wrapper.clone(),
             ],
             hinted: vec![11, 12, 13],
+            hint: "claude",
         };
         let found = probe(1, Some(10), &named_under_hinted, &manifests);
         assert_eq!(found.pid, Some(12), "the process named for the agent, not its launcher");
+    }
+
+    #[test]
+    fn a_hinted_codex_variant_uses_the_native_binary_pid() {
+        use crate::{Draft, Sources, Written};
+
+        let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extras/harnesses");
+        let text = "id = \"my-codex\"\nextends = \"codex\"\nmin_engine_version = 23\n";
+        let (manifests, warnings) = Manifests::load_with_draft(
+            &Sources { shipped: Some(&shipped), ..Sources::default() },
+            Draft {
+                manifest: Written::parse(text).unwrap(),
+                text,
+                path: Path::new("my-codex.toml"),
+            },
+        );
+        assert!(warnings.is_empty(), "{warnings:?}");
+        let processes = Wrapped {
+            members: vec![
+                forked(11, process(12, "codex", &["/opt/codex/bin/codex"])),
+                forked(10, process(11, "node", &["node", "/opt/bin/codex"])),
+                forked(1, process(10, "sh", &["sh", "/opt/bin/start-agent"])),
+            ],
+            hinted: vec![11, 12],
+            hint: "my-codex",
+        };
+        let found = probe(1, Some(10), &processes, &manifests);
+        assert_eq!(found.agent, Some(Agent::new("my-codex")));
+        assert_eq!(found.pid, Some(12));
     }
 
     fn forked(parent: u32, process: Process) -> Process {
