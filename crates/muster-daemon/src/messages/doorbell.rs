@@ -36,9 +36,9 @@
 //! take it, is left: once its agent is idle, Return is pressed for it while the prompt holds
 //! exactly its text, up to the same few presses in all, and those again each time a later wake
 //! finds it there, so a prompt the doorbell filled never reads as somebody's draft for good. A
-//! ring let go as sent, at a prompt that read empty before its screen showed the text, is left
-//! the same way once a later wake finds its text there. A
-//! ring typed at work and left is meant for the turn it went into, so its Return is pressed
+//! ring let go as sent, at a prompt that read empty before its screen showed the text, gets
+//! another look without waiting for a later wake to find it. An unsent ring typed at work is
+//! meant for the turn it went into, so its Return is pressed
 //! while that turn runs too, ever further apart, its prompt read before each press as before its
 //! first. A session's name the doorbell's thread typed and gave up is left the same way. A ring
 //! whose message its agent reads while its text may still be in the prompt is erased instead:
@@ -199,8 +199,9 @@ pub(crate) struct Left {
     /// When it was typed: anything typed into the pane after it sits beside it.
     typed: Moment,
     of: LeftOf,
-    /// How many times Return has been pressed for it since it was left, and when last.
+    /// How many times Return has been pressed for it since it was left.
     presses: u8,
+    /// The last press or the look that left the ring, used to space the next check.
     pressed: Option<Moment>,
     /// The wakes that gave it its Returns again, as each group's newest message when it did: the
     /// same wake looked at again while it waits gives none, so they stay bounded per post, however
@@ -1641,6 +1642,7 @@ fn unanswered_rings(
 /// close again. Called with no lock held; true when any was pressed or kept.
 fn press_again(shared: &Shared, pressing: Vec<Pressing>) -> bool {
     let mut pressed = Vec::new();
+    let mut left_after_empty = Vec::new();
     let mut ending: Vec<(Rung, Cow<'static, str>)> = Vec::new();
     for Pressing { mut rung, seen, unneeded } in pressing {
         // Before the screen, which can lag what was typed: an agent slow to paint, or this
@@ -1690,11 +1692,13 @@ fn press_again(shared: &Shared, pressing: Vec<Pressing>) -> bool {
                     "its prompt stayed empty, and its Return was never pressed".into(),
                 ));
             }
-            // An empty prompt is a ring sent - unless what was typed still waits in the terminal,
-            // which a program that has stopped reading shows as the empty prompt it painted
-            // before it stopped. Kept, so the next look can say it stopped, or that it read.
+            // An empty prompt can mean the agent took the ring or has yet to paint it. Bytes
+            // still waiting in the terminal keep the ring in flight. Otherwise let the next
+            // wake through and look once more for the old line.
             AtPrompt::Empty { .. } => {
                 if seen.io.unread_bytes().is_none_or(|bytes| bytes == 0) {
+                    let left = Left { pressed: Some(clock::now()), ..Left::ring(&rung, false) };
+                    left_after_empty.push((pane_of(&rung.wake).to_string(), left));
                     if let Some(wait) = rung.wait {
                         wait.finish(shared);
                     }
@@ -1718,10 +1722,11 @@ fn press_again(shared: &Shared, pressing: Vec<Pressing>) -> bool {
             AtPrompt::Not(unseen, _) => ending.push((rung, unseen.why())),
         }
     }
-    let any = !pressed.is_empty();
+    let any = !pressed.is_empty() || !left_after_empty.is_empty();
     let mut messages = shared.messages();
     messages.pressing.clear();
     messages.rung.extend(pressed);
+    messages.left.extend(left_after_empty);
     for (rung, why) in &ending {
         ended(&mut messages, rung, why);
     }

@@ -809,6 +809,8 @@ fn a_ring_let_go_as_sent_and_then_found_unsent_is_sent_for_a_later_wake() {
     agent.daemon.until_agent_drafted();
     let let_go = agent.daemon.advance(ANSWER);
     assert_eq!(agent.logged(let_go, &[r#""event":"msg.ring.pressed_again""#]), 0);
+    // Keep the prompt blank through the extra look so only the later wake can find the line.
+    agent.daemon.advance(ANSWER);
 
     agent.daemon.paint_agent();
     agent.until_ring_shows();
@@ -1803,43 +1805,15 @@ fn a_ring_sent_by_a_return_pressed_again_at_idle_is_not_said_to_sit_unsent() {
 /// place of its done line.
 #[test]
 fn an_urgent_ring_under_claude_codes_heads_up_notice_is_pressed_again_and_said_unsent() {
-    let daemon = Daemon::start_held_laid_out("probe", muster_harness::Layout::Override);
-    let mut control = daemon.connect();
-    make(
-        &mut control,
-        proto::pane_request::Create {
-            grid: Some(proto::Grid { cols: 198, rows: 39, width_px: 1980, height_px: 780 }),
-            ..create("p1", in_new_tab("t1"))
-        },
-    );
-    let mut agent = Agent { daemon, control };
-    let home = agent.daemon.root().join("home");
-    let recorded = include_str!("../../../../corpus/claude-code-2.1.301/tip-box.txt");
-    let (_, screen) = recorded.split_once("to the bottom:\n\n").unwrap();
-    let screen = screen
-        .replace("✻ Cooked for 40m 5s · done 2:12 pm", "✻ Cooking… (54m 3s · esc to interrupt)");
-    let (above, below) = screen.split_once("❯\u{a0}\n").unwrap();
-    let prompt_row = above.lines().count() + 1;
-    let painted = format!("\x1b[2J\x1b[H{above}❯\u{a0}\n{below}\x1b[{prompt_row};3H");
-    std::fs::write(home.join("screen"), painted).unwrap();
-    // What is typed is echoed after the caret, and every Return is discarded.
-    let binary = home.join("claude");
-    muster_harness::write_script(
-        &binary,
+    let screen = claude_heads_up_at_work();
+    let mut agent = claude_with_screen(
+        &[("screen", &claude_prompt_frame(&screen))],
         r#"stty igncr
 cat "$HOME/screen"
 while IFS= read -r line; do :; done
 "#,
+        proto::AgentState::Working,
     );
-    agent.until_shows("$");
-    agent.daemon.type_into("p1", binary.to_str().unwrap());
-    agent.until_shows("Heads up");
-    until_some("Claude Code to be found", || {
-        let record = snapshot(&mut agent.control).panes.into_iter().find(|p| p.pane == "p1")?;
-        (record.harness.as_deref() == Some("claude")).then_some(())
-    });
-    agent.daemon.advance(STARTUP_GRACE);
-    until_detected(&mut agent.control, "p1", Some("claude"), proto::AgentState::Working);
     let mut logging = following(&agent.daemon);
 
     agent.post_urgently("p1", "now");
@@ -1856,6 +1830,191 @@ while IFS= read -r line; do :; done
     assert_eq!(logging.count_logged(again, &sent), 1, "pressed again, and swallowed again");
     let unread = agent.unread();
     assert!(unread.iter().any(|why| why.contains("not been sent")), "{unread:?}");
+}
+
+fn claude_heads_up_at_work() -> String {
+    let recorded = include_str!("../../../../corpus/claude-code-2.1.301/tip-box.txt");
+    let (_, screen) = recorded.split_once("to the bottom:\n\n").unwrap();
+    screen.replace("✻ Cooked for 40m 5s · done 2:12 pm", "✻ Cooking… (54m 3s · esc to interrupt)")
+}
+
+fn claude_prompt_frame(screen: &str) -> String {
+    let (above, below) = screen.split_once("❯\u{a0}\n").unwrap();
+    let prompt_row = above.lines().count() + 1;
+    format!("\x1b[2J\x1b[H{above}❯\u{a0}\n{below}\x1b[{prompt_row};3H")
+}
+
+fn claude_with_screen(
+    frames: &[(&str, &str)],
+    script: &str,
+    initial_state: proto::AgentState,
+) -> Agent {
+    let daemon = Daemon::start_held_laid_out("probe", muster_harness::Layout::Override);
+    let mut control = daemon.connect();
+    make(
+        &mut control,
+        proto::pane_request::Create {
+            grid: Some(proto::Grid { cols: 198, rows: 39, width_px: 1980, height_px: 780 }),
+            ..create("p1", in_new_tab("t1"))
+        },
+    );
+    let mut agent = Agent { daemon, control };
+    let home = agent.daemon.root().join("home");
+    for (name, frame) in frames {
+        std::fs::write(home.join(name), frame).unwrap();
+    }
+    let binary = home.join("claude");
+    muster_harness::write_script(&binary, script);
+    agent.until_shows("$");
+    agent.daemon.type_into("p1", binary.to_str().unwrap());
+    until_some("Claude Code to be found", || {
+        let record = snapshot(&mut agent.control).panes.into_iter().find(|p| p.pane == "p1")?;
+        (record.harness.as_deref() == Some("claude")).then_some(())
+    });
+    agent.daemon.advance(STARTUP_GRACE);
+    if initial_state == proto::AgentState::Blocked {
+        agent.daemon.advance(ANSWER);
+    }
+    until_detected(&mut agent.control, "p1", Some("claude"), initial_state);
+    agent
+}
+
+/// Shows the ring after a dismissal, a lost Return and an intervening blank frame. Holds the
+/// daemon's clock where it first sees the ring again.
+fn late_ring_after_claude_overlay(overlay: &str, dismiss: &str, at_work: bool) -> (Agent, String) {
+    use proto::AgentState::{Blocked, Idle, Working};
+
+    let prompt = if at_work {
+        "✻ Cooking… (54m 3s · esc to interrupt)"
+    } else {
+        "⏺ Interrupted · What should Claude do instead?"
+    };
+    let bars = "─".repeat(198);
+    let composer = claude_prompt_frame(&format!("{prompt}\n{bars}\n❯\u{a0}\n{bars}\n"));
+    let initial_state = if at_work { Working } else { Blocked };
+    let mut agent = claude_with_screen(
+        &[("overlay", overlay), ("composer", &composer)],
+        r#"stty -icanon -echo min 1 time 0
+cat "$HOME/overlay"
+dd bs=1 count=1 of="$HOME/dismissed" 2>/dev/null
+stty icanon icrnl -igncr -inlcr echo
+cat "$HOME/composer"
+IFS= read -r wake || exit 1
+stty -echo
+cat "$HOME/composer"
+printf '%s\n' "$wake" > "$HOME/pending-wake"
+while [ ! -f "$HOME/paint-wake" ]; do sleep 0.05; done
+printf '%s' "$wake"
+while IFS= read -r line; do
+    printf '%s\n' "$line" >> "$HOME/fake-agent-heard"
+    cat "$HOME/composer"
+done
+"#,
+        initial_state,
+    );
+    let home = agent.daemon.root().join("home");
+    if !at_work {
+        let posted = agent.post_urgently("p1", "now");
+        assert_eq!(posted.reached[0].until(), msg_answer::Until::Unblocked);
+        let blocked = agent.daemon.advance(ANSWER);
+        assert_eq!(agent.rings(blocked), 0);
+        assert!(std::fs::read(home.join("dismissed")).unwrap_or_default().is_empty());
+    }
+
+    agent.send(proto::pane_request::Send {
+        pane: "p1".to_string(),
+        keys: vec![dismiss.to_string()],
+        ..Default::default()
+    });
+    agent.until_shows(prompt);
+    until_detected(&mut agent.control, "p1", Some("claude"), if at_work { Working } else { Idle });
+    let key: &[u8] = if at_work { b"0" } else { b"\x1b" };
+    assert_eq!(std::fs::read(home.join("dismissed")).unwrap(), key);
+    if at_work {
+        agent.post_urgently("p1", "now");
+    }
+    agent.daemon.advance(QUIET);
+    let pair = agent.pair("p1");
+    let ring = format!("[muster] {pair}");
+    if at_work {
+        agent.until_shows(&ring);
+        agent.daemon.advance(AT_WORK_SETTLE);
+    }
+    until_some("Claude Code to discard the first Return", || {
+        std::fs::read_to_string(home.join("pending-wake")).ok().filter(|line| {
+            line.starts_with(&ring) && line.contains("muster msg read") && line.ends_with('\n')
+        })
+    });
+    until_some("the empty composer to be painted", || {
+        let screen = screen_text(&mut agent.control, "p1");
+        (screen.contains('❯') && !screen.contains(&ring)).then_some(())
+    });
+    agent.daemon.advance(ANSWER);
+
+    // Show the unsent ring only after the daemon has looked at the empty frame.
+    std::fs::write(home.join("paint-wake"), "").unwrap();
+    agent.until_shows(&format!("❯\u{a0}{ring}"));
+    (agent, ring)
+}
+
+fn assert_late_ring_sent(mut agent: Agent, ring: &str) {
+    let looked = agent.daemon.advance(ANSWER);
+    let sent = r#""event":"msg.ring.left_sent""#;
+    assert_eq!(
+        agent.logged(looked, &[sent]),
+        1,
+        "wake stayed in the composer: {}",
+        screen_text(&mut agent.control, "p1")
+    );
+    until_some("Claude Code to take the retry", || (agent.heard() == [""]).then_some(()));
+    agent.pass(ANSWER, 2);
+    let screen = screen_text(&mut agent.control, "p1");
+    assert!(!screen.contains(ring), "wake stayed in the composer: {screen}");
+    assert_eq!(agent.heard(), [""], "expected exactly one more Return");
+}
+
+#[test]
+fn an_urgent_ring_that_appears_late_after_declining_a_claude_dialog_is_sent() {
+    let border = "─".repeat(198);
+    let dialog = format!(
+        "\x1b[2J\x1b[H{border}\n Bash command\n\n   printf hello\n\n Do you want to proceed?\n \
+         ❯ 1. Yes\n   2. Yes, and always allow\n   3. No\n\n Esc to cancel · Tab to amend\n"
+    );
+    let (agent, ring) = late_ring_after_claude_overlay(&dialog, "escape", false);
+    assert_late_ring_sent(agent, &ring);
+}
+
+#[test]
+fn an_urgent_ring_that_reappears_after_dismissing_claude_heads_up_is_sent() {
+    let overlay = claude_prompt_frame(&claude_heads_up_at_work());
+    let (agent, ring) = late_ring_after_claude_overlay(&overlay, "0", true);
+    assert_late_ring_sent(agent, &ring);
+}
+
+#[test]
+fn a_late_claude_ring_is_held_if_a_draft_has_yet_to_paint() {
+    let overlay = claude_prompt_frame(&claude_heads_up_at_work());
+    let (mut agent, ring) = late_ring_after_claude_overlay(&overlay, "0", true);
+    agent.send(proto::pane_request::Send {
+        pane: "p1".to_string(),
+        text: "my draft".to_string(),
+        ..Default::default()
+    });
+    let later = agent.pass(ANSWER, 2);
+    let sent = r#""event":"msg.ring.left_sent""#;
+    assert_eq!(agent.logged(later, &[sent]), 0, "Return sent the unpainted draft");
+    let screen = screen_text(&mut agent.control, "p1");
+    assert!(screen.contains(&ring) && !screen.contains("my draft"), "{screen}");
+    assert!(agent.heard().is_empty(), "the draft was submitted");
+
+    agent.send(proto::pane_request::Send {
+        pane: "p1".to_string(),
+        enter: true,
+        ..Default::default()
+    });
+    until_some("Claude Code to receive the draft after a manual Return", || {
+        (agent.heard() == ["my draft"]).then_some(())
+    });
 }
 
 /// A ring typed at work whose message its agent reads by itself before the ring's Return - its
