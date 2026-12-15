@@ -629,7 +629,7 @@ impl Session {
         &mut self,
         restart: &pane_request::Restart,
     ) -> Result<Restarting, Reply> {
-        if self.replacing != super::Replacing::No {
+        if self.replacing == super::Replacing::Draining || self.replacing.is_frozen() {
             return Err(Reply::refused(super::HANDING_OVER));
         }
         let mut restarting = self.restart(restart)?;

@@ -33,6 +33,8 @@ pub(super) enum Replacing {
     Draining,
     /// Only a request that changes nothing is served.
     Underway,
+    /// The old daemon serves again, but a stop or another handoff must wait for the refusal.
+    Refusing,
     /// The new daemon serves: nothing here acts on a pane again.
     HandedOff,
 }
@@ -207,7 +209,7 @@ impl Session {
         if self.restoring {
             return Err("the daemon is still bringing back its saved tabs; ask again once it has");
         }
-        if self.replacing.is_frozen() {
+        if !matches!(self.replacing, Replacing::No | Replacing::Draining) {
             return Err("the daemon is already being replaced");
         }
         self.replacing = Replacing::Underway;
@@ -318,10 +320,8 @@ impl Session {
         self.subscribers.clone()
     }
 
-    /// The handoff failed, and this daemon goes on as it was. True when a stop was asked for
-    /// while it ran, which is the caller's to carry out now.
-    pub(crate) fn not_replaced(&mut self) -> bool {
-        self.replacing = Replacing::No;
+    pub(crate) fn resume_after_failed_handoff(&mut self) {
+        self.replacing = Replacing::Refusing;
         for (pane, events, ready) in std::mem::take(&mut self.deferred_verb_endings) {
             self.verb_events(&pane, events);
             self.ready_lines_ended(&pane, ready);
@@ -329,6 +329,11 @@ impl Session {
         for closed in std::mem::take(&mut self.deferred_closes) {
             self.telemetry.record(closed);
         }
+    }
+
+    /// Lets a stop that arrived during the handoff proceed once its refusal has been written.
+    pub(crate) fn handoff_refusal_sent(&mut self) -> bool {
+        self.replacing = Replacing::No;
         std::mem::take(&mut self.stop_deferred)
     }
 
@@ -347,7 +352,7 @@ impl Session {
                 self.close_everything();
                 Stopping::Now
             }
-            Replacing::Underway => {
+            Replacing::Underway | Replacing::Refusing => {
                 if !self.stop_deferred {
                     log::info(
                         "daemon.stop.deferred",
@@ -666,7 +671,7 @@ mod tests {
         });
         assert_eq!(outcome(shared.lock().handle(close.clone(), &asker)), Outcome::Refused);
         assert_eq!(outcome(shared.lock().handle(snapshot, &asker)), Outcome::Done);
-        shared.lock().not_replaced();
+        shared.lock().resume_after_failed_handoff();
         assert_eq!(outcome(shared.lock().handle(close, &asker)), Outcome::NotThere);
         let _ = std::fs::remove_dir_all(dir);
     }
@@ -707,7 +712,7 @@ mod tests {
             session.remove(pane, proto::CloseReason::Exited, Some(0));
             assert_eq!(session.deferred_closes.len(), 1);
             if fails {
-                session.not_replaced();
+                session.resume_after_failed_handoff();
             } else {
                 session.replaced(99, "0.30.0".into());
             }
@@ -744,7 +749,8 @@ mod tests {
             session.deferred_verb_endings[0].2[0].ending,
             muster_verbs::Ending::refused(muster_verbs::Reason::NoPane)
         );
-        assert!(!session.not_replaced());
+        session.resume_after_failed_handoff();
+        assert!(!session.handoff_refusal_sent());
         assert!(session.deferred_verb_endings.is_empty());
         assert_eq!(
             session.verbs.drain_ended_for_test(),

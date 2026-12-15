@@ -151,6 +151,12 @@ fn unexpected(awaited: &str, came: &handoff::Message) -> String {
 // ---------------------------------------------------------------------------------------------
 // Handing over
 
+pub(crate) enum Handoff {
+    Done,
+    Refused(Reply),
+    RolledBack(Reply),
+}
+
 /// Why a handoff failed, by the daemon to look at: the new one for what came of talking to it.
 enum Failure {
     ThisDaemon(String),
@@ -204,16 +210,16 @@ fn drain_restarts(shared: &Arc<Shared>, replacement: &Replacement) -> Result<(),
 /// The program is run once first, with the session unlocked and taking changes: the first run
 /// of a new binary can take seconds on macOS, and nothing is refused until the panes are being
 /// handed over.
-pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Reply {
+pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Handoff {
     let started = clock::machine_now();
     let faults = Faults::read();
     let patience = if faults.has("short-launch") { Duration::from_secs(1) } else { LAUNCH };
     if let Err(why) = launch(&replacement.program, patience) {
-        return failed(shared, replacement, why.into());
+        return Handoff::Refused(failed(shared, replacement, why.into()));
     }
     faults.pause("after-launch", &shared.socket.path);
     if let Err(reply) = drain_restarts(shared, replacement) {
-        return reply;
+        return Handoff::Refused(reply);
     }
     // Refused as the request would have been had it come now: nothing failed, and whatever the
     // daemon is doing instead goes on.
@@ -227,7 +233,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
                              on",
             },
         );
-        return Reply::refused(why);
+        return Handoff::Refused(Reply::refused(why));
     }
     // Before the new daemon starts, since ending an SSH forward can wait on ssh, and the new daemon
     // waits only so long for its session.
@@ -236,7 +242,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
         let why = "the daemon's canvas requests did not finish in time".to_string();
         let reply = failed(shared, replacement, Failure::ThisDaemon(why));
         resume_after_failure(shared);
-        return reply;
+        return Handoff::RolledBack(reply);
     }
     let mut handing = shared.lock().handing();
     log::info(
@@ -282,7 +288,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
                 handing.log.as_deref(),
                 accepted.protocol.unwrap_or_default(),
             );
-            Reply::done()
+            Handoff::Done
         }
         Err(why) => {
             // The successor first, so no pane is ever read by two daemons at once.
@@ -307,7 +313,7 @@ pub(crate) fn hand_over(shared: &Arc<Shared>, replacement: &Replacement) -> Repl
             let reply = failed(shared, replacement, why);
             resume_after_failure(shared);
             faults.pause("before-refusal", &shared.socket.path);
-            reply
+            Handoff::RolledBack(reply)
         }
     }
 }
@@ -343,9 +349,7 @@ fn finish_trailing_logs(link: &mut UnixStream, log: Option<&DaemonLog>, protocol
 }
 
 fn resume_after_failure(shared: &Arc<Shared>) {
-    if shared.lock().not_replaced() {
-        let _ = shared.stopping.send(Stop::Asked);
-    }
+    shared.lock().resume_after_failed_handoff();
     shared.messages().handing_over(false);
     // Plugins only once messages and the session take changes again, or the intents they held
     // frozen would be refused as a handoff's.

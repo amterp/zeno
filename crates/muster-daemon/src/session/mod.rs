@@ -921,6 +921,7 @@ impl Session {
                 S::SetConfigSchedules(set) => return Handled::ConfigSchedules(Box::new(set)),
                 S::Workspace(workspace) => return Handled::Workspace(Box::new(workspace)),
                 S::Replace(replace) => return self.replace(replace),
+                S::Stop(_) if self.replacing == Replacing::Refusing => Reply::refused(HANDING_OVER),
                 S::Stop(_) => {
                     self.close_everything();
                     Reply::done()
@@ -1587,7 +1588,8 @@ pub(crate) mod tests {
         session.recapture(&mut handing).unwrap();
         assert_eq!(handing.canvases.len(), 1);
         assert_eq!(handing.canvases[0].record.pane, "canvas");
-        assert!(!session.not_replaced());
+        session.resume_after_failed_handoff();
+        assert!(!session.handoff_refusal_sent());
 
         assert_eq!(session.close_pane("canvas", "").outcome, Outcome::Done);
         assert_eq!(session.tabs[0].layout.local_members(), ["terminal"]);
@@ -1597,7 +1599,8 @@ pub(crate) mod tests {
         session.recapture(&mut handing).unwrap();
         assert_eq!(handing.panes.len(), 1);
         assert_eq!(handing.panes[0].process, Some(pid));
-        assert!(!session.not_replaced());
+        session.resume_after_failed_handoff();
+        assert!(!session.handoff_refusal_sent());
         session.close_everything();
         drop(session);
         let _ = std::fs::remove_dir_all(dir);

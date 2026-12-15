@@ -687,6 +687,7 @@ pub(crate) fn serve(
             }
             None => Handled::Reply(Reply::unsupported()),
         };
+        let mut handoff_rolled_back = false;
         let reply = match handled {
             Handled::Reply(reply) | Handled::Snapshot(reply) => reply,
             // Off this connection's thread, as a restart is: a reopen waits seconds on what the
@@ -746,13 +747,17 @@ pub(crate) fn serve(
                 continue;
             }
             // Outside the lock: it waits on another daemon, step by step.
-            Handled::Replace(replacement) => {
-                let reply = handoff::hand_over(shared, &replacement);
-                if reply.outcome == proto::Outcome::Done {
+            Handled::Replace(replacement) => match handoff::hand_over(shared, &replacement) {
+                handoff::Handoff::Done => {
                     stop = Some(Stop::HandedOff);
+                    Reply::done()
                 }
-                reply
-            }
+                handoff::Handoff::Refused(reply) => reply,
+                handoff::Handoff::RolledBack(reply) => {
+                    handoff_rolled_back = true;
+                    reply
+                }
+            },
         };
         if reads_accepted && reply.outcome == proto::Outcome::Done {
             messages::read_accepted(shared);
@@ -761,9 +766,19 @@ pub(crate) fn serve(
         let session = locked();
         answer(&session, &outbox, reply, Answered::after(request.id, name, received, lock));
         drop(session);
+        if handoff_rolled_back {
+            // Let the requester read the refusal before a deferred stop closes its socket.
+            outbox.flush(STOP_FLUSH);
+            let stop_deferred = shared.lock().handoff_refusal_sent();
+            if stop_deferred {
+                stop = Some(Stop::Asked);
+            }
+        }
         if let Some(stop) = stop {
             reader_ended.store(true, Ordering::Release);
-            outbox.flush(STOP_FLUSH);
+            if !handoff_rolled_back {
+                outbox.flush(STOP_FLUSH);
+            }
             let _ = shared.stopping.send(stop);
             return;
         }
