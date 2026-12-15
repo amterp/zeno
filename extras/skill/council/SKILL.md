@@ -58,7 +58,8 @@ In a directed council you are named for the group, `director-review` in `review`
 unaddressed post wakes every member but the human, and members' posts wake only you. So a member
 learns of another's answer only when you wake it, and the human only when you address `@human`.
 
-- Give each member a part: address them by name with what to do and what to report.
+- Address each member by name with what to do and what to report. End each request for an
+  answer with "Reply to me with `muster msg post`."
 - Members can address only you and `@human`; a post from one member to another is refused. So
   never brief a member to post to another: ask for one post to you, and relay it.
 - When one member's part needs another's answer, ask the first alone; when it answers, address
