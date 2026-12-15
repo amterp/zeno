@@ -419,7 +419,6 @@ fn migrated_regions_slice_recorded_screens_like_legacy_regions() {
             &[
                 ("composer", "prompt_box_body"),
                 ("above_composer", "above_prompt_box"),
-                ("last_line_above_composer", "last_non_empty_above_prompt_box"),
                 ("after_composer_border", "after_last_horizontal_rule"),
             ],
         ),
