@@ -692,6 +692,8 @@ SKIPPED_SUITES = [
       "skipped": 3, "note": "need the devenv container; ./dev --ssh runs them" },
     { "language": "Rust", "suite": "muster-seam's carried verbs on a devenv pane",
       "skipped": 6, "note": "need the devenv container; ./dev --ssh runs them" },
+    { "language": "Rust", "suite": "muster-seam's Lua canvas toggle",
+      "skipped": 1, "note": "measures wall-clock latency; run a_lua_action_measures_a_local_canvas_toggle with --ignored --nocapture" },
     { "language": "Rust", "suite": "fresh_session's doc example", "skipped": 1,
       "note": "an illustration in a doc comment rather than a test, so nothing runs it" },
     { "language": "Rust", "suite": "muster-daemon's resume through a wrapper", "skipped": 1,

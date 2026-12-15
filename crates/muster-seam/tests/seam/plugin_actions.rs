@@ -32,6 +32,113 @@ muster.action("tab_target", {
 muster.action("never", { menus = { "omni", "pane" }, when = { kind = "canvas" } }, function() end)
 "#;
 
+const CANVAS_TOGGLE: &str = r#"
+local canvas, sample = nil, 0
+local function done(result)
+  assert(result.outcome == "done", result.reason or result.outcome)
+  return result
+end
+muster.action("minimize-canvas", { title = "Minimize canvas" }, function()
+  done(muster.pane.move(canvas, { minimized = true, await = true }))
+  return "minimized"
+end)
+muster.action("measure-toggle", { title = "Measure canvas toggle" }, function()
+  if not canvas then
+    canvas = done(muster.canvas.open{
+      operation = "open", kind = "html", body = "<p>initial</p>", beside = "p1", await = true,
+    }).pane
+    done(muster.pane.move(canvas, {
+      floating = true, scope = "window", window = "window-1", await = true,
+    }))
+    return canvas
+  end
+  sample = sample + 1
+  local operation = tostring(sample)
+  local body = "<p>" .. operation .. "</p>"
+  local minimize_at_ms = muster.now_ms()
+  local minimized = muster.pane.move(canvas, {
+    minimized = true, operation = "minimize-" .. operation, await = true,
+  })
+  local write_at_ms = muster.now_ms()
+  done(minimized)
+  local written = muster.canvas.write(canvas, {
+    kind = "html", body = body, operation = "write-" .. operation, await = true,
+  })
+  local restore_at_ms = muster.now_ms()
+  done(written)
+  local restored = muster.pane.move(canvas, {
+    minimized = false, operation = "restore-" .. operation, await = true,
+  })
+  local focus_at_ms = muster.now_ms()
+  done(restored)
+  local focused = muster.pane.focus(canvas, { operation = "focus-" .. operation, await = true })
+  local ended_at_ms = muster.now_ms()
+  done(focused)
+  local document = muster.canvas.read(canvas)
+  assert(document.revision == written.revision and document.body == body)
+  return table.concat({
+    write_at_ms - minimize_at_ms, restore_at_ms - write_at_ms, focus_at_ms - restore_at_ms,
+    ended_at_ms - focus_at_ms, ended_at_ms - write_at_ms
+  }, ",")
+end)
+"#;
+
+#[test]
+#[ignore = "measures wall-clock latency; run with --ignored --nocapture"]
+fn a_lua_action_measures_a_local_canvas_toggle() {
+    use std::time::Duration;
+
+    use muster_daemon_proto::{self as proto, session_request::Request as S};
+    use muster_harness::requests::session;
+
+    use crate::workspace::{in_window, one_window, quiet, quiet_session, read_window};
+
+    let _turn = quiet_session();
+    let daemon = Daemon::start_built();
+    let mut control = daemon.connect();
+    make(&mut control, create("p1", in_new_tab("t1")));
+    std::fs::write(daemon.root().join("init.lua"), CANVAS_TOGGLE).unwrap();
+    one_window(&daemon, &daemon.muster_config());
+    quiet(&mut control);
+
+    let id = "user.measure-toggle";
+    until(
+        "the canvas toggle action to load",
+        || {
+            let reply = control.ask(session(S::ListPluginActions(proto::ListPluginActions {})));
+            matches!(reply.answer.detail, Some(proto::answer::Detail::PluginActions(actions))
+            if actions.actions.iter().any(|action| action.id == id))
+        },
+        || format!("the window never loaded {id}"),
+    );
+    let run = |id| note(crate::workspace::answer(&in_window("window-1", run_request(id))));
+    let pane = run(id);
+    let drawn = |minimized: bool, focused: bool| {
+        read_window("window-1").view.is_some_and(|view| {
+            let floating = view.window_floating.iter().any(|float| {
+                float.placement.is_some_and(|placement| placement.minimized == minimized)
+                    && float.leaf.as_ref().is_some_and(|leaf| {
+                        crate::view::leaf_panes(leaf).iter().any(|(_, leaf)| leaf.pane_id == pane)
+                    })
+            });
+            floating && (!focused || view.keyboard_pane_id == pane)
+        })
+    };
+    until("the window to show the floating canvas", || drawn(false, false), String::new);
+    assert_eq!(run("user.minimize-canvas"), "minimized");
+    until("the window to minimize the canvas", || drawn(true, false), String::new);
+    run(id);
+    until("the window to restore and focus the canvas", || drawn(false, true), String::new);
+
+    println!("minimize_ms,write_ms,restore_ms,focus_ms,show_ms");
+    for _ in 0..12 {
+        // Keep the samples below the plugin's limit of 20 intents per second.
+        std::thread::sleep(Duration::from_millis(250));
+        println!("{}", run(id));
+    }
+    until("the window to show and focus the restored canvas", || drawn(false, true), String::new);
+}
+
 #[test]
 fn an_action_that_takes_no_pane_hears_the_focused_pane_as_its_caller() {
     let _turn = muster::testing::fresh_session();
