@@ -666,7 +666,7 @@ fn settle_left(
     let mut settled: Vec<(String, Moment, Option<Left>)> = Vec::new();
     for (pane, mut left, read) in due {
         let Some(seen) = panes.get(&pane).filter(|seen| {
-            !seen.io.someone_typed_at().is_some_and(|at| at >= left.typed)
+            seen.io.someone_typed_at().is_none_or(|at| at < left.typed)
                 && left.agent_pid.is_none_or(|pid| seen.io.agent_pid() == Some(pid))
         }) else {
             settled.push((pane, left.typed, None));
@@ -706,7 +706,6 @@ fn settle_left(
             sooner(next, due);
             continue;
         }
-        let press_due = left.pressed.map(|at| at + at_work_spacing(left.presses_at_work));
         match may_ring(seen, now, at_work, moving_since(moving, &pane, seen, now)) {
             Now::Ring => {}
             Now::At(at) => {
@@ -720,40 +719,12 @@ fn settle_left(
         }
         match prompt::look(&seen.io, &seen.agent, &shared.detecting, at_work) {
             AtPrompt::Holds(held) if prompt::is_only(&held, &left.text) => {
-                left.check_paint_until = None;
-                left.known_unsent = true;
-                let spaced = press_due.filter(|due| *due > now);
-                if at_work && (!left.presses_at_work() || spaced.is_some()) {
-                    let typed = left.typed;
-                    settled.push((
-                        pane.clone(),
-                        typed,
-                        Some(looked_at_work(&pane, left, spaced, next)),
-                    ));
-                    continue;
+                let typed = left.typed;
+                let (left, pressed) = press_left(&pane, seen, left, at_work, now, next);
+                if pressed {
+                    typed_into.insert(pane.clone());
                 }
-                if !at_work && left.presses >= PRESSES {
-                    left_unsent(&pane, &left);
-                    left.presses = PRESSES + 1;
-                    left.presses_at_work = AT_WORK_PRESSES + 1;
-                    settled.push((pane, left.typed, Some(left)));
-                    continue;
-                }
-                if !seen.io.queue(left.press()) {
-                    settled.push((pane, left.typed, None));
-                    continue;
-                }
-                if at_work {
-                    left.presses_at_work += 1;
-                } else {
-                    left.presses += 1;
-                    left.known_unsent = false;
-                }
-                typed_into.insert(pane.clone());
-                left.pressed = Some(clock::now());
-                left_sent(&pane, &left, at_work);
-                sooner(next, clock::now() + ANSWER);
-                settled.push((pane, left.typed, Some(left)));
+                settled.push((pane, typed, left));
             }
             AtPrompt::Empty { .. } if left.check_paint_until.is_some() && !paint_expired => {
                 left.known_unsent = false;
@@ -772,6 +743,47 @@ fn settle_left(
         sooner(next, clock::now() + LOOK_AGAIN);
     }
     typed_into
+}
+
+/// The prompt holds the line alone. Keep it for another check if needed, and say whether
+/// a Return was queued so a later wake waits for the Return to reach the agent.
+fn press_left(
+    pane: &str,
+    seen: &Seen,
+    mut left: Left,
+    at_work: bool,
+    now: Moment,
+    next: &mut Option<Moment>,
+) -> (Option<Left>, bool) {
+    left.check_paint_until = None;
+    left.known_unsent = true;
+    if at_work {
+        let spaced = left
+            .pressed
+            .map(|at| at + at_work_spacing(left.presses_at_work))
+            .filter(|due| *due > now);
+        if !left.presses_at_work() || spaced.is_some() {
+            return (Some(looked_at_work(pane, left, spaced, next)), false);
+        }
+    } else if left.presses >= PRESSES {
+        left_unsent(pane, &left);
+        left.presses = PRESSES + 1;
+        left.presses_at_work = AT_WORK_PRESSES + 1;
+        return (Some(left), false);
+    }
+    if !seen.io.queue(left.press()) {
+        return (None, false);
+    }
+    if at_work {
+        left.presses_at_work += 1;
+    } else {
+        left.presses += 1;
+        left.known_unsent = false;
+    }
+    left.pressed = Some(clock::now());
+    left_sent(pane, &left, at_work);
+    sooner(next, clock::now() + ANSWER);
+    (Some(left), true)
 }
 
 /// The lines left in prompts to look at, each with its pane and whether it has been read.
