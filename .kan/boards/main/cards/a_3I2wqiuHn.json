@@ -5,25 +5,32 @@
   "area": [
     "testing"
   ],
-  "column": "backlog-lo",
+  "column": "review",
   "comments": [
     {
       "id": "c_3I2wrAYbJ",
       "body": "agent-approved: fixes a defect (a flaky test).",
       "author": "Alexander Terp",
       "created_at_millis": 1797376354487
+    },
+    {
+      "id": "c_3I3S1wUPN",
+      "body": "2026-12-15: landed 16295a8c2..65c7b8435. The late Claude ring fixture now waits for the new overlay before its checks, and its fake agent's startup race is fixed. Ten repeats green on macOS and Linux; full ./dev green at 65c7b8435. To check: the late-ring test stays green on CI's Linux shards.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797377552807
     }
   ],
   "created_at_millis": 1797376354319,
   "creator": "Alexander Terp",
   "description": "doorbell::a_late_claude_ring_is_held_if_a_draft_has_yet_to_paint failed once in a Linux arm64 gate (2026-12-15): at crates/muster-daemon/tests/daemon/doorbell.rs:1934 the dismissal file was empty where the byte 0 was expected. The fixture runs its own shell script, not the shared fake agent. Both at-work frames show the same 'Cooking…' line and read Working, so the waits above the assertion can succeed against the original overlay before dd writes the byte. Make the frames distinguishable or wait on the byte itself.",
   "id": "a_3I2wqiuHn",
-  "position": "b6s",
+  "position": "Yy0",
   "provenance": "agent-approved",
   "title": "The late Claude ring test can pass its waits against the old overlay on Linux",
   "type": "bug",
-  "updated_at_millis": 1797376354487,
+  "updated_at_millis": 1797377553213,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797376354319}
+    {"field":"column","value":"backlog-lo","at":1797376354319},
+    {"field":"column","value":"review","at":1797377553213}
   ]
 }

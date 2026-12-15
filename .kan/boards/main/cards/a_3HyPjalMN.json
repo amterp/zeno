@@ -6,6 +6,14 @@
     "shell"
   ],
   "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3I3QdASiE",
+      "body": "2026-12-15 investigation (Codex gpt-6.2-sol, plan only, nothing built): the shell side is already one main-actor step. Core.deliver calls applyTerminalAppearance, adoptChrome and each window's repaint together, and ghostty_app_update_config is synchronous. The visible split comes from libghostty: Surface.updateConfig queues separate renderer and terminal-I/O messages, and each surface's Metal completion sets IOSurfaceLayer.contents on its own later, so regrouping the Swift calls changes nothing. Making the change land in one step needs a new carried libghostty patch: arm an appearance revision per visible surface, stage each finished frame instead of presenting it, then commit all staged frames and the chrome in one CATransaction, with a timeout fallback. That is a sizeable renderer change and adds C API to deps/ghostty-patches, so it was not built in an unattended round. Recommendation: build it in an attended session where someone can watch a real theme switch; the full plan is kept at round-1/plan-4e.md of the 2026-12-15 round (not durable), summarized here.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797377499008
+    }
+  ],
   "created_at_millis": 1797365548249,
   "creator": "Alexander Terp",
   "description": "Saving a new `theme` in `config.toml` changes the titlebar, sidebar and pane headers and the terminal surfaces at visibly different moments, across panes and windows. In `Sources/MusterMac/Core.swift`, `applyTerminalAppearance` calls `ghostty_app_update_config` asynchronously while `window.apply(appearance:)` repaints each window's chrome on the main thread. The change should land in one step.\n\nRaised from tooling feedback a_3HwmJQzbY (2026-12-15).",
@@ -14,7 +22,7 @@
   "provenance": "agent-approved",
   "title": "A live theme change repaints window chrome and terminals out of step",
   "type": "bug",
-  "updated_at_millis": 1797365548249,
+  "updated_at_millis": 1797377499008,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797365548249}
   ]

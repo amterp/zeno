@@ -18,6 +18,12 @@
       "body": "Follow-up from a cross-feature review, landed as 63cb307aa (failing), 51c36c875 and 01803b663: a canvas whose tab moves into a window that is still opening (the daemon's window.new) is held up to 10 s for that window to claim it, then torn down if it never does or the pane closes. A further review finding (a policy reset while the canvas is held) is being fixed.",
       "author": "Alexander Terp",
       "created_at_millis": 1797376952204
+    },
+    {
+      "id": "c_3I3SGmjlx",
+      "body": "2026-12-15 follow-up to the review finding (canvas policy reset while held for a window that is opening): landed e76749315 (regression) and f3aae878d (fix). A canvas detached from both windows now gets the reset by pane: the old WebKit page is dropped at once and the destination fetches the revision under the current policy. To check: change a canvas policy while dragging an HTML canvas to another window; the page reloads under the new policy.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797377562003
     }
   ],
   "created_at_millis": 1797365547481,
@@ -28,7 +34,7 @@
   "provenance": "agent-approved",
   "title": "Moving a canvas to another window rebuilds its web view and reloads the page",
   "type": "bug",
-  "updated_at_millis": 1797376952204,
+  "updated_at_millis": 1797377562003,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797365547481},
     {"field":"column","value":"review","at":1797372141665}
