@@ -33,7 +33,8 @@ use muster_core::composition::workspace::{
     placement,
 };
 use muster_core::composition::{
-    Composition, DaemonId, Endpoint, Frame, PaneKey, Presentation, Saved, SavedTab, WindowName,
+    Composition, DaemonId, Endpoint, Frame, HeldWindow, PaneKey, Presentation, Saved, SavedTab,
+    WindowName,
 };
 use muster_core::diagnostics::{log, poison};
 use muster_core::fields;
@@ -1336,7 +1337,7 @@ fn take_account(session: &mut Session) {
         }
         let record = confirmed.window(&row.name).cloned().or_else(|| {
             let held: Vec<TabId> = session.holding.holders().held_by(&row.name).cloned().collect();
-            from_file(&row.name, &row.arrangement, &held)
+            from_file(&row, &held)
         });
         if let Some(record) = record {
             session.workspace.records.insert(row.name.clone(), record);
@@ -1362,13 +1363,12 @@ fn take_account(session: &mut Session) {
     sync.mirrored.clone_from(&confirmed.windows);
 }
 
-/// A window that is not open and that the daemon does not know, from its arrangement file and
-/// the tabs the record of holders gives it.
-fn from_file(name: &WindowName, arrangement: &str, held: &[TabId]) -> Option<WorkspaceWindow> {
-    if arrangement.is_empty() {
+/// Imports a window the daemon has yet to see from its arrangement and holder record.
+fn from_file(row: &HeldWindow, held: &[TabId]) -> Option<WorkspaceWindow> {
+    if row.arrangement.is_empty() {
         return None;
     }
-    let mut saved = publish::another_windows_arrangement(arrangement).unwrap_or_default();
+    let mut saved = publish::another_windows_arrangement(&row.arrangement).unwrap_or_default();
     saved.tabs.retain(|tab| held.contains(&tab.id));
     for tab in held {
         if saved.tabs.iter().all(|listed| &listed.id != tab) {
@@ -1378,7 +1378,8 @@ fn from_file(name: &WindowName, arrangement: &str, held: &[TabId]) -> Option<Wor
     if saved.showing.as_ref().is_some_and(|showing| !held.contains(showing)) {
         saved.showing = None;
     }
-    Some(WorkspaceWindow::of(name.clone(), &saved, None, None, false))
+    // The shell may still be restoring a window that was open at quit.
+    Some(WorkspaceWindow::of(row.name.clone(), &saved, None, None, row.pid != 0))
 }
 
 fn frame_event(window: &WindowName, frame: Frame, full_screen: bool) -> Event {
