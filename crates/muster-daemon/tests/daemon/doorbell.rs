@@ -3378,6 +3378,54 @@ fn a_helper_that_posted_to_anybody_or_waits_on_its_own_helpers_is_not_reported()
     assert_eq!(agent.read_in_its_pane(), Vec::<String>::new(), "its own helper works");
 }
 
+#[test]
+fn an_idle_helper_that_posted_does_not_notify_its_parent_on_daemon_restart() {
+    let mut agent = a_parent_with_idle_helpers(&[("p2", "p1")]);
+    agent.reports_session("parent-session");
+    let report = proto::pane_request::Report {
+        pane: "p2".to_string(),
+        harness: "claude".to_string(),
+        session: Some("helper-session".to_string()),
+        ..Default::default()
+    };
+    expect(
+        &mut agent.control,
+        pane(proto::pane_request::Request::Report(report)),
+        proto::Outcome::Done,
+    );
+    agent.daemon.set_agent_state("p2", proto::AgentState::Working);
+    agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
+    agent.daemon.settle();
+    let helper = crate::api_panes::current_pane(&agent.daemon, "p2");
+    assert!(helper.work.is_some_and(|work| !work.reported), "{helper:?}");
+    let path = crate::persistence::state_file(&agent.daemon);
+    let before_post = std::fs::read(&path).unwrap();
+    post_from_pane(&mut agent.control, "p2", "p1", "finished the review");
+    let read = agent.read_in_its_pane();
+    assert_eq!(read.len(), 1, "{read:?}");
+    assert!(read[0].ends_with("finished the review"), "{read:?}");
+    agent.daemon.advance(Duration::from_hours(24 * 6));
+
+    stop(&mut agent.daemon, &mut agent.control);
+    // A post is durable before the next pane checkpoint records that it reported the work.
+    std::fs::write(path, before_post).unwrap();
+    agent.daemon.restart();
+    agent.control = agent.daemon.connect();
+    until_restored(&mut agent.control, 2);
+    agent.daemon.until_agent_started("p1", proto::AgentState::Idle);
+    agent.daemon.until_agent_started("p2", proto::AgentState::Idle);
+    agent.pass(PARENT_TOLD, 2);
+    let read = agent.read_in_its_pane();
+    assert!(read.is_empty(), "the restored idle helper sent a notice: {read:?}");
+
+    agent.daemon.set_agent_state("p2", proto::AgentState::Working);
+    agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
+    agent.pass(PARENT_TOLD, 2);
+    let read = agent.read_in_its_pane();
+    assert_eq!(read.len(), 1, "{read:?}");
+    assert!(read[0].contains("went idle without posting"), "{read:?}");
+}
+
 /// A helper that went idle while its harness reports sub-agents running is waiting on them, and
 /// is told to its parent as gone idle without posting only once the last of them has ended.
 #[test]
