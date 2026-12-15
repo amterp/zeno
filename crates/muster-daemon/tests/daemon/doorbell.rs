@@ -2343,8 +2343,12 @@ fn an_urgent_post_waits_out_a_menu_opened_while_the_agent_works() {
 impl Agent {
     /// The agent's hooks reporting its session's id, as Codex's `SessionStart` does.
     fn reports_session(&mut self, id: &str) {
+        self.reports_pane_session("p1", id);
+    }
+
+    fn reports_pane_session(&mut self, pane_id: &str, id: &str) {
         let report = proto::pane_request::Report {
-            pane: "p1".to_string(),
+            pane: pane_id.to_string(),
             harness: "claude".to_string(),
             session: Some(id.to_string()),
             ..Default::default()
@@ -3380,27 +3384,31 @@ fn a_helper_that_posted_to_anybody_or_waits_on_its_own_helpers_is_not_reported()
 
 #[test]
 fn an_idle_helper_that_posted_does_not_notify_its_parent_on_daemon_restart() {
+    an_idle_helper_with_a_stale_checkpoint_is_quiet_after_restart(proto::AgentState::Idle);
+}
+
+#[test]
+fn an_idle_helper_that_posted_is_quiet_even_if_the_checkpoint_still_says_working() {
+    an_idle_helper_with_a_stale_checkpoint_is_quiet_after_restart(proto::AgentState::Working);
+}
+
+fn an_idle_helper_with_a_stale_checkpoint_is_quiet_after_restart(checkpoint: proto::AgentState) {
     let mut agent = a_parent_with_idle_helpers(&[("p2", "p1")]);
     agent.reports_session("parent-session");
-    let report = proto::pane_request::Report {
-        pane: "p2".to_string(),
-        harness: "claude".to_string(),
-        session: Some("helper-session".to_string()),
-        ..Default::default()
-    };
-    expect(
-        &mut agent.control,
-        pane(proto::pane_request::Request::Report(report)),
-        proto::Outcome::Done,
-    );
+    agent.reports_pane_session("p2", "helper-session");
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
-    agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
+    if checkpoint == proto::AgentState::Idle {
+        agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
+    }
     agent.daemon.settle();
     let helper = crate::api_panes::current_pane(&agent.daemon, "p2");
     assert!(helper.work.is_some_and(|work| !work.reported), "{helper:?}");
     let path = crate::persistence::state_file(&agent.daemon);
     let before_post = std::fs::read(&path).unwrap();
     post_from_pane(&mut agent.control, "p2", "p1", "finished the review");
+    if checkpoint == proto::AgentState::Working {
+        agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
+    }
     let read = agent.read_in_its_pane();
     assert_eq!(read.len(), 1, "{read:?}");
     assert!(read[0].ends_with("finished the review"), "{read:?}");
@@ -3419,7 +3427,7 @@ fn an_idle_helper_that_posted_does_not_notify_its_parent_on_daemon_restart() {
     assert!(turn.answer.reason.contains("no turn has started"), "{turn:?}");
     agent.pass(PARENT_TOLD, 2);
     let read = agent.read_in_its_pane();
-    assert!(read.is_empty(), "the restored idle helper sent a notice: {read:?}");
+    assert!(read.is_empty(), "restored from {checkpoint:?}, got {read:?}");
 
     agent.daemon.set_agent_state("p2", proto::AgentState::Working);
     agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
