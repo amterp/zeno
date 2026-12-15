@@ -558,6 +558,8 @@ pub fn directories(root: &Path) -> std::io::Result<Vec<PathBuf>> {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicU32, Ordering};
+
     use super::*;
 
     /// A directory for one test, gone when the test is.
@@ -565,8 +567,10 @@ mod tests {
 
     impl Scratch {
         fn new(name: &str, files: &[(&str, &str)]) -> Scratch {
-            let dir =
-                std::env::temp_dir().join(format!("muster-adapters-{name}-{}", std::process::id()));
+            static NEXT: AtomicU32 = AtomicU32::new(0);
+            let instance = NEXT.fetch_add(1, Ordering::Relaxed);
+            let dir = std::env::temp_dir()
+                .join(format!("muster-adapters-{name}-{}-{instance}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             for (file, text) in files {
