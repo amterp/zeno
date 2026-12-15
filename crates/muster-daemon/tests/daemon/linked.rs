@@ -1549,13 +1549,14 @@ fn the_persons_requests_on_the_dialed_machine_are_carried_to_the_near_one() {
     let mut far_control = far.connect();
     make(&mut far_control, create("p1", in_new_tab("t1")));
     far.run_agent("p1");
-    let mut near_log = following(&near);
+    let (mut near_log, mut far_log) = (following(&near), following(&far));
     let holding = link(&near, &far, &mut near_log, 1);
+    std::fs::remove_file(&hold).unwrap();
+    wait_for_links(&mut far_log, 1);
     let person = msg_request::Caller::default();
 
     let posted =
         expect(&mut far_control, post(&person, None, &["p1"], "carry on"), proto::Outcome::Done);
-    std::fs::remove_file(&hold).unwrap();
     let Some(Answer::Posted(answer)) = &msg_answer(&posted).answer else { panic!("{posted:?}") };
     let p1_callsign = callsign(&mut far_control, "p1");
     assert_eq!(
@@ -1627,7 +1628,6 @@ fn the_persons_requests_on_the_dialed_machine_are_carried_to_the_near_one() {
     let Some(Answer::Changed(changed)) = &msg_answer(&paused).answer else { panic!("{paused:?}") };
     assert_eq!(changed.group, "board", "a group the far machine holds nothing of");
 
-    let mut far_log = following(&far);
     cut(holding, &mut near_log, &mut far_log, 1);
     let refused = far_control
         .ask(msg(&person, Asked::Read(msg_request::Read { group: None, ..Default::default() })));
