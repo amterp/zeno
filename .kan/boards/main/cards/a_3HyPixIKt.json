@@ -6,6 +6,14 @@
     "backend"
   ],
   "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3I1UevvqG",
+      "body": "2026-12-15 measurement, landed as 63b2d3add (an ignored seam test, a_lua_action_measures_a_local_canvas_toggle, on a real local daemon with a headless window attached; not the live app, which could not start behind the locked screen). Debug build, varying load, 12 warm samples: minimize via pane.move median 43 ms (32-100), canvas write 51 (35-140), restore 50 (30-102), focus 44.5 (30-117), the three-call show 160 (96-302). Every intent synced six journal records in order (binding, sent, queued, started, ended, ending), 5.7-8.5 ms each, a median 67-79% of the intent; the workspace save or canvas write added 8-15 ms. Those appends are the durable verb contract of docs/contracts.md 4.4, which applies when both roles are one daemon, so the fix is a design decision, not upkeep: for example, combining a same-daemon intent's journal steps in one transaction (showing which crash states stay observable and that retries stay safe), or batching several intents (a_3HyPrbYA0). Left open; needs the owner's call on the durability trade before building.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797372887298
+    }
+  ],
   "created_at_millis": 1797365547862,
   "creator": "Alexander Terp",
   "description": "A key bound to a Lua action that toggles a floating HTML canvas lags visibly on the local daemon, with no network involved. Plugin logs show each intent taking 30-35 ms: `pane.move` to minimize 32-40 ms; `canvas_write` 35 ms, `pane.move` 31 ms and `pane.focus` 25 ms, about 100 ms in all. A first move into another window adds the web view rebuild of a_3HyPiLZPN.\n\nProfile an intent's round trip from Lua to the daemon, the app and back, looking for a debounce or settle timer, an fsync per workspace change, or a polling wait. A toggle should land within a frame or two.\n\nRaised from tooling feedback a_3HtpYfUSz (2026-12-15).",
@@ -17,7 +25,7 @@
   ],
   "title": "Each local Lua workspace or canvas intent takes 30-35 ms",
   "type": "bug",
-  "updated_at_millis": 1797365568046,
+  "updated_at_millis": 1797372887298,
   "history": [
     {"field":"column","value":"backlog-lo","at":1797365547862}
   ]

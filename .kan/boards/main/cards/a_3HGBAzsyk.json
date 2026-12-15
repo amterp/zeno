@@ -21,6 +21,12 @@
       "body": "Seen again 2026-12-15 on 0.34.0, in the integrator pane timber (Claude Code) while a backgrounded ./dev ran: four workers' posts (crocus, pine, carrot, lizard) were held about 2+ minutes each with 'a wake for it is held because its prompt is not on its screen', though timber sat at an empty ❯ prompt. pine ran muster pane detect on the pane: it selected the background shell row as composer and put ❯ in last_line_above_composer.",
       "author": "Alexander Terp",
       "created_at_millis": 1797370691777
+    },
+    {
+      "id": "c_3I1UfJXmU",
+      "body": "2026-12-15, more instances: every worker post to timber during a backgrounded gate was held 2+ minutes with 'its prompt is not on its screen' (about 20 over the afternoon); muster pane detect chose the running shell row as the composer each time. Running build 0.33.1-dev/0.34.0; whether main's fix holds is not yet checked.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797372887533
     }
   ],
   "created_at_millis": 1797260124433,
@@ -31,7 +37,7 @@
   "provenance": "agent-approved",
   "title": "A Claude Code pane listing background tasks under its prompt misses its wakes",
   "type": "bug",
-  "updated_at_millis": 1797370691777,
+  "updated_at_millis": 1797372887533,
   "history": [
     {"field":"column","value":"in-progress","at":1797260124433},
     {"field":"column","value":"review","at":1797261914396}
