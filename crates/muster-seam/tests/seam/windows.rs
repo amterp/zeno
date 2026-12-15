@@ -19,7 +19,7 @@ use muster::proto::{
 use muster::testing::assert_ok;
 use muster_core::composition::holding::from_toml;
 use muster_daemon_proto::{self as daemon_proto, AgentState, session_request};
-use muster_harness::requests::{create, in_new_tab, make};
+use muster_harness::requests::{create, in_new_tab, make, snapshot};
 use muster_harness::{Daemon, until};
 use prost::Message;
 
@@ -770,6 +770,34 @@ fn a_change_to_the_other_windows_pane_is_made_there() {
     );
     assert_eq!(listed("window-1"), vec![first], "the window asked took the other one's tab");
     assert_eq!(listed("window-2"), vec![second], "the window holding the pane lost its tab");
+}
+
+#[test]
+fn a_named_close_reaches_a_pane_in_a_closed_window() {
+    let _turn = muster::testing::fresh_session();
+    muster::testing::set_typeable_deadline(std::time::Duration::ZERO);
+    let daemon = Daemon::start_built();
+    let (first, second) = two_windows(&daemon);
+    let keep = keyboard_in("window-2").expect("the second window opened onto a pane");
+    let close = split_in("window-2");
+    assert_ok(&answer(&in_window("window-2", request::Payload::CloseWindow(CloseWindow {}))));
+
+    assert_ok(&answer(&in_window(
+        "window-1",
+        request::Payload::ClosePane(ClosePane { pane_id: close.clone(), ..ClosePane::default() }),
+    )));
+
+    let state = snapshot(&mut daemon.connect());
+    assert!(state.closed.iter().any(|pane| pane.pane == close && pane.tab == second));
+    assert!(state.panes.iter().all(|pane| pane.pane != close));
+    let kept_tab = state.tabs.iter().find(|tab| tab.tab == second).expect("the tab stayed open");
+    assert_eq!(
+        kept_tab.root.as_ref().and_then(|root| root.node.as_ref()),
+        Some(&daemon_proto::node::Node::Pane(keep)),
+    );
+    assert_eq!(holders(&daemon).get(&second).map(String::as_str), Some("window-2"));
+    assert_eq!(listed("window-1"), vec![first]);
+    assert!(asked_for().is_empty(), "reopened the closed window: {:?}", asked_for());
 }
 
 /// A pane dragged by its header out of one window and dropped on the edge of a pane in the
