@@ -1,0 +1,18 @@
+id = "spanning-tab-replicated-tree-with-foreign-leaves"
+question = "Where does Muster store the split tree of a tab that spans machines, and how does a daemon represent panes it does not run?"
+tags = ["architecture", "spanning-tabs", "daemon", "layout", "durability"]
+paths = ["crates/muster-core/src/spanning.rs", "crates/muster-daemon/src/session/layout.rs", "crates/muster-daemon/src/persist.rs", "proto/muster_daemon.proto"]
+
+[[revisions]]
+id = "uem2kzt5"
+date = 2026-12-15
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+Every spanning-capable daemon holding part of a spanning tab keeps a copy of the whole tab's split tree and zoom state, reversing the earlier one-region-per-machine list. Panes on other machines stay in that tree as inert foreign leaves that the non-owning daemon preserves untouched across saves, restores, and handoffs. A window matches each leaf to its machine by pane ID before stored machine name, and never rewrites copies solely to change a machine's name across differently configured windows. A state file holding foreign leaves uses a newer format version so an older daemon refuses it untouched rather than discarding it.
+'''
+why = '''
+Replicating the full tree across participating daemons keeps inside-tab layout truth in daemons (`layout_generation` and `Node.foreign` in the protocol, state format version 2 minimum for foreign leaves while non-spanning files stay at their lowest needed version) so any reachable spanning-capable part restores the tab's whole shape; older daemons without spanning-tree support are skipped on write. Matching by globally unique pane ID lets two windows name the same SSH host differently without write loops. Rejected: storing the tree in the window's arrangement file breaks daemon durability, keeping one home daemon loses the tree when that machine is down, and an outer tree over per-machine subtrees cannot interleave panes from two machines.
+'''

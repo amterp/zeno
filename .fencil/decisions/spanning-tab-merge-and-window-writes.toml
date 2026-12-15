@@ -1,0 +1,18 @@
+id = "spanning-tab-merge-and-window-writes"
+question = "How does a window reconcile copies of a spanning tab's tree across daemons, and which changes may a daemon make on its own?"
+tags = ["architecture", "spanning-tabs", "daemon", "sync", "protocol"]
+paths = ["crates/muster-core/src/spanning.rs", "crates/muster-seam/src/session/spanning_tabs.rs", "crates/muster-daemon/src/session/layout.rs", "proto/muster_daemon.proto"]
+
+[[revisions]]
+id = "oc5u23qw"
+date = 2026-12-15
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A window merges a spanning tab's daemon copies from the newest copy and writes the result back to lagging parts. A daemon refuses any write based on a stale copy or an incomplete set of its own panes. Automatic merge pruning drops a leaf only when its owning machine reports the pane gone while connected, restored, and not shutting down, while deliberate removals follow `spanning-tab-departed-machine`. On a spanning tab, a daemon handles local pane arrivals and departures without advancing the layout generation, leaving whole-tree rearrangements and cross-machine placements to the window (with floating edits reconciling separately under `floating-spanning-layout`).
+'''
+why = '''
+Merging in the window is necessary because daemons do not know one another's layouts, and whole-tree writes (`SetTree` and `Placement.InTree`, checked against `based_on` and `layout_generation`) turn stale writes into retries instead of silent overwrites. Unwritten tabs start from their parts side by side, equal-generation ties break by lowest owned pane ID, and missing owned panes insert beside their own copy's neighbor or as a right column. Daemons announce shutdown (`Event.stopping`) before closing panes so restarts never strip foreign leaves, and a spanning part refuses direct resize, zoom, swap, split-ratio, and floating-placement requests so local edits do not race the window's next write. Rejected: replicating individual layout edits requires cross-machine ordering that does not exist, and letting a daemon rearrange a spanning part locally loses edits to the window's next merge.
+'''

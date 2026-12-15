@@ -553,3 +553,6 @@ release that ships stage 3 says in its notes that `regions[]` is gone and what r
 - 2026-11-10 Questions A, B and C decided, and stage 5 built with the menu: placeholders for a
   machine down when the window opens, Remove from Tab, a machine taken out of the config leaving
   every tab, its part coming back as a tab of its own, and a split submenu per side.
+- 2026-12-14 Recorded MIP-8's remaining durable decisions in Fencil:
+  `window-json-tab-layout-drops-regions`, `spanning-tab-replicated-tree-with-foreign-leaves`, and
+  `spanning-tab-merge-and-window-writes`.
