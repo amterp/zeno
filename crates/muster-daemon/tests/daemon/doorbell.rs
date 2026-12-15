@@ -1918,7 +1918,7 @@ fn late_ring_after_claude_overlay(
     use proto::AgentState::{Blocked, Idle, Working};
 
     let prompt = if at_work {
-        "✻ Cooking… (54m 3s · esc to interrupt)"
+        "✻ Cooking… (54m 4s · esc to interrupt)"
     } else {
         "⏺ Interrupted · What should Claude do instead?"
     };
