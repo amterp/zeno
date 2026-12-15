@@ -654,6 +654,14 @@ mod tests {
     }
 
     #[test]
+    fn scratch_directories_with_the_same_name_do_not_remove_each_other() {
+        let first = Scratch::new("shared-label", &[("manifest.toml", "")]);
+        let second = Scratch::new("shared-label", &[]);
+        drop(second);
+        assert!(first.0.join("manifest.toml").is_file(), "the first fixture lost its manifest");
+    }
+
+    #[test]
     fn reports_defaults_to_false_and_reads_boolean() {
         let plain = "contract = 1\nname = \"WakeSocketOnly\"\n";
         assert!(!parse(plain).unwrap().adapter.reports);
