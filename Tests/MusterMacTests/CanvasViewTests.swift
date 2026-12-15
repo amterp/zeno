@@ -56,6 +56,7 @@ private func address(_ text: String) throws -> URL {
 struct CanvasViewTests {
   enum CanvasMoveOrder: CaseIterable {
     case destinationFirst, sourceFirst, destinationOpensLast, canvasClosesBeforeDestinationOpens
+    case policyResetsBeforeDestinationOpens
   }
 
   @Test("moving a canvas between windows keeps its live page", arguments: CanvasMoveOrder.allCases)
@@ -64,8 +65,11 @@ struct CanvasViewTests {
     let renderer = try sharedRenderer(installAsCurrent: false)
     let revision = OSAllocatedUnfairLock(initialState: UInt64(1))
     let destinationHasCanvas = OSAllocatedUnfairLock(initialState: true)
+    let resetsWhilePending = order == .policyResetsBeforeDestinationOpens
+    let scriptsEnabled = OSAllocatedUnfairLock(initialState: resetsWhilePending)
     let destinationOpensLast =
       order == .destinationOpensLast || order == .canvasClosesBeforeDestinationOpens
+      || resetsWhilePending
     let destinationName = "window-canvas-destination"
     let originName = "window-canvas-origin"
     let info = CanvasInfo(revision: 1, kind: .html, title: "Document")
@@ -112,6 +116,7 @@ struct CanvasViewTests {
               $0.revision = current
               $0.html = "<input id='value' value='Document \(current)'>"
               $0.loadSchemes = ["muster-canvas", "data", "blob", "about"]
+              $0.scriptsEnabled = scriptsEnabled.withLock { $0 }
             })
         default: return nil
         }
@@ -160,6 +165,22 @@ struct CanvasViewTests {
     if order == .destinationFirst { destination.apply(showing) }
     origin.apply(empty)
     origin.apply(Roster(tabs: []))
+    var discardedBeforeOpening = false
+    if resetsWhilePending {
+      #expect(originalPage.configuration.defaultWebpagePreferences.allowsContentJavaScript)
+      scriptsEnabled.withLock { $0 = false }
+      Core.deliver(
+        .with {
+          $0.canvasChanged = .with {
+            $0.daemonID = canvasPane.daemon
+            $0.paneID = canvasPane.pane
+            $0.revision = info.revision
+            $0.reset = true
+          }
+        })
+      discardedBeforeOpening = originalPage.superview == nil
+      #expect(pageRequests() == [originName])
+    }
     if order == .canvasClosesBeforeDestinationOpens {
       #expect(originalPage.superview != nil)
       destinationHasCanvas.withLock { $0 = false }
@@ -174,6 +195,17 @@ struct CanvasViewTests {
 
     let movedCanvas = try #require(destination.keyboardChrome()?.content as? CanvasView)
     try #require(movedCanvas === originalCanvas)
+    if resetsWhilePending {
+      try #require(discardedBeforeOpening)
+      try await eventually("the destination to load the reset page") {
+        destination.window.firstResponder is WKWebView
+      }
+      let resetPage = try #require(destination.window.firstResponder as? WKWebView)
+      #expect(resetPage !== originalPage)
+      #expect(!resetPage.configuration.defaultWebpagePreferences.allowsContentJavaScript)
+      #expect(pageRequests() == [originName, destinationName])
+      return
+    }
     #expect(originalPage.window === destination.window)
     let value =
       try await originalPage.callAsyncJavaScript(
