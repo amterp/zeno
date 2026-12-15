@@ -4,6 +4,7 @@
 //! down every line it reads, so what the daemon typed into it is on disk. Its context reaches the
 //! daemon as a report, as Claude Code's statusline sends it.
 
+use std::cell::RefCell;
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -97,7 +98,22 @@ impl Pane {
         let unpainted =
             |line: &String| line == "rest" || line.starts_with('/') && line.contains("work");
         let lines = self.heard().iter().filter(|line| !unpainted(line)).count();
-        until_text(&mut self.control, "p1", &format!("tick {lines}"));
+        let tick = format!("tick {lines}");
+        let heard_file = self.heard_file();
+        let control = RefCell::new(&mut self.control);
+        let text = || read_text(&mut control.borrow_mut(), "p1", 0, 0).text;
+        until(
+            &format!("pane p1 to show {tick:?}"),
+            || text().contains(&tick),
+            || {
+                format!(
+                    "What the fake agent read\n{:?}\n{}\n{}",
+                    std::fs::read_to_string(&heard_file),
+                    text(),
+                    muster_harness::descendant_process_states()
+                )
+            },
+        );
     }
 
     fn compact(&mut self, focus: Option<&str>) -> proto::Outcome {
