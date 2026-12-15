@@ -1577,6 +1577,36 @@
       }
     },
     {
+      "name": "codex 0.177.4: pasted status rows above the built-in footer",
+      "why": "A paste starts with blank lines and includes a clock and context meter. Both rows are draft text above Codex's built-in footer.",
+      "given": {
+        "agent": "codex",
+        "progress": "",
+        "screen": "\n  >_ OpenAI Codex (v0.177.4)\n     /tmp/capture\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n›\n\n  [12:00:00] /tmp/capture on sample\n   | GPT-6.1 Terra low | ░░░░░░░░░░ 0% (435)\n\n  GPT-6.1 Terra low · /tmp/capture\n\n",
+        "title": "project",
+        "typed": "\n  >_ OpenAI Codex\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n›\n\n  [12:00:00] /tmp/capture on sample\n   | GPT-6.1 Terra low | ░░░░░░░░░░ 0% (435)\n\n  GPT-6.1 Terra low · /tmp/capture"
+      },
+      "expect": {
+        "state": "idle",
+        "prompt": "[12:00:00] /tmp/capture on sample | GPT-6.1 Terra low | ░░░░░░░░░░ 0% (435)"
+      }
+    },
+    {
+      "name": "codex 0.177.4: pasted status rows above an MCP footer",
+      "why": "Both pasted rows belong to the draft. A second clock and context meter appear in the actual MCP footer.",
+      "given": {
+        "agent": "codex",
+        "progress": "",
+        "screen": "\n  >_ OpenAI Codex (v0.177.4)\n     /tmp/capture\n\n\n› Reply with the single word Ready.\n\n\n• Ready.\n\n  Worked for <1s • 17:15\n\n\n\n\n\n\n\n\n\n\n›\n\n  [12:00:00] /tmp/capture on sample\n   | GPT-6.1 Terra low | ░░░░░░░░░░ 0% (435)\n\n  [12:34:56] /tmp/capture on example\n\n   | GPT-6.1 Terra low | ░░░░░░░░░░ 0% (435)\n\n",
+        "title": "project",
+        "typed": "\n  >_ OpenAI Codex\n\n\n\n  Reply with the single word Ready.\n\n\n  Ready.\n\n\n\n\n\n\n\n\n\n\n\n\n›\n\n  [12:00:00] /tmp/capture on sample\n   | GPT-6.1 Terra low | ░░░░░░░░░░ 0% (435)\n\n  [12:34:56] /tmp/capture on example\n\n   | GPT-6.1 Terra low | ░░░░░░░░░░ 0% (435)"
+      },
+      "expect": {
+        "state": "idle",
+        "prompt": "[12:00:00] /tmp/capture on sample | GPT-6.1 Terra low | ░░░░░░░░░░ 0% (435)"
+      }
+    },
+    {
       "name": "codex 0.177.4: resume working directory picker",
       "why": "Resuming a thread from another directory asks which directory to use.",
       "given": {
