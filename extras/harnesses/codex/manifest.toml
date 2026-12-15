@@ -1,5 +1,5 @@
 id = "codex"
-version = "2026.12.15.2"
+version = "2026.12.15.3"
 min_engine_version = 21
 updated_at = "2026-12-15T00:00:00Z"
 
@@ -24,12 +24,20 @@ id = "current_prompt"
 regex = '^›(?: |$)'
 reject_after = '^[•■✗✓]'
 
-# The MCP status line can have blank rows of its own. Find its clock and context meter
-# together so a timestamp in a multiline draft cannot end the composer on its own.
+# The MCP status line can have blank rows of its own. Its context meter must be the last
+# status row, before the optional shortcut hint. A draft can contain both markers.
+[[rows]]
+id = "status_line_hint"
+regex = '^[ \t]+← for agents · \? for shortcuts[ \t]*$'
+start = { row = "current_prompt", offset = 1 }
+reject_after = '\S'
+
 [[rows]]
 id = "status_line_meter"
 regex = '^[ \t]+.*\|[ \t]+[▓░]{10}[ \t]+[0-9]{1,3}%'
 start = { row = "current_prompt", offset = 1 }
+end = { row = "status_line_hint", if_missing = "bottom" }
+reject_after = '\S'
 
 [[rows]]
 id = "status_line_start"

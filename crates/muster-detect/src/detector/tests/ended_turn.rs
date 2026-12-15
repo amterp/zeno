@@ -67,7 +67,13 @@ impl Screen {
 
     /// The screen as its status line's clock redraws it.
     fn at(&self, second: u64) -> Screen {
-        self.map(|text| format!("{}\n  12:00:{second:02}", text.trim_end()))
+        self.map(|text| {
+            if text.contains("[12:34:56]") {
+                text.replace("[12:34:56]", &format!("[12:00:{second:02}]"))
+            } else {
+                format!("{}\n  12:00:{second:02}", text.trim_end())
+            }
+        })
     }
 }
 
