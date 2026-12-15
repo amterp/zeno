@@ -2925,14 +2925,14 @@ public enum Core {
   }
 
   static func unopenedCanvasWindow(_ pane: PaneKey, from window: String) -> String? {
-    read(window: window, through: dispatcher)?.windows.first { other in
-      other.pid == 0
-        && other.tabs.contains { tab in
-          tab.panes.contains {
-            $0.daemonID == pane.daemon && $0.paneID == pane.pane && $0.hasCanvas
-          }
-        }
-    }?.name
+    guard let shown = read(window: window, through: dispatcher) else { return nil }
+    for other in shown.windows where other.pid == 0 {
+      for row in other.tabs.lazy.flatMap({ $0.panes })
+      where row.daemonID == pane.daemon && row.paneID == pane.pane {
+        if case .canvas? = row.kind { return other.name }
+      }
+    }
+    return nil
   }
 
   private static func keyboardPlace(window: String, through dispatcher: Dispatcher)
