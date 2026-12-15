@@ -133,6 +133,32 @@ if [ "$1" = serve ]; then
     exit 0
 fi
 
+# A job-control shell can start the agent before it gives the job the terminal.
+# A terminal read or stty in that interval can stop the agent.
+wait_for_foreground() {
+    [ -t 0 ] || return 0
+    deadline_seconds=
+    while :; do
+        groups=$(ps -p "$$" -o pgid= -o tpgid=) || {
+            printf 'screen-agent: could not read process groups for pid %s\n' "$$" >&2
+            return 1
+        }
+        read -r group foreground_group <<EOF_GROUPS
+$groups
+EOF_GROUPS
+        [ -n "$group" ] && [ "$group" = "$foreground_group" ] && return 0
+
+        now_seconds=$(date +%s)
+        : "${deadline_seconds:=$((now_seconds + 10))}"
+        [ "$now_seconds" -lt "$deadline_seconds" ] || break
+        sleep 0.05
+    done
+    printf 'screen-agent: timed out waiting for the terminal foreground (pgid %s, foreground pgid %s)\n' \
+        "$group" "$foreground_group" >&2
+    return 1
+}
+wait_for_foreground || exit 1
+
 state=idle
 tick=0
 draft=
