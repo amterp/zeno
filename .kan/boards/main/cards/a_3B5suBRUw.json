@@ -30,6 +30,12 @@
       "body": "2026-12-14: On `f8ff00859`, the daemon test replayed the recorded Claude Code 2.1.301 Heads up screen during a turn and discarded every Return. Muster retried Return and `muster msg who` reported the ring as unsent. The original 0.29.2-dev incident remains unexplained. The test covers the notice itself, and the incident report does not establish what the pane received after Muster typed the wake. Keep open for another sighting. Before pressing Return, dismissing the notice, or clearing the prompt, save `muster pane capture --pane \u003cpane\u003e \u003cfile\u003e` and `muster msg who --group \u003cgroup\u003e`. Keep the pane daemon's run log from the post through the stall, the Muster and Claude Code versions, and the time of any keypress or dismissal. ",
       "author": "Alexander Terp",
       "created_at_millis": 1797268253212
+    },
+    {
+      "id": "c_3HWUnikOz",
+      "body": "2026-12-14: landed 46262c3f9's successor (fix) with daemon replays that failed before it: a ring whose prompt read empty before the screen showed its text was let go as sent and never looked at again unless a later wake came. It now gets another look and a Return while the prompt holds only its text and nothing was typed since. Kept open: the replay reproduces a plausible path, but the original incident left no capture to confirm it was this one.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797299011069
     }
   ],
   "created_at_millis": 1796349008987,
@@ -44,7 +50,7 @@
   ],
   "title": "An urgent post is left unsubmitted in a Claude Code prompt while a Heads up notice shows",
   "type": "bug",
-  "updated_at_millis": 1797268253581,
+  "updated_at_millis": 1797299011069,
   "history": [
     {"field":"column","value":"backlog-hi","at":1796349008987},
     {"field":"column","value":"in-progress","at":1796803002642},

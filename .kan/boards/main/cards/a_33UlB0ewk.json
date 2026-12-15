@@ -30,6 +30,12 @@
       "body": "2026-12-14: On `f8ff00859`, focused daemon tests verified that a wake posted at a dialog waits, then rings after the dialog closes. They also verified that a dialog covering an in-flight ring gets no Return, and that a closure without keyboard input allows the ring to submit. A later keypress suppresses Return even while the screen still shows only the ring. These tests establish the safety behavior. The original remote incident does not establish when the decline key reached the pane relative to the ring, or whether Claude Code swallowed a Return. Keep open. At the next sighting, save the pane daemon's run log from before the post through the decline and stall. Before submitting or clearing the line, save `muster pane capture --pane \u003cpane\u003e \u003cfile\u003e` and `muster msg who --group \u003cgroup\u003e`. Record the decline key, its approximate time, and the Muster and Claude Code versions. Capture the dialog before declining if practical. Scrub real commands, paths, project names, and session names before sharing either capture. ",
       "author": "Alexander Terp",
       "created_at_millis": 1797268253763
+    },
+    {
+      "id": "c_3HWUnTqVE",
+      "body": "2026-12-14: landed 46262c3f9's successor (fix) with daemon replays that failed before it: a ring whose prompt read empty before the screen showed its text was let go as sent and never looked at again unless a later wake came. It now gets another look and a Return while the prompt holds only its text and nothing was typed since. Kept open: the replay reproduces a plausible path, but the original incident left no capture to confirm it was this one.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797299010917
     }
   ],
   "created_at_millis": 1795226187049,
@@ -43,7 +49,7 @@
   ],
   "title": "A wake typed into a Claude Code prompt after a declined permission dialog is left unsent",
   "type": "bug",
-  "updated_at_millis": 1797268254063,
+  "updated_at_millis": 1797299010917,
   "history": [
     {"field":"column","value":"backlog-hi","at":1795226187049},
     {"field":"column","value":"next","at":1795227096972},

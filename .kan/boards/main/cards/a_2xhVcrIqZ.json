@@ -2,13 +2,19 @@
   "_v": 4,
   "alias": "migrate-mip-8-panes",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3HV1sTFfS",
       "body": "agent-approved, test 1: it follows from the owner's ask on the parent a_2xhSx0Jzq (2026-11-10: \"we need to completely adopt and migrate to fencil\"), the same grounds as MIP-5's card. It records the MIP's answers at the level the owner's words support, revising rather than duplicating, so it overturns no owner-level decision; it writes only Fencil records and a MIP History line, and changes nothing outside the repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1797295515978
+    },
+    {
+      "id": "c_3HVxuYmml",
+      "body": "Landed c0fbd3909: 3 decisions from MIP-8, all at none (A to C were already recorded at owner-decided; D was left to an agent). Reviewed by another model family.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797297746788
     }
   ],
   "created_at_millis": 1794369991718,
@@ -19,12 +25,13 @@
     "ai-lo"
   ],
   "parent": "a_2xhSx0Jzq",
-  "position": "b1t",
+  "position": "YyO",
   "provenance": "agent-approved",
   "title": "Migrate MIP-8 (panes from any machine anywhere in a tab) into Fencil",
   "type": "docs",
-  "updated_at_millis": 1797295516093,
+  "updated_at_millis": 1797297746898,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1794369991718}
+    {"field":"column","value":"backlog-hi","at":1794369991718},
+    {"field":"column","value":"review","at":1797297746614}
   ]
 }

@@ -2,13 +2,19 @@
   "_v": 4,
   "alias": "migrate-mip-9-group",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3HV1tLX6e",
       "body": "agent-approved, test 1: it follows from the owner's ask on the parent a_2xhSx0Jzq (2026-11-10: \"we need to completely adopt and migrate to fencil\"), the same grounds as MIP-5's card. It records the MIP's answers at the level the owner's words support, revising rather than duplicating, so it overturns no owner-level decision; it writes only Fencil records and a MIP History line, and changes nothing outside the repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1797295516517
+    },
+    {
+      "id": "c_3HWKIC351",
+      "body": "Landed ab4d1b9c6: 6 decisions from MIP-9. muster-own-message-ui at owner-decided (his 2026-10-24 'I don't want macOS banners ... to be how we interact with this'; the hedged pointer follow-up is in the why only), conversation-replaces-transcript-pane at owner-nodded, four at none. Reviewed by Codex sol high in three passes.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797298607125
     }
   ],
   "created_at_millis": 1794369991941,
@@ -19,12 +25,13 @@
     "ai-lo"
   ],
   "parent": "a_2xhSx0Jzq",
-  "position": "b1u",
+  "position": "YyK",
   "provenance": "agent-approved",
   "title": "Migrate MIP-9 (group conversation and banner) into Fencil",
   "type": "docs",
-  "updated_at_millis": 1797295516632,
+  "updated_at_millis": 1797298607241,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1794369991941}
+    {"field":"column","value":"backlog-hi","at":1794369991941},
+    {"field":"column","value":"review","at":1797298606944}
   ]
 }

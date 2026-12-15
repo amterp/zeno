@@ -1,0 +1,36 @@
+{
+  "_v": 4,
+  "alias": "a-compaction-muster",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "done",
+  "comments": [
+    {
+      "id": "c_3HWQmNfcH",
+      "body": "agent-approved, test 1: it fixes a defect (an operation recorded wrongly) that follows from a fix landed today. It overturns no recorded decision, adds no public interface, format or dependency, and changes nothing outside the repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797298856477
+    },
+    {
+      "id": "c_3HWb58xfu",
+      "body": "Not reproduced on 95156f7e5. The typist records the compaction as underway before it writes /compact, so the plugin's cancel on the start report returns Underway and the operation ends done, with one 'compacted' log. A held-clock daemon test now pins that ordering (b36e7dd90). Reviewed by Claude opus medium, which agreed.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797299252500
+    }
+  ],
+  "created_at_millis": 1797298850230,
+  "creator": "Alexander Terp",
+  "description": "**Found by:** review of the manual-compaction fix (Claude Code), 2026-12-14; not reproduced live.\n**What happens:** a typed `/compact` now sends the `--compacting` start report for Claude Code, as it already did for Codex. That sets `compacting_itself`. The compaction plugin (`plugins/compaction/init.lua`, `judge`) cancels its threshold operation when it sees `compacting_itself`. When Muster's own typist typed that `/compact` and has not yet recorded it as taken, the plugin cancels its own operation. The compaction still runs, and the operation does not retry (`retry_after = false`), so the cost is an operation recorded as cancelled and no 'compacted' log line, not a second compaction.\n**Fix:** tell a compaction Muster asked for apart from one the agent started, so the plugin cancels only for the second, keeping the report order the adapter reference prescribes for both harnesses. A daemon test with the typist and the start report racing.",
+  "id": "a_3HWQc872H",
+  "position": "Ym9",
+  "provenance": "agent-approved",
+  "title": "A compaction Muster types can be recorded as cancelled while it runs",
+  "type": "bug",
+  "updated_at_millis": 1797299252745,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797298850230},
+    {"field":"column","value":"done","at":1797299252745}
+  ]
+}

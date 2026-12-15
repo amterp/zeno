@@ -1,0 +1,26 @@
+{
+  "_v": 4,
+  "alias": "flaky-verbs-a-line-done",
+  "alias_explicit": false,
+  "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3HYHNTOpd",
+      "body": "agent-approved: fixes a defect (a flaky test that may share a root cause with a restart change).",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797303261630
+    }
+  ],
+  "created_at_millis": 1797303257798,
+  "creator": "Alexander Terp",
+  "description": "Seen once in ./dev -t on main edaeb6433 (2026-12-14), under load; passed twice alone. The wait for p1's agent to be Idle timed out after 60s: the screen showed the fake agent at PROBE-STATE:IDLE with its prompt, but detection read None Unknown, as though the agent was never identified after the restart. The same evening a restart change (d3beed656, a group counts as running only with a living member in the shell's session) broke a Linux restart test, so check whether this is the same root cause before treating it as a plain timing flake.",
+  "id": "a_3HYHGvvcH",
+  "position": "b4I",
+  "provenance": "agent-approved",
+  "title": "Flaky: verbs::a_line_done_before_a_restart_is_done_already_after_it_and_typed_once times out waiting for Idle",
+  "type": "bug",
+  "updated_at_millis": 1797303261630,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797303257798}
+  ]
+}

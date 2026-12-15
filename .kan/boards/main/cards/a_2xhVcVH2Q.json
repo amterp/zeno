@@ -2,13 +2,19 @@
   "_v": 4,
   "alias": "migrate-mip-7-an",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3HV1rcaI6",
       "body": "agent-approved, test 1: it follows from the owner's ask on the parent a_2xhSx0Jzq (2026-11-10: \"we need to completely adopt and migrate to fencil\"), the same grounds as MIP-5's card. It records the MIP's answers at the level the owner's words support, revising rather than duplicating, so it overturns no owner-level decision; it writes only Fencil records and a MIP History line, and changes nothing outside the repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1797295515443
+    },
+    {
+      "id": "c_3HVUOORJ5",
+      "body": "Landed 8a51ce6e2: 5 decisions from MIP-7. parent-and-helper-terms at owner-decided (his 2026-12-08 'let's commit to parent and helper'), helper-hidden-and-quiet-default at owner-nodded (a hedged 'I think'), three at none. Reviewed by Codex sol high in two passes.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797296612089
     }
   ],
   "created_at_millis": 1794369991494,
@@ -19,12 +25,13 @@
     "ai-lo"
   ],
   "parent": "a_2xhSx0Jzq",
-  "position": "b1s",
+  "position": "YyP",
   "provenance": "agent-approved",
   "title": "Migrate MIP-7 (an agent's helpers) into Fencil",
   "type": "docs",
-  "updated_at_millis": 1797295515558,
+  "updated_at_millis": 1797296612200,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1794369991494}
+    {"field":"column","value":"backlog-hi","at":1794369991494},
+    {"field":"column","value":"review","at":1797296611923}
   ]
 }

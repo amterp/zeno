@@ -30,6 +30,12 @@
       "body": "Looked at again on 2026-12-14: no cause found. Every assert on its path prints the refusal's reason since c8db68c0, and it has not been seen since. Kept open for the next sighting.",
       "author": "Alexander Terp",
       "created_at_millis": 1797282171668
+    },
+    {
+      "id": "c_3HW1Z3Os2",
+      "body": "2026-12-14: passed on 8a51ce6e2; the fixture already waits for the followed join before the handoff, and c8db68c0 prints the refusal's reason. Left open for the next sighting, which will say why.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797297887215
     }
   ],
   "created_at_millis": 1791254541353,
@@ -40,7 +46,7 @@
   "provenance": "agent-approved",
   "title": "🎲 a_followed_log_prints_each_entry_as_it_lands_across_a_handover saw its handover refused",
   "type": "bug",
-  "updated_at_millis": 1797282172300,
+  "updated_at_millis": 1797297887215,
   "history": [
     {"field":"column","value":"backlog-hi","at":1791254541353},
     {"field":"column","value":"in-progress","at":1792242026077},

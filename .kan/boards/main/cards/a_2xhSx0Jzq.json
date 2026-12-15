@@ -2,13 +2,31 @@
   "_v": 4,
   "alias": "migrate-every-mip-s",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3HSt8Gljq",
       "body": "2026-12-14: MIP-1 is recorded, as five decisions. What it taught, for the other MIPs:\n\n- Answers of 2 to 5 sentences and whys of 3 to 6, with one clause for each rejected alternative. No type names, file paths, timings or commit hashes in an answer, except where a name is itself the contract. Nothing about what is still to be done: that goes stale.\n- A comment on a kan card carries the owner's name even when an agent wrote it, so it is not his words by itself.\n- A later MIP may have overruled an earlier one. Record each MIP's question once, under the MIP that settles it, and name the other decision.\n- Read both sides of a boundary in the code before saying what is true today.\n- Compare `fencil ask` and `fencil review` before and after: 103 records already wait for the owner.",
       "author": "Alexander Terp",
       "created_at_millis": 1797290413245
+    },
+    {
+      "id": "c_3HWZbeBkD",
+      "body": "approved: the owner asked for this in his own words (2026-11-10: \"We dont need to delete the MIP but we need to completely adopt and migrate to fencil\"), and the wrap-up needs no answer only he can give. All ten MIP child cards are recorded and in review as of 2026-12-14.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797299195789
+    },
+    {
+      "id": "c_3HWyvcqt4",
+      "body": "Docs part landed e4c14d2ba: docs/mip/README.md calls the MIPs a closed record, template.md removed, AGENTS.md and architecture/glossary/testing.md name the Fencil decision beside each MIP reference that says where a rule is decided, and the stale 'What the API does not do yet' in docs/cli/api.md is corrected. Left: the ~420 MIP references in code comments (crates/, Sources/), a later pass.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797300169160
+    },
+    {
+      "id": "c_3HXlCGpoq",
+      "body": "Last part landed as f7660cd8f: about 380 MIP references in code comments (199 files) now name the Fencil decision beside them; 77 left as history or with no decision. Comment-only, checked. Reviewed by Codex.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797302024608
     }
   ],
   "created_at_millis": 1794369888887,
@@ -18,11 +36,13 @@
   "labels": [
     "ai-lo"
   ],
-  "position": "b1l",
+  "position": "YyF",
+  "provenance": "approved",
   "title": "Migrate every MIP's decisions into Fencil, and make Fencil the only place decisions are read",
   "type": "docs",
-  "updated_at_millis": 1797290413245,
+  "updated_at_millis": 1797302024879,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1794369888887}
+    {"field":"column","value":"backlog-hi","at":1794369888887},
+    {"field":"column","value":"review","at":1797302024879}
   ]
 }

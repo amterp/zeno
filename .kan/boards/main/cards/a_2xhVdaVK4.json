@@ -2,13 +2,19 @@
   "_v": 4,
   "alias": "migrate-mip-10-an",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3HV1uEuGv",
       "body": "agent-approved, test 1: it follows from the owner's ask on the parent a_2xhSx0Jzq (2026-11-10: \"we need to completely adopt and migrate to fencil\"), the same grounds as MIP-5's card. It records the MIP's answers at the level the owner's words support, revising rather than duplicating, so it overturns no owner-level decision; it writes only Fencil records and a MIP History line, and changes nothing outside the repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1797295517060
+    },
+    {
+      "id": "c_3HWZPahuS",
+      "body": "Landed 437b007df: 7 decisions from MIP-10. public-api-own-schema-and-version at owner-decided ('Regarding A, yes.'), reads-every-linked-group and client-via-attribution at owner-nodded (hedged), four at none. Reviewed by Codex sol high in two passes.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797299188306
     }
   ],
   "created_at_millis": 1794369992165,
@@ -19,12 +25,13 @@
     "ai-lo"
   ],
   "parent": "a_2xhSx0Jzq",
-  "position": "b1v",
+  "position": "YyH",
   "provenance": "agent-approved",
   "title": "Migrate MIP-10 (an API for other tools) into Fencil",
   "type": "docs",
-  "updated_at_millis": 1797295517174,
+  "updated_at_millis": 1797299188412,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1794369992165}
+    {"field":"column","value":"backlog-hi","at":1794369992165},
+    {"field":"column","value":"review","at":1797299188140}
   ]
 }
