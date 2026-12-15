@@ -1070,6 +1070,8 @@ fn a_forwarded_workspace_move_keeps_the_pane_on_its_daemon() {
     events.subscribe(&[api::Topic::Panes]);
     let (mut near_log, mut far_log) = (following(&local), following(&remote));
     let link = crate::linked::link(&local, &remote, &mut near_log, 1);
+    // The remote daemon can introduce itself before it registers the workstation link.
+    crate::linked::wait_for_links(&mut far_log, 1);
     events.event_matching("remote pane for workspace moves", |event| {
         matches!(&event.event, Some(api::event::Event::PaneAppeared(appeared))
             if appeared.pane.as_ref().is_some_and(|pane| pane.pane == "pane-of-remote-tab"))
@@ -1129,6 +1131,7 @@ fn a_forwarded_workspace_move_keeps_the_pane_on_its_daemon() {
         assert!(snapshot.closed.is_empty());
     }
     let _link = crate::linked::link(&local, &remote, &mut near_log, 2);
+    crate::linked::wait_for_links(&mut far_log, 2);
     let close = workspace_verb(&mut client, "close-span", close);
     assert_eq!(close.outcome(), api::Outcome::Done, "{:?}", close.answer);
     for snapshot in [snapshot(&mut control), snapshot(&mut far)] {

@@ -549,10 +549,14 @@ pub(crate) fn link_named(
     let mut holding = near.connect();
     let peer = msg_request::Peer { name: name.to_string(), socket: socket.display().to_string() };
     holding.send(msg(&named("app"), Asked::Peer(peer)));
+    wait_for_links(logging, times);
+    holding
+}
+
+pub(crate) fn wait_for_links(logging: &mut Control, times: usize) {
     let linked = logging.logged_times_until("msg.peer.linked", times, LINKING);
     let count = linked.iter().filter(|line| line.line.contains("msg.peer.linked")).count();
-    assert_eq!(count, times, "the near daemon linked to the far one within {LINKING:?}");
-    holding
+    assert_eq!(count, times, "expected this daemon's links to come up within {LINKING:?}");
 }
 
 #[test]
