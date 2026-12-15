@@ -3401,10 +3401,12 @@ fn an_idle_helper_with_a_stale_checkpoint_is_quiet_after_restart(checkpoint: pro
         agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
     }
     agent.daemon.settle();
-    let helper = crate::api_panes::current_pane(&agent.daemon, "p2");
-    assert!(helper.work.is_some_and(|work| !work.reported), "{helper:?}");
     let path = crate::persistence::state_file(&agent.daemon);
     let before_post = std::fs::read(&path).unwrap();
+    let saved: Value = serde_json::from_slice(&before_post).unwrap();
+    let helper =
+        saved["panes"].as_array().unwrap().iter().find(|pane| pane["pane"] == "p2").unwrap();
+    assert_eq!(helper["episodes"]["work"]["reported"].as_bool(), Some(false));
     post_from_pane(&mut agent.control, "p2", "p1", "finished the review");
     if checkpoint == proto::AgentState::Working {
         agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
