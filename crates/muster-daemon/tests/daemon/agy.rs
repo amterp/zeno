@@ -19,6 +19,8 @@ const HOOKS: &str = include_str!(concat!(
 ));
 const REPORTS: &str =
     include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/agy-1.5.14/reports.jsonl"));
+const TOKEN_STATUS: &str =
+    include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../corpus/agy-1.5.31/statusline.json"));
 const AGY_PEER: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/daemon/agy-peer.sh");
 
 struct AntigravityPane {
@@ -449,6 +451,22 @@ fn antigravity_reports_its_context_in_tokens_when_its_status_line_gives_them() {
         },
         (),
     );
+}
+
+#[test]
+fn antigravity_reports_full_window_usage_from_a_recorded_status_line() {
+    let mut agent = AntigravityPane::start();
+    let start = payload("start");
+    agent.hook(&start, conversation(&start));
+    agent.status(&serde_json::from_str(TOKEN_STATUS).unwrap());
+
+    let facts = until_some("the recorded Antigravity context report", || {
+        let facts = agent.pane().facts.unwrap_or_default();
+        facts.context_used.is_some().then_some(facts)
+    });
+    assert_eq!(facts.context_tokens, Some(29_558));
+    assert_eq!(facts.context_window_tokens, Some(1_048_576));
+    assert_eq!(facts.context_used, Some(2.818_870_5));
 }
 
 fn compact_stop() -> Value {

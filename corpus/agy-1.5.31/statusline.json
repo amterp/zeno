@@ -1,0 +1,58 @@
+{
+  "cwd": "/tmp/capture",
+  "session_id": "00000000-0000-4000-8000-000000000001",
+  "conversation_id": "00000000-0000-4000-8000-000000000001",
+  "conversation_title": "Status line capture",
+  "transcript_path": "/tmp/capture/status-transcript.jsonl",
+  "model": {
+    "id": "Gemini 4 Hydrogen (Low)",
+    "display_name": "Gemini 4 Hydrogen (Low)",
+    "effort": "low"
+  },
+  "workspace": {
+    "current_dir": "/tmp/capture",
+    "project_dir": "/tmp/capture"
+  },
+  "version": "1.5.31",
+  "context_window": {
+    "total_input_tokens": 40585,
+    "total_output_tokens": 40,
+    "context_window_size": 1048576,
+    "used_percentage": 7.9267578125,
+    "remaining_percentage": 92.0732421875,
+    "current_usage": {
+      "input_tokens": 29558,
+      "output_tokens": 40,
+      "cache_creation_input_tokens": 0,
+      "cache_read_input_tokens": 0
+    }
+  },
+  "exceeds_200k_tokens": false,
+  "product": "antigravity",
+  "quota": {
+    "3p-5h": {
+      "remaining_fraction": 0
+    },
+    "3p-weekly": {
+      "remaining_fraction": 0
+    },
+    "gemini-5h": {
+      "remaining_fraction": 0,
+      "reset_time": "2000-01-01T00:00:00Z",
+      "reset_in_seconds": 0
+    },
+    "gemini-weekly": {
+      "remaining_fraction": 0.0,
+      "reset_time": "2000-01-01T00:00:00Z",
+      "reset_in_seconds": 0
+    }
+  },
+  "agent_state": "idle",
+  "cycle_mode": "auto",
+  "sandbox": {
+    "enabled": false
+  },
+  "plan_tier": "redacted",
+  "email": "user@example.invalid",
+  "terminal_width": 100
+}
