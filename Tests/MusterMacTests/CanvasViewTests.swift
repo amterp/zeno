@@ -53,6 +53,61 @@ private func address(_ text: String) throws -> URL {
 @Suite("canvas view", .ownsTheSeam)
 @MainActor
 struct CanvasViewTests {
+  @Test("the find bar selects canvas text with scripts off")
+  func findInCanvas() async throws {
+    _ = NSApplication.shared
+    _ = recorder()
+    let source = TestCanvasSource()
+    let browser = WKCanvasBrowser()
+    let canvas = CanvasView(
+      pane: canvasPane, revision: 1, title: "Opening", source: source,
+      terminalAppearance: Appearance(), browser: browser, openLink: { _ in })
+    let window = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 400, height: 300), styleMask: [.titled],
+      backing: .buffered, defer: true)
+    window.isReleasedWhenClosed = false
+    let chrome = PaneChrome(frame: try #require(window.contentView).bounds, content: canvas)
+    window.contentView?.addSubview(chrome)
+    let bar = FindBar()
+    defer {
+      bar.close()
+      canvas.tearDown()
+      window.close()
+    }
+
+    await until("the first canvas page request") { source.requested == [1] }
+    try source.answer(
+      1,
+      with: CanvasPage(
+        revision: 1, kind: .html, title: "Loaded",
+        html: #"<p id="first">Aster</p><p id="second">Aster</p>"#,
+        policy: CanvasPolicy(
+          loadSchemes: ["muster-canvas", "data", "blob", "about"], scriptsEnabled: false,
+          externalLinkSchemes: ["http", "https", "mailto"])))
+    await until("the canvas page to load") { canvas.title == "Loaded" }
+    let webView = try #require(browser.focusTarget as? WKWebView)
+    func selectedParagraph() async -> String? {
+      try? await webView.callAsyncJavaScript(
+        "return getSelection().anchorNode?.parentElement?.id;",
+        arguments: [:], in: nil, contentWorld: .defaultClient) as? String
+    }
+
+    bar.toggle(over: chrome)
+    try #require(bar.isShown)
+    bar.typed("aster")
+    try await eventually("the first match") { await selectedParagraph() == "first" }
+    bar.step(forward: true)
+    try await eventually("the next match") { await selectedParagraph() == "second" }
+    bar.step(forward: false)
+    try await eventually("the previous match") { await selectedParagraph() == "first" }
+    bar.typed("orchid")
+    await until("the no-match message") { bar.state.counter == "No matches" }
+    bar.typed("aster")
+    try await eventually("a selected match before closing") { await selectedParagraph() != nil }
+    bar.close()
+    try await eventually("the find selection to clear") { await selectedParagraph() == nil }
+  }
+
   @Test("a hidden canvas keeps its view and loads revisions without starting a terminal")
   func paneLifetime() async throws {
     let source = TestCanvasSource()
