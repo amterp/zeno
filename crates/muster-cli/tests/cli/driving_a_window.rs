@@ -417,8 +417,8 @@ fn a_pane_can_drive_the_window_it_is_drawn_in() {
     only_making_a_pane_prints_a_pane(&made_pane, &tab, &inside(&first));
     a_tab_nobody_holds_is_refused_by_name(&inside(&first));
     a_mistyped_flag_is_refused_and_says_what_was_meant(&inside(&first));
-    a_pane_is_hidden_quiet_and_brought_back(daemon.root(), &tab, &inside(&first));
     an_agent_makes_helpers_that_are_listed_as_its_own(&first, &inside(&first));
+    a_pane_is_hidden_quiet_and_brought_back(daemon.root(), &tab, &inside(&first));
     with_no_window_to_ask_nothing_is_guessed(daemon.root());
 }
 
