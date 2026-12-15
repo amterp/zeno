@@ -24,7 +24,7 @@ use muster_daemon_proto as proto;
 use proto::answer::Detail;
 
 use crate::session::Reply;
-use crate::writer::Input;
+use crate::writer::{Input, RestartWrite};
 
 /// How long a program asked to end has before it is killed. Claude Code ends about a second after
 /// SIGTERM, and took up to ten when several sessions ended together on slow cores
@@ -38,7 +38,7 @@ const GRACE_SAID: &str = "MUSTER_DAEMON_RESTART_GRACE_MS";
 const KILLED_WITHIN: Duration = Duration::from_secs(2);
 
 /// How long the shell has, once the program is gone, to take the terminal back and draw its
-/// prompt. Past it the resume is typed anyway, and the shell reads it once it is ready.
+/// prompt. At the deadline, the shell can take the resume if it has held the terminal for [`QUIET`].
 const PROMPT_WITHIN: Duration = Duration::from_secs(5);
 
 /// How long a shell that says nothing of its prompt has to be quiet for to be taken as at it.
@@ -216,8 +216,8 @@ pub(crate) trait Target {
     /// prompt.
     fn directories_said(&self) -> u64;
     fn drawn_at(&self) -> Option<Instant>;
-    /// Queues `line` and a Return past the refusal. False when it could not be queued.
-    fn type_line(&self, line: &str) -> bool;
+    /// Types `line` and a Return past the refusal.
+    fn type_line(&self, line: &str) -> Result<(), Failed>;
 }
 
 /// Why a pane's agent is not restarted, with nothing done to it.
@@ -341,31 +341,33 @@ impl Target for Live {
         self.io.machine_drawn_at()
     }
 
-    fn type_line(&self, line: &str) -> bool {
+    fn type_line(&self, line: &str) -> Result<(), Failed> {
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
         if !self
             .io
             .queue_restart_line(Input::RestartLine { text: line.to_string(), written: Some(tx) })
         {
-            return false;
+            return Err(Failed::NotTyped("the pane's input queue is full or gone".to_string()));
         }
         // Wait for the pane's writer thread to flush the resume line to the PTY master fd so a
         // handoff proceeding right after this restart finishes never drops it in the queue.
-        if rx.recv_timeout(LINE_WRITTEN_WITHIN).is_err() {
-            log::warn(
-                "daemon.pane.restart_unwritten",
-                fields! {
-                    "pane" => self.pane,
-                    "waited_at_most_ms" => LINE_WRITTEN_WITHIN.as_millis(),
-                    "impact" => "the resume was typed and the pane's terminal has not said it took \
-                                 it. Unless it does, the pane stays at its shell, and so it does \
-                                 if another daemon takes it over first",
-                    "check" => "whether the agent came back; if not, what the pane is showing, \
-                                since its shell is not reading",
-                },
-            );
+        match rx.recv_timeout(LINE_WRITTEN_WITHIN) {
+            Ok(RestartWrite::Written) => return Ok(()),
+            Ok(RestartWrite::ShellAway) => return Err(Failed::ShellAway),
+            Err(_) => {}
         }
-        true
+        log::warn(
+            "daemon.pane.restart_unwritten",
+            fields! {
+                "pane" => self.pane,
+                "waited_at_most_ms" => LINE_WRITTEN_WITHIN.as_millis(),
+                "impact" => "the pane's writer has not said whether it typed the resume. It may \
+                             still type the line if the shell holds the terminal",
+                "check" => "whether the agent came back; if not, what the pane is showing, \
+                            since its shell is not reading",
+            },
+        );
+        Ok(())
     }
 }
 
@@ -383,7 +385,7 @@ pub(crate) enum Failed {
     NotFlushed(String),
     /// The program is still running after SIGKILL.
     StillRunning,
-    /// The program ended and the shell never took its terminal back.
+    /// The program ended and the shell did not hold the terminal for the resume.
     ShellAway,
     /// The program ended and the resume could not be typed.
     NotTyped(String),
@@ -469,24 +471,29 @@ fn restart_refusing(target: &impl Target, line: &str, timing: Timing) -> Result<
         }
         Ended::Killed
     };
-    let gone = clock::machine_now();
-    let deadline = gone + timing.prompt_within;
-    if !until(timing.prompt_within, timing.look_every, || target.shell_holds()) {
-        return Err(Failed::ShellAway);
-    }
     // Detection seeing the agent go is waited for too, so that once this answers, the pane's
     // record names no agent until the resumed one starts, and a wait for it to be idle is not
     // met by the one that was ended.
-    let at_prompt = || {
-        target.agent_left()
-            && (target.directories_said() > prompts
-                || target.drawn_at().is_none_or(|drawn| drawn.elapsed() >= timing.quiet))
+    let mut shell_since = None;
+    let mut ready = |at_deadline| {
+        if !target.shell_holds() {
+            shell_since = None;
+            return false;
+        }
+        let since = shell_since.get_or_insert_with(clock::machine_now);
+        let agent_left = at_deadline || target.agent_left();
+        let prompt_drawn = target.directories_said() > prompts;
+        // Silence from the old agent says nothing about a shell that just took the terminal.
+        let shell_quiet = since.elapsed() >= timing.quiet
+            && (at_deadline
+                || target.drawn_at().is_none_or(|drawn| drawn.elapsed() >= timing.quiet));
+        agent_left && (prompt_drawn || shell_quiet)
     };
-    until(deadline.saturating_duration_since(clock::machine_now()), timing.look_every, at_prompt);
-    target.flush_input().map_err(|error| Failed::NotTyped(error.to_string()))?;
-    if !target.type_line(line) {
-        return Err(Failed::NotTyped("the pane's input queue is full or gone".to_string()));
+    if !until(timing.prompt_within, timing.look_every, || ready(false)) && !ready(true) {
+        return Err(Failed::ShellAway);
     }
+    target.flush_input().map_err(|error| Failed::NotTyped(error.to_string()))?;
+    target.type_line(line)?;
     Ok(ended)
 }
 
@@ -547,7 +554,9 @@ fn said(
                      on its own once that answers",
                 ),
                 Failed::ShellAway => (
-                    format!("{program} ended, and the pane's shell did not take its terminal back"),
+                    format!(
+                        "{program} ended, and the pane's shell did not hold the terminal for the resume"
+                    ),
                     "the pane is left with whatever holds its terminal, and the session was not \
                      resumed",
                     "what is running in the pane; the session can be resumed by hand",
@@ -642,6 +651,15 @@ mod tests {
         look_every: Duration::from_millis(5),
     };
 
+    #[derive(Default, PartialEq, Eq)]
+    enum Shell {
+        #[default]
+        AtPrompt,
+        Away,
+        StartsNextJob,
+        Quiet,
+    }
+
     /// A pane whose program ends after the signals it ignores, and whose shell draws a prompt
     /// once it has the terminal back. Every step is written down in order.
     #[derive(Default)]
@@ -653,10 +671,9 @@ mod tests {
         unkillable: bool,
         kill_takes: Duration,
         looks_since_kill: Cell<usize>,
-        shell_never: bool,
+        shell: Shell,
         shell_checks_before_foreground: usize,
         shell_checks: Cell<usize>,
-        start_job_during_detection: bool,
         job_holds_terminal: Cell<bool>,
         refused: Cell<bool>,
     }
@@ -703,30 +720,30 @@ mod tests {
             let checks = self.shell_checks.get();
             self.shell_checks.set(checks + 1);
             checks >= self.shell_checks_before_foreground
-                && !self.shell_never
+                && self.shell != Shell::Away
                 && !self.job_holds_terminal.get()
                 && !self.running()
         }
 
         fn agent_left(&self) -> bool {
-            if self.start_job_during_detection {
+            if self.shell == Shell::StartsNextJob {
                 self.job_holds_terminal.set(true);
             }
             !self.running()
         }
 
         fn directories_said(&self) -> u64 {
-            u64::from(!self.running() && !self.job_holds_terminal.get())
+            u64::from(!self.running() && self.shell == Shell::AtPrompt)
         }
 
         fn drawn_at(&self) -> Option<Instant> {
-            Some(Instant::now())
+            (self.shell != Shell::Quiet).then(Instant::now)
         }
 
-        fn type_line(&self, line: &str) -> bool {
+        fn type_line(&self, line: &str) -> Result<(), Failed> {
             assert!(self.refused.get(), "the line is typed while everybody else's is refused");
             self.step(&format!("type {line}"));
-            true
+            Ok(())
         }
     }
 
@@ -767,7 +784,7 @@ mod tests {
 
     #[test]
     fn nothing_is_typed_into_whatever_holds_the_terminal_instead_of_the_shell() {
-        let fake = Fake { ends_after: 1, shell_never: true, ..Fake::default() };
+        let fake = Fake { ends_after: 1, shell: Shell::Away, ..Fake::default() };
         assert_eq!(restart(&fake, "claude --resume s-4", FAST), Err(Failed::ShellAway));
         assert_eq!(fake.steps(), ["refuse", "flush", "term", "accept"]);
     }
@@ -782,8 +799,16 @@ mod tests {
 
     #[test]
     fn nothing_is_typed_when_the_shell_gives_the_terminal_to_its_next_job() {
-        let fake = Fake { ends_after: 1, start_job_during_detection: true, ..Fake::default() };
+        let fake = Fake { ends_after: 1, shell: Shell::StartsNextJob, ..Fake::default() };
         let timing = Timing { prompt_within: Duration::ZERO, ..FAST };
+        assert_eq!(restart(&fake, "claude --resume s-4", timing), Err(Failed::ShellAway));
+        assert_eq!(fake.steps(), ["refuse", "flush", "term", "accept"]);
+    }
+
+    #[test]
+    fn quiet_from_before_the_shell_took_the_terminal_does_not_count_as_a_prompt() {
+        let fake = Fake { ends_after: 1, shell: Shell::Quiet, ..Fake::default() };
+        let timing = Timing { prompt_within: Duration::ZERO, quiet: Duration::MAX, ..FAST };
         assert_eq!(restart(&fake, "claude --resume s-4", timing), Err(Failed::ShellAway));
         assert_eq!(fake.steps(), ["refuse", "flush", "term", "accept"]);
     }
@@ -821,7 +846,7 @@ mod tests {
             fn drawn_at(&self) -> Option<Instant> {
                 Some(Instant::now())
             }
-            fn type_line(&self, line: &str) -> bool {
+            fn type_line(&self, line: &str) -> Result<(), Failed> {
                 self.0.type_line(line)
             }
         }

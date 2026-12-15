@@ -949,11 +949,11 @@ impl PaneIo {
 
     /// Queues the line a restart types, while the pane refuses everybody else's.
     pub(crate) fn queue_restart_line(&self, input: Input) -> bool {
-        let queued = self.send(Stamped::new(self.discards.stamp(), input));
-        if queued {
-            self.begun.typed_resume(clock::now());
-        }
-        queued
+        self.send(Stamped::new(self.discards.stamp(), input))
+    }
+
+    pub(crate) fn resume_typed(&self) {
+        self.begun.typed_resume(clock::now());
     }
 
     fn send(&self, stamped: Stamped) -> bool {

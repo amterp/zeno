@@ -11,6 +11,7 @@
 //! daemon-sole-pty-writer). The mouse and
 //! wheel decisions are Ghostty's, from `Surface.zig`, made once by the side that writes.
 
+use std::cell::Cell;
 use std::collections::VecDeque;
 use std::io;
 use std::os::fd::{AsRawFd, OwnedFd};
@@ -89,7 +90,7 @@ pub(crate) enum Input {
     },
     RestartLine {
         text: String,
-        written: Option<SyncSender<()>>,
+        written: Option<SyncSender<RestartWrite>>,
     },
     Focus(bool),
     /// A full reset of the terminal, as Ghostty's `reset` does: the surface and the daemon's
@@ -102,6 +103,12 @@ pub(crate) enum Input {
     ClearScreen {
         key: Option<OwnedKey>,
     },
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum RestartWrite {
+    Written,
+    ShellAway,
 }
 
 impl Input {
@@ -680,17 +687,25 @@ impl Writer {
         if may_answer && let Some(io) = self.io.upgrade() {
             io.answering();
         }
-        wrote_input();
-        // Only a restart's flush abandons a write part way: it empties the terminal's input as
-        // well, so no half of an escape sequence is left for whatever reads next.
-        let flushed = || self.discards.is_flushed(seq);
+        if notify_written.is_none() {
+            wrote_input();
+        }
+        let shell_away = Cell::new(false);
+        let abandoned = || self.discards.is_flushed(seq) || shell_away.get();
         let write = |bytes: &[u8]| {
             let io = self.io.upgrade().ok_or(io::ErrorKind::BrokenPipe)?;
             let mut written = io.written_input();
             if io.is_closed() {
                 return Err(io::ErrorKind::BrokenPipe.into());
             }
-            if flushed() {
+            if abandoned() {
+                return Ok(0);
+            }
+            // The shell can start another foreground job while the resume waits in the queue.
+            if notify_written.is_some()
+                && io.shell().is_none_or(|shell| io.foreground_group() != Some(shell))
+            {
+                shell_away.set(true);
                 return Ok(0);
             }
             // SAFETY: the slice is valid for reads of its length. The master is nonblocking
@@ -707,7 +722,7 @@ impl Writer {
             }
             Ok(took)
         };
-        if let Err(error) = write_all(master, wake, &bytes, write, wrote_input, flushed) {
+        if let Err(error) = write_all(master, wake, &bytes, write, wrote_input, abandoned) {
             if error.kind() != io::ErrorKind::BrokenPipe {
                 log::warn(
                     "daemon.pane.write_failed",
@@ -722,10 +737,35 @@ impl Writer {
             return false;
         }
         if let Some(written) = notify_written {
-            let _ = written.try_send(());
+            self.report_restart_write(seq, &written, shell_away.get());
         }
-        self.last_write = Some(clock::machine_now());
+        if !shell_away.get() {
+            self.last_write = Some(clock::machine_now());
+        }
         true
+    }
+
+    fn report_restart_write(&self, seq: u64, written: &SyncSender<RestartWrite>, shell_away: bool) {
+        if shell_away {
+            if written.try_send(RestartWrite::ShellAway).is_err() {
+                log::warn(
+                    "daemon.pane.restart_unwritten",
+                    fields! {
+                        "pane" => self.pane,
+                        "impact" => "the shell gave the terminal to another job before the writer \
+                                     could type the resume",
+                        "check" => "resume the session by hand once the shell is ready",
+                    },
+                );
+            }
+            return;
+        }
+        if !self.discards.is_flushed(seq)
+            && let Some(io) = self.io.upgrade()
+        {
+            io.resume_typed();
+        }
+        let _ = written.try_send(RestartWrite::Written);
     }
 
     /// Whether the pane's shell is the foreground process group, with nothing running over it.
@@ -1045,7 +1085,9 @@ fn write_all(
         match write(bytes) {
             Ok(written) => {
                 bytes = &bytes[written..];
-                took();
+                if written != 0 {
+                    took();
+                }
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
@@ -1202,6 +1244,20 @@ mod tests {
             action: Some(input_event::perform::Action::Raw(bytes.to_vec())),
             key: None,
         })
+    }
+
+    #[test]
+    fn a_restart_line_is_refused_when_the_shell_does_not_hold_the_terminal() {
+        let mut writing = Writing::new();
+        let (written, result) = mpsc::sync_channel(1);
+        writing.send(Input::RestartLine {
+            text: "claude --resume s-1".to_string(),
+            written: Some(written),
+        });
+
+        assert_eq!(result.recv_timeout(Duration::from_secs(2)), Ok(RestartWrite::ShellAway));
+        assert_eq!(writing.io.input_at(), None);
+        assert_eq!(writing.written(key("x")), b"x");
     }
 
     /// Input someone typed is what a program echoes, and detection takes the echo for it rather
