@@ -15,6 +15,11 @@ When a turn that started a background agent ends, Claude Code draws `✻ Waiting
 finish` above the prompt and keeps its progress at `4;3` until the agent is done. For a workflow the
 line reads `✻ Waiting for 1 dynamic workflow to finish`.
 
+At 34 columns, Claude Code wrapped `to finish` onto an indented row. When `ctrl+y to paste deleted
+text` appeared, Claude Code drew the hint on its own row between the waiting line and the composer.
+The three screens are in `corpus/claude-code-2.1.347/waiting-workflow.txt`, `waiting-wrapped.txt`,
+and `waiting-with-hint.txt`.
+
 The line can be missing. A background shell ended while an agent was still at work, which started a
 short turn of its own. After that turn, no `Waiting for` line was drawn for the 37 seconds until the
 agent finished, with `4;3` up and the prompt taking input. The same happened with a workflow, for 7

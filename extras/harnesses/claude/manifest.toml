@@ -1,5 +1,5 @@
 id = "claude"
-version = "2026.12.14.4"
+version = "2026.12.14.5"
 min_engine_version = 21
 updated_at = "2026-12-14T00:00:00Z"
 aliases = ["claude-code"]
@@ -40,8 +40,10 @@ end = { row = "box_bottom" }
 end = { row = "box_top" }
 otherwise = "whole_recent"
 
-[regions.last_line_above_composer]
-line = "above_box"
+# A status can span two rows and have a paste hint below it.
+[regions.background_wait]
+start = { row = "above_box", offset = -2 }
+end = { row = "above_box", offset = 1 }
 
 [regions.after_composer_border]
 start = { row = "last_rule", offset = 1 }
@@ -128,20 +130,20 @@ prompt_placeholder = '^Press up to edit queued messages$'
 [[rules]]
 id = "background_agents_idle"
 state = "idle"
-region = "last_line_above_composer"
+region = "background_wait"
 priority = 1110
 visible_idle = true
 prompt = '^❯\s?'
 prompt_region = "composer"
 prompt_placeholder = '^Press up to edit queued messages$'
-line_regex = ['^\s*[\x{002A}\x{00B7}\x{2722}\x{2736}\x{273B}\x{273D}]\s+Waiting for [1-9]\d* background agents? to finish\s*$']
+regex = ['(?m)^[ \t]*[\x{002A}\x{00B7}\x{2722}\x{2736}\x{273B}\x{273D}][ \t]+Waiting\s+for\s+[1-9]\d*\s+(?:background\s+agents?|dynamic\s+workflows?)\s+to\s+finish[ \t]*(?:\n[ \t]+ctrl\+y to paste deleted text[ \t]*)?\n?\z']
 
 [[rules]]
 id = "background_agents_waiting"
 state = "idle"
-region = "last_line_above_composer"
+region = "background_wait"
 waiting = "its background agents"
-line_regex = ['^\s*[\x{002A}\x{00B7}\x{2722}\x{2736}\x{273B}\x{273D}]\s+Waiting for [1-9]\d* background agents? to finish\s*$']
+regex = ['(?m)^[ \t]*[\x{002A}\x{00B7}\x{2722}\x{2736}\x{273B}\x{273D}][ \t]+Waiting\s+for\s+[1-9]\d*\s+(?:background\s+agents?|dynamic\s+workflows?)\s+to\s+finish[ \t]*(?:\n[ \t]+ctrl\+y to paste deleted text[ \t]*)?\n?\z']
 
 [[rules]]
 id = "background_mcp_task_working"
