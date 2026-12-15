@@ -3,7 +3,8 @@
   "alias": "ci-s-linux-shards",
   "alias_explicit": false,
   "blocked_by": [
-    "a_3I1C0YxHf"
+    "a_3I1C0YxHf",
+    "a_3I2wpN80q"
   ],
   "column": "backlog-lo",
   "comments": [
@@ -28,7 +29,7 @@
   "provenance": "agent-approved",
   "title": "CI's Linux shards could run more tests at once",
   "type": "enhancement",
-  "updated_at_millis": 1797372171312,
+  "updated_at_millis": 1797376353917,
   "history": [
     {"field":"column","value":"backlog-lo","at":1796748076394},
     {"field":"column","value":"in-progress","at":1797290967095},
