@@ -367,11 +367,12 @@ command with OSC 133 D and its status. When detection sees the agent gone and a 
 nonzero and not 130, and Muster's own restart did not end the agent, the daemon puts `crash` on the pane's record:
 the status, the signal's name when it is 128 plus a signal, and the harness. An agent typed at a shell without the
 integration has nobody reporting its status and reads `unknown`, since guessing a crash from a screen would call
-every quit one. On macOS the daemon looks in `~/Library/Logs/DiagnosticReports` for a crash report
-whose PID matches the agent's. The report of the crash that prompted this arrived 19 seconds after
-it, so the daemon looks for up to 60 seconds. On Linux, when the kernel pipes dumps to systemd-coredump, the daemon
-looks in `/var/lib/systemd/coredump` for a readable core dump matching the agent's PID, user and crash
-time. The crash clears when an agent starts in the pane or somebody types into it. Nothing restarts
+every quit one. Only for a signal that leaves a crash report or a core dump, such as SIGSEGV or
+SIGABRT, does the daemon look for one. On macOS it looks in `~/Library/Logs/DiagnosticReports` for
+a crash report whose PID matches the agent's. The report of the crash that prompted this arrived 19
+seconds after it, so the daemon looks for up to 60 seconds. On Linux, when the kernel pipes dumps to
+systemd-coredump, the daemon looks in `/var/lib/systemd/coredump` for a readable core dump matching
+the agent's PID, user and crash time. The crash clears when an agent starts in the pane or somebody types into it. Nothing restarts
 the agent unasked: the daemon keeps the resume the agent left, saves it with the pane, never runs it when it
 restarts, and types it when Restart Agent is asked for. Who is told is the built-in plugins' to decide.
 
