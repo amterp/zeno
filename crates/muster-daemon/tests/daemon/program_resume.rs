@@ -26,13 +26,19 @@ impl Reporter {
     fn start(daemon: &Daemon, control: &mut Control, pane: &str, tab: &str) -> Self {
         let directory = daemon.root().join(format!("{pane}-work"));
         fs::create_dir_all(&directory).unwrap();
-        let command = "stty -echo; printf '%s\\n' \"$$\" \"$OSC7577_TOKEN\" > identity; \
-            echo ready; while read -r next; do cat report; echo emitted >> emitted; done";
+        let script = directory.join("reporter");
+        muster_harness::write_script(
+            &script,
+            "stty -echo || exit 1\n\
+             printf '%s\\n' \"$$\" \"$OSC7577_TOKEN\" > identity\n\
+             echo ready\n\
+             while read -r next; do cat report; echo emitted >> emitted; done\n",
+        );
         make(
             control,
             proto::pane_request::Create {
                 directory: Some(directory.to_string_lossy().into_owned()),
-                command: Some(command.to_string()),
+                command: Some(format!("exec '{}'", script.display())),
                 ..create(pane, in_new_tab(tab))
             },
         );
