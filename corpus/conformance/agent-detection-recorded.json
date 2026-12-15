@@ -1562,6 +1562,36 @@
       }
     },
     {
+      "name": "codex 0.177.4: empty composer above an MCP status line with a warning",
+      "why": "Codex adds a startup warning alongside its shortcut hint below the context meter.",
+      "given": {
+        "agent": "codex",
+        "progress": "",
+        "screen": "\n  >_ OpenAI Codex (v0.177.4)\n     /tmp/capture\n\n\n› Reply with the single word Ready.\n\n\n• Ready.\n\n  Worked for <1s • 17:29\n\n\n\n\n\n\n\n\n\n\n\n\n\n› Ask Codex to do anything\n\n  [12:34:56] /tmp/capture on example\n\n   | GPT-6.1 Terra low | ░░░░░░░░░░ 0% (435)\n  ← for agents · ? for shortcuts                                           ⚠ 1 warning · f2 to view\n",
+        "title": "project",
+        "typed": "\n  >_ OpenAI Codex\n\n\n\n  Reply with the single word Ready.\n\n\n  Ready.\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n›\n\n  [12:34:56] /tmp/capture on example\n\n   | GPT-6.1 Terra low | ░░░░░░░░░░ 0% (435)\n  ← for agents · ? for shortcuts                                           ⚠ 1 warning · f2 to view"
+      },
+      "expect": {
+        "state": "idle",
+        "prompt": ""
+      }
+    },
+    {
+      "name": "codex 0.177.4: empty composer above an MCP status line after Escape",
+      "why": "Escape replaces the shortcuts hint with a hint about editing the previous message.",
+      "given": {
+        "agent": "codex",
+        "progress": "",
+        "screen": "\n  >_ OpenAI Codex (v0.177.4)\n     /tmp/capture\n\n\n› Reply with the single word Ready.\n\n\n• Ready.\n\n  Worked for <1s • 17:29\n\n\n\n\n\n\n\n\n\n\n\n\n\n› Ask Codex to do anything\n\n  [12:34:56] /tmp/capture on example\n\n   | GPT-6.1 Terra low | ░░░░░░░░░░ 0% (435)\n  esc again to edit previous message\n",
+        "title": "project",
+        "typed": "\n  >_ OpenAI Codex\n\n\n\n  Reply with the single word Ready.\n\n\n  Ready.\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n\n›\n\n  [12:34:56] /tmp/capture on example\n\n   | GPT-6.1 Terra low | ░░░░░░░░░░ 0% (435)\n  esc again to edit previous message"
+      },
+      "expect": {
+        "state": "idle",
+        "prompt": ""
+      }
+    },
+    {
       "name": "codex 0.177.4: idle above a wrapped status line in a 40-column pane",
       "why": "The status line wraps in a narrow pane. The empty composer is above it.",
       "given": {
