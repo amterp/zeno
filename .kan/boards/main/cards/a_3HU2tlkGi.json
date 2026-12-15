@@ -1,0 +1,28 @@
+{
+  "_v": 4,
+  "alias": "a-held-wake-is-typed",
+  "alias_explicit": false,
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3HULcz7Ai",
+      "body": "Landed 77dc521fd: a regression test on the current tip shows held urgent wakes are dropped for the groups a tool-hook read acknowledges and rung only for the rest. It passes without a production change, so the two late wakes seen today came from the installed 0.33.1-dev build (Dec 13), which predates df34d4b79.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797293891897
+    }
+  ],
+  "created_at_millis": 1797293172052,
+  "creator": "Alexander Terp",
+  "description": "Seen 2026-12-14 on an installed 0.33.1-dev, in a Claude Code pane with Muster's hooks (pepper), off screen in a hidden tab.\n\n- 17:57 moth posted #4 to moth+pepper and zebra posted #15 to pepper+zebra. Each wake was held because the pane's prompt was not on screen, and @muster said so to each sender two minutes later.\n- About 17:59 the PostToolUse hook handed both messages to the agent mid-turn, and the agent acted on both.\n- About 18:08 the doorbell typed one wake line naming both groups, \"Read it now, before you go on\". `muster msg read` on each group then said nothing unread.\n\nReading a message through the hook did not cancel the wake held for it, so the agent was woken for messages it had already read and spent a turn on it. Expected: a held wake drops a group once nothing in it is unread for that reader, and goes away entirely once no group remains. Look at where the doorbell decides to ring against the read marks of message-delivery-marks.\n\nFrom the integrator pane; not reproduced on purpose. First test: it fixes a defect.",
+  "id": "a_3HU2tlkGi",
+  "position": "YyU",
+  "provenance": "agent-approved",
+  "title": "A held wake is typed after its messages were read through the hook",
+  "type": "bug",
+  "updated_at_millis": 1797293892166,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797293172052},
+    {"field":"column","value":"in-progress","at":1797293246246},
+    {"field":"column","value":"review","at":1797293892166}
+  ]
+}

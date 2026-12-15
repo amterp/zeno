@@ -2,13 +2,19 @@
   "_v": 4,
   "alias": "migrate-mip-4-agent",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_2zxbHxQMH",
       "body": "agent-approved, test (a): follows from the owner's ask on the parent a_2xhSx0Jzq (2026-11-10: \"we need to completely adopt and migrate to fencil\"), and is docs upkeep no user sees. It records the MIP's answers as they stood, revising rather than duplicating existing decisions and taking the lower level when unsure, so it overturns no owner-level decision; it writes only Fencil records and a MIP History line, adding no Muster interface, persisted format or dependency, and changes nothing outside the repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1794703868537
+    },
+    {
+      "id": "c_3HVAbKMMa",
+      "body": "Landed 2624ce173: 11 decisions from MIP-4, one at owner-decided (muster msg \u003cverb\u003e, his '1 command names are fine' of 2026-09-28), ten at none. Reviewed by Codex sol high in two passes.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797295851304
     }
   ],
   "created_at_millis": 1794369990805,
@@ -19,12 +25,14 @@
     "ai-lo"
   ],
   "parent": "a_2xhSx0Jzq",
-  "position": "b1p",
+  "position": "YyR",
   "provenance": "agent-approved",
   "title": "Migrate MIP-4 (agent messaging and groups) into Fencil",
   "type": "docs",
-  "updated_at_millis": 1794703868601,
+  "updated_at_millis": 1797295851411,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1794369990805}
+    {"field":"column","value":"backlog-hi","at":1794369990805},
+    {"field":"column","value":"in-progress","at":1797293135101},
+    {"field":"column","value":"review","at":1797295850909}
   ]
 }

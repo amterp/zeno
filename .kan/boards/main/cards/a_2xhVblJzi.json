@@ -2,13 +2,19 @@
   "_v": 4,
   "alias": "migrate-mip-5",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_2zxbITrlT",
       "body": "agent-approved, test (a): follows from the owner's ask on the parent a_2xhSx0Jzq (2026-11-10: \"we need to completely adopt and migrate to fencil\"), and is docs upkeep no user sees. It records the MIP's answers as they stood, revising rather than duplicating existing decisions and taking the lower level when unsure, so it overturns no owner-level decision; it writes only Fencil records and a MIP History line, adding no Muster interface, persisted format or dependency, and changes nothing outside the repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1794703868853
+    },
+    {
+      "id": "c_3HVAbjDh3",
+      "body": "Landed cf209f815: 6 new decisions from MIP-5 and a revision to adapter-reports-capability. Three at owner-decided, each on his own words: harnesses stay open with per-capability features, pane and session names sync both ways, Codex wakes are typed rather than queued. Reviewed by Codex sol high in two passes.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797295851559
     }
   ],
   "created_at_millis": 1794369991037,
@@ -19,12 +25,13 @@
     "ai-lo"
   ],
   "parent": "a_2xhSx0Jzq",
-  "position": "b1q",
+  "position": "YyQ",
   "provenance": "agent-approved",
   "title": "Migrate MIP-5 (harnesses and adapters) into Fencil",
   "type": "docs",
-  "updated_at_millis": 1794703868917,
+  "updated_at_millis": 1797295851665,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1794369991037}
+    {"field":"column","value":"backlog-hi","at":1794369991037},
+    {"field":"column","value":"review","at":1797295851155}
   ]
 }

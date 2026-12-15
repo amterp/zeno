@@ -2,17 +2,27 @@
   "_v": 4,
   "alias": "claude-code",
   "alias_explicit": false,
-  "column": "backlog-lo",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3HTafCht9",
+      "body": "2026-12-14: partly fixed (a8e57b0bf: two more spinner rows read as working). What is left cannot be closed from the screen: Claude Code 2.1.347 streaming text with a draft typed looks the same as an idle prompt whose background agent is still running, progress 4;3 included. It shows only in a pane without Muster's hooks. Evidence: docs/observations/claude-code-2.1.347.md.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797292086584
+    }
+  ],
   "created_at_millis": 1797261915008,
   "creator": "Alexander Terp",
   "description": "Minor where Claude Code's hooks are installed, since they report the state. With a draft in the prompt, the footer drops 'esc to interrupt', and the title recorded had no spinner, so no screen rule reads the agent as working while it streams text with no spinner row showing. The terminal's progress report said 4;3 throughout, which no rule uses. Recorded in docs/observations/claude-code-2.1.346.md.",
   "id": "a_3HGvlAoqW",
-  "position": "b6b",
+  "position": "YyY",
   "provenance": "agent-approved",
   "title": "Claude Code streaming text reads as idle from its screen while a draft is in the prompt",
   "type": "bug",
-  "updated_at_millis": 1797261915008,
+  "updated_at_millis": 1797292086584,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1797261915008}
+    {"field":"column","value":"backlog-lo","at":1797261915008},
+    {"field":"column","value":"in-progress","at":1797288385203},
+    {"field":"column","value":"review","at":1797292086316}
   ]
 }

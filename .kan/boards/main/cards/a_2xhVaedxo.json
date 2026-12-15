@@ -2,13 +2,19 @@
   "_v": 4,
   "alias": "migrate-mip-2-the",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_2zxbGuZys",
       "body": "agent-approved, test (a): follows from the owner's ask on the parent a_2xhSx0Jzq (2026-11-10: \"we need to completely adopt and migrate to fencil\"), and is docs upkeep no user sees. It records the MIP's answers as they stood, revising rather than duplicating existing decisions and taking the lower level when unsure, so it overturns no owner-level decision; it writes only Fencil records and a MIP History line, adding no Muster interface, persisted format or dependency, and changes nothing outside the repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1794703867888
+    },
+    {
+      "id": "c_3HTOoS14c",
+      "body": "Recorded as muster-units-window-tab-pane, tab-belongs-to-one-window, close-off-screen-tabs-and-panes and sidebar-machine-footer, commit 92d8bd865. One record is owner-decided from a question-dialog answer of 2026-09-25 that session search does not find.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797291631042
     }
   ],
   "created_at_millis": 1794369990347,
@@ -19,12 +25,14 @@
     "ai-lo"
   ],
   "parent": "a_2xhSx0Jzq",
-  "position": "b1n",
+  "position": "Yyf",
   "provenance": "agent-approved",
   "title": "Migrate MIP-2 (the window, the tab and the pane) into Fencil",
   "type": "docs",
-  "updated_at_millis": 1794703867952,
+  "updated_at_millis": 1797291631204,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1794369990347}
+    {"field":"column","value":"backlog-hi","at":1794369990347},
+    {"field":"column","value":"in-progress","at":1797290417723},
+    {"field":"column","value":"review","at":1797291630518}
   ]
 }

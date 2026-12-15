@@ -3,6 +3,14 @@
   "alias": "migrate-every-mip-s",
   "alias_explicit": false,
   "column": "backlog-hi",
+  "comments": [
+    {
+      "id": "c_3HSt8Gljq",
+      "body": "2026-12-14: MIP-1 is recorded, as five decisions. What it taught, for the other MIPs:\n\n- Answers of 2 to 5 sentences and whys of 3 to 6, with one clause for each rejected alternative. No type names, file paths, timings or commit hashes in an answer, except where a name is itself the contract. Nothing about what is still to be done: that goes stale.\n- A comment on a kan card carries the owner's name even when an agent wrote it, so it is not his words by itself.\n- A later MIP may have overruled an earlier one. Record each MIP's question once, under the MIP that settles it, and name the other decision.\n- Read both sides of a boundary in the code before saying what is true today.\n- Compare `fencil ask` and `fencil review` before and after: 103 records already wait for the owner.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797290413245
+    }
+  ],
   "created_at_millis": 1794369888887,
   "creator": "Alexander Terp",
   "description": "Fencil is where Muster's decisions live, and the MIPs stay as history. The owner, 2026-11-10: \"We dont need to delete the MIP but we need to completely adopt and migrate to fencil\".\n\nSince 2026-11-08 new decisions go to Fencil and no new MIPs are written, but MIP-1 to MIP-10 still hold most of the project's large decisions. An agent that runs `fencil search` before a change misses all of them. For example, MIP-8's questions A to C are in Fencil and its question D, that `muster window --json` dropped `regions[]`, is not.\n\nOne child card per MIP does the recording; each carries the shared method. This card is the wrap-up once they are done:\n\n- docs/mip/README.md says the MIPs are a closed historical record and that decisions are read and recorded with Fencil. template.md goes, since nothing new uses it.\n- CLAUDE.md's Repo conventions and docs/architecture.md point at Fencil for decisions, and at a MIP only for its history and full rationale.\n- `rg 'MIP-[0-9]+'` across docs/, crates/ and Sources/: a reference that tells a reader where a rule is decided names the Fencil decision instead, or beside it.\n- `fencil check` passes, and `fencil ask` lists every MIP question still open.",
@@ -13,7 +21,7 @@
   "position": "b1l",
   "title": "Migrate every MIP's decisions into Fencil, and make Fencil the only place decisions are read",
   "type": "docs",
-  "updated_at_millis": 1794370000925,
+  "updated_at_millis": 1797290413245,
   "history": [
     {"field":"column","value":"backlog-hi","at":1794369888887}
   ]

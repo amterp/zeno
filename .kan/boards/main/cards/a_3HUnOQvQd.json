@@ -1,0 +1,29 @@
+{
+  "_v": 4,
+  "alias": "a-restart-can-wait",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "comments": [
+    {
+      "id": "c_3HUnVRtWN",
+      "body": "agent-approved, test 1: it fixes a defect (a false refusal and a 10 s stall). It overturns no recorded decision, adds no interface, format or dependency, and changes nothing outside the repo.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797294963533
+    }
+  ],
+  "created_at_millis": 1797294959297,
+  "creator": "Alexander Terp",
+  "description": "**Found by:** the checkpoint 3 cross-feature review, at 1a3899a49 (P3).\n**What happens:** `Live::running` in `crates/muster-daemon/src/restart.rs` (about line 321) asks only `pty::group_exists(group)`. If the agent's group exits and the shell reaps it before `restart_refusing` looks, and another process in another session takes that group number, the restart waits out its grace and kill window (about 10 s) and refuses with \"still running\" although the agent left. Nothing unrelated is signaled: `terminate` and `kill` already check `group_in_session(group, self.shell)`.\n**Fix:** check `group_in_session(group, self.shell)` in `Live::running` too, and confirm the `shell_holds()` wait still covers a leader that is briefly a zombie on Linux. A unit test that fakes a group in another session.",
+  "id": "a_3HUnOQvQd",
+  "position": "b6j",
+  "provenance": "agent-approved",
+  "title": "A restart can wait out its grace on a reused process group and report the agent still running",
+  "type": "bug",
+  "updated_at_millis": 1797294963533,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797294959297}
+  ]
+}

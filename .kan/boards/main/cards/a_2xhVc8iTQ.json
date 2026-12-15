@@ -2,13 +2,19 @@
   "_v": 4,
   "alias": "migrate-mip-6-one",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_2zxbIz7Mo",
       "body": "agent-approved, test (a): follows from the owner's ask on the parent a_2xhSx0Jzq (2026-11-10: \"we need to completely adopt and migrate to fencil\"), and is docs upkeep no user sees. It records the MIP's answers as they stood, revising rather than duplicating existing decisions and taking the lower level when unsure, so it overturns no owner-level decision; it writes only Fencil records and a MIP History line, adding no Muster interface, persisted format or dependency, and changes nothing outside the repo.",
       "author": "Alexander Terp",
       "created_at_millis": 1794703869172
+    },
+    {
+      "id": "c_3HTOp2k6p",
+      "body": "Recorded as one-process-for-all-windows, shared-core-session-per-process, window-routing-in-protobuf-and-one-socket and quitting-is-not-closing, commit 3ab9ca9d4.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797291631402
     }
   ],
   "created_at_millis": 1794369991261,
@@ -19,12 +25,14 @@
     "ai-lo"
   ],
   "parent": "a_2xhSx0Jzq",
-  "position": "b1r",
+  "position": "Yye",
   "provenance": "agent-approved",
   "title": "Migrate MIP-6 (one Muster process for every window) into Fencil",
   "type": "docs",
-  "updated_at_millis": 1794703869235,
+  "updated_at_millis": 1797291631545,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1794369991261}
+    {"field":"column","value":"backlog-hi","at":1794369991261},
+    {"field":"column","value":"in-progress","at":1797290417971},
+    {"field":"column","value":"review","at":1797291630806}
   ]
 }

@@ -1,0 +1,28 @@
+{
+  "_v": 4,
+  "alias": "muster-harness-s",
+  "alias_explicit": false,
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3HS0r0d06",
+      "body": "Promoted to agent-approved: it fixes a defect, adds no interface, format or dependency, and overturns no decision.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797288326785
+    }
+  ],
+  "created_at_millis": 1797288325802,
+  "creator": "Alexander Terp",
+  "description": "`stop_group` in `crates/muster-cli/src/harness.rs` reaps its group's leader before it repeats its kills, so a later kill could reach another process group that has taken the number. The daemon now does this in `crates/muster-daemon/src/kill.rs`: it keeps the leader unreaped until the last signal, and never signals a group again once it was seen empty. Found by reading, not seen happening.",
+  "id": "a_3HS0pC3Bq",
+  "position": "Yyb",
+  "provenance": "agent-approved",
+  "title": "muster harness's stop_group can signal a reused group number",
+  "type": "bug",
+  "updated_at_millis": 1797292085151,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797288325802},
+    {"field":"column","value":"in-progress","at":1797288385720},
+    {"field":"column","value":"review","at":1797292085151}
+  ]
+}

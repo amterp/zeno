@@ -5,20 +5,30 @@
   "area": [
     "testing"
   ],
-  "column": "backlog-lo",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3HU4P18sY",
+      "body": "2026-12-14: the packed copies are stripped of debug sections with the toolchain's rust-objcopy: 150.8 to 57.8 MB on arm64, 154.7 to 61.5 MB on amd64. Assertions keep file and line, backtraces keep function names.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797293229753
+    }
+  ],
   "created_at_millis": 1796710366051,
   "creator": "Alexander Terp",
   "description": "90 to 114 of a run's 430 seconds is copying the test archive over a slow link. Stripping the test binaries, or sending only what changed since the last run, would cut most of it.",
   "id": "a_3DXVS8WVR",
-  "position": "b4j",
+  "position": "YyW",
   "provenance": "agent-approved",
   "tags": [
     "retro-2026-12-07"
   ],
   "title": "./dev --linux --on copies 116 MB each run",
   "type": "enhancement",
-  "updated_at_millis": 1796710366051,
+  "updated_at_millis": 1797293229753,
   "history": [
-    {"field":"column","value":"backlog-lo","at":1796710366051}
+    {"field":"column","value":"backlog-lo","at":1796710366051},
+    {"field":"column","value":"in-progress","at":1797290967366},
+    {"field":"column","value":"review","at":1797293229338}
   ]
 }

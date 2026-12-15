@@ -1,0 +1,28 @@
+{
+  "_v": 4,
+  "alias": "a-forwarded-workspace",
+  "alias_explicit": false,
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3HULeRZZe",
+      "body": "Landed bb410fd78: the test now waits for the remote daemon's own link event before forwarding, since the accepting daemon introduces itself before registering the link. Passed alone on macOS and aarch64 Linux; the 8-thread Linux run that exposed it has not been repeated.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797293892799
+    }
+  ],
+  "created_at_millis": 1797293230835,
+  "creator": "Alexander Terp",
+  "description": "`workspace::a_forwarded_workspace_move_keeps_the_pane_on_its_daemon` (crates/muster-daemon/tests/daemon/workspace.rs:1133) expected Done and got Refused, \"the workstation link is down\", once in a run of the daemon's tests on 8 threads in a Linux container held to 4 CPUs. It passed twice alone. Blocks raising the Linux shards' threads (a_3DnKTFPT9), which cut a shard's time by 47%.\n\nFind what the test waits on before the move: the link may not be up yet when the move is sent. No longer wait, no retry, no sleep.\n\nAgent-approved: it fixes a defect in a test and changes nothing a user sees.",
+  "id": "a_3HU4QOYpq",
+  "position": "YyS",
+  "provenance": "agent-approved",
+  "title": "A forwarded workspace move is refused as 'the workstation link is down' under load",
+  "type": "bug",
+  "updated_at_millis": 1797293893082,
+  "history": [
+    {"field":"column","value":"backlog-hi","at":1797293230835},
+    {"field":"column","value":"in-progress","at":1797293248857},
+    {"field":"column","value":"review","at":1797293893082}
+  ]
+}
