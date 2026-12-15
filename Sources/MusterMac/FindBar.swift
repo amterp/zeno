@@ -5,11 +5,9 @@ import SwiftUI
 // The bar itself is ported from ghostty's own macOS app - `SurfaceSearchOverlay` in
 // macos/Sources/Ghostty/Surface View/SurfaceView.swift, MIT, Mitchell Hashimoto and Ghostty
 // contributors, see NOTICE. The layout, the corner-snapping drag, the button style, the return
-// behavior and the counter are theirs. So is the search: each pane's surface holds the pane's
-// own stream and history, so libghostty searches, marks and scrolls to a match exactly as it
-// does in Ghostty, and reports its counts back through the same actions. What is Muster's is
-// that the bar is opened, closed and stepped by Muster's own keymap, follows the keyboard
-// between panes, and closes on one escape where Ghostty's takes two.
+// behavior and the counter are theirs. Libghostty searches terminal history and reports its
+// counts. WebKit selects and reveals matches in canvas pages. Muster's keymap opens and steps
+// the same bar in both, and Escape closes it and returns focus to the pane.
 //
 // **This was the first file in `Sources/` to import SwiftUI, and here is what that cost** -
 // worth reading before hosting another SwiftUI view. The hosting view's layer background has
@@ -22,9 +20,7 @@ import SwiftUI
 
 /// What the find bar is showing.
 ///
-/// The needle is the only thing here somebody types; everything else is the renderer's answer
-/// to it. Kept apart from the view so that what is on screen is a function of what the
-/// renderer said, which is the same rule the rest of the window follows.
+/// The needle and the result reported by the terminal or canvas.
 @MainActor
 final class FindState: ObservableObject {
   @Published var needle: String = ""
@@ -33,13 +29,14 @@ final class FindState: ObservableObject {
   /// known yet, which is what every needle starts as.
   @Published var total: Int?
   @Published var selected: Int?
+  @Published var canvasMatch: Bool?
 
   /// "3/47" on a match, "-/47" before one is selected, and nothing before anything is counted.
   /// Ghostty's own counter, and a "?" where it has a place but no total yet.
   var counter: String {
     if let selected { return "\(selected + 1)/\(total.map(String.init) ?? "?")" }
     if let total { return "-/\(total)" }
-    return ""
+    return canvasMatch == false ? "No matches" : ""
   }
 }
 
@@ -65,7 +62,7 @@ struct FindBarView: View {
           .textFieldStyle(.plain)
           .frame(width: 180)
           .padding(.leading, 8)
-          .padding(.trailing, 50)
+          .padding(.trailing, 68)
           .padding(.vertical, 6)
           .background(Color.primary.opacity(0.1))
           .cornerRadius(6)
@@ -238,7 +235,7 @@ public final class FindBar {
   /// A bar over some other pane is not "asking again" - the keyboard has moved, and the bar
   /// follows it.
   public func toggle(over chrome: PaneChrome) {
-    guard chrome.terminal != nil else { return }
+    guard chrome.supportsFind else { return }
     if self.chrome === chrome {
       close()
       return
@@ -249,7 +246,7 @@ public final class FindBar {
 
   /// Opens the bar over `chrome` and focuses its field without closing if already open there.
   public func open(over chrome: PaneChrome) {
-    guard chrome.terminal != nil else { return }
+    guard chrome.supportsFind else { return }
     if self.chrome !== chrome {
       show(over: chrome)
     }
@@ -262,14 +259,15 @@ public final class FindBar {
   /// the keyboard to a second pane is being asked the same question about a different pane -
   /// and a counter left over from the first would be a count of matches that are not there.
   public func show(over chrome: PaneChrome) {
-    guard self.chrome !== chrome, let terminal = chrome.terminal else { return }
+    guard self.chrome !== chrome, chrome.supportsFind else { return }
     self.chrome?.overlay = nil
     // The pane being left keeps its marks otherwise, which would be two panes looking searched
     // and one of them counted.
     leave()
     chrome.overlay = hosting
     self.chrome = chrome
-    terminal.onSearch = { [weak self] report in self?.apply(report) }
+    chrome.terminal?.onSearch = { [weak self] report in self?.apply(report) }
+    chrome.canvas?.onFindResult = { [weak self] found in self?.state.canvasMatch = found }
     if !state.needle.isEmpty {
       search(state.needle)
     }
@@ -283,7 +281,8 @@ public final class FindBar {
     // until the renderer answered.
     state.total = nil
     state.selected = nil
-    guard !needle.isEmpty, needle.count < FindBar.shortNeedle else {
+    state.canvasMatch = nil
+    guard chrome?.terminal != nil, !needle.isEmpty, needle.count < FindBar.shortNeedle else {
       search(needle)
       return
     }
@@ -300,6 +299,7 @@ public final class FindBar {
   /// they can be pressed with no bar at all.
   public func step(forward: Bool) {
     chrome?.terminal?.navigateSearch(next: forward)
+    chrome?.canvas?.stepFind(forward: forward)
   }
 
   /// Takes the bar down, and ends the search with it.
@@ -349,17 +349,17 @@ public final class FindBar {
   /// Whether the keyboard is in the bar. While the field is being typed in, what AppKit calls
   /// first responder is the window's shared field editor, standing in for the field.
   var holdsKeyboard: Bool {
-    var responder = hosting.window?.firstResponder
-    if let editor = responder as? NSText, let field = editor.delegate as? NSView {
-      responder = field
-    }
-    return (responder as? NSView)?.isDescendant(of: hosting) ?? false
+    chrome?.overlayHasFocus ?? false
   }
 
   /// Whether the bar is on screen. For a test; nothing else asks.
   public var isShown: Bool { chrome != nil }
 
   private func search(_ needle: String) {
+    if let canvas = chrome?.canvas {
+      canvas.find(needle)
+      return
+    }
     guard let terminal = chrome?.terminal else { return }
     let refused = terminal.search(needle)
     if !refused.isEmpty { onRefused?(refused) }
@@ -378,8 +378,11 @@ public final class FindBar {
     waiting = nil
     chrome?.terminal?.onSearch = nil
     chrome?.terminal?.search(nil)
+    chrome?.canvas?.onFindResult = nil
+    chrome?.canvas?.find("")
     chrome = nil
     state.total = nil
     state.selected = nil
+    state.canvasMatch = nil
   }
 }

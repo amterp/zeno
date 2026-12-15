@@ -247,6 +247,8 @@ public final class PaneChrome: NSView {
 
   public let content: any PaneContent
   var terminal: SurfaceView? { content as? SurfaceView }
+  var canvas: CanvasView? { content as? CanvasView }
+  var supportsFind: Bool { terminal != nil || canvas != nil }
 
   /// Called when somebody clicks this pane, meaning they want the keyboard here.
   public var onFocusRequested: ((String) -> Void)?
@@ -312,6 +314,14 @@ public final class PaneChrome: NSView {
       if let overlay { addSubview(overlay, positioned: .above, relativeTo: copyModeOverlay) }
       needsLayout = true
     }
+  }
+
+  var overlayHasFocus: Bool {
+    guard let overlay else { return false }
+    let responder = window?.firstResponder
+    let field = (responder as? NSText)?.delegate as? NSView
+    let focused = field ?? (responder as? NSView)
+    return focused?.isDescendant(of: overlay) ?? false
   }
 
   /// The number a numbered chord would reach this pane by, drawn over it while one is being

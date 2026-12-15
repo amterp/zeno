@@ -1599,6 +1599,21 @@ final class WKCanvasBrowser: NSObject, CanvasBrowser, WKNavigationDelegate, WKUI
     responder.tryToPerform(#selector(NSText.selectAll(_:)), with: nil)
   }
 
+  func find(_ text: String, forward: Bool, then: @escaping @MainActor @Sendable (Bool) -> Void) {
+    guard let webView else { return }
+    let configuration = WKFindConfiguration()
+    configuration.caseSensitive = false
+    configuration.backwards = !forward
+    configuration.wraps = true
+    webView.find(text, configuration: configuration) { then($0.matchFound) }
+  }
+
+  func clearFind() {
+    // WebKit leaves its selection in place when asked to find an empty string.
+    webView?.callAsyncJavaScript(
+      "getSelection()?.removeAllRanges()", arguments: [:], in: nil, in: world)
+  }
+
   func discardPage() {
     discardWebView()
   }

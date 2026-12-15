@@ -1643,6 +1643,10 @@ private final class TestCanvasBrowser: CanvasBrowser {
   }
 
   func setZoom(_ zoom: CGFloat) { self.zoom = zoom }
+  func find(_ text: String, forward: Bool, then: @escaping @MainActor @Sendable (Bool) -> Void) {
+    then(false)
+  }
+  func clearFind() {}
   func scroll(_ movement: CanvasScroll) { movements.append(movement) }
   func selectAll() { selections += 1 }
 

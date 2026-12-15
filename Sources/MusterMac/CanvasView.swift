@@ -229,6 +229,8 @@ protocol CanvasBrowser: AnyObject {
   func update(appearance: CanvasAppearance, scrollTo: NSPoint?)
   func scroll(_ movement: CanvasScroll)
   func selectAll()
+  func find(_ text: String, forward: Bool, then: @escaping @MainActor @Sendable (Bool) -> Void)
+  func clearFind()
   func setZoom(_ zoom: CGFloat)
   /// Stop the page and drop it. The next `load` starts a new one under that page's policy.
   func discardPage()
@@ -296,11 +298,14 @@ final class CanvasView: NSView, PaneContent {
   private var style: CanvasAppearance
   private var fontOffset: Int32 = 0
   private var closed = false
+  private var findText = ""
+  private var findGeneration: UInt64 = 0
 
   var view: NSView { self }
   var onClick: (@MainActor () -> Void)?
   var onMenu: (@MainActor () -> NSMenu?)?
   var onTitleChanged: ((String) -> Void)?
+  var onFindResult: ((Bool?) -> Void)?
   /// Told the title a URL canvas's page gives itself while that is what `title` shows, and nil
   /// once it is not. Only this view knows it, and the agent list draws it too.
   var onPageTitleChanged: ((String?) -> Void)?
@@ -458,6 +463,27 @@ final class CanvasView: NSView, PaneContent {
   func apply(parked: Bool) {}
   func apply(covered: Bool) {}
   func matchBackingScale() {}
+
+  func find(_ text: String) {
+    if text.isEmpty {
+      findGeneration &+= 1
+      if !findText.isEmpty { browser.clearFind() }
+      findText = ""
+      return
+    }
+    findText = text
+    stepFind(forward: true)
+  }
+
+  func stepFind(forward: Bool) {
+    guard !findText.isEmpty, !browser.view.isHidden, !showsWebPage || !web.isLoading else { return }
+    findGeneration &+= 1
+    let generation = findGeneration
+    browser.find(findText, forward: forward) { [weak self] found in
+      guard let self, !closed, generation == findGeneration else { return }
+      onFindResult?(found)
+    }
+  }
 
   func setFontSizeOffset(_ points: Int32) -> [String] {
     fontOffset = points
@@ -668,6 +694,7 @@ final class CanvasView: NSView, PaneContent {
     browser.update(appearance: style, scrollTo: scroll)
     errorLabel.isHidden = true
     browser.view.isHidden = false
+    stepFind(forward: true)
     if let window, window.firstResponder === self { focus(in: window) }
     updateTitle(title(for: page))
     needsLayout = true
@@ -855,9 +882,18 @@ final class CanvasView: NSView, PaneContent {
 
   private func apply(web state: CanvasWebState) {
     guard !closed else { return }
+    let loadingChanged = web.isLoading != state.isLoading
     web = state
     showWeb()
     showTitle()
+    if loadingChanged, showsWebPage {
+      if state.isLoading {
+        findGeneration &+= 1
+        onFindResult?(nil)
+      } else {
+        stepFind(forward: true)
+      }
+    }
   }
 
   private func showWeb() {
@@ -1026,6 +1062,8 @@ final class CanvasView: NSView, PaneContent {
       window.makeFirstResponder(self)
     }
     browser.view.isHidden = true
+    findGeneration &+= 1
+    onFindResult?(nil)
     scriptErrors = nil
     reportsScriptErrors = false
     showErrorBanner()

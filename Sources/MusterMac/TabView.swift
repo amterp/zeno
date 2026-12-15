@@ -254,7 +254,8 @@ public final class TabView: NSView {
     for key in showing {
       chrome(for: key)?.apply(focused: key == keyboard)
     }
-    guard let keyboard, let chrome = chrome(for: keyboard), let window else { return }
+    guard let keyboard, let chrome = chrome(for: keyboard), let window, !chrome.overlayHasFocus
+    else { return }
     chrome.content.focus(in: window)
   }
 

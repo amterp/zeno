@@ -4,6 +4,9 @@ A canvas shows one Markdown, HTML, or image document in a Muster pane, or the we
 Open one to show a report, diagram, or preview beside the work that produced it. The pane stays
 open when its opener closes.
 
+Press `cmd+f` in a canvas to search the page's text. Use `cmd+g` or `cmd+shift+g` to
+select the next or previous match. Press Escape to close the Find bar.
+
 ```sh
 muster canvas open report.md --title "Test results"
 muster canvas open http://localhost:5173/

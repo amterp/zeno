@@ -1755,7 +1755,7 @@ extension MusterWindow {
         ])
       return
     }
-    guard chrome.terminal != nil else { return }
+    guard chrome.supportsFind else { return }
     (findBar ?? makeFindBar()).toggle(over: chrome)
   }
 
@@ -1805,12 +1805,12 @@ extension MusterWindow {
   }
 
   @objc public func findNext(_ sender: Any?) {
-    if let chrome = keyboardChrome(), chrome.terminal == nil { return }
+    if let chrome = keyboardChrome(), !chrome.supportsFind { return }
     findBar?.step(forward: true)
   }
 
   @objc public func findPrevious(_ sender: Any?) {
-    if let chrome = keyboardChrome(), chrome.terminal == nil { return }
+    if let chrome = keyboardChrome(), !chrome.supportsFind { return }
     findBar?.step(forward: false)
   }
 
