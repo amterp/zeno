@@ -582,6 +582,19 @@ mod tests {
     use crate::kill::{kill_groups, testing};
 
     #[test]
+    fn a_group_number_reused_in_another_session_does_not_keep_a_restart_waiting() {
+        // SAFETY: getpgrp only reads the calling process's group.
+        let group = unsafe { libc::getpgrp() };
+        let shell = pty::process_session(0).expect("the test process has a session");
+        let mut live =
+            Live { pane: "p1".to_string(), io: PaneIo::idle(0), group: Some(group), shell };
+        assert!(live.running(), "the group is alive in the pane's session");
+
+        live.shell = 0;
+        assert!(!live.running(), "the same group is alive outside the pane's session");
+    }
+
+    #[test]
     fn a_shell_owned_group_gets_only_one_forced_signal() {
         testing::first_kill_reaches_the_leader_alone();
         let (mut leader, child) = testing::stubborn();
