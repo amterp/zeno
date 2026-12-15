@@ -3476,6 +3476,66 @@ fn an_idle_helper_that_posted_is_quiet_even_if_the_checkpoint_still_says_working
     an_idle_helper_with_a_stale_checkpoint_is_quiet_after_restart(proto::AgentState::Working);
 }
 
+#[test]
+fn a_handoff_keeps_a_restored_helper_quiet_until_new_work() {
+    use crate::api_panes::current_pane;
+
+    let mut agent = Agent::to_come();
+    let helper = proto::pane_request::Create {
+        quiet: true,
+        ..helper("p2", "p1", among_helpers("t2", "helpers"))
+    };
+    make(&mut agent.control, helper);
+    agent.daemon.run_agent("p2");
+    agent.reports_pane_session("p2", "helper-session");
+
+    stop(&mut agent.daemon, &mut agent.control);
+    agent.daemon.restart();
+    agent.control = agent.daemon.connect();
+    until_restored(&mut agent.control, 2);
+    agent.daemon.until_agent_started("p2", proto::AgentState::Idle);
+    assert!(current_pane(&agent.daemon, "p2").work.is_none());
+
+    let replaced = agent.daemon.replace(None);
+    assert_eq!(replaced.outcome(), proto::Outcome::Done, "{}", replaced.reason);
+    agent.control = agent.daemon.connect();
+    agent.daemon.until_agent("p2", proto::AgentState::Idle);
+    agent.daemon.start_turn_unasked();
+    agent.daemon.until_agent("p2", proto::AgentState::Working);
+    let turned = current_pane(&agent.daemon, "p2");
+    assert_eq!(turned.turn.unwrap().by(), api::pane_turn::By::Unknown);
+    assert!(turned.work.is_none(), "the unprompted turn started work: {:?}", turned.work);
+    agent.daemon.end_turn_unasked();
+    agent.daemon.until_agent("p2", proto::AgentState::Idle);
+
+    agent.daemon.run_agent("p1");
+    agent.pass(PARENT_TOLD, 2);
+    assert!(agent.read_as("p1").is_empty(), "an unprompted turn notified the parent");
+
+    agent.daemon.set_agent_state("p2", proto::AgentState::Working);
+    let typed = current_pane(&agent.daemon, "p2");
+    assert_eq!(typed.turn.unwrap().by(), api::pane_turn::By::Typed);
+    let work = typed.work.expect("the prompt began work");
+    agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
+    agent.pass(PARENT_TOLD, 2);
+    let read = agent.read_as("p1");
+    assert_eq!(read.len(), 1, "{read:?}");
+    assert!(read[0].contains("went idle without posting"), "{read:?}");
+
+    let posted = agent.posting_as("working", "p2", "please review the draft", false);
+    assert_eq!(posted.reached[0].reach(), msg_answer::Reach::Woken);
+    let messaged = until_some("the wake to begin new work", || {
+        let pane = current_pane(&agent.daemon, "p2");
+        pane.work.is_some_and(|next| next.number > work.number).then_some(pane)
+    });
+    assert_eq!(messaged.turn.unwrap().by(), api::pane_turn::By::Message);
+    agent.daemon.set_agent_state("p2", proto::AgentState::Idle);
+    agent.pass(PARENT_TOLD, 2);
+    let read = agent.read_as("p1");
+    assert_eq!(read.len(), 1, "{read:?}");
+    assert!(read[0].contains("went idle without posting"), "{read:?}");
+}
+
 fn an_idle_helper_with_a_stale_checkpoint_is_quiet_after_restart(checkpoint: proto::AgentState) {
     let mut agent = a_parent_with_idle_helpers(&[("p2", "p1")]);
     agent.reports_session("parent-session");
