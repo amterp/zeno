@@ -368,6 +368,15 @@ fn a_first_prompt_is_dropped_when_a_restarted_agent_does_not_come_back() {
 /// starts there by hand.
 #[test]
 fn a_first_prompt_is_dropped_when_another_harness_starts_after_a_failed_restart() {
+    first_prompt_is_dropped_for_another_harness(false);
+}
+
+#[test]
+fn a_first_prompt_is_dropped_when_another_harness_reports_its_session_first() {
+    first_prompt_is_dropped_for_another_harness(true);
+}
+
+fn first_prompt_is_dropped_for_another_harness(reports_session_first: bool) {
     let (daemon, mut control) = prompt_held_after_a_failed_restart();
     let overrides = daemon.root().join("home/.muster/agent-detection");
     let manifest = muster_harness::fake_agent_manifest("codex");
@@ -384,6 +393,23 @@ fn a_first_prompt_is_dropped_when_another_harness_starts_after_a_failed_restart(
     );
     let codex = daemon.agent_path().with_file_name("codex");
     std::os::unix::fs::symlink(muster_harness::FAKE_AGENT, &codex).unwrap();
+
+    if reports_session_first {
+        assert_eq!(snapshot(&mut control).panes[0].harness, None);
+        let report = proto::pane_request::Report {
+            pane: "p1".to_string(),
+            harness: "codex".to_string(),
+            session: Some("s-other-harness".to_string()),
+            ..Default::default()
+        };
+        expect(
+            &mut control,
+            pane(proto::pane_request::Request::Report(report)),
+            proto::Outcome::Done,
+        );
+        let pane = snapshot(&mut control).panes.remove(0);
+        assert!(pane.pending.is_empty(), "the early report must drop the prompt");
+    }
 
     daemon.type_into("p1", &codex.display().to_string());
     until_some("codex to be found in the pane", || {

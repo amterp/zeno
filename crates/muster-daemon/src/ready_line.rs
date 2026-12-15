@@ -92,6 +92,7 @@ pub(crate) struct Asked {
 struct Waiting {
     asked: Asked,
     serial: u64,
+    first_prompt_harness: Option<String>,
     /// The typist has typed it: past taking back, and given up only by the typist itself.
     dispatched: bool,
 }
@@ -122,6 +123,10 @@ impl Ready {
             .is_some_and(|waiting| waiting.asked.asker == Asker::FirstPrompt && !waiting.dispatched)
     }
 
+    pub(crate) fn first_prompt_harness(&self) -> Option<&str> {
+        self.waiting.as_ref().filter(|waiting| !waiting.dispatched)?.first_prompt_harness.as_deref()
+    }
+
     pub(crate) fn interrupt_first_prompt(&mut self) {
         if self.holds_first_prompt() {
             self.end(Ending { reason: Some(Reason::Interrupted), ..Ending::cancelled() });
@@ -139,7 +144,12 @@ impl Ready {
         if self.waiting.is_some() {
             return false;
         }
-        self.waiting = Some(Waiting { asked, serial: compaction::serial(), dispatched: false });
+        self.waiting = Some(Waiting {
+            asked,
+            serial: compaction::serial(),
+            first_prompt_harness: None,
+            dispatched: false,
+        });
         true
     }
 
@@ -251,8 +261,13 @@ impl Ready {
         self.end_serial(serial, Ending::gave_up(Reason::NotReady));
     }
 
-    pub(crate) fn agent_left(&mut self, restarting: bool) {
-        if restarting && self.holds_first_prompt() {
+    pub(crate) fn agent_left(&mut self, restarting_for: Option<&str>) {
+        if let Some(harness) = restarting_for
+            && let Some(waiting) = &mut self.waiting
+            && waiting.asked.asker == Asker::FirstPrompt
+            && !waiting.dispatched
+        {
+            waiting.first_prompt_harness = Some(harness.to_string());
             return;
         }
         self.end(Ending::refused(Reason::NoAgent));

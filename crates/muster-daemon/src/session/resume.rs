@@ -89,6 +89,11 @@ pub(super) fn agent_changing(
         });
         unsaved |= forget_crash(record, terminal);
     }
+    if let Some(agent) = agent
+        && drop_first_prompt_for_other_harness(terminal, manifests, agent)
+    {
+        record.pending = super::pending_work(terminal);
+    }
     if let Some(left) = terminal.resume_left.take_if(|_| agent.is_some()) {
         if resumed {
             // The agent a restart resumed. A harness that reports its session only at its first
@@ -98,13 +103,6 @@ pub(super) fn agent_changing(
         } else {
             resume_dropped(pane, &left.resume, RESUME_AGENT_STARTED);
             terminal.describe_session(record);
-            // Kept for the same harness, though it may be a fresh agent rather than the resumed
-            // one: behind a wrapper that hides its session the two look alike, and dropping the
-            // prompt would lose the resumed one its task.
-            if left.restarted && !same_harness(manifests, &left.resume.agent, agent) {
-                terminal.ready.drop_first_prompt();
-                record.pending = super::pending_work(terminal);
-            }
         }
         unsaved = true;
     }
@@ -120,6 +118,23 @@ fn same_harness(manifests: Option<&Manifests>, left: &str, found: Option<&str>) 
         manifests.is_some_and(|known| known.speaks_for(&muster_detect::Agent::new(agent), named))
     };
     found == left || speaks_for(found, left) || speaks_for(left, found)
+}
+
+fn drop_first_prompt_for_other_harness(
+    terminal: &mut TerminalPane,
+    manifests: Option<&Manifests>,
+    agent: &str,
+) -> bool {
+    // A wrapper can hide the session of a resumed agent. Keep its task for the same harness.
+    if terminal
+        .ready
+        .first_prompt_harness()
+        .is_some_and(|wanted| !same_harness(manifests, wanted, Some(agent)))
+    {
+        terminal.ready.drop_first_prompt();
+        return true;
+    }
+    false
 }
 
 /// How long the state file holds a pane's resume after detection sees its agent leave the pane.
@@ -284,7 +299,7 @@ fn agent_left(
         terminal.restart_env = persist::Environment::default();
     }
     forget_compaction(&mut terminal.compaction, name, left, restarting);
-    terminal.ready.agent_left(restarting);
+    terminal.ready.agent_left(restarting.then_some(left));
     record.pending = super::pending_work(terminal);
     resumed
 }
@@ -310,6 +325,7 @@ impl Session {
         agent: &str,
         said: Option<String>,
     ) -> Option<bool> {
+        let manifests = self.detecting.manifests();
         let pane = &mut self.panes[index];
         let terminal = pane.body.terminal_mut()?;
         let said = said?;
@@ -317,6 +333,8 @@ impl Session {
             return None;
         }
         let id = Some(said).filter(|id| !id.is_empty());
+        let dropped_prompt = id.is_some()
+            && drop_first_prompt_for_other_harness(terminal, manifests.as_deref(), agent);
         // An empty id asks for the session to be forgotten, and the one a pane shows for a
         // restarted agent is held apart from `session_id`.
         let shown_for_restart = |left: &mut crate::pane::ResumeLeft| {
@@ -329,9 +347,7 @@ impl Session {
         let changed = terminal.session_id != id || forgotten.is_some();
         // The same session again is worth another try at its resume when the last one could not
         // be built: the job was between processes, or its arguments would not read.
-        if !changed && (id.is_none() || terminal.resume.is_some()) {
-            return None;
-        }
+        let already_held = !changed && (id.is_none() || terminal.resume.is_some());
         if changed {
             log::debug(
                 "session.id.reported",
@@ -346,6 +362,12 @@ impl Session {
                 resume_dropped(&pane.record.pane, &left.resume, RESUME_SESSION_CHANGED);
                 self.persister.changed();
             }
+        }
+        if dropped_prompt {
+            self.pending_changed(index);
+        }
+        if already_held {
+            return None;
         }
         let resume = id.as_deref().and_then(|session| self.resume_of(index, agent, session));
         if let Some(session) = id.as_deref().filter(|_| resume.is_none()) {
