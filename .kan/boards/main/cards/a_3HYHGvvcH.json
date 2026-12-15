@@ -2,7 +2,7 @@
   "_v": 4,
   "alias": "flaky-verbs-a-line-done",
   "alias_explicit": false,
-  "column": "backlog-hi",
+  "column": "review",
   "comments": [
     {
       "id": "c_3HYHNTOpd",
@@ -15,18 +15,25 @@
       "body": "Deleted a_3HYHB3qzW, an untyped duplicate of this card with the same description.",
       "author": "Alexander Terp",
       "created_at_millis": 1797367917210
+    },
+    {
+      "id": "c_3I0rYMzqm",
+      "body": "Landed on main as 8d7a0550e: the fixture launches the fake agent with exec and waits for it to read the line before killing the daemon. The failed gate log showed the agent painted Idle and exited without reading, leaving the shell in the foreground; d3beed656's liveness check is not on this test's path. Passed 12 focused repeats and the adjacent in-pane restart test. The harness-wide fix is a_3I0cReMFj. Full ./dev gate green.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797371384066
     }
   ],
   "created_at_millis": 1797303257798,
   "creator": "Alexander Terp",
   "description": "Seen once in ./dev -t on main edaeb6433 (2026-12-14), under load; passed twice alone. The wait for p1's agent to be Idle timed out after 60s: the screen showed the fake agent at PROBE-STATE:IDLE with its prompt, but detection read None Unknown, as though the agent was never identified after the restart. The same evening a restart change (d3beed656, a group counts as running only with a living member in the shell's session) broke a Linux restart test, so check whether this is the same root cause before treating it as a plain timing flake.",
   "id": "a_3HYHGvvcH",
-  "position": "b4I",
+  "position": "Yy9",
   "provenance": "agent-approved",
   "title": "Flaky: verbs::a_line_done_before_a_restart_is_done_already_after_it_and_typed_once times out waiting for Idle",
   "type": "bug",
-  "updated_at_millis": 1797367917210,
+  "updated_at_millis": 1797371384066,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797303257798}
+    {"field":"column","value":"backlog-hi","at":1797303257798},
+    {"field":"column","value":"review","at":1797371383899}
   ]
 }

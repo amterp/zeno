@@ -5,20 +5,29 @@
   "area": [
     "shell"
   ],
-  "column": "backlog-hi",
+  "column": "review",
+  "comments": [
+    {
+      "id": "c_3I0rZ2UBz",
+      "body": "Landed on main as a68055a2a (headless repro: two open windows and a closed one, upgrading from a daemon without workspace support; the second window got a ShutWindow) and 21e380638 (fix): workspace import takes a window's open flag from the holder record of what was open at quit when the daemon has no record of it. A scratch 0.33.0-\u003e0.34.0 installer run kept both windows, so the original session's exact ordering is unknown; the test reproduces the race and its symptom. Reviewed by a fresh Claude Opus helper: no findings. Full ./dev gate green.",
+      "author": "Alexander Terp",
+      "created_at_millis": 1797371384481
+    }
+  ],
   "created_at_millis": 1797365545986,
   "creator": "Alexander Terp",
   "description": "Upgrading 0.33.0 to 0.34.0 with `tools/install-release --yes` while two windows were open (`window-1`, 14 panes in 10 tabs; `window-8`, 3 panes) reopened only `window-8`. All 14 of `window-1`'s panes stayed alive, and `muster window reopen window-1` brought it back intact. The relaunch after an upgrade should restore every window that was open before it.\n\na_2KAFWbZBa fixed the same symptom for an ordinary relaunch; the upgrade path in `install-main` reopens the app differently and may not carry it.\n\nRaised from tooling feedback a_3HpyysvHy (2026-12-15).",
   "id": "a_3HyPfuOO5",
-  "position": "YzVl",
+  "position": "Yy8",
   "provenance": "agent-approved",
   "related": [
     "a_2KAFWbZBa"
   ],
   "title": "An upgrade relaunch brings back one of two open windows",
   "type": "bug",
-  "updated_at_millis": 1797365619169,
+  "updated_at_millis": 1797371384481,
   "history": [
-    {"field":"column","value":"backlog-hi","at":1797365545986}
+    {"field":"column","value":"backlog-hi","at":1797365545986},
+    {"field":"column","value":"review","at":1797371384320}
   ]
 }
