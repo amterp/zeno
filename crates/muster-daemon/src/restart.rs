@@ -656,6 +656,8 @@ mod tests {
         shell_never: bool,
         shell_checks_before_foreground: usize,
         shell_checks: Cell<usize>,
+        start_job_during_detection: bool,
+        job_holds_terminal: Cell<bool>,
         refused: Cell<bool>,
     }
 
@@ -700,15 +702,21 @@ mod tests {
         fn shell_holds(&self) -> bool {
             let checks = self.shell_checks.get();
             self.shell_checks.set(checks + 1);
-            checks >= self.shell_checks_before_foreground && !self.shell_never && !self.running()
+            checks >= self.shell_checks_before_foreground
+                && !self.shell_never
+                && !self.job_holds_terminal.get()
+                && !self.running()
         }
 
         fn agent_left(&self) -> bool {
+            if self.start_job_during_detection {
+                self.job_holds_terminal.set(true);
+            }
             !self.running()
         }
 
         fn directories_said(&self) -> u64 {
-            u64::from(!self.running())
+            u64::from(!self.running() && !self.job_holds_terminal.get())
         }
 
         fn drawn_at(&self) -> Option<Instant> {
@@ -770,6 +778,14 @@ mod tests {
         let timing = Timing { look_every: Duration::ZERO, ..FAST };
         assert_eq!(restart(&fake, "claude --resume s-4", timing), Ok(Ended::Asked));
         assert_eq!(fake.shell_checks.get(), 2);
+    }
+
+    #[test]
+    fn nothing_is_typed_when_the_shell_gives_the_terminal_to_its_next_job() {
+        let fake = Fake { ends_after: 1, start_job_during_detection: true, ..Fake::default() };
+        let timing = Timing { prompt_within: Duration::ZERO, ..FAST };
+        assert_eq!(restart(&fake, "claude --resume s-4", timing), Err(Failed::ShellAway));
+        assert_eq!(fake.steps(), ["refuse", "flush", "term", "accept"]);
     }
 
     /// A shell drawing on and on says nothing of its prompt either way, and the resume is typed
