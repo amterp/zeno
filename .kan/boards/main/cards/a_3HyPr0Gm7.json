@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "a-pane-or-canvas",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "ideas",
+  "created_at_millis": 1797365552854,
+  "creator": "Alexander Terp",
+  "description": "Only the quick terminal can stay out of the agent list (`show_in_roster = false`). Every other pane or canvas appears as a row or under HIDDEN, so a plugin's floating scratchpad or other utility pane clutters the list. An option on `pane.new` and `canvas.open` could keep such a pane out of both, reachable through its own action or the CLI (`crates/muster-core/src/roster.rs`).\n\nRaised from tooling feedback a_3HtB53aBK (2026-12-15).",
+  "id": "a_3HyPr0Gm7",
+  "position": "b11",
+  "provenance": "ai-proposed",
+  "title": "A pane or canvas that stays out of the sidebar",
+  "type": "feature",
+  "updated_at_millis": 1797365552854,
+  "history": [
+    {"field":"column","value":"ideas","at":1797365552854}
+  ]
+}

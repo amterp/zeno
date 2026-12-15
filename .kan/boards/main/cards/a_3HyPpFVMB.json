@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "global-hotkeys-that",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "ideas",
+  "created_at_millis": 1797365551760,
+  "creator": "Alexander Terp",
+  "description": "Only `[quick_terminal] global_hotkey` registers a system-wide chord; `[keymap]` bindings fire only while Muster has focus. A `[global_keymap]` could bind macOS-wide chords to any action, built-in or a plugin's, so a person could summon a pane or run a plugin from any app without Alfred or Karabiner. It could reuse the Carbon registration and the Problems reporting built for the quick terminal (`Sources/MusterMac/QuickTerminalHotkey.swift`).\n\nRaised from tooling feedback a_3HqSxXjas (2026-12-15).",
+  "id": "a_3HyPpFVMB",
+  "position": "b0y",
+  "provenance": "ai-proposed",
+  "related": [
+    "a_3B65NpXLm"
+  ],
+  "title": "Global hotkeys that run any Muster or plugin action",
+  "type": "feature",
+  "updated_at_millis": 1797365569011,
+  "history": [
+    {"field":"column","value":"ideas","at":1797365551760}
+  ]
+}

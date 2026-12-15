@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "pop-a-pane-out-to",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "ideas",
+  "created_at_millis": 1797365552488,
+  "creator": "Alexander Terp",
+  "description": "A floating pane is clipped to its window. To show a canvas at 90% of the monitor while the window is smaller, a Lua plugin today moves the pane to a new tab, opens a window around it, sets its frame from `muster.displays()`, collapses the sidebar, and reverses all of it on the way back. Either a pop-out primitive (a pane sized against the display's visible frame, one action back to its split) or the pieces for a plugin to do it cleanly: atomic workspace changes (see the Lua workspace audit card), the canvas handover between windows (a_3HyPiLZPN), and window chrome verbs.\n\nRaised from tooling feedback a_3HsnBte1k (2026-12-15).",
+  "id": "a_3HyPqQufF",
+  "position": "b10",
+  "provenance": "ai-proposed",
+  "related": [
+    "a_3HyPrbYA0",
+    "a_3HyPiLZPN"
+  ],
+  "title": "Pop a pane out to most of the screen and back to its split",
+  "type": "feature",
+  "updated_at_millis": 1797365569726,
+  "history": [
+    {"field":"column","value":"ideas","at":1797365552488}
+  ]
+}

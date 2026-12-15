@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "muster-docs-plugins-does",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797365549454,
+  "creator": "Alexander Terp",
+  "description": "`muster docs plugins` covers an action's menu options, its `ctx` and the command spec, but not the action spec passed to `muster.action(name, spec, fn)`: how `args` are declared, and which keys a handler's return table may hold. An agent writing an action hit \"takes no argument\" and \"where only text, stderr, json and exit are read\" (`crates/muster-lua/src/runtime.rs`) and had to read `crates/muster-lua/src/command.rs` to find the `args` shape.\n\nRaised from tooling feedback a_3Hx40RcCM (2026-12-15).",
+  "id": "a_3HyPlMBqJ",
+  "position": "b6n",
+  "provenance": "agent-approved",
+  "title": "muster docs plugins does not say how an action declares args or what a handler returns",
+  "type": "docs",
+  "updated_at_millis": 1797365549454,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797365549454}
+  ]
+}

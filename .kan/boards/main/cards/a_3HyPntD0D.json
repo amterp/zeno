@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "a-pane-s-scrollback-could",
+  "alias_explicit": false,
+  "area": [
+    "renderer"
+  ],
+  "column": "ideas",
+  "created_at_millis": 1797365551023,
+  "creator": "Alexander Terp",
+  "description": "Scrolling back through a Claude Code, Codex or Antigravity conversation gives no time of day. Claude Code can draw timestamps through a UI mod; Codex and Antigravity have nothing similar, and a Lua plugin cannot read terminal rows or draw beside scrollback. Something like iTerm2's toggleable timestamp margin could work for any harness, built natively or as primitives (a timestamp per grid row, a margin a plugin draws in) behind a built-in plugin.\n\nRaised from tooling feedback a_3HPQQJmhu (2026-12-14).",
+  "id": "a_3HyPntD0D",
+  "position": "b0w",
+  "provenance": "ai-proposed",
+  "title": "A pane's scrollback could show when each line or turn arrived",
+  "type": "feature",
+  "updated_at_millis": 1797365551023,
+  "history": [
+    {"field":"column","value":"ideas","at":1797365551023}
+  ]
+}

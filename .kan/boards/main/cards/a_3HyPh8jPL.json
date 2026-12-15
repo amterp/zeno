@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "codex-s-resume",
+  "alias_explicit": false,
+  "area": [
+    "backend"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797365546746,
+  "creator": "Alexander Terp",
+  "description": "Resuming a Codex thread from another directory shows a \"Working directory · resume\" picker with the footer `enter continue · esc use session · ⌃c quit`. `muster pane detect` matched `live_prompt` (idle, reading the four numbered options as a draft) instead of `selection_dialog` (blocked).\n\n`selection_dialog` in `extras/harnesses/codex/manifest.toml` matches only `^\\s*enter [a-z]+ · esc [a-z]+\\s*$`: two hints, one word after esc, nothing after. Widen it to multi-word labels and an optional `· ⌃c quit`, or add a rule for this picker, with a corpus capture of the screen.\n\nRaised from tooling feedback a_3GkipyUKr (2026-12-13).",
+  "id": "a_3HyPh8jPL",
+  "position": "b6g",
+  "provenance": "agent-approved",
+  "title": "Codex's resume working-directory picker reads idle instead of blocked",
+  "type": "bug",
+  "updated_at_millis": 1797365546746,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797365546746}
+  ]
+}

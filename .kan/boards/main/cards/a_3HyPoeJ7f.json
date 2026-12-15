@@ -1,0 +1,25 @@
+{
+  "_v": 4,
+  "alias": "more-than-one-quick",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "ideas",
+  "created_at_millis": 1797365551394,
+  "creator": "Alexander Terp",
+  "description": "`[quick_terminal]` offers one unnamed local shell. A person wanted a second drop-down for a persistent agent pane on an SSH daemon beside the local scratch shell. Named slots (`[quick_terminal.\u003cname\u003e]`, or a primitive over hidden and panel panes) could each target an existing pane or a named daemon, with their own toggle action and optional global hotkey. a_3H9fhAy89 covers pointing the single slot at an SSH daemon.\n\nRaised from tooling feedback a_3HqSx7avl (2026-12-15).",
+  "id": "a_3HyPoeJ7f",
+  "position": "b0x",
+  "provenance": "ai-proposed",
+  "related": [
+    "a_3H9fhAy89",
+    "a_3B65NpXLm"
+  ],
+  "title": "More than one quick terminal, each named and on any daemon",
+  "type": "feature",
+  "updated_at_millis": 1797365568765,
+  "history": [
+    {"field":"column","value":"ideas","at":1797365551394}
+  ]
+}

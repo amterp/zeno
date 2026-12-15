@@ -1,0 +1,24 @@
+{
+  "_v": 4,
+  "alias": "keymap-bindings",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "ideas",
+  "created_at_millis": 1797365552125,
+  "creator": "Alexander Terp",
+  "description": "`[keymap]` bindings are global. Overriding cmd+shift+return only in URL canvases meant unbinding `core.zoom` everywhere, binding the chord to a Lua action and reimplementing zoom in Lua for every other pane. That broke multi-pane zoom (selecting several sidebar rows and pressing cmd+shift+return), because Lua cannot read the sidebar's selection. A binding that matches a pane kind, a plugin tag or a predicate, and otherwise falls through to the default action, would avoid this.\n\nRaised from tooling feedback a_3HsnBc7mQ (2026-12-15).",
+  "id": "a_3HyPpp2P1",
+  "position": "b0z",
+  "provenance": "ai-proposed",
+  "related": [
+    "a_3HyPpFVMB"
+  ],
+  "title": "Keymap bindings scoped to a kind of pane, falling through to the default",
+  "type": "feature",
+  "updated_at_millis": 1797365569968,
+  "history": [
+    {"field":"column","value":"ideas","at":1797365552125}
+  ]
+}

@@ -1,0 +1,21 @@
+{
+  "_v": 4,
+  "alias": "view-published-logs",
+  "alias_explicit": false,
+  "area": [
+    "shell"
+  ],
+  "column": "backlog-lo",
+  "created_at_millis": 1797365550178,
+  "creator": "Alexander Terp",
+  "description": "With two of a tab's three panes zoomed, `view.published` in the run log carried `\"zoomed\": \"\"` while its `tree` held only the two zoomed panes. `zoomed` is filled only for a one-pane zoom: `crates/muster-seam/src/session/publish.rs` logs `view.zoomed`, a single pane key. Log every zoomed pane.\n\nRaised from tooling feedback a_3Hx42rdGn (2026-12-15).",
+  "id": "a_3HyPmhDx7",
+  "position": "b6p",
+  "provenance": "agent-approved",
+  "title": "view.published logs an empty zoomed during a multi-pane zoom",
+  "type": "bug",
+  "updated_at_millis": 1797365550178,
+  "history": [
+    {"field":"column","value":"backlog-lo","at":1797365550178}
+  ]
+}
