@@ -809,7 +809,7 @@ fn a_ring_let_go_as_sent_and_then_found_unsent_is_sent_for_a_later_wake() {
     agent.post("p1", "a brief");
     agent.daemon.until_agent_drafted();
     let let_go = agent.daemon.advance(ANSWER);
-    assert_eq!(agent.logged(let_go, &[r#""event":"msg.ring.pressed_again""#]), 0);
+    assert_eq!(agent.logged(let_go, &[r#""event":"msg.ring.retry_return_queued""#]), 0);
     // Keep the prompt blank through the retry window so only the later wake can find the line.
     agent.pass(ANSWER, PRESSES + 1);
 
@@ -871,7 +871,7 @@ fn a_return_is_never_pressed_again_at_an_agent_that_turned_blocked() {
     agent.daemon.until_agent("p1", proto::AgentState::Blocked);
 
     let blocked = agent.pass(ANSWER, 2);
-    let pressed = r#""event":"msg.ring.pressed_again""#;
+    let pressed = r#""event":"msg.ring.retry_return_queued""#;
     assert_eq!(agent.logged(blocked, &[pressed]), 0, "Return pressed at a blocked agent");
 
     // Out of the dialog with the message unread, it is woken once more.
@@ -904,7 +904,7 @@ fn a_ring_somebody_typed_at_is_not_pressed_again_even_once_it_is_taken_back() {
     // The pane is quiet again three seconds after the letter, and only then looked at.
     let due = agent.daemon.advance(QUIET);
     let later = agent.pass(ANSWER, 2);
-    let pressed = r#""event":"msg.ring.pressed_again""#;
+    let pressed = r#""event":"msg.ring.retry_return_queued""#;
     assert_eq!(agent.logged(later, &[pressed]), 0, "Return pressed after typing");
     assert_eq!(agent.logged(due, &[r#""event":"msg.ring.ended""#]), 1);
     let heard = agent.heard_with_its_line_ended();
@@ -1014,7 +1014,7 @@ fn a_ring_left_in_a_prompt_somebody_then_typed_into_is_not_sent() {
     });
 
     let due = agent.pass(ANSWER, 2);
-    let pressed = r#""event":"msg.ring.pressed_again""#;
+    let pressed = r#""event":"msg.ring.retry_return_queued""#;
     assert_eq!(agent.logged(due, &[pressed]), 0, "Return pressed over typed words");
     assert_eq!(agent.logged(due, &[r#""event":"msg.ring.ended""#]), 1);
     let heard = agent.heard_with_its_line_ended();
@@ -1041,7 +1041,7 @@ fn a_ring_is_not_pressed_again_over_words_the_agent_has_not_painted_yet() {
     agent.send(words);
 
     let due = agent.pass(ANSWER, 2);
-    let pressed = r#""event":"msg.ring.pressed_again""#;
+    let pressed = r#""event":"msg.ring.retry_return_queued""#;
     assert_eq!(agent.logged(due, &[pressed]), 0, "Return pressed over typed words");
     assert_eq!(agent.logged(due, &[r#""event":"msg.ring.ended""#]), 1);
     let heard = agent.heard_with_its_line_ended();
@@ -1061,7 +1061,7 @@ fn a_retried_wake_with_later_user_input_is_not_reported_unsent() {
     agent.until_ring_shows();
     agent.daemon.advance(AT_WORK_SETTLE);
     let tried = agent.daemon.advance(ANSWER);
-    let pressed = r#""event":"msg.ring.pressed_again""#;
+    let pressed = r#""event":"msg.ring.retry_return_queued""#;
     assert_eq!(agent.logged(tried, &[pressed]), 1);
 
     agent.send(proto::pane_request::Send {
@@ -1542,7 +1542,7 @@ fn an_urgent_post_rings_an_agent_at_work_and_an_ordinary_one_waits_for_idle() {
     agent.until_painted();
     let taken = agent.pass(ANSWER, 2);
     assert_eq!(agent.rings(taken), 1, "rung again");
-    let pressed = r#""event":"msg.ring.pressed_again""#;
+    let pressed = r#""event":"msg.ring.retry_return_queued""#;
     assert_eq!(agent.logged(taken, &[pressed]), 0, "Return pressed again over a ring taken");
     assert_eq!(agent.heard_to_here(), ["working", RING]);
 }
@@ -1661,7 +1661,7 @@ fn a_dialog_opened_over_an_urgent_ring_before_its_return_is_never_answered() {
     agent.until_shows("PROBE-STATE:BLOCKED");
     let due = agent.daemon.advance(AT_WORK_SETTLE);
     let dialog = agent.pass(ANSWER, 2);
-    let returned = r#""event":"msg.ring.returned""#;
+    let returned = r#""event":"msg.ring.return_queued""#;
     assert_eq!(agent.logged(dialog, &[returned]), 0, "a Return reached the dialog");
     assert_eq!(agent.logged(due, &[r#""event":"msg.ring.covered""#]), 1);
     let heard = agent.heard_with_its_line_ended();
@@ -1709,7 +1709,7 @@ fn an_urgent_ring_at_work_is_returned_a_second_after_it_is_typed() {
     agent.post_urgently("p1", "now");
     agent.daemon.advance(QUIET);
     agent.until_ring_shows();
-    let returned = r#""event":"msg.ring.returned""#;
+    let returned = r#""event":"msg.ring.return_queued""#;
     let (almost, settled) = agent.just_before_and_at(AT_WORK_SETTLE);
     assert_eq!(agent.logged(almost, &[returned]), 0, "returned early");
     assert_eq!(agent.logged(settled, &[returned]), 1);
@@ -1730,7 +1730,7 @@ fn an_urgent_ring_a_long_dialog_covered_is_sent_once_the_dialog_closes() {
     agent.until_ring_shows();
     agent.daemon.block_agent_unasked();
     agent.daemon.until_agent("p1", proto::AgentState::Blocked);
-    let returned = r#""event":"msg.ring.returned""#;
+    let returned = r#""event":"msg.ring.return_queued""#;
     let covered = agent.spend_returns();
     assert_eq!(logging.count_logged(covered, &[returned]), 0, "a Return reached the dialog");
 
@@ -1759,7 +1759,7 @@ fn an_urgent_ring_whose_returns_were_swallowed_is_sent_later_in_the_same_turn() 
     let all = agent.spend_returns();
     assert_eq!(logging.count_logged(all, &[r#""event":"msg.ring.left""#]), 1);
 
-    let sent = [r#""event":"msg.ring.left_sent""#, r#""at_work":"true""#];
+    let sent = [r#""event":"msg.ring.left_return_queued""#, r#""at_work":"true""#];
     let again = agent.daemon.advance(ANSWER);
     assert_eq!(logging.count_logged(again, &sent), 1, "pressed again, and swallowed again");
     let unsent = |agent: &mut Agent| agent.unread().iter().any(|why| why.contains("not been sent"));
@@ -1814,7 +1814,7 @@ fn a_ring_sent_by_a_return_pressed_again_at_idle_is_not_said_to_sit_unsent() {
     agent.daemon.end_turn_unasked();
     agent.daemon.until_agent("p1", proto::AgentState::Idle);
     let pressed = agent.daemon.advance(QUIET);
-    assert_eq!(logging.count_logged(pressed, &[r#""event":"msg.ring.left_sent""#]), 1);
+    assert_eq!(logging.count_logged(pressed, &[r#""event":"msg.ring.left_return_queued""#]), 1);
     agent.until_rung(1);
     agent.daemon.start_turn_unasked();
     agent.daemon.until_agent("p1", proto::AgentState::Working);
@@ -1853,7 +1853,7 @@ while IFS= read -r line; do :; done
     let left = [r#""event":"msg.ring.left""#, r#""why":"Return was pressed for it as often"#];
     assert_eq!(logging.count_logged(all, &left), 1);
 
-    let sent = [r#""event":"msg.ring.left_sent""#, r#""at_work":"true""#];
+    let sent = [r#""event":"msg.ring.left_return_queued""#, r#""at_work":"true""#];
     let again = agent.daemon.advance(ANSWER);
     assert_eq!(logging.count_logged(again, &sent), 1, "pressed again, and swallowed again");
     let unread = agent.unread();
@@ -1995,7 +1995,7 @@ done
 
 fn assert_late_ring_sent(mut agent: Agent, ring: &str) {
     let looked = agent.daemon.advance(ANSWER);
-    let sent = r#""event":"msg.ring.left_sent""#;
+    let sent = r#""event":"msg.ring.left_return_queued""#;
     assert_eq!(
         agent.logged(looked, &[sent]),
         1,
@@ -2041,7 +2041,7 @@ fn a_wake_drawn_after_the_prompt_check_deadline_is_left_alone() {
     let (mut agent, ring) =
         late_ring_after_claude_overlay(&claude_bash_dialog(), "escape", false, PRESSES + 2);
     let looked = agent.daemon.advance(ANSWER);
-    assert_eq!(agent.logged(looked, &[r#""event":"msg.ring.left_sent""#]), 0);
+    assert_eq!(agent.logged(looked, &[r#""event":"msg.ring.left_return_queued""#]), 0);
     assert!(screen_text(&mut agent.control, "p1").contains(&ring));
     assert!(agent.heard().is_empty());
 }
@@ -2062,7 +2062,7 @@ fn after_two_empty_looks_a_claude_heads_up_wake_is_retried_and_reported_unsent()
     std::fs::write(home.join("swallow-returns"), "").unwrap();
 
     let looked = agent.daemon.advance(ANSWER);
-    let sent = [r#""event":"msg.ring.left_sent""#, r#""at_work":"true""#];
+    let sent = [r#""event":"msg.ring.left_return_queued""#, r#""at_work":"true""#];
     assert_eq!(agent.logged(looked, &sent), 1);
     agent.daemon.advance(ANSWER);
     let unread = agent.unread();
@@ -2089,7 +2089,7 @@ fn a_late_claude_ring_is_held_if_a_draft_has_yet_to_paint() {
         ..Default::default()
     });
     let later = agent.pass(ANSWER, 2);
-    let sent = r#""event":"msg.ring.left_sent""#;
+    let sent = r#""event":"msg.ring.left_return_queued""#;
     assert_eq!(agent.logged(later, &[sent]), 0, "Return sent the unpainted draft");
     let screen = screen_text(&mut agent.control, "p1");
     assert!(screen.contains(&ring) && !screen.contains("my draft"), "{screen}");
@@ -2131,7 +2131,7 @@ fn an_urgent_ring_read_before_its_return_is_taken_back_from_the_prompt() {
     agent.daemon.unblock_agent_unasked();
     agent.daemon.until_agent("p1", proto::AgentState::Working);
     let shown = agent.daemon.advance(ANSWER);
-    assert_eq!(agent.logged(shown, &[r#""event":"msg.ring.taken_back""#]), 1);
+    assert_eq!(agent.logged(shown, &[r#""event":"msg.ring.erase_queued""#]), 1);
     // The fake agent's prompt is its terminal's own line editing, whose echo of a wrapped line
     // erased is not a screen worth reading: what it reads next says what the prompt held.
     agent.type_in("next", true);
@@ -2184,8 +2184,8 @@ fn a_ring_left_in_the_prompt_by_a_turn_that_did_not_take_it_is_sent_once_the_age
     agent.daemon.until_agent("p1", proto::AgentState::Working);
     // By the log alone: the agent discards whatever Return reaches it.
     let at_work = agent.pass(ANSWER, 2);
-    let pressed = r#""event":"msg.ring.pressed_again""#;
-    let sent = r#""event":"msg.ring.left_sent""#;
+    let pressed = r#""event":"msg.ring.retry_return_queued""#;
+    let sent = r#""event":"msg.ring.left_return_queued""#;
     assert_eq!(agent.logged(at_work, &[pressed]), 0, "a Return pressed at work");
     assert_eq!(agent.logged(at_work, &[sent]), 0, "a Return pressed at work");
 
@@ -2300,7 +2300,7 @@ fn a_ring_whose_returns_ran_out_is_sent_when_a_later_post_finds_it() {
     assert_eq!(logging.count_logged(all, &[r#""event":"msg.ring.left_unsent""#]), 1);
 
     agent.daemon.end_turn_unasked();
-    let sent = r#""event":"msg.ring.left_sent""#;
+    let sent = r#""event":"msg.ring.left_return_queued""#;
     let later = agent.pass(ANSWER, 2);
     assert_eq!(logging.count_logged(later, &[sent]), 0, "sent with its Returns spent");
 
@@ -2329,7 +2329,7 @@ fn a_spent_left_ring_gets_its_returns_again_once_per_post() {
     assert_eq!(logging.count_logged(all, &[unsent]), 1);
 
     agent.post("p1", "and another");
-    let sent = r#""event":"msg.ring.left_sent""#;
+    let sent = r#""event":"msg.ring.left_return_queued""#;
     let all = agent.spend_returns();
     assert_eq!(logging.count_logged(all, &[unsent]), 2);
     assert_eq!(logging.count_logged(all, &[sent]), PRESSES, "its Returns, given again");
@@ -2352,7 +2352,7 @@ fn wakes_from_two_groups_re_arm_a_spent_left_ring_once_each() {
     agent.posting_as("critic", "p1", "a review", false);
     agent.posting_as("tester", "p1", "a result", false);
     let later = agent.pass(ANSWER, 6 * PRESSES);
-    let sent = r#""event":"msg.ring.left_sent""#;
+    let sent = r#""event":"msg.ring.left_return_queued""#;
     assert_eq!(logging.count_logged(later, &[sent]), 2 * PRESSES, "Returns for two posts");
 }
 
@@ -2369,7 +2369,7 @@ fn heedless(mut agent: Agent) -> Agent {
 /// Waits for the ring to be taken back, then sends a line of its own: what the agent reads says
 /// whether the ring was still in front of it.
 fn taken_back_before_the_next_line(agent: &mut Agent, logging: &mut Control) {
-    let taken_back = r#""event":"msg.ring.taken_back""#;
+    let taken_back = r#""event":"msg.ring.erase_queued""#;
     let logged = logging.logged_until(taken_back, PATIENCE);
     assert!(logged.iter().any(|line| line.line.contains(taken_back)), "{logged:?}");
     // A newline, which the agent reads though it discards Returns.
@@ -2685,7 +2685,7 @@ fn a_ring_an_agent_stops_reading_before_taking_ends() {
     agent.daemon.advance(QUIET);
     let stuck = agent.daemon.advance(STUCK_AFTER);
     let later = agent.pass(ANSWER, 2);
-    let pressed = r#""event":"msg.ring.pressed_again""#;
+    let pressed = r#""event":"msg.ring.retry_return_queued""#;
     assert_eq!(agent.logged(later, &[pressed]), 0, "Return was pressed again unread");
     let line = agent.logged_once(stuck, r#""event":"msg.ring.ended""#);
     assert!(line.contains("its program has stopped reading its input"), "{line}");

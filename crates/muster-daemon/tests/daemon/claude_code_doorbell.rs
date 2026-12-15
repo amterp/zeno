@@ -162,7 +162,9 @@ fn answer_trust_unrung(
     let rang: Vec<&str> = logged
         .iter()
         .map(|line| line.line.as_str())
-        .filter(|line| line.contains("\"msg.rang\"") || line.contains("msg.ring.pressed_again"))
+        .filter(|line| {
+            line.contains("\"msg.rang\"") || line.contains("msg.ring.retry_return_queued")
+        })
         .collect();
     assert!(rang.is_empty(), "the doorbell rang the trust dialog: {rang:?}");
     eprintln!(
