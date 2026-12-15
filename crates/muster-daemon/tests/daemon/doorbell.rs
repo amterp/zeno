@@ -1894,7 +1894,8 @@ fn claude_with_screen(
     let binary = home.join("claude");
     muster_harness::write_script(&binary, script);
     agent.until_shows("$");
-    agent.daemon.type_into("p1", binary.to_str().unwrap());
+    // A forked fixture can hit SIGTTOU at its first stty before it owns the terminal.
+    agent.daemon.type_into("p1", &format!("exec {}", binary.display()));
     until_some("Claude Code to be found", || {
         let record = snapshot(&mut agent.control).panes.into_iter().find(|p| p.pane == "p1")?;
         (record.harness.as_deref() == Some("claude")).then_some(())
