@@ -417,7 +417,7 @@ fn a_pane_can_drive_the_window_it_is_drawn_in() {
     only_making_a_pane_prints_a_pane(&made_pane, &tab, &inside(&first));
     a_tab_nobody_holds_is_refused_by_name(&inside(&first));
     a_mistyped_flag_is_refused_and_says_what_was_meant(&inside(&first));
-    a_pane_is_hidden_quiet_and_brought_back(daemon.root(), &inside(&first));
+    a_pane_is_hidden_quiet_and_brought_back(daemon.root(), &tab, &inside(&first));
     an_agent_makes_helpers_that_are_listed_as_its_own(&first, &inside(&first));
     with_no_window_to_ask_nothing_is_guessed(daemon.root());
 }
@@ -485,13 +485,21 @@ fn an_agent_makes_helpers_that_are_listed_as_its_own(parent: &str, environment: 
 
 /// The headless agent: a pane made hidden and quiet, which no window shows and which is still
 /// typed into and read by name, then brought back, let notify again, and closed.
-fn a_pane_is_hidden_quiet_and_brought_back(root: &Path, environment: &[(&str, String)]) {
+fn a_pane_is_hidden_quiet_and_brought_back(
+    root: &Path,
+    visible_tab: &str,
+    environment: &[(&str, String)],
+) {
     let made = run(&["--json", "pane", "new", "--hidden", "--quiet"], environment);
     assert_eq!(made.code, 0, "`muster pane new --hidden` failed: {}", made.errors);
     let said = json_from(&made);
     let hidden = said["pane"].as_str().unwrap_or_else(|| panic!("no pane: {said}")).to_string();
     let drawn =
         said["callsign"].as_str().unwrap_or_else(|| panic!("no callsign: {said}")).to_string();
+    // A visible tab's label is printed before the hidden pane's row.
+    let label = format!("watching {drawn}");
+    let renamed = run(&["tab", "rename", "--tab", visible_tab, &label], environment);
+    assert_eq!(renamed.code, 0, "`muster tab rename` failed: {}", renamed.errors);
     let listed = |window: &Value| -> Option<Value> {
         window["hidden"]
             .as_array()?
@@ -500,9 +508,13 @@ fn a_pane_is_hidden_quiet_and_brought_back(root: &Path, environment: &[(&str, St
             .find(|pane| pane["pane"] == json!(hidden))
             .cloned()
     };
-    let window = until_some("the window to list the pane as hidden and quiet", || {
+    let window = until_some("the window to list the tab label and the hidden, quiet pane", || {
         let window = json_from(&run(&["window", "--json"], environment));
-        (listed(&window)?["quiet"] == json!(true)).then_some(window)
+        let named = window["tabs"]
+            .as_array()?
+            .iter()
+            .any(|tab| tab["tab"] == visible_tab && tab["given_name"] == label);
+        (named && listed(&window)?["quiet"] == json!(true)).then_some(window)
     });
     let row = window["panes"]
         .as_array()
