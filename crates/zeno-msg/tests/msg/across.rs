@@ -1392,7 +1392,7 @@ fn a_group_kept_elsewhere_is_held_from_the_start_after_a_restart() {
     wire.cut();
     assert!(wire.laptop.outstanding().is_empty(), "nothing is rung before the refetch");
     let (laptop, sessions) = wire.split(Side::Laptop);
-    assert!(laptop.went_idle("builder", sessions, 99).0.is_empty());
+    assert!(laptop.went_idle("builder", sessions, 99, |_| true).0.is_empty());
     assert_eq!(laptop.log("review@devenv", 0), Ok(Vec::new()));
     assert_eq!(laptop.behind("review"), Some("devenv"));
     assert_eq!(

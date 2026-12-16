@@ -496,7 +496,7 @@ fn agent(sessions: &Sessions, step: &Value) -> String {
 
 /// Tells the service `name`'s agent went idle, and says whom that woke again.
 fn idle(service: &mut Messaging<Memory>, sessions: &Sessions, name: &str, now: u64) -> String {
-    let (wakes, _) = service.went_idle(name, sessions, now);
+    let (wakes, _) = service.went_idle(name, sessions, now, |_| true);
     let told: Vec<String> = wakes
         .iter()
         .map(|wake| format!("{} [{}]{}", wake.name, notice(&wake.notice), rung(&wake.via)))

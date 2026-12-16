@@ -98,7 +98,7 @@ fn a_restored_human_loses_agent_addresses_but_keeps_its_unread_messages() {
         assert_eq!(human_member.wake_socket, None);
         assert_eq!(human_member.activity, None);
         assert!(second.holding().iter().all(|holding| holding.name != HUMAN));
-        assert!(second.went_idle(HUMAN, &Agent, 4).0.is_empty());
+        assert!(second.went_idle(HUMAN, &Agent, 4, |_| true).0.is_empty());
         assert_eq!(second.participant(HUMAN).unwrap().cursors, cursors);
 
         let worker = Caller {

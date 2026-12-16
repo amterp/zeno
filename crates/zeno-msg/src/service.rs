@@ -4891,6 +4891,14 @@ impl<S: Store> Messaging<S> {
         self.notice(name, group).is_some()
     }
 
+    /// Other conversations holding an unread post that would wake `name`.
+    pub fn other_unread_groups(&self, name: &str, except: &str) -> Vec<String> {
+        self.memberships(name)
+            .into_iter()
+            .filter(|group| group != except && self.unread_for(name, group))
+            .collect()
+    }
+
     /// Whether `group` is paused.
     pub fn is_paused(&self, group: &str) -> bool {
         self.groups.get(group).is_some_and(|kept| kept.policy.paused)
@@ -5073,6 +5081,7 @@ impl<S: Store> Messaging<S> {
         name: &str,
         presence: &dyn Presence,
         now_ms: u64,
+        eligible: impl Fn(&str) -> bool,
     ) -> (Vec<Wake>, Option<String>) {
         if self.hooked(name, now_ms, presence) {
             return (Vec::new(), None);
@@ -5082,18 +5091,21 @@ impl<S: Store> Messaging<S> {
         let groups: Vec<String> = participant
             .woken
             .iter()
-            .filter(|group| !participant.rewoken.contains(*group))
+            .filter(|group| !participant.rewoken.contains(*group) && eligible(group))
             .cloned()
             .collect();
         let mut wakes = Vec::new();
-        let mut silent = self.told_nothing.remove(name).unwrap_or_default();
         for group in groups {
             let Some(mut notice) = self.notice(name, &group) else { continue };
-            notice.again = !silent.remove(&group);
+            notice.again =
+                !self.told_nothing.get_mut(name).is_some_and(|silent| silent.remove(&group));
             if let Some(participant) = self.participants.get_mut(name) {
                 participant.rewoken.insert(group);
             }
             wakes.push(Wake { name: name.to_string(), via: via.clone(), notice });
+        }
+        if self.told_nothing.get(name).is_some_and(BTreeSet::is_empty) {
+            self.told_nothing.remove(name);
         }
         let unsaved = match self.save() {
             Err(Refusal::Store { error }) => Some(error),

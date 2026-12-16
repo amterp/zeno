@@ -559,7 +559,16 @@ fn ring_one(shared: &Shared, mut wake: Wake, seen: &Seen) -> Tried {
                     wake.notice = fresh;
                     return Tried::Changed(wake);
                 }
-                let (line, carried) = ring_line(&messages, &wake, seen, at_work);
+                let (mut line, carried) = ring_line(&messages, &wake, seen, at_work);
+                if !at_work {
+                    let other =
+                        messages.service.other_unread_groups(&wake.name, &wake.notice.group);
+                    if !other.is_empty() {
+                        line.push_str(". Also unread in ");
+                        line.push_str(&other.join(", "));
+                        line.push_str(". Read all: zeno msg read");
+                    }
+                }
                 // An at-work wake may be going into an earlier carried wake's own turn.
                 if !at_work {
                     record_carried(&mut messages, &wake, carried, &line);
@@ -1688,27 +1697,25 @@ fn went_idle(
     panes: &Panes,
 ) {
     let watched = messages.service.watched();
-    before.retain(|pane, _| watched.iter().any(|(_, watched)| watched == pane));
+    before.retain(|name, _| watched.iter().any(|(watched, _)| watched == name));
     for (name, pane) in watched {
         let activity = panes.get(&pane).and_then(|seen| seen.activity);
-        let was = before.insert(pane, activity).flatten();
+        let was = before.insert(name.clone(), activity).flatten();
         let went_idle = matches!(was, Some(Activity::Working | Activity::Blocked))
             && activity == Some(Activity::Idle);
-        // Idle after the wake, not before it: one still waiting to be rung is not late.
+        if !went_idle {
+            let lapsed = messages.service.hooks_lapsed(&name, panes, clock::now_ms());
+            put_back(&mut messages.pending, lapsed);
+            continue;
+        }
+        // A wake still in the queue has its first ring ahead of it.
         let unrung = messages
             .pending
             .iter()
-            .chain(messages.initial_rings.iter().flat_map(|request| &request.wakes))
-            .any(|wake| wake.name == name);
-        if unrung {
-            continue;
-        }
-        if !went_idle {
-            let lapsed = messages.service.hooks_lapsed(&name, panes, clock::now_ms());
-            messages.pending.extend(lapsed);
-            continue;
-        }
-        let (wakes, unsaved) = messages.service.went_idle(&name, panes, clock::now_ms());
+            .chain(messages.initial_rings.iter().flat_map(|request| &request.wakes));
+        let (wakes, unsaved) = messages.service.went_idle(&name, panes, clock::now_ms(), |group| {
+            !unrung.clone().any(|wake| wake.name == name && wake.notice.group == group)
+        });
         // A handoff holds the store on purpose, and says so itself; nothing failed.
         if let Some(error) = unsaved.filter(|_| !messages.handing_over) {
             super::kept_nothing(&zeno_msg::Refusal::Store { error });

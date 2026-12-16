@@ -784,8 +784,8 @@ fn two_wakes_waiting_for_one_pane_are_rung_one_at_a_time() {
     agent.daemon.type_into("p1", "unechoed");
     agent.until_heard("unechoed");
     agent.daemon.set_agent_state("p1", proto::AgentState::Working);
-    agent.post("p1", "a brief");
-    agent.posting_as("critic", "p1", "a review", false);
+    let brief = agent.post("p1", "a brief");
+    let review = agent.posting_as("critic", "p1", "a review", false);
 
     agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
     let idle = agent.daemon.advance(QUIET);
@@ -796,8 +796,10 @@ fn two_wakes_waiting_for_one_pane_are_rung_one_at_a_time() {
     let taken = agent.daemon.advance(ANSWER);
     assert_eq!(agent.rings(taken), 2, "the second waits for the first to be taken");
     let rung = agent.until_rung(2);
-    let about = |sender: &str| rung.iter().filter(|line| line.contains(sender)).count();
-    assert_eq!((about("integrator"), about("critic")), (1, 1), "{rung:?}");
+    for posted in [brief, review] {
+        let heading = format!("[zeno] {}: ", posted.group);
+        assert_eq!(rung.iter().filter(|line| line.starts_with(&heading)).count(), 1, "{rung:?}");
+    }
 }
 
 /// An agent that takes its ring and goes to work can show a screen with no prompt on it, where
@@ -1614,6 +1616,45 @@ fn a_post_waiting_for_idle_is_rung_after_its_agent_posts_elsewhere_and_goes_idle
 
     let rung = agent.until_rung(1);
     assert!(rung[0].starts_with(&format!("[zeno] {pair}: 1 new")), "{rung:?}");
+}
+
+#[test]
+fn the_first_idle_wake_names_every_group_that_posted_during_the_turn() {
+    let mut agent = Agent::in_a_pane();
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    let first = agent.post("p1", "review ready");
+    let second = agent.posting_as("critic", "p1", "tests passed", false);
+    let third = agent.posting_as("watcher", "p1", "build finished", false);
+    let working = agent.pass(QUIET, 2);
+    assert_eq!(agent.rings(working), 0);
+
+    agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    agent.daemon.advance(QUIET);
+    let rung = agent.until_rung(1);
+    for posted in [first, second, third] {
+        assert!(rung[0].contains(&posted.group), "{rung:?} omits {}", posted.group);
+    }
+}
+
+#[test]
+fn a_queued_wake_does_not_skip_another_groups_idle_retry() {
+    let mut agent = Agent::in_a_pane();
+    let first = agent.post("p1", "review ready");
+    agent.until_rung(1);
+    agent.until_painted();
+    agent.daemon.set_agent_state("p1", proto::AgentState::Working);
+    agent.posting_as("critic", "p1", "tests passed", false);
+    agent.pass(QUIET, 2);
+
+    agent.daemon.set_agent_state("p1", proto::AgentState::Idle);
+    agent.pass(ANSWER, 3);
+    let rung = agent.until_rung(3);
+    assert!(
+        rung[1..].iter().any(|line| {
+            line.starts_with(&format!("[zeno] {}: ", first.group)) && line.contains("still unread")
+        }),
+        "{rung:?}"
+    );
 }
 
 /// An urgent post rings an agent at work, at its prompt, where Claude Code queues what is typed
