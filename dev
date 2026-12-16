@@ -67,12 +67,6 @@ RELEASE_APP = "Zeno.app"
 DAEMON_BUNDLE = "ZenoDaemon.app"
 DAEMON_BUNDLE_ID = "dev.amterp.zeno.daemon"
 DAEMON_BUNDLE_NAME = "Zeno Daemon"
-// What that application was called before 0.32.0, and now a link to it. Until a daemon that took
-// over served as its own application, every later pane stayed charged to this name, and macOS
-// refuses such a pane external drives and protected folders, without asking, while nothing is here
-// (docs/observations/macos-27.2.1.md). Remove the link, and what checks for it, once no pane
-// started by Zeno 0.33.0 or older can still be running.
-FORMER_DAEMON_BUNDLE = "ZenoSessions.app"
 ICNS = "packaging/Zeno.icns"
 ENTITLEMENTS = "packaging/zeno-release.entitlements"
 THIRD_PARTY = "licenses/THIRD-PARTY.md"
@@ -710,7 +704,7 @@ SKIPPED_SUITES = [
       "note": "reach the network and spend model turns; ./dev --codex runs them" },
     { "language": "Rust", "suite": "zeno-daemon's live OpenCode checks", "skipped": 3,
       "note": "reach the network on a free model; ./dev --opencode runs them" },
-    { "language": "Rust", "suite": "zeno-contract's launch checks", "skipped": 21,
+    { "language": "Rust", "suite": "zeno-contract's launch checks", "skipped": 20,
       "note": "need a logged-in session; ./dev --contract runs them" },
     { "language": "Swift", "suite": "SurfaceGUITests", "skipped": 35,
       "note": "need a logged-in session; ./dev --contract runs them" },
@@ -1230,15 +1224,6 @@ fn check_bundle_is_whole(contents):
         "{contents}/Info.plist",
         "{contents}/Library/{DAEMON_BUNDLE}/Contents/Info.plist",
     ]
-    link = "{contents}/Library/{FORMER_DAEMON_BUNDLE}"
-    leads_to = quiet $`readlink {link}`.stdout.trim() catch:
-        leads_to = ""
-    if leads_to != DAEMON_BUNDLE:
-        print_err(red("{link} is not a link to {DAEMON_BUNDLE}."))
-        print_err("Impact: macOS may refuse external drives and protected folders to panes still")
-        print_err("running from before the daemon's application was renamed.")
-        print_err("Usual cause: write_daemon_bundle stopped making the link.")
-        exit(1)
     cli = "{contents}/MacOS/zeno-cli"
     if get_env("ZENO_INSTALL") == "release":
         for installer in ["install-release", "install-main"]:
@@ -1311,8 +1296,6 @@ fn check_bundle_is_whole(contents):
 fn write_daemon_bundle(contents, swift_bin):
     bundle = "{contents}/Library/{DAEMON_BUNDLE}"
     $`mkdir -p {bundle}/Contents/MacOS {bundle}/Contents/Resources`
-    // Relative, so it holds wherever the app is moved to.
-    $`ln -s {DAEMON_BUNDLE} {contents}/Library/{FORMER_DAEMON_BUNDLE}`
     $`cp {swift_bin}/zeno-daemon {bundle}/Contents/MacOS/zeno-daemon`
     $`rsync -a {DAEMON_DATA}/ {bundle}/Contents/Resources/zeno-daemon-data/`
     version = workspace_version()

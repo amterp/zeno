@@ -96,10 +96,6 @@ logs `daemon.own_app.refused`. Panes already running cannot be changed from outs
 they are. A daemon of the app's own version is asked to hand over for this too,
 once for as long as the app runs.
 
-The bundle also carries `Contents/Library/ZenoSessions.app`, the helper's name before 0.32.0, as a link to
-`ZenoDaemon.app`. macOS follows it for the panes still charged to the old name, and judges them as Zeno again. It
-goes once no such pane can be running (Fencil: `former-daemon-app-link`).
-
 Started, never stopped, because sessions outliving the app is the point. Naming a `socket` in Zeno's config file is
 the way to ask for a particular daemon on purpose; nothing in the environment chooses one, so the
 `ZENO_DAEMON_SOCKET` every pane carries cannot quietly redirect a window opened from inside a pane.

@@ -277,17 +277,6 @@ fn expect_login_path(scratch: &Scratch) {
     }
 }
 
-/// A pane started before the helper application was renamed is charged to its old name, and macOS
-/// refuses it files while nothing is there (`docs/observations/macos-27.2.1.md`).
-#[test]
-#[ignore = "needs the assembled bundle: ./dev --contract"]
-fn the_bundle_links_the_daemons_former_name_to_its_application() {
-    let bundled = bundled_app();
-    let library = bundled.ancestors().nth(2).expect("the app is in Contents/MacOS").join("Library");
-    let link = std::fs::read_link(library.join("ZenoSessions.app"));
-    assert_eq!(link.ok().as_deref(), Some(Path::new("ZenoDaemon.app")));
-}
-
 #[test]
 #[ignore = "needs a logged-in GUI session: ./dev --contract"]
 fn a_bundle_macos_has_never_run_still_gets_its_daemon() {

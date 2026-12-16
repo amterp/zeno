@@ -38,3 +38,23 @@ folders. In the measurement (docs/observations/macos-27.2.1.md), a link there ma
 already running as Zeno again. Nothing else tried reaches a running pane: without the link, each has
 to be closed and reopened, which ends what it runs.'''
 change = "Corrects the why: macOS may refuse these panes, and does not refuse every program in them. The answer is the same."
+
+[[revisions]]
+id = "js453eg6"
+base = "purvwwav"
+date = 2026-12-16
+recorded_by = "other"
+level = "none"
+proposed_by = "other"
+reversibility = "two-way"
+answer = '''
+A relative link, Contents/Library/ZenoSessions.app, to ZenoDaemon.app. It is temporary: remove it
+once no pane started by Zeno 0.33.0 or older can still be running.'''
+why = '''
+Panes keep the app they were started under. While nothing is at ZenoSessions.app, macOS judges each
+program in the panes started under it by its own path, and may refuse it external drives and protected
+folders. In the measurement (docs/observations/macos-27.2.1.md), a link there made macOS judge panes
+already running as Zeno again. Nothing else tried reaches a running pane: without the link, each has
+to be closed and reopened, which ends what it runs.'''
+change = "Zeno starts at 0.35.0, so no Zeno pane can still be charged to the daemon application's former name. Remove the temporary bundle link."
+retired = true
