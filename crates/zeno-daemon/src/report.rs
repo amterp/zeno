@@ -148,12 +148,11 @@ const USAGE: &str = "usage: zeno-daemon report [--pane PANE] [--token TOKEN] [--
     statusline: --from context-used=/context_window/used_percentage reads that JSON pointer, a \
     number or text, as --context-used's value. --from-sum FLAG=POINTER,POINTER,... sums non-negative \
     integer pointers (for --context-tokens), treating missing or null terms as zero and omitting the \
-    flag when every pointer is missing or null. A value missing or null leaves the flag out, and \
+    flag when the sum is zero. A value missing or null leaves a --from flag out, and \
     a flag given later replaces one given before, so --session-name '' before a --from \
     session-name says no name when the JSON has none, and --from session-id=/session_id reads \
-    the id a hook is handed. Stdin is read only for --from and --unless, and never from a \
-    terminal. A report \
-    whose every --from found nothing, and that says nothing else, is not sent. --unless POINTER \
+    the id a hook is handed. Stdin is read only for --from, --from-sum and --unless, and never \
+    from a terminal. A report with no values from stdin or flags is not sent. --unless POINTER \
     sends nothing at all when the JSON on stdin holds a value other than null at POINTER: \
     --unless /agent_id leaves out a hook's event that names a sub-agent at the top level, and \
     never one whose tool input merely holds that text. --read-messages then reads the agent's \
@@ -274,7 +273,6 @@ fn filled_from(
                 ));
             }
             let mut sum: u64 = 0;
-            let mut any = false;
             for pointer in pointers.split(',') {
                 if pointer.is_empty() {
                     return Err(format!("--from-sum {given} has an empty JSON pointer"));
@@ -289,7 +287,6 @@ fn filled_from(
                             )
                         })?;
                         sum = sum.saturating_add(count);
-                        any = true;
                     }
                     Some(other) => {
                         return Err(format!(
@@ -299,7 +296,7 @@ fn filled_from(
                     }
                 }
             }
-            if any {
+            if sum > 0 {
                 filled.extend([format!("--{flag}"), sum.to_string()]);
                 found = true;
             }
@@ -1401,7 +1398,7 @@ mod tests {
     }
 
     #[test]
-    fn from_sum_adds_present_integer_pointers_and_skips_when_all_absent() {
+    fn from_sum_adds_present_integer_pointers_and_skips_a_zero_sum() {
         let arguments = [
             "--from-sum",
             "context-tokens=/context_window/current_usage/input_tokens,/context_window/current_usage/cache_creation_input_tokens,/context_window/current_usage/cache_read_input_tokens",
@@ -1412,12 +1409,15 @@ mod tests {
         let partial = r#"{"context_window":{"current_usage":{"input_tokens":100,"cache_read_input_tokens":null}}}"#;
         assert_eq!(filled(&arguments, partial).unwrap(), ["--context-tokens", "100"]);
 
-        let empty = filled_from(arguments.map(String::from).to_vec(), |_| {
-            Ok(r#"{"context_window":{"current_usage":null}}"#.to_string())
-        })
-        .unwrap();
-        assert!(empty.arguments.is_empty());
-        assert!(empty.came_up_empty);
+        for json in [
+            r#"{"context_window":{"current_usage":null}}"#,
+            r#"{"context_window":{"current_usage":{"input_tokens":0,"cache_creation_input_tokens":0,"cache_read_input_tokens":0}}}"#,
+        ] {
+            let empty = filled_from(arguments.map(String::from).to_vec(), |_| Ok(json.to_string()))
+                .unwrap();
+            assert!(empty.arguments.is_empty());
+            assert!(empty.came_up_empty);
+        }
 
         let negative = r#"{"context_window":{"current_usage":{"input_tokens":-1}}}"#;
         assert!(filled(&arguments, negative).unwrap_err().contains("non-negative integer"));

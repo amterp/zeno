@@ -18,6 +18,31 @@ const STATUS: &str = "{\"model\":{\"display_name\":\"Opus\"},\"context_window\":
                       \"cache_creation_input_tokens\":2500,\"cache_read_input_tokens\":40000,\
                       \"output_tokens\":500}},\"cost\":{\"total_cost_usd\":1.5}}\n";
 
+fn run_statusline(daemon: &Daemon, path: &std::path::Path, pane: &str, status: &str) {
+    let mut statusline = Command::new("/bin/sh")
+        .args([STATUSLINE, "cat"])
+        .env_clear()
+        .env("PATH", path)
+        .env("ZENO_DAEMON", env!("CARGO_BIN_EXE_zeno-daemon"))
+        .env("ZENO_DAEMON_SOCKET", daemon.socket_path())
+        .env("ZENO_PANE", pane)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .expect("sh runs the statusline");
+    statusline.stdin.take().unwrap().write_all(status.as_bytes()).unwrap();
+    assert!(statusline.wait().unwrap().success());
+}
+
+fn zero_usage() -> serde_json::Value {
+    serde_json::json!({
+        "input_tokens": 0,
+        "cache_creation_input_tokens": 0,
+        "cache_read_input_tokens": 0,
+        "output_tokens": 0,
+    })
+}
+
 pub(super) struct Scratch(pub(super) PathBuf);
 
 impl Scratch {
@@ -89,22 +114,7 @@ fn the_statusline_reports_the_session_with_no_jq_installed() {
     let daemon = daemon();
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
-    let run = |status: &str| {
-        // `cat` after it draws the line: drawing it with nothing after it is what needs jq.
-        let mut statusline = Command::new("/bin/sh")
-            .args([STATUSLINE, "cat"])
-            .env_clear()
-            .env("PATH", &bin)
-            .env("ZENO_DAEMON", env!("CARGO_BIN_EXE_zeno-daemon"))
-            .env("ZENO_DAEMON_SOCKET", daemon.socket_path())
-            .env("ZENO_PANE", "p1")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .spawn()
-            .expect("sh runs the statusline");
-        statusline.stdin.take().unwrap().write_all(status.as_bytes()).unwrap();
-        assert!(statusline.wait().unwrap().success());
-    };
+    let run = |status: &str| run_statusline(&daemon, &bin, "p1", status);
     let pane = |control: &mut Control| {
         snapshot(control).panes.into_iter().find(|record| record.pane == "p1").unwrap()
     };
@@ -139,6 +149,60 @@ fn the_statusline_reports_the_session_with_no_jq_installed() {
     assert_eq!(unnamed.facts.unwrap().effort, None, "no effort left the last one standing");
 }
 
+#[test]
+fn the_statusline_leaves_context_unknown_until_claude_reports_usage() {
+    let daemon = daemon();
+    let mut control = daemon.connect();
+    let scratch = Scratch::new("statusline-resumed");
+    let transcript = scratch.0.join("resumed.jsonl");
+    std::fs::write(
+        &transcript,
+        "{\"type\":\"assistant\",\"message\":{\"usage\":{\"cache_read_input_tokens\":600000}}}\n",
+    )
+    .unwrap();
+
+    let path = std::path::Path::new("/usr/bin:/bin");
+    for (pane, session, transcript, current_usage) in [
+        ("p1", "resumed", transcript.clone(), zero_usage()),
+        ("p2", "resumed", transcript, serde_json::Value::Null),
+        ("p3", "fresh", scratch.0.join("fresh.jsonl"), zero_usage()),
+    ] {
+        make(&mut control, create(pane, in_new_tab(&format!("tab-{pane}"))));
+        let status = serde_json::json!({
+            "session_id": session,
+            "transcript_path": transcript,
+            "model": {"display_name": "Opus"},
+            "context_window": {
+                "used_percentage": 0,
+                "context_window_size": 1_000_000,
+                "total_input_tokens": 0,
+                "total_output_tokens": 0,
+                "current_usage": current_usage,
+            },
+        });
+        run_statusline(&daemon, path, pane, &status.to_string());
+        let facts = until_some("the initial statusline to report", || {
+            snapshot(&mut control).panes.into_iter().find(|record| record.pane == pane)?.facts
+        });
+        assert_eq!(facts.context_window_tokens, Some(1_000_000));
+        assert_eq!((facts.context_used, facts.context_tokens), (None, None), "{pane}");
+
+        let mut measured = status;
+        measured["context_window"]["current_usage"] =
+            serde_json::json!({"input_tokens": 2_000, "cache_read_input_tokens": 600_000});
+        run_statusline(&daemon, path, pane, &measured.to_string());
+        let facts = until_some("the next turn's usage to report", || {
+            let facts = snapshot(&mut control)
+                .panes
+                .into_iter()
+                .find(|record| record.pane == pane)?
+                .facts?;
+            facts.context_tokens.is_some().then_some(facts)
+        });
+        assert_eq!((facts.context_used, facts.context_tokens), (Some(60.2), Some(602_000)));
+    }
+}
+
 /// `/clear` starts a session with a new id, whose statusline JSON says nothing of its context
 /// until its first message. The statusline names the session its context belongs to, so the pane
 /// forgets the last session's context and cost rather than keeping them as unknown.
@@ -148,19 +212,7 @@ fn the_statusline_forgets_a_sessions_context_once_it_names_another() {
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     let run = |status: &str| {
-        let mut statusline = Command::new("/bin/sh")
-            .args([STATUSLINE, "cat"])
-            .env_clear()
-            .env("PATH", "/usr/bin:/bin")
-            .env("ZENO_DAEMON", env!("CARGO_BIN_EXE_zeno-daemon"))
-            .env("ZENO_DAEMON_SOCKET", daemon.socket_path())
-            .env("ZENO_PANE", "p1")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .spawn()
-            .expect("sh runs the statusline");
-        statusline.stdin.take().unwrap().write_all(status.as_bytes()).unwrap();
-        assert!(statusline.wait().unwrap().success());
+        run_statusline(&daemon, std::path::Path::new("/usr/bin:/bin"), "p1", status);
     };
     let facts = |control: &mut Control| {
         let record = snapshot(control).panes.into_iter().find(|record| record.pane == "p1");
@@ -172,9 +224,17 @@ fn the_statusline_forgets_a_sessions_context_once_it_names_another() {
         (facts(&mut control).context_used == Some(43.5)).then_some(())
     });
 
-    let cleared = "{\"session_id\":\"after\",\"model\":{\"display_name\":\"Sonnet\"},\
-                   \"context_window\":{}}\n";
-    run(cleared);
+    let cleared = serde_json::json!({
+        "session_id": "after",
+        "model": {"display_name": "Sonnet"},
+        "context_window": {
+            "used_percentage": 0,
+            "context_window_size": 100_000,
+            "current_usage": zero_usage(),
+        },
+    })
+    .to_string();
+    run(&cleared);
     let after = until_some("the new session's report to land", || {
         let facts = facts(&mut control);
         (facts.model.as_deref() == Some("Sonnet")).then_some(facts)
@@ -191,7 +251,7 @@ fn the_statusline_forgets_a_sessions_context_once_it_names_another() {
     until_some("the late report to land", || {
         (facts(&mut control).context_used == Some(43.5)).then_some(())
     });
-    run(cleared);
+    run(&cleared);
     until_some("the next report to forget it", || {
         (facts(&mut control).context_used.is_none()).then_some(())
     });
@@ -208,19 +268,7 @@ fn the_statusline_clears_context_tokens_when_current_usage_becomes_null_in_same_
     let mut control = daemon.connect();
     make(&mut control, create("p1", in_new_tab("t1")));
     let run = |status: &str| {
-        let mut statusline = Command::new("/bin/sh")
-            .args([STATUSLINE, "cat"])
-            .env_clear()
-            .env("PATH", "/usr/bin:/bin")
-            .env("ZENO_DAEMON", env!("CARGO_BIN_EXE_zeno-daemon"))
-            .env("ZENO_DAEMON_SOCKET", daemon.socket_path())
-            .env("ZENO_PANE", "p1")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .spawn()
-            .expect("sh runs the statusline");
-        statusline.stdin.take().unwrap().write_all(status.as_bytes()).unwrap();
-        assert!(statusline.wait().unwrap().success());
+        run_statusline(&daemon, std::path::Path::new("/usr/bin:/bin"), "p1", status);
     };
     let facts = |control: &mut Control| {
         let record = snapshot(control).panes.into_iter().find(|record| record.pane == "p1");

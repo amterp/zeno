@@ -28,7 +28,9 @@ if [ -n "$ZENO_DAEMON" ]; then
     # line open until the report finished. An empty --session-name first says the session has
     # no name when the JSON has none, and an empty --effort that its model takes no effort. The
     # session id says whose context it is: after /clear the JSON has a new session's id and no
-    # context, and the pane forgets the last session's. It sends token counts and no percent:
+    # context, and the pane forgets the last session's. Claude can also leave usage null or
+    # all zero on resume until the next turn. --from-sum skips both, leaving the count unknown.
+    # The report sends token counts without Claude Code's percent because
     # Claude Code's used_percentage is of the smaller window it compacts at, and the report
     # works out the percent of the whole window from the counts.
     { printf '%s' "$input" | "$ZENO_DAEMON" report --agent claude --session-name '' --effort '' \
